@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPathPrefixes, normalizePathPrefix, prefixOverlap, sameConfirmedContent } from '../src/features/path-prefixes.ts';
+import { checkPathPrefixes, folderSuggestions, normalizePathPrefix, prefixOverlap, sameConfirmedContent } from '../src/features/path-prefixes.ts';
 import { fromServer } from '../src/features/workspace-sync.ts';
 
 test('prefixes are normalized like the server does and bad ones are explained', () => {
@@ -26,4 +26,11 @@ test('mapping files does not change the confirmed content; editing a component d
 test('the workspace read keeps component prefixes and tolerates servers that do not send them', () => {
   const ws = fromServer({ revision: 2, diagram: { components: [{ id: 'a', name: 'A', kind: 'Service', description: '', pathPrefixes: ['src/a', 7] }, { id: 'b', name: 'B', kind: 'UI', description: '' }], dependencies: [] } });
   assert.deepEqual(ws.diagram.components.map(c => c.pathPrefixes), [['src/a'], []]);
+});
+
+test('the folders of the mined files are offered as path prefixes, each once and sorted', () => {
+  assert.deepEqual(folderSuggestions(['BE/src/billing/bill.ts', 'BE/src/billing/tax.ts', 'BE/src/orders/model.ts', 'README.md', 'FE\\src\\App.tsx']),
+    ['BE', 'BE/src', 'BE/src/billing', 'BE/src/orders', 'FE', 'FE/src']);
+  assert.deepEqual(folderSuggestions([]), [], 'nothing mined, nothing offered');
+  assert.deepEqual(folderSuggestions(['../outside/x.ts']), [], 'paths the server would refuse are not offered');
 });
