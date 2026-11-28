@@ -6,7 +6,7 @@ import { MAP_KIND, canonicalSummary } from '@/features/canonical-map';
 import { ArrowLeft, CheckCircle2, Circle, Sparkles } from 'lucide-react';
 import FeaturePage from '@/components/FeaturePage';
 import { evidenceHref } from '@/features/chat-answer';
-import { answerStep, completeStep, getLearnerPath, getWorkspaceRefs } from '@/features/onboarding-api';
+import { answerStep, completeStep, getLearnerPath, getWorkspaceRefs, reopenStep } from '@/features/onboarding-api';
 import type { AnswerResult, LearnerPath, LearnerStep, Progress as PathProgress, WorkspaceRefs } from '@/features/onboarding-api';
 import { componentContext, decisionContext, mentorHref, mentorQuestion } from '@/features/onboarding-context';
 import type { MentorSubject, Neighbour } from '@/features/onboarding-context';
@@ -27,7 +27,7 @@ const MSG = defineMessages({
   progressLabel: 'Your progress on this path', progress: 'Your progress', whichArch: 'Which architecture these steps refer to', draftDiagram: 'Draft component diagram',
   confirmed: 'The components in these steps are the reference architecture. {summary}', unconfirmed: 'The components in these steps come from a diagram no maintainer has confirmed yet; ask your mentor if something looks off.',
   finishedTitle: 'You finished this path', finishedBody: 'You can open any step again to review it.', stepDone: 'Done', notDone: 'Not done yet', sourceGone: 'Source gone', outdated: 'May be outdated',
-  askMentor: 'Ask the AI mentor about this',
+  askMentor: 'Ask the AI mentor about this', markNotDone: 'Mark as not done', askAgain: 'Answer it again',
 }, {
   loadFailed: 'Không tải được lộ trình học này.', saveFailed: 'Không lưu được tiến độ. Vui lòng thử lại.', checkFailed: 'Không kiểm tra được câu trả lời. Vui lòng thử lại.',
   myLearning: 'Việc học của tôi', learningPath: 'Lộ trình học', retry: 'Thử lại', openStep: 'Mở bước {n}', openMap: 'Mở bản đồ kiến trúc',
@@ -41,7 +41,7 @@ const MSG = defineMessages({
   progressLabel: 'Tiến độ của bạn trên lộ trình này', progress: 'Tiến độ của bạn', whichArch: 'Kiến trúc mà các bước này nói tới', draftDiagram: 'Sơ đồ thành phần nháp',
   confirmed: 'Các thành phần trong các bước này là kiến trúc tham chiếu. {summary}', unconfirmed: 'Các thành phần trong các bước này lấy từ sơ đồ chưa được người bảo trì xác nhận; hãy hỏi mentor nếu thấy điều gì không đúng.',
   finishedTitle: 'Bạn đã hoàn thành lộ trình này', finishedBody: 'Bạn có thể mở lại bất kỳ bước nào để ôn tập.', stepDone: 'Đã xong', notDone: 'Chưa xong', sourceGone: 'Nguồn đã mất', outdated: 'Có thể đã cũ',
-  askMentor: 'Hỏi mentor AI về bước này',
+  askMentor: 'Hỏi mentor AI về bước này', markNotDone: 'Đánh dấu chưa xong', askAgain: 'Trả lời lại',
 });
 
 const reference = 'border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3 text-sm space-y-2';
@@ -124,6 +124,25 @@ export default function LearningPath() {
     try {
       const progress = await completeStep(projectId, pathId, step.id);
       update(step.id, progress, s => ({ ...s, progress: { ...s.progress, completed: true, completedAt: s.progress.completedAt ?? new Date().toISOString() } }), true);
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : m('saveFailed'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Makes a step not done again; a question goes back to unanswered, its answer and explanation hidden. The step stays open. */
+  async function reopen(step: LearnerStep) {
+    setBusy(step.id);
+    try {
+      const progress = await reopenStep(projectId, pathId, step.id);
+      setResults(({ [step.id]: _result, ...rest }) => rest);
+      setChoices(({ [step.id]: _choice, ...rest }) => rest);
+      update(step.id, progress, s => ({
+        ...s,
+        progress: { ...s.progress, completed: false, completedAt: null },
+        question: s.question ? { prompt: s.question.prompt, options: s.question.options } : s.question,
+      }), false);
     } catch (cause) {
       message.error(cause instanceof Error ? cause.message : m('saveFailed'));
     } finally {
@@ -260,9 +279,13 @@ export default function LearningPath() {
 
   function action(step: LearnerStep) {
     const done = step.progress.completed;
+    const undo = (label: string) => <Button size="small" loading={busy === step.id} onClick={() => void reopen(step)}>{label}</Button>;
     if (step.kind !== 'question' || !step.question) {
       return done
-        ? <p className="text-sm text-[var(--at-success)]">{step.progress.completedAt ? m('doneOn', { date: formatDate(step.progress.completedAt) }) : m('done')}</p>
+        ? <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-[var(--at-success)]">{step.progress.completedAt ? m('doneOn', { date: formatDate(step.progress.completedAt) }) : m('done')}</p>
+          {undo(m('markNotDone'))}
+        </div>
         : <Button type="primary" loading={busy === step.id} onClick={() => void markDone(step)}>{m('markDone')}</Button>;
     }
     const question = step.question;
@@ -278,6 +301,7 @@ export default function LearningPath() {
       {result && !(done && !result.correct) && <Alert type={answerFeedback(result).type} showIcon title={answerFeedback(result).text} />}
       {!result && !done && step.progress.attempts > 0 && <p className="text-xs text-[var(--at-muted)]">{m('tried', { count: step.progress.attempts })}</p>}
       {done && question.explanation && <Alert type="success" showIcon title={m('why')} description={<span className="whitespace-pre-wrap">{question.explanation}</span>} />}
+      {done && undo(m('askAgain'))}
     </div>;
   }
 

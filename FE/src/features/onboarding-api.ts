@@ -83,6 +83,11 @@ export async function completeStep(projectId: string, pathId: string, stepId: st
   return data(await apiRequest<Envelope<{ progress: Progress }>>(`${one(projectId, pathId)}/steps/${encodeURIComponent(stepId)}/complete`, json('POST')), 'progress').progress;
 }
 
+/** Marks a step not done, to learn it again; a question is then asked afresh. */
+export async function reopenStep(projectId: string, pathId: string, stepId: string): Promise<Progress> {
+  return data(await apiRequest<Envelope<{ progress: Progress }>>(`${one(projectId, pathId)}/steps/${encodeURIComponent(stepId)}/complete`, json('DELETE')), 'progress').progress;
+}
+
 export async function answerStep(projectId: string, pathId: string, stepId: string, choice: number): Promise<AnswerResult> {
   return data(await apiRequest<Envelope<AnswerResult>>(`${one(projectId, pathId)}/steps/${encodeURIComponent(stepId)}/answer`, json('POST', { choice })), 'answer');
 }
