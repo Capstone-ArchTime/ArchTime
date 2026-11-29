@@ -2,7 +2,7 @@ import "./setup-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_SETTINGS, addMonths, applyOrder, creditStatus, emptyAccount, limitsOf, monthStart, needsReminder, quote, scheduleNextSeats, topupSpend, validateSettings, BillingRuleError,
+  DEFAULT_SETTINGS, addMonths, describeOrder, applyOrder, creditStatus, emptyAccount, limitsOf, monthStart, needsReminder, quote, scheduleNextSeats, topupSpend, validateSettings, BillingRuleError,
 } from "../src/domain/billing/billing.ts";
 import {
   momoCreateBody, momoResultSignature, momoResultValid, hmacHex, vnpayPayUrl, vnpaySignData, vnpayValid, vnpayDate,
@@ -586,4 +586,11 @@ test("payOS transfer note names what is bought, in at most 25 plain characters",
     assert.ok(note.length <= 25, note);
     assert.match(note, /^[A-Za-z0-9 ]+$/);
   }
+});
+
+test("describeOrder: Team orders say seat, singular for one", () => {
+  assert.equal(describeOrder({ kind: "add-seats", plan: "team", seats: 1 }), "Team plan: 1 seat more until the end of the period");
+  assert.equal(describeOrder({ kind: "add-seats", plan: "team", seats: 3 }), "Team plan: 3 seats more until the end of the period");
+  assert.equal(describeOrder({ kind: "plan", plan: "team", period: "month", seats: 1 }), "Team plan, 1 seat, 1 month");
+  assert.equal(describeOrder({ kind: "plan", plan: "team", period: "year", seats: 4 }), "Team plan, 4 seats, 1 year");
 });

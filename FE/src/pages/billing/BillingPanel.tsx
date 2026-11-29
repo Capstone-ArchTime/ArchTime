@@ -134,7 +134,7 @@ function Formula({ quote }: { quote: Quote }) {
   const unit = formatVnd(b.unitVnd);
   const text = quote.kind === 'topup' ? (b.quantity > 1 ? m('brTopup', { q: b.quantity, unit }) : '')
     : quote.kind === 'add-seats' ? m('brAdd', { q: b.quantity, days: b.days ?? 0, credits: formatCredits(b.creditsThisCycle ?? 0), monthly: formatCredits(b.creditsPerMonth ?? 0) })
-    : quote.seats ? m('brTeam', { q: b.quantity, unit }) : '';
+    : quote.seats ? m('brTeam', { count: b.quantity, unit }) : '';
   return text ? <p className="text-xs text-[var(--at-muted)]">{text}</p> : null;
 }
 function PayButton({ quote, problem, text, busy, onBuy }: { quote: Quote | null; problem: string | null; text: string; busy: boolean; onBuy: () => void }) {

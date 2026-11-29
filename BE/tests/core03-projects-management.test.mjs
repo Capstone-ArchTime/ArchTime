@@ -171,3 +171,19 @@ test('RegisterProjectUseCase: automatically records creator as maintainer member
   assert.equal(addedMember.role, ProjectMemberRole.MAINTAINER);
   assert.equal(addedMember.status, MemberStatus.ACTIVE);
 });
+
+test('RegisterProjectUseCase: a missing or unknown visibility is a 400 and nothing is created', async () => {
+  let created = 0;
+  const projectRepo = { create: async (data) => { created++; return { id: 'p', ...data }; } };
+  const memberRepo = { addMember: async (data) => ({ id: 'm', ...data }) };
+  const userRepo = { findById: async (uid) => ({ id: uid, name: 'Alice', email: 'a@example.com' }) };
+  const uc = new RegisterProjectUseCase(projectRepo, memberRepo, userRepo);
+  for (const visibility of [undefined, '', 'internal', 'PUBLIC']) {
+    await assert.rejects(
+      uc.execute({ name: 'X', repoUrl: 'https://github.com/org/x', visibility, userId: 'u' }),
+      (e) => e instanceof AppError && e.statusCode === 400 && /visibility/.test(e.message),
+      `visibility ${JSON.stringify(visibility)}`,
+    );
+  }
+  assert.equal(created, 0);
+});
