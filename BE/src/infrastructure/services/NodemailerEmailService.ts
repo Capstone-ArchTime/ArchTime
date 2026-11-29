@@ -1,7 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type { UserLanguage } from "../../domain/entities/User.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
-import { EMAIL_TEXT, otpEmailHtml, projectInvitationHtml, roleName } from "./email-templates.js";
+import { EMAIL_TEXT, organizationInvitationMail, otpEmailHtml, projectInvitationHtml, roleName } from "./email-templates.js";
 
 /** Sends ArchTime's e-mails through SMTP, each in the recipient's language (English when it is not known). */
 export class NodemailerEmailService implements IEmailService {
@@ -37,6 +37,15 @@ export class NodemailerEmailService implements IEmailService {
   }
 
   async sendNotification(to: string, mail: { subject: string; html: string; text: string }): Promise<void> {
+    await this.transporter.sendMail({ from: this.from, to, subject: mail.subject, html: mail.html, text: mail.text });
+  }
+
+  async sendOrganizationInvitation(
+    to: string,
+    invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number },
+    language: UserLanguage = "en",
+  ): Promise<void> {
+    const mail = organizationInvitationMail(invitation, language);
     await this.transporter.sendMail({ from: this.from, to, subject: mail.subject, html: mail.html, text: mail.text });
   }
 

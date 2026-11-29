@@ -59,6 +59,7 @@ import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.
 import { MongoOrganizationRepository } from "./infrastructure/repositories/MongoOrganizationRepository.js";
 import { MongoOrganizationCredentialRepository } from "./infrastructure/repositories/MongoOrganizationCredentialRepository.js";
 import { OrganizationUseCases } from "./application/use-cases/organizations/OrganizationUseCases.js";
+import { organizationInvitationAnnouncer } from "./application/use-cases/organizations/organizationInvitationAnnouncer.js";
 import { MongoPendingInvitationStore } from "./infrastructure/repositories/MongoPendingInvitationStore.js";
 import { GetAdminOrganizationsUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
 import { AdminOrganizationController } from "./presentation/controllers/AdminOrganizationController.js";
@@ -90,7 +91,13 @@ const bcryptHasher = new BcryptHasher();
 
 // ── Organizations ──
 const organizationUseCases = new OrganizationUseCases(organizationRepository, userRepository, projectRepository, memberRepository, new MongoPendingInvitationStore(),
-  (organizationId, insert) => AiCreditService.reserveSeat(organizationId, insert), invitationTtlMs());
+  (organizationId, insert) => AiCreditService.reserveSeat(organizationId, insert), invitationTtlMs(),
+  // UC-28: the invited person gets a bell notification and an e-mail (both created further down; used per request).
+  notice => organizationInvitationAnnouncer({
+    notify: list => notificationUseCases.notify(list),
+    email: emailService,
+    appUrl: env.corsOrigin.split(",")[0].trim(),
+  })(notice));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();
