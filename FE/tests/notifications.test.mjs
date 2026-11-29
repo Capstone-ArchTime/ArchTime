@@ -107,3 +107,14 @@ test('the stream delivers each notification event and stops for good when the se
   assert.deepEqual(heard, ['n1'], 'a malformed event is skipped');
   assert.equal(calls, 2);
 });
+
+test('an organization invitation reads in English and Vietnamese, with fallbacks for missing names', () => {
+  const invite = parseNotification(raw({ kind: 'organization.invitation', link: '/organizations', params: { organizationId: 'acme', organizationName: 'Acme', invitedByName: 'Alice Owner', role: 'member' } }));
+  assert.equal(invite.link, '/organizations');
+  assert.deepEqual(describeNotification(invite, 'en'), { title: 'Invitation to Acme', body: 'Alice Owner invited you as a member. Open Organizations to accept or decline.' });
+  assert.deepEqual(describeNotification(invite, 'vi'), { title: 'Lời mời tham gia Acme', body: 'Alice Owner mời bạn với vai trò thành viên. Mở trang Tổ chức để chấp nhận hoặc từ chối.' });
+  const owner = parseNotification(raw({ kind: 'organization.invitation', params: { organizationName: 'Acme', invitedByName: 'Alice', role: 'owner' } }));
+  assert.match(describeNotification(owner, 'en').body, /as an owner/);
+  const bare = parseNotification(raw({ kind: 'organization.invitation', params: {} }));
+  assert.deepEqual(describeNotification(bare, 'en'), { title: 'Invitation to an organization', body: 'An owner invited you as a member. Open Organizations to accept or decline.' });
+});

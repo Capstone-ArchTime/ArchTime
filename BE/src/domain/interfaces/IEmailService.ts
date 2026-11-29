@@ -6,6 +6,8 @@ export interface IEmailService {
   sendOtp(to: string, otp: string, language?: UserLanguage): Promise<void>;
   sendInvitation(to: string, temporaryPassword: string, role: string, language?: UserLanguage): Promise<void>;
   sendProjectInvitation?(to: string, projectName: string, role: string, inviteUrl: string, language?: UserLanguage): Promise<void>;
+  /** An invitation to an organization (UC-28); `url` opens the page where it is accepted or declined. */
+  sendOrganizationInvitation?(to: string, invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number }, language?: UserLanguage): Promise<void>;
   /** A notification written by the caller (conformance findings, RF-29). */
   sendNotification?(to: string, mail: { subject: string; html: string; text: string }): Promise<void>;
 }

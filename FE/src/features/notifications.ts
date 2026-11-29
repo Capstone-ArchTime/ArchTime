@@ -19,11 +19,17 @@ const MSG = defineMessages({
   findingsTitle: '{count} new conformance findings', findingsTitle_one: '1 new conformance finding',
   findingsBody: 'Code in {project} departs from its confirmed component diagram.',
   someProject: 'a workspace',
+  inviteTitle: 'Invitation to {organization}',
+  inviteBody: '{inviter} invited you as {role}. Open Organizations to accept or decline.',
+  someOrganization: 'an organization', someone: 'An owner', roleOwner: 'an owner', roleMember: 'a member',
   unknownTitle: 'New activity', unknownBody: 'Open it to see what changed.',
 }, {
   findingsTitle: '{count} phát hiện tuân thủ mới',
   findingsBody: 'Mã nguồn trong {project} lệch khỏi sơ đồ thành phần đã xác nhận.',
   someProject: 'một không gian làm việc',
+  inviteTitle: 'Lời mời tham gia {organization}',
+  inviteBody: '{inviter} mời bạn với vai trò {role}. Mở trang Tổ chức để chấp nhận hoặc từ chối.',
+  someOrganization: 'một tổ chức', someone: 'Một chủ sở hữu', roleOwner: 'chủ sở hữu', roleMember: 'thành viên',
   unknownTitle: 'Hoạt động mới', unknownBody: 'Mở để xem thay đổi.',
 });
 
@@ -46,6 +52,13 @@ export function describeNotification(n: AppNotification, language: Language = ge
     const count = Math.max(1, Math.floor(Number(n.params.count)) || 1);
     const name = typeof n.params.projectName === 'string' && n.params.projectName.trim() ? n.params.projectName : message(MSG, 'someProject', undefined, language);
     return { title: message(MSG, 'findingsTitle', { count }, language), body: message(MSG, 'findingsBody', { project: name }, language) };
+  }
+  if (n.kind === 'organization.invitation') {
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+    const organization = text(n.params.organizationName) || message(MSG, 'someOrganization', undefined, language);
+    const inviter = text(n.params.invitedByName) || message(MSG, 'someone', undefined, language);
+    const role = message(MSG, n.params.role === 'owner' ? 'roleOwner' : 'roleMember', undefined, language);
+    return { title: message(MSG, 'inviteTitle', { organization }, language), body: message(MSG, 'inviteBody', { inviter, role }, language) };
   }
   return { title: message(MSG, 'unknownTitle', undefined, language), body: message(MSG, 'unknownBody', undefined, language) };
 }

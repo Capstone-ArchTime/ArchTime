@@ -61,6 +61,19 @@ function parseRole(value: unknown): OrganizationRole {
   return value as OrganizationRole;
 }
 
+/** What the invited person is told once an invitation is stored (organizationInvitationAnnouncer: e-mail and bell). */
+export interface OrganizationInvitationNotice {
+  organizationId: string;
+  organizationName: string;
+  inviteeUserId: string;
+  inviteeEmail: string;
+  inviteeLanguage?: "en" | "vi";
+  invitedByName: string;
+  role: OrganizationRole;
+  /** How long the invitation can be accepted (and holds its seat). */
+  expiresInDays: number;
+}
+
 /** Pending project invitations; removing someone from an organization withdraws the ones sent to them for its projects. */
 export interface PendingInvitationStore {
   cancelPending(projectIds: string[], email: string): Promise<number>;
@@ -84,6 +97,11 @@ export class OrganizationUseCases {
     private readonly reserveSeat?: <T>(organizationId: string, insert: () => Promise<T>) => Promise<T>,
     /** How long an invitation holds its seat and can be accepted (ms); expired invitations count for nothing. */
     private readonly invitationTtlMs: number = 7 * 86_400_000,
+    /**
+     * Tells the invited person (e-mail and bell). Runs after the invitation is stored and is not awaited by the caller:
+     * a mail server that is down never undoes or delays an invitation.
+     */
+    private readonly announceInvitation?: (notice: OrganizationInvitationNotice) => Promise<void>,
   ) {}
 
   /** The caller's membership; 404 rather than 403 for non-members so organization ids cannot be probed. */
@@ -184,7 +202,22 @@ export class OrganizationUseCases {
       organizationId: input.organizationId, userId: user.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
     });
     const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insert) : await insert();
+    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, user, role);
     return { ...member, name: user.name, email: user.email };
+  }
+
+  /** Builds the notice of a new invitation and hands it to announceInvitation; failures are logged, never thrown. */
+  private async announce(organizationId: string, inviterId: string, invitee: { id: string; email: string; language?: "en" | "vi" }, role: OrganizationRole): Promise<void> {
+    try {
+      const [organization, inviter] = await Promise.all([this.organizations.findById(organizationId), this.users.findById(inviterId)]);
+      await this.announceInvitation!({
+        organizationId, organizationName: organization?.name ?? "", inviteeUserId: invitee.id, inviteeEmail: invitee.email,
+        inviteeLanguage: invitee.language, invitedByName: inviter?.name ?? "", role,
+        expiresInDays: Math.round(this.invitationTtlMs / 86_400_000),
+      });
+    } catch (error) {
+      console.warn(`[organizations] invitation to ${organizationId} not announced:`, error instanceof Error ? error.message : error);
+    }
   }
 
   async updateMemberRole(input: { organizationId: string; userId: string; memberId: string; role: unknown }): Promise<IOrganizationMember> {
