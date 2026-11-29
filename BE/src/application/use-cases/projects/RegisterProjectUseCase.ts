@@ -49,6 +49,10 @@ export class RegisterProjectUseCase {
         "VALIDATION_ERROR",
       );
     }
+    // Checked here so a missing or unknown value is a 400, not the database's "visibility is required" (a 500).
+    if (req.visibility !== RepoVisibility.PUBLIC && req.visibility !== RepoVisibility.PRIVATE) {
+      throw new BadRequestError('visibility must be "public" or "private".', "VALIDATION_ERROR");
+    }
     let repoUrl: string;
     try {
       repoUrl = validateRepoUrl(req.repoUrl);
