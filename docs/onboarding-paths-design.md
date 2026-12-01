@@ -74,6 +74,7 @@ Tất cả đều cần đăng nhập. `:id` là id project.
 | GET | `/api/projects/:id/onboarding-paths/:pathId/mine` | read + được giao | Lộ trình như người học thấy, kèm tiến độ của riêng tôi |
 | POST | `/api/projects/:id/onboarding-paths/:pathId/steps/:stepId/complete` | read + được giao | Đánh dấu một bước đã học xong (không dùng cho câu hỏi) |
 | POST | `/api/projects/:id/onboarding-paths/:pathId/steps/:stepId/answer` | read + được giao | Trả lời câu hỏi (`{ choice }`); đúng thì bước xong |
+| GET | `/api/organizations/:orgId/onboarding-progress` | Organization Owner | **UC-34** (thêm ở `4340900`, vào `Develop` qua PR #86 ngày 27/11/2026): tiến độ onboarding của mọi workspace trong tổ chức. Trả `{ workspaces: [{ projectId, projectName, paths: [{ pathId, title, status, steps, learners, completed, averagePercent }] }], learners: [{ userId, name, email, projectId, projectName, pathId, pathTitle, assignedAt, lastActivityAt, done, total, percent }], totals }`; `learners` xếp từ người có tiến độ thấp nhất. Tab tiến độ trên trang tổ chức ở FE |
 
 Lỗi dữ liệu trả 400 `VALIDATION_ERROR` kèm `fields` theo từng trường, ví dụ `steps[2].componentId`, `steps[3].question.options`.
 

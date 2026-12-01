@@ -1,0 +1,136 @@
+{
+  "repo": "actual",
+  "commit": "33912a083822f19090fe45a562d58fe29499ca25",
+  "author": "A + B, reconciled",
+  "reconciledBy": "Đặng Nhựt Trường và Nguyễn Đàm Chấn Đức",
+  "writtenAt": "2026-12-01",
+  "sources": [
+    "Reference A: actual.cong.json (Nguyễn Duy Công)",
+    "Reference B: actual.duc.json",
+    "Quyết định: Phieu-thong-nhat-Truong-Duc.da-dien.xlsx, sheet actual (cột H–K)"
+  ],
+  "components": [
+    {
+      "name": "Web app UI",
+      "responsibility": "Giao diện React của ứng dụng: ngân sách, tài khoản, giao dịch, báo cáo, modal, giao diện mobile.",
+      "prefixes": [
+        "packages/desktop-client/"
+      ],
+      "evidence": [
+        "architecture.md §Overview: 'the front-end React-based web app'"
+      ]
+    },
+    {
+      "name": "Component library",
+      "responsibility": "Bộ component giao diện và theme dùng chung.",
+      "prefixes": [
+        "packages/component-library/"
+      ],
+      "evidence": [
+        "packages/component-library/"
+      ]
+    },
+    {
+      "name": "Local backend",
+      "responsibility": "Background server that runs the budget logic locally (in a web worker or Node): accounts, transactions, rules, budget engine and spreadsheet calculations.",
+      "prefixes": [
+        "packages/loot-core/src/server/"
+      ],
+      "evidence": [
+        "packages/docs/docs/contributing/project-details/architecture.md §Runtime Architecture",
+        "phiếu actual #3: Budget engine gộp vào Local backend"
+      ]
+    },
+    {
+      "name": "Local database & query",
+      "responsibility": "Lưu trữ SQLite cục bộ, migration schema và ngôn ngữ truy vấn AQL.",
+      "prefixes": [
+        "packages/loot-core/src/server/db/",
+        "packages/loot-core/src/server/aql/",
+        "packages/loot-core/src/server/migrate/"
+      ],
+      "evidence": [
+        "architecture.md §Data Storage: 'Actual uses SQLite ... migrations are applied'",
+        "packages/loot-core/src/server/aql/"
+      ]
+    },
+    {
+      "name": "Platform abstraction",
+      "responsibility": "Mã riêng theo nền tảng (browser, Electron/Node) được chọn qua conditional exports lúc build.",
+      "prefixes": [
+        "packages/loot-core/src/platform/"
+      ],
+      "evidence": [
+        "architecture.md §Platform-Specific Exports"
+      ]
+    },
+    {
+      "name": "Shared core types & utils",
+      "responsibility": "Kiểu dữ liệu và tiện ích dùng chung giữa web app và background server.",
+      "prefixes": [
+        "packages/loot-core/"
+      ],
+      "evidence": [
+        "architecture.md §Core Package Structure: 'code which is shared across the web app and desktop versions ... lives inside the loot-core package'"
+      ]
+    },
+    {
+      "name": "Sync & encryption",
+      "responsibility": "Đồng bộ dữ liệu giữa thiết bị bằng CRDT, mã hoá đầu-cuối và lưu file ngân sách lên cloud.",
+      "prefixes": [
+        "packages/crdt/",
+        "packages/loot-core/src/server/sync/",
+        "packages/loot-core/src/server/encryption/",
+        "packages/loot-core/src/server/cloud-storage.ts"
+      ],
+      "evidence": [
+        "packages/crdt/README.md: 'core CRDT logic that enables Actual's syncing ... shared between the client and server'"
+      ]
+    },
+    {
+      "name": "Sync server",
+      "responsibility": "Optional self-hosted server that stores and relays budget sync data and connects to bank-sync providers (GoCardless, SimpleFIN, Pluggy, Enable Banking, Akahu).",
+      "prefixes": [
+        "packages/sync-server/"
+      ],
+      "evidence": [
+        "packages/docs/docs/contributing/project-details/architecture.md §Overview",
+        "phiếu actual #2: Bank sync providers gộp vào Sync server"
+      ]
+    },
+    {
+      "name": "Native shells",
+      "responsibility": "Đóng gói ứng dụng desktop Electron (chạy backend như tiến trình Node, giao tiếp qua WebSocket) và mobile.",
+      "prefixes": [
+        "packages/desktop-electron/",
+        "packages/mobile-client/"
+      ],
+      "evidence": [
+        "architecture.md §Electron App"
+      ]
+    },
+    {
+      "name": "Public API & CLI",
+      "responsibility": "API Node cho script bên ngoài và dòng lệnh thao tác ngân sách.",
+      "prefixes": [
+        "packages/api/",
+        "packages/cli/"
+      ],
+      "evidence": [
+        "packages/api/package.json: 'An API for Actual'",
+        "packages/cli/package.json: 'CLI for Actual Budget'"
+      ]
+    },
+    {
+      "name": "Dịch vụ plugin và tích hợp mở rộng",
+      "responsibility": "Cung cấp dịch vụ hỗ trợ plugin và công cụ build liên quan đến hệ sinh thái mở rộng của Actual.",
+      "prefixes": [
+        "packages/plugins-service/",
+        "packages/vite-plugin-peggy/"
+      ],
+      "evidence": [
+        "Git tree: packages/plugins-service/ và packages/vite-plugin-peggy/ là các package riêng phục vụ plugin và tích hợp build."
+      ]
+    }
+  ]
+}

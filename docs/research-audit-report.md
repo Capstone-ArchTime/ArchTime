@@ -65,6 +65,8 @@ RQ2 three runs + bootstrap + Holm, frozen-method decisions and Reference A, C11 
 answers), has no cluster bootstrap and no Reference A. This explains the "270 vs 90" inconsistency: three runs *are*
 implemented, on the unpushed branch. The audit branch merges it.
 
+**Update 2026-11-27:** commit `0c5e1f8` and the rest of `docs/evaluation-decisions` are now on `origin/Develop` (`git branch -r --contains 0c5e1f8`), so RQ2 on `Develop` runs three times per question by default (`scripts/rq2.ts`, `runs: 3`). No tag for `0c5e1f8` exists yet.
+
 **D2. "Mean (59)" is milestone-weighted.** Recomputed from `recovery.csv`: directory baseline 56.19 over 59
 milestones (11 of them docusaurus at 33.15) vs 55.80 for the unweighted mean of the five repository means. All four
 Table 3 means are milestone-weighted (84.46, 79.63, 79.44, 56.19). The number in the paper is right; the caption should
