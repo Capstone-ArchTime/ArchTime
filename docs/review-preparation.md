@@ -42,6 +42,8 @@ File thứ hai (task thứ 3 thiếu key): **bị từ chối cả file**:
 
 Test: `BE/tests/jira-export-parser.test.mjs`, 11 / 11 pass, viết trước code.
 
+> **Cập nhật 2026-11-27:** parser hiện có 14 test (thêm export của board). Ngoài nhập file, workspace còn kết nối được thẳng với Jira Cloud (site, e-mail, API token, JQL) và đồng bộ bằng một nút. Cả hai cách dùng chung parser và quy tắc nhập. Xem [jira-integration.md](jira-integration.md).
+
 ## 3. Hai bản tham chiếu đầu tiên và MoJoFM
 
 - **Chưa có.** Theo protocol, hai người viết độc lập từ tài liệu và code, trước khi xem kết quả ArchTime. Chưa ai viết.

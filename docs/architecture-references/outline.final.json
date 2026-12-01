@@ -1,0 +1,185 @@
+{
+  "repo": "outline",
+  "commit": "c0288df8eb4f4b33171e2a26b1f1f51a95f76ae5",
+  "author": "A + B, reconciled",
+  "reconciledBy": "Đặng Nhựt Trường và Nguyễn Đàm Chấn Đức",
+  "writtenAt": "2026-12-01",
+  "sources": [
+    "Reference A: outline.cong.json (Nguyễn Duy Công)",
+    "Reference B: outline.duc.json",
+    "Quyết định: Phieu-thong-nhat-Truong-Duc.da-dien.xlsx, sheet outline (cột H–K)"
+  ],
+  "components": [
+    {
+      "name": "Web UI",
+      "responsibility": "Ứng dụng React phía trình duyệt: các scene toàn trang, component dùng lại, menu, action, hook và định nghĩa route.",
+      "prefixes": [
+        "app/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Frontend: app/actions, components, hooks, menus, routes, scenes, utils"
+      ]
+    },
+    {
+      "name": "Client state",
+      "responsibility": "Model MobX và các store giữ dữ liệu phía client cùng logic gọi API để nạp dữ liệu.",
+      "prefixes": [
+        "app/models/",
+        "app/stores/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Frontend: 'models - State models using MobX observables', 'stores - Collections of models and associated fetch logic'"
+      ]
+    },
+    {
+      "name": "Lõi biên tập tài liệu dùng chung",
+      "responsibility": "Cung cấp engine biên tập văn bản dựa trên ProseMirror cùng các node, mark, command, plugin, rule và extension dùng chung.",
+      "prefixes": [
+        "shared/editor/",
+        "server/editor/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md: Shared — shared/editor là text editor based on ProseMirror."
+      ]
+    },
+    {
+      "name": "Trải nghiệm trình soạn thảo",
+      "responsibility": "Chứa các React component, extension và menu dành riêng cho trải nghiệm editor của ứng dụng.",
+      "prefixes": [
+        "app/editor/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md: Frontend — app/editor chứa React components specific to the editor."
+      ]
+    },
+    {
+      "name": "Real-time collaboration",
+      "responsibility": "Đồng bộ chỉnh sửa nhiều người theo thời gian thực và đẩy sự kiện tới client qua websocket.",
+      "prefixes": [
+        "server/collaboration/",
+        "shared/collaboration/",
+        "server/services/collaboration.ts",
+        "server/services/websockets.ts"
+      ],
+      "evidence": [
+        "server/services/index.ts: các service 'collaboration' và 'websockets' chạy riêng",
+        "server/collaboration/*Extension.ts (Authentication, Persistence, AwarenessIdentity...)"
+      ]
+    },
+    {
+      "name": "HTTP API",
+      "responsibility": "API server Koa: route API và route xác thực, middleware dùng chung, presenter chuyển model sang JSON cho frontend.",
+      "prefixes": [
+        "server/routes/",
+        "server/middlewares/",
+        "server/presenters/",
+        "server/validation.ts",
+        "server/services/web.ts",
+        "server/services/admin.ts"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'routes - All API routes', 'middlewares - Shared Koa middlewares', 'presenters - ... the interface between backend -> frontend'"
+      ]
+    },
+    {
+      "name": "Authorization policies",
+      "responsibility": "Quy tắc phân quyền (cancan) quyết định người dùng được làm gì với từng đối tượng.",
+      "prefixes": [
+        "server/policies/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'Authorization logic is contained in cancan policies under the \"policies\" directory'"
+      ]
+    },
+    {
+      "name": "Domain commands",
+      "responsibility": "Nghiệp vụ phức tạp thao tác trên nhiều model, kể cả chuyển đổi tài liệu khi import/export.",
+      "prefixes": [
+        "server/commands/",
+        "server/converters/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'commands - Complex commands that perform actions across multiple models'",
+        "server/converters/ (DocxConverter, PdfConverter, MimeArchiveConverter...)"
+      ]
+    },
+    {
+      "name": "Data model & persistence",
+      "responsibility": "Model Sequelize, migration cơ sở dữ liệu, kết nối database/Redis và lưu trữ file (local/S3).",
+      "prefixes": [
+        "server/models/",
+        "server/migrations/",
+        "server/storage/",
+        "server/config/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'models - Sequelize models', 'migrations - Database migrations', 'config - Database configuration'",
+        "server/storage/database.ts, redis.ts, files/S3Storage.ts"
+      ]
+    },
+    {
+      "name": "Background jobs",
+      "responsibility": "Hàng đợi Bull trên Redis: processor xử lý sự kiện từ event bus, task bất đồng bộ và job định kỳ.",
+      "prefixes": [
+        "server/queues/",
+        "server/services/worker.ts",
+        "server/services/cron.ts"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'queues - Async queue definitions / processors / tasks'",
+        "server/services/index.ts: service 'worker' và 'cron'"
+      ]
+    },
+    {
+      "name": "Transactional email",
+      "responsibility": "Mẫu và lớp gửi email giao dịch (thông báo, mời, xác thực).",
+      "prefixes": [
+        "server/emails/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Backend: 'emails - Transactional email templates'"
+      ]
+    },
+    {
+      "name": "MCP server",
+      "responsibility": "Máy chủ Model Context Protocol cho tác tử AI đọc/ghi tài liệu, collection, comment qua các tool và skill.",
+      "prefixes": [
+        "server/mcp/"
+      ],
+      "evidence": [
+        "server/mcp/README.md, server/mcp/tools/*.ts"
+      ]
+    },
+    {
+      "name": "Plugins & integrations",
+      "responsibility": "Plugin tích hợp bên ngoài (Slack, GitHub, Notion, OIDC, webhook, analytics, lưu trữ, tìm kiếm...) có phần client và server riêng.",
+      "prefixes": [
+        "plugins/"
+      ],
+      "evidence": [
+        "plugins/*/plugin.json (ví dụ plugins/search-postgres/plugin.json)"
+      ]
+    },
+    {
+      "name": "Server runtime",
+      "responsibility": "Khởi động tiến trình server, chọn service cần chạy, cấu hình môi trường, log, xử lý lỗi và tiện ích backend.",
+      "prefixes": [
+        "server/"
+      ],
+      "evidence": [
+        "server/services/index.ts (header comment về nạp service lười)",
+        "docs/ARCHITECTURE.md §Backend: 'services - Services start distinct portions of the application', 'utils'"
+      ]
+    },
+    {
+      "name": "Shared utilities",
+      "responsibility": "Tiện ích, kiểu, style, i18n và component dùng chung giữa frontend và backend.",
+      "prefixes": [
+        "shared/"
+      ],
+      "evidence": [
+        "docs/ARCHITECTURE.md §Shared: 'Where logic is shared between the client and server ... generally small utilities'"
+      ]
+    }
+  ]
+}

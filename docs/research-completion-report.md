@@ -118,7 +118,7 @@ m = 3, τ = 0.02, the mentor's context and prompt, the question set, the label-s
 | Task | Status | Evidence | Remaining blocker |
 |---|---|---|---|
 | Phase 1: repository and paper audit | COMPLETED | `docs/research-audit-report.md` | — |
-| Locate frozen method / reconcile branches | COMPLETED | `docs/evaluation-decisions` merged; D1 | Push `docs/evaluation-decisions` (or tag `0c5e1f8`) to `origin` |
+| Locate frozen method / reconcile branches | COMPLETED | `docs/evaluation-decisions` merged; D1. On `origin/Develop` (checked 2026-11-27) | Tag `0c5e1f8` |
 | Extractor syntax support (opt-in) | COMPLETED | `extractor-syntax.test.mjs` | Adopting it for mining is a protocol decision + full re-run |
 | Extractor evaluation pipeline | COMPLETED | `extractor-eval agree/validate/score --syntax both` ran on the real react-router checkout (all metrics null: 40/40 pending) | — |
 | Extractor accuracy measurement | BLOCKED | `BE/eval/extractor/*.json`: 0/200 labelled; `validate` reports the 40 pending files of each repository | Two human labellers (≈ 200 files × 2–5 min each, per person) |
@@ -185,7 +185,7 @@ Known failures: lint (configuration missing). No test failures.
 | §3.6 mentor context | Claims "current components with their dependencies"; code supplies ≤60 file base names of the latest snapshot | `ProjectChatContext.ts` | Correct the text, or change the mentor before RQ2 (protocol 1.3) | Text fix: yes. Mentor change: decide before RQ2 |
 | §3.5 "On the development set every such report … was judged wrong" | Dev-set first annotator was an AI assistant; second labelled 10/24 pairs | `rq1-protocol.md` §4 | State both facts | Yes |
 | §3.5 / §6.1 anchoring | Only the benefit is discussed | `anchoring-audit.test.mjs` inertia case; all-or-nothing replacement | Add the limitation: anchoring preserves early boundary errors whose correction gains < τ in modularity, and reveals a local restructuring only if the whole fresh grouping wins | Yes |
-| §3.5 "evaluated back end is commit 0c5e1f8" | Commit is on an unpushed local branch | `git branch -a --contains 0c5e1f8` → only `docs/evaluation-decisions` | Push/tag, then cite the tag | After push |
+| §3.5 "evaluated back end is commit 0c5e1f8" | At the audit, the commit was on an unpushed local branch. **Resolved 2026-11-27:** it is on `origin/Develop` | `git branch -r --contains 0c5e1f8` → `origin/Develop` | Tag it, then cite the tag | Tag pending |
 | §4.3 "written before the repository is mined" | Earliest git evidence of Reference A (commit `0c5e1f8`, 19/11) is after the C11 mining notes (18/11) | `git log`, `rq1-protocol.md` §1 | Claim only what is evidenced (e.g. "before any ArchTime output was viewed"), or add timestamped evidence | Yes |
 | §4.3 Reference B TODO; §4.5 sensitivity; §6.2 conclusion validity | Reference B missing | `architecture-reference-evaluation.md` | Keep TODO; results remain "against Reference A only" | Needs data |
 | Table 3 caption, "Mean (59)" | Averaging unstated; the unweighted mean differs (directory 55.8 vs 56.2) | `recovery.csv`: 56.19 milestone-weighted | "Mean over the 59 milestones (repositories weighted by their number of milestones)" | Yes |
@@ -203,7 +203,7 @@ Known failures: lint (configuration missing). No test failures.
 
 ## F. Next actions for the research team (in order)
 
-1. **Push** `docs/evaluation-decisions` (or this audit branch) and tag the frozen commit `0c5e1f8`; archive
+1. ~~Push `docs/evaluation-decisions`~~ (done: on `origin/Develop`, checked 2026-11-27). **Tag** the frozen commit `0c5e1f8`; archive
    `rq1-results/` from the machine that ran C11 (keep `keys/`, `report.md`, `stability.csv` closed to annotators).
 2. ~~**RQ1-B labelling.**~~ **Done 27/11/2026** (labelled, agreement measured, reconciled, scored; section 0c).
    Remaining: **TEAM** confirms the reconciliation and decides whether to publish the reconciled sheets (for example in

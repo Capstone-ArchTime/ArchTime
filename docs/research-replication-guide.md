@@ -17,7 +17,7 @@ use `npx tsx scripts/<script>.ts <args>` instead.
 | Node.js | 22 or later (the audit ran Node 24.18) |
 | MongoDB | a local or remote instance; the scripts only read it (except mining, which writes) |
 | Git | any recent version; on Windows `git config --global core.longpaths true` (docusaurus has paths over 260 characters) |
-| Back end commit | the frozen method is commit `0c5e1f8` (branch `docs/evaluation-decisions`). **It is not on `origin` yet**: push it or tag it before anyone else can replicate |
+| Back end commit | the frozen method is commit `0c5e1f8`. It is on `origin/Develop` (checked 2026-11-27); it is not tagged yet, so cite the hash, or tag it before archiving the replication package |
 | OS | developed on Windows 11; nothing in the evaluation depends on it |
 
 ```
@@ -210,7 +210,7 @@ above with the back-end commit hash in the replication package.
 
 ## 12. Reproducibility limitations
 
-- **Unpushed frozen commit.** `0c5e1f8` and the rest of `docs/evaluation-decisions` are local only (audit D1).
+- **Frozen commit not tagged.** `0c5e1f8` is on `origin/Develop` since the merge of `docs/evaluation-decisions` (audit D1, resolved), but has no tag yet.
 - **Database state.** Results depend on the mined MongoDB data; re-mining the same window should give the same
   snapshots (mining and clustering are deterministic), but this has not been verified by an independent re-mine.
 - **LLM non-determinism.** Refinement names and RQ2 answers vary between runs and provider versions. Clustering,

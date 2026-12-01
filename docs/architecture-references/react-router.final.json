@@ -1,0 +1,108 @@
+{
+  "repo": "react-router",
+  "commit": "5d7962ea44fefef43718a6f9e6cce17f4e7e04ab",
+  "author": "A + B, reconciled",
+  "reconciledBy": "Đặng Nhựt Trường và Nguyễn Đàm Chấn Đức",
+  "writtenAt": "2026-12-01",
+  "sources": [
+    "Reference A: react-router.cong.json (Nguyễn Duy Công)",
+    "Reference B: react-router.duc.json",
+    "Quyết định: Phieu-thong-nhat-Truong-Duc.da-dien.xlsx, sheet react-router (cột H–K)"
+  ],
+  "components": [
+    {
+      "name": "Router core",
+      "responsibility": "Lõi định tuyến không phụ thuộc React: history, so khớp route, điều hướng, loader/action, middleware và context.",
+      "prefixes": [
+        "packages/react-router/lib/router/",
+        "packages/react-router/route-pattern.ts"
+      ],
+      "evidence": [
+        "README.md §Packages: react-router 'Core'",
+        "decisions/0003-data-strategy.md, decisions/0014-context-middleware.md"
+      ]
+    },
+    {
+      "name": "React bindings & rendering",
+      "responsibility": "React components, hooks and context, the DOM routers and components, and React Server Components support that expose the router to React applications.",
+      "prefixes": [
+        "packages/react-router/"
+      ],
+      "evidence": [
+        "README.md §Packages: react-router",
+        "phiếu react-router #2: tài liệu không phân biệt React bindings, DOM rendering và RSC"
+      ]
+    },
+    {
+      "name": "Server runtime",
+      "responsibility": "Xử lý request phía server ở Framework mode: request handler, single fetch, cookie, session, header.",
+      "prefixes": [
+        "packages/react-router/lib/server-runtime/"
+      ],
+      "evidence": [
+        "decisions/0005-remixing-react-router.md (gộp runtime của Remix vào React Router)",
+        "packages/react-router/lib/server-runtime/server.ts, single-fetch.ts, sessions.ts"
+      ]
+    },
+    {
+      "name": "Route type inference",
+      "responsibility": "Suy luận và sinh kiểu TypeScript cho params, loader data, action data của từng route.",
+      "prefixes": [
+        "packages/react-router/lib/types/",
+        "packages/react-router-dev/typegen/"
+      ],
+      "evidence": [
+        "decisions/0012-type-inference.md",
+        "decisions/0003-infer-types-for-useloaderdata-and-useactiondata-from-loader-and-action-via-generics.md"
+      ]
+    },
+    {
+      "name": "Công cụ phát triển Framework",
+      "responsibility": "Cung cấp các công cụ phát triển cho Framework mode, bao gồm cấu hình, Vite integration, CLI và sinh kiểu/route metadata.",
+      "prefixes": [
+        "packages/react-router-dev/"
+      ],
+      "evidence": [
+        "README.md: Packages — @react-router/dev được mô tả là Development tooling cho Framework mode."
+      ]
+    },
+    {
+      "name": "Khởi tạo ứng dụng",
+      "responsibility": "Tạo cấu trúc và cấu hình ban đầu cho ứng dụng React Router Framework.",
+      "prefixes": [
+        "packages/create-react-router/"
+      ],
+      "evidence": [
+        "README.md: Packages — create-react-router được mô tả là Project creation."
+      ]
+    },
+    {
+      "name": "Route configuration",
+      "responsibility": "Khai báo cấu hình route (routes.ts), route theo hệ thống file và adapter cho cú pháp route của Remix.",
+      "prefixes": [
+        "packages/react-router-dev/config/routes.ts",
+        "packages/react-router-dev/routes.ts",
+        "packages/react-router-fs-routes/",
+        "packages/react-router-remix-routes-option-adapter/"
+      ],
+      "evidence": [
+        "decisions/0011-routes-ts.md",
+        "README.md §Packages: @react-router/fs-routes 'File-system routes'"
+      ]
+    },
+    {
+      "name": "Server adapters",
+      "responsibility": "Chạy ứng dụng trên từng môi trường: Node, Express, Architect, Cloudflare và web server dựng sẵn.",
+      "prefixes": [
+        "packages/react-router-node/",
+        "packages/react-router-serve/",
+        "packages/react-router-express/",
+        "packages/react-router-architect/",
+        "packages/react-router-cloudflare/"
+      ],
+      "evidence": [
+        "README.md §Packages: Node.js Adapter, Web Server, Express Adapter, Architect Adapter, Cloudflare Adapter"
+      ]
+    }
+  ]
+}

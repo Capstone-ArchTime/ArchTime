@@ -352,8 +352,10 @@ dynamic `import()`. Recall is therefore expected to be lower in repositories wit
 
 ### 9.1 Design
 
-F-13 connects project work to architecture changes (workflow WF-07). Tasks and sprints are imported from a Jira JSON
-export; mined commits are linked to the tasks their messages name.
+F-13 connects project work to architecture changes (workflow WF-07). Tasks and sprints come from Jira in one of two
+ways: a maintainer uploads a Jira JSON export, or connects the workspace to Jira Cloud and synchronises it on demand.
+Both paths go through the same parser and the same import. Mined commits are linked to the tasks their messages name.
+The complete description of both paths is in `docs/jira-integration.md`.
 
 - **Parsing** (`BE/src/domain/tasks/jiraExport.ts`). The parser reads Jira's issue-search format and extracts the key,
   summary, status (with its category), assignee, story points and sprint of every task. Story points and sprint are
@@ -364,6 +366,14 @@ export; mined commits are linked to the tasks their messages name.
 - **Import** (`ImportTasksUseCase`). Tasks are identified by key within a project. A re-import updates tasks in place and
   never creates a second copy (enforced by a unique index); a task absent from the latest export is kept and marked
   *removed*, and restored if it reappears, so its history and commit links survive.
+- **Jira Cloud connection** (`JiraConnectionUseCases`, `JiraCloudClient`). A maintainer stores the site, the e-mail of
+  a Jira account, an API token and a JQL query. The connection is checked with Jira (`/rest/api/3/myself`) before it is
+  stored. The site must be an `*.atlassian.net` host, because the server sends the token to it. The token is encrypted
+  with AES-256-GCM and is never returned by the API, which shows only its last four characters. A synchronisation reads
+  every issue the query matches through `/rest/api/3/search/jql`, page by page, and passes them to the same import as
+  a file. The story-point and sprint fields are found from Jira's field list: story points by name, the sprint by its
+  field type. An empty result changes nothing, because importing it would mark every task removed. Jira's refusals are
+  reported as 400, never as 401, so that they do not sign the ArchTime user out. Jira out of reach is reported as 503.
 - **Commit linking** (`LinkCommitsToTasksUseCase`). After every mined batch, and after every import, each commit's
   subject and `Task:` trailers are scanned for keys such as `ARCH-12` or `T22`. A key links the commit only if it is a
   task of the project; a link is unique per (project, task, commit). Mining was extended to keep each commit's git
@@ -392,6 +402,13 @@ repository is tested separately on a real MongoDB. All tests passed on 16 Novemb
 | Relinking is idempotent; unknown keys are reported, not linked | WF07-08, WF07-10 | Pass |
 | Parser unit tests (written before the parser) | 11 | Pass |
 | Concurrent imports and links on MongoDB keep one record per key | 2 | Pass |
+
+The Jira Cloud connection was added after the run of 16 November. It is covered by ten tests in
+`jira-connection.test.mjs`, which use a simulated Jira: five unit tests of the site check, the field lookup and the
+client, and five tests through the real routers (JIRA-01 to JIRA-05: connect and synchronise, refusal leaves nothing
+stored, the stored token is kept, maintainers only, Jira unreachable). There are also four front-end tests. Since that run, the parser has three more tests (14 in all), including
+the reading of board exports. These tests are part of the CI run that passed on `Develop` at `875cb09` on 25 November 2026. No test uses a real Jira site.
+[TO CONFIRM BY THE TEAM: whether this paragraph belongs in the thesis, and the final wording.]
 
 ### 9.3 Comparison and performance (F-04, N-02)
 

@@ -29,7 +29,7 @@ The script reads the test names only; it does not run anything.
 
 Committed and "in CI" are the BM04 §8.1 figures. "Found now" counts the tests whose name carries a BM04 ID
 (`node scripts/committed-tests.mjs`). A test that already checks a criterion counts as soon as its name starts with
-the ID, for example `FE-11-TC01 (F-10): the last owner cannot be demoted or removed`. Status on 21/11/2026, `Develop`
+the ID, for example `FE-11-TC01 (F-10): the last owner cannot be demoted or removed`. Update 28/11/2026: at `Develop` `9cee2f0` the script finds **51** committed tests (FE-01, FE-02, FE-08, FE-09, FE-10 ×3 each, SM ×19, DS ×11, N ×8, E2E ×2), still one short of 52; WF-03, WF-05, WF-08 and WF-09 have no test named with their IDs yet. Status on 21/11/2026, `Develop`
 at `b421690`: **48 found, 52 needed in CI.**
 
 | Workflow | Owner | Committed | In CI (BM04) | Found now | Still without an ID | Test file(s) |
@@ -40,7 +40,7 @@ at `b421690`: **48 found, 52 needed in CI.**
 | WF-04 Govern the architecture | Bảo | 9 | 5 | 12 (all, + F-07 extras) | none | `wf04-govern-architecture.test.mjs` |
 | WF-05 Onboard a newcomer with a learning path | Đức | 10 | 5 | 0 | FE-12-TC01..03, FE-13-TC01..03, SM-06 ×2, DS-05a, DS-05b, N-01 | |
 | WF-06 Operate the platform | Bảo | 14 | 7 | 16 (all, + N-04, N-05) | none | `wf06-operate-platform.test.mjs` |
-| WF-07 Track project work against architecture changes | Trường | 10 | 5 | 9: SM-09 ×4, SM-10 ×2, DS-07a ×2, DS-07b | FE-14-TC01..03 | `wf07-*.test.mjs`, `task-impact.test.mjs`, `jira-export-parser.test.mjs` |
+| WF-07 Track project work against architecture changes | Trường | 10 | 5 | 9: SM-09 ×4, SM-10 ×2, DS-07a ×2, DS-07b | FE-14-TC01..03 | `wf07-*.test.mjs`, `task-impact.test.mjs`, `jira-export-parser.test.mjs`, `jira-connection.test.mjs` (Jira Cloud connection, see [jira-integration.md](jira-integration.md)) |
 | WF-08 Check architecture conformance of new commits | Đức | 8 | 4 | 2: N-07 ×2 | FE-15-TC01..03, SM-11 ×3, DS-08a, DS-08b | `nfr-n07-n08.test.mjs`, `conformance.test.mjs` |
 | WF-09 Give AI coding agents the architecture context | Đức | 7 | 4 | 1: N-08 | FE-16-TC01..03, SM-12 ×2, DS-09a, DS-09b | `nfr-n07-n08.test.mjs` |
 | **Total** | | **101** | **≥ 52** | **48** | | |
