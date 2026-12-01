@@ -22,6 +22,7 @@ import { getComponentMatch } from '@/features/component-matching';
 import type { ComponentMatchResult } from '@/features/component-matching';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
+import MiningCoverageNotice from '@/components/MiningCoverageNotice';
 
 const MSG = defineMessages({
   loadFailed: 'Could not load your workspaces.', pickBoth: 'Please select a workspace and two revisions to compare.', compareFailed: 'Failed to compare revisions.',
@@ -69,6 +70,8 @@ const Compare: React.FC = () => {
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [snapshotsFor, setSnapshotsFor] = useState('');
   const snapshotsLoaded = snapshotsFor === selectedProjectId;
+  // Bumped when a mining job ends, so the revision pickers list the newly mined commits.
+  const [reloadKey, setReloadKey] = useState(0);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [baseId, setBaseId] = useState<string>('');
   const [targetId, setTargetId] = useState<string>('');
@@ -116,7 +119,7 @@ const Compare: React.FC = () => {
       }
     };
     fetchSnapshots();
-  }, [selectedProjectId]);
+  }, [selectedProjectId, reloadKey]);
 
   const handleCompare = async () => {
     if (!selectedProjectId || !baseId || !targetId) {
@@ -153,6 +156,9 @@ const Compare: React.FC = () => {
   })), [snapshots, m.language]);
   const getBaseSnapshot = () => snapshots.find(s => s.id === baseId);
   const getTargetSnapshot = () => snapshots.find(s => s.id === targetId);
+  const baseSnapshot = getBaseSnapshot();
+  const targetSnapshot = getTargetSnapshot();
+  const selectedWorkspace = projectsList?.find(p => p.id === selectedProjectId) ?? null;
 
   // Both revisions grouped by folder and laid out together, so a folder sits in the same place on both sides.
   const graph = useMemo(() => (compareData ? buildCompareGraph(compareData.baseSnapshot, compareData.targetSnapshot) : null), [compareData]);
@@ -217,6 +223,8 @@ const Compare: React.FC = () => {
             <Link to="/projects" className="inline-flex h-10 px-5 bg-[var(--at-fill)] hover:bg-[var(--at-fill-hover)] text-[var(--at-on-fill)] font-bold text-xs items-center">{m('goWorkspaces')}</Link>
           </section>
         ) : <>
+        {selectedWorkspace && <MiningCoverageNotice project={selectedWorkspace} context="compare" canMine={selectedWorkspace.canMaintain}
+          between={snapshotsLoaded && baseSnapshot && targetSnapshot ?[baseSnapshot.date, targetSnapshot.date] : undefined} onMiningFinished={() => setReloadKey(k => k + 1)} />}
         {snapshotsLoaded && snapshots.length < 2 && (
           <p role="status" className="bg-[var(--at-panel)] border border-[var(--at-line)] p-4 text-sm text-[var(--at-muted)]">
             {m.rich(snapshots.length === 0 ? 'noCommits' : 'oneCommit', { link: <Link key="l" to="/projects" className="text-[var(--at-link)] hover:underline">{m('workspaces')}</Link> })}
