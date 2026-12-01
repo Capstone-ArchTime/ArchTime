@@ -116,11 +116,11 @@ CI của `Develop` tại `9cee2f0` (run `46020831397`, 27/11/2026) xanh: BE 945 
 | FE-14 Project Tasks & Progress | UC-36 – UC-39 | Xong, kể cả kết nối Jira Cloud ([jira-integration.md](jira-integration.md)) |
 | FE-15 Conformance Check | UC-40, UC-41 | Xong (`conformance-*`, `nfr-n07-n08`) |
 | FE-16 Architecture Context for AI Coding Agents | UC-42, UC-44 | Xong (`agent-context`, `nfr-n07-n08`) |
-| FE-16 | **UC-43 Generate Task Context Pack** | **Chưa có code**: agent API chỉ có `/api/agent/context?file=…` và `/agents-md`. **Cần nhóm quyết định**: làm, hoặc ghi là ngoài phạm vi |
+| FE-16 | UC-43 Generate Task Context Pack | Lúc kiểm tra (`9cee2f0`) chưa có code. **Đã làm sau đó:** `GET /api/agent/task-context?task=…`, PR #88, merge 28/11/2026 (`agent-task-context.test.mjs`, UC-43-01…06) |
 | FE-17 Plans, AI Credit & Payments | — | Xong; merge 27/11 (PR #86) |
 | Viewer access (UC-16, phần Iteration 2) | UC-16 | Xong, có giới hạn câu hỏi mỗi ngày (`viewer-access`) |
 
 Ghi chú:
-- Code đánh số UC agent khác Report 3. Trong code: UC-42 tạo token, UC-43 thu hồi, UC-44 đọc ngữ cảnh. Trong Report 3: UC-42 Get Architecture Context, UC-43 Generate Task Context Pack, UC-44 Manage Agent Access Tokens. **Cần thống nhất** một cách đánh số.
+- Cách đánh số UC agent trong code nay theo Report 3 (UC-42 Get Architecture Context, UC-43 Generate Task Context Pack, UC-44 Manage Agent Access Tokens), sửa cùng PR #88.
 - Test cam kết: `node scripts/committed-tests.mjs` tìm được **51** test mang mã BM04 (BM04 cần ít nhất 52 trong CI). Iteration 2 còn thiếu tên mã cho WF-03 (FE-11-TC, DS-03a/b, E2E), WF-05 (toàn bộ), WF-08 (FE-15-TC, SM-11, DS-08a/b), WF-09 (FE-16-TC, SM-12, DS-09a/b). Phần lớn test đã có, chỉ cần đặt tên theo mã ([ci-test-tracking.md](ci-test-tracking.md)).
 
