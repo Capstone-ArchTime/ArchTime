@@ -69,9 +69,9 @@ function KeepQuery({ to }: { to: string }) {
 
 /** Puts on the chosen look (before paint, so pages never flash in the other theme). */
 function RoleTheme() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { pathname } = useLocation();
-  const theme = themeFor(user?.role, pathname, useThemeChoice());
+  const theme = themeFor(user?.role, pathname, useThemeChoice(), loading);
   useLayoutEffect(() => { setUiTheme(theme); }, [theme]);
   return null;
 }
@@ -81,7 +81,7 @@ function RootLayout() {
   useEffect(() => {
     if (location.pathname === '/') document.title = 'ArchTime · Architecture Observatory';
   }, [location.pathname]);
-  return <AuthProvider><RoleTheme /><PageErrorBoundary key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></AuthProvider>;
+  return <AuthProvider><RoleTheme /><PageErrorBoundary inApp key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></AuthProvider>;
 }
 
 const router = createBrowserRouter(createRoutesFromElements(

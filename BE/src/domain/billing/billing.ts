@@ -10,7 +10,7 @@
  * Everything is prepaid; nothing is charged automatically. A plan that runs out returns to Free and keeps its data.
  */
 
-export type Gateway = "momo" | "vnpay" | "simulator";
+export type Gateway = "momo" | "vnpay" | "payos" | "simulator";
 export type Period = "month" | "year";
 export type PlanId = "free" | "pro" | "team";
 export type OrderKind = "plan" | "add-seats" | "topup";
@@ -386,7 +386,9 @@ export const ORDER_TTL_MS = 15 * 60_000;
 
 export function describeOrder(order: Pick<IOrder, "kind" | "plan" | "period" | "seats" | "credits">): string {
   if (order.kind === "topup") return `AI credit top-up (${order.credits} credits)`;
-  if (order.kind === "add-seats") return `Team plan: ${order.seats} more member${order.seats === 1 ? "" : "s"} until the end of the period`;
+  // Team is sold per seat: say "seat" (singular for one), as the billing page does.
+  const seats = (n: number | undefined) => `${n} seat${n === 1 ? "" : "s"}`;
+  if (order.kind === "add-seats") return `Team plan: ${seats(order.seats)} more until the end of the period`;
   const length = order.period === "year" ? "1 year" : "1 month";
-  return order.plan === "team" ? `Team plan, ${order.seats} members, ${length}` : `Pro plan, ${length}`;
+  return order.plan === "team" ? `Team plan, ${seats(order.seats)}, ${length}` : `Pro plan, ${length}`;
 }

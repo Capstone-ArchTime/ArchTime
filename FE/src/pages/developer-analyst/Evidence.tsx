@@ -33,6 +33,7 @@ import type { ComponentChange, EvidenceImpact, PairSample } from '@/features/evi
 import { translateOr } from '@/i18n';
 import { formatDateTime } from '@/i18n/format';
 import { defineMessages, message, useMessages } from '@/i18n/define';
+import MiningCoverageNotice from '@/components/MiningCoverageNotice';
 import type { Params } from '@/i18n';
 
 const MSG = defineMessages({
@@ -213,6 +214,9 @@ const Evidence: React.FC = () => {
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  // Bumped when a mining job ends, so the list shows the newly mined evidence.
+  const [reloadKey, setReloadKey] = useState(0);
+  const selectedWorkspace = projectsList?.find(p => p.id === selectedProjectId) ?? null;
   const [evidenceData, setEvidenceData] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -276,7 +280,7 @@ const Evidence: React.FC = () => {
       }
     };
     fetchEvidences();
-  }, [selectedProjectId]);
+  }, [selectedProjectId, reloadKey]);
 
   const filtered = evidenceData.filter(item =>
     (type === 'all' || item.type === type) && (repository === 'all' || item.repository === repository) &&
@@ -338,6 +342,8 @@ const Evidence: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {selectedWorkspace && <MiningCoverageNotice project={selectedWorkspace} context="evidence" canMine={selectedWorkspace.canMaintain} onMiningFinished={() => setReloadKey(k => k + 1)} />}
 
           {/* FILTER BAR */}
           <div className="flex flex-wrap items-center gap-3 bg-[var(--at-panel)] p-3 border border-[var(--at-line)]">

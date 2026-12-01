@@ -4,7 +4,7 @@ import { apiRequest } from '../api/client.ts';
 // Server: BE/src/presentation/routes/billing.routes.ts and organization.routes.ts. Prices are always computed by the
 // server; the page only shows them.
 
-export type Gateway = 'momo' | 'vnpay' | 'simulator';
+export type Gateway = 'momo' | 'vnpay' | 'payos' | 'simulator';
 export type Period = 'month' | 'year';
 export type PlanId = 'free' | 'pro' | 'team';
 export type OrderKind = 'plan' | 'add-seats' | 'topup';
@@ -84,6 +84,11 @@ export async function simulatePayment(orderId: string, outcome: 'paid' | 'failed
   return (await apiRequest<Envelope<{ order: Order }>>(`/billing/simulator/${encodeURIComponent(orderId)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome }) })).data;
 }
 
+/** Back from payOS: its return address is not signed, so the server is asked to check the order with payOS itself. */
+export async function checkPayosReturn(orderId: string): Promise<void> {
+  await apiRequest('/billing/payos/return', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId }) });
+}
+
 /** The signed fields a gateway put on the return address, sent on so the server can settle without its notification. */
 export async function forwardGatewayReturn(gateway: 'momo' | 'vnpay', fields: Record<string, string>): Promise<void> {
   await apiRequest(`/billing/${gateway}/return`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
@@ -91,7 +96,13 @@ export async function forwardGatewayReturn(gateway: 'momo' | 'vnpay', fields: Re
 
 // ── administrators ──
 
-export type BillingSettings = Catalog & { creditUnitUsd: number; enforce: boolean; updatedAt?: string; updatedBy?: string };
+/** How a seat added mid-period is priced: the latest period's rate, or each paid period at its own rate (PO decision pending). */
+export type SeatProration = 'latest-period' | 'per-segment';
+export type BillingSettings = Catalog & {
+  creditUnitUsd: number; enforce: boolean; seatProration?: SeatProration;
+  /** Catalog version, raised by the server on every change; orders keep the version they were priced with. */
+  version?: number; updatedAt?: string; updatedBy?: string;
+};
 
 export async function getBillingSettings(signal?: AbortSignal): Promise<BillingSettings> {
   return (await apiRequest<Envelope<BillingSettings>>('/admin/billing/settings', { signal })).data;

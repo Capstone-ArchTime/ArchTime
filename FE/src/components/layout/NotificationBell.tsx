@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App, Popover } from 'antd';
-import { Bell, BellRing, CheckCheck, ShieldAlert } from 'lucide-react';
+import { Bell, BellRing, CheckCheck, ShieldAlert, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, timeAgo,
@@ -71,7 +71,9 @@ export default function NotificationBell({ userId }: { userId: string }) {
       const { title, body } = describeNotification(n);
       notification.open({
         key: n.id, title, description: body, placement: 'bottomRight', duration: 8,
-        icon: <ShieldAlert size={20} aria-hidden="true" className="text-[var(--at-warn)]" />,
+        icon: n.kind === 'organization.invitation'
+          ? <UserPlus size={20} aria-hidden="true" className="text-[var(--at-link)]" />
+          : <ShieldAlert size={20} aria-hidden="true" className="text-[var(--at-warn)]" />,
         onClick: () => { notification.destroy(n.id); go(n); },
       });
     }, controller.signal);
@@ -110,7 +112,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
         return <li key={n.id}>
           <button type="button" onClick={() => go(n)} className="flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-[var(--at-panel-2)]">
             <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${n.readAt ? 'bg-[var(--at-panel-2)] text-[var(--at-muted)]' : 'bg-[var(--at-warn)]/15 text-[var(--at-warn)]'}`}>
-              <ShieldAlert size={15} aria-hidden="true" />
+              {n.kind === 'organization.invitation' ? <UserPlus size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />}
             </span>
             <span className="min-w-0 flex-1">
               <span className={`block text-sm ${n.readAt ? 'text-[var(--at-muted)]' : 'font-semibold text-[var(--at-text)]'}`}>{title}</span>

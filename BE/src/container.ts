@@ -1,7 +1,7 @@
 import { ProjectModel } from "./infrastructure/database/models/ProjectModel.js";
 import { BillingUseCases, type PaymentGateway } from "./application/use-cases/billing/BillingUseCases.js";
 import type { Gateway } from "./domain/billing/billing.js";
-import { MomoGateway, SimulatorGateway, VnpayGateway } from "./infrastructure/billing/gateways.js";
+import { MomoGateway, PayosGateway, SimulatorGateway, VnpayGateway } from "./infrastructure/billing/gateways.js";
 import { MongoOrderStore, mongoAccountStore, mongoSettingsStore } from "./infrastructure/repositories/MongoBillingStores.js";
 import { AiCreditService, invitationTtlMs } from "./infrastructure/services/AiCreditService.js";
 import { BillingController } from "./presentation/controllers/BillingController.js";import { ViewerAccessUseCase } from "./application/use-cases/projects/ViewerAccessUseCase.js";
@@ -59,6 +59,7 @@ import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.
 import { MongoOrganizationRepository } from "./infrastructure/repositories/MongoOrganizationRepository.js";
 import { MongoOrganizationCredentialRepository } from "./infrastructure/repositories/MongoOrganizationCredentialRepository.js";
 import { OrganizationUseCases } from "./application/use-cases/organizations/OrganizationUseCases.js";
+import { organizationInvitationAnnouncer } from "./application/use-cases/organizations/organizationInvitationAnnouncer.js";
 import { MongoPendingInvitationStore } from "./infrastructure/repositories/MongoPendingInvitationStore.js";
 import { GetAdminOrganizationsUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
 import { AdminOrganizationController } from "./presentation/controllers/AdminOrganizationController.js";
@@ -90,7 +91,13 @@ const bcryptHasher = new BcryptHasher();
 
 // ── Organizations ──
 const organizationUseCases = new OrganizationUseCases(organizationRepository, userRepository, projectRepository, memberRepository, new MongoPendingInvitationStore(),
-  (organizationId, insert) => AiCreditService.reserveSeat(organizationId, insert), invitationTtlMs());
+  (organizationId, insert) => AiCreditService.reserveSeat(organizationId, insert), invitationTtlMs(),
+  // UC-28: the invited person gets a bell notification and an e-mail (both created further down; used per request).
+  notice => organizationInvitationAnnouncer({
+    notify: list => notificationUseCases.notify(list),
+    email: emailService,
+    appUrl: env.corsOrigin.split(",")[0].trim(),
+  })(notice));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();
@@ -123,10 +130,12 @@ const emailService = new NodemailerEmailService(
 const billingGateways: Partial<Record<Gateway, PaymentGateway>> = {};
 const momoKeys = env.momo.partnerCode && env.momo.accessKey && env.momo.secretKey ? { partnerCode: env.momo.partnerCode, accessKey: env.momo.accessKey, secretKey: env.momo.secretKey } : undefined;
 const vnpayKeys = env.vnpay.tmnCode && env.vnpay.hashSecret ? { tmnCode: env.vnpay.tmnCode, hashSecret: env.vnpay.hashSecret } : undefined;
+const payosKeys = env.payos.clientId && env.payos.apiKey && env.payos.checksumKey ? { clientId: env.payos.clientId, apiKey: env.payos.apiKey, checksumKey: env.payos.checksumKey } : undefined;
 // The gateways need absolute addresses: MoMo posts its IPN to the API, and both send the buyer back to the web client.
 const webUrl = env.corsOrigin.split(",")[0].trim().replace(/\/+$/, "");
 if (momoKeys) billingGateways.momo = new MomoGateway(momoKeys, env.momo.endpoint, `${env.publicApiUrl.replace(/\/+$/, "")}/billing/momo/ipn`);
 if (vnpayKeys) billingGateways.vnpay = new VnpayGateway(vnpayKeys, env.vnpay.payUrl, env.vnpay.apiUrl);
+if (payosKeys) billingGateways.payos = new PayosGateway(payosKeys, env.payos.endpoint);
 if (env.billingSimulator) billingGateways.simulator = new SimulatorGateway(webUrl);
 export const billingUseCases = new BillingUseCases({
   orders: new MongoOrderStore(), accounts: mongoAccountStore, settings: mongoSettingsStore, gateways: billingGateways,
@@ -153,18 +162,19 @@ export function billingGatewayReport(): string[] {
   const lines: string[] = [];
   if (momoKeys) lines.push(`[billing] MoMo on, ${/test-payment\.momo\.vn/.test(env.momo.endpoint) ? "SANDBOX" : "LIVE"} (${env.momo.endpoint}); IPN ${env.publicApiUrl}/billing/momo/ipn`);
   if (vnpayKeys) lines.push(`[billing] VNPay on, ${/sandbox\.vnpay(ment|test)\.vn/.test(env.vnpay.payUrl) ? "SANDBOX" : "LIVE"} (${env.vnpay.payUrl}); set the IPN URL ${env.publicApiUrl}/billing/vnpay/ipn in the VNPay merchant portal`);
+  if (payosKeys) lines.push(`[billing] payOS on, LIVE: real bank transfers (${env.payos.endpoint}); set the webhook URL ${env.publicApiUrl}/billing/payos/webhook in the payOS payment channel`);
   if (env.billingSimulator) lines.push("[billing] Test gateway on (BILLING_SIMULATOR=true): nothing is charged");
-  if (!lines.length) lines.push("[billing] No payment method configured: set MOMO_* or VNPAY_* in .env");
-  if ((momoKeys || vnpayKeys) && local(env.publicApiUrl)) {
+  if (!lines.length) lines.push("[billing] No payment method configured: set MOMO_*, VNPAY_* or PAYOS_* in .env");
+  if ((momoKeys || vnpayKeys || payosKeys) && local(env.publicApiUrl)) {
     lines.push("[billing] PUBLIC_API_URL is a local address: gateways cannot send IPNs here; payments are settled from the return page and by reconciliation instead");
   }
-  if ((momoKeys || vnpayKeys) && local(webUrl) && process.env.NODE_ENV === "production") {
+  if ((momoKeys || vnpayKeys || payosKeys) && local(webUrl) && process.env.NODE_ENV === "production") {
     lines.push("[billing] WARNING: CORS_ORIGIN (the return address) is local in production");
   }
   return lines;
 }
 
-export const billingController = new BillingController(billingUseCases, { momo: momoKeys, vnpay: vnpayKeys, simulator: env.billingSimulator });
+export const billingController = new BillingController(billingUseCases, { momo: momoKeys, vnpay: vnpayKeys, payos: payosKeys, simulator: env.billingSimulator });
 
 // ─────────────────────────────────────────
 // Use Cases
@@ -483,14 +493,15 @@ export const repositoryWatcher = new RepositoryWatcher(
   (projectId, ownerId) => MiningService.startWatchJob(projectId, ownerId),
 );
 
-// ── Agent access (RF-09, UC-42 – UC-44) ──
+// ── Agent access (RF-09, UC-42 – UC-44 as in Report 3) ──
 // ── Moving a personal workspace into an organization (RF-11, UC-29) ──
 export const transferProjectUseCase = new TransferProjectUseCase(projectRepository, organizationRepository, memberRepository,
   entry => AuditService.log({ ...entry, targetType: "project" }));
 
 export const agentController = new AgentController(
   new AgentTokenUseCases(new MongoAgentTokenRepository(), projectRepository, entry => AuditService.log({ ...entry, targetType: "project" })),
-  new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository),
+  new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository,
+    { tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture }),
 );
 export const adminLlmController = new AdminLlmController(new AdminLlmUseCases());
 

@@ -92,6 +92,11 @@ export class OnboardingController {
     sendSuccess(res, await this.learners.complete(projectId, req.params.pathId, req.params.stepId, userId));
   });
 
+  public reopen = this.handle(async (req, res) => {
+    const { userId, projectId } = this.scope(req);
+    sendSuccess(res, await this.learners.reopen(projectId, req.params.pathId, req.params.stepId, userId));
+  });
+
   public answer = this.handle(async (req, res) => {
     const { userId, projectId } = this.scope(req);
     sendSuccess(res, await this.learners.answer(projectId, req.params.pathId, req.params.stepId, userId, req.body?.choice));

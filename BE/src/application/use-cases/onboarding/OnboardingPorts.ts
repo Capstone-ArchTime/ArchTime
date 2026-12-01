@@ -33,6 +33,8 @@ export interface AssignmentStore {
   removeByPath(pathId: string): Promise<void>;
   /** Marks the step done. The first time stays: doing it again changes nothing. Null when the person has no such assignment. */
   complete(pathId: string, userId: string, stepId: string, at: Date): Promise<IOnboardingAssignment | null>;
+  /** Makes the step not done again, so it can be learned again; the attempts already made are kept. Null when there is no such assignment. */
+  reopen(pathId: string, userId: string, stepId: string): Promise<IOnboardingAssignment | null>;
   /** Counts an answer to a question step, and marks the step done when the answer was right. Null when there is no such assignment. */
   recordAnswer(pathId: string, userId: string, stepId: string, choice: number, correct: boolean, at: Date): Promise<IOnboardingAssignment | null>;
 }

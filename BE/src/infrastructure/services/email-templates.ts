@@ -18,6 +18,9 @@ const ROLE_NAMES: Record<UserLanguage, Record<string, string>> = {
 };
 export const roleName = (role: string, language: UserLanguage): string => ROLE_NAMES[language][role] ?? role;
 
+/** "a" or "an" before an English word ("an owner", "a member"). */
+const article = (word: string) => (/^[aeiou]/i.test(word.replace(/<[^>]*>/g, "")) ? "an" : "a");
+
 /** Each e-mail's texts, in English and Vietnamese. English keeps the wording the e-mails had before. */
 export const EMAIL_TEXT = {
   en: {
@@ -36,6 +39,11 @@ export const EMAIL_TEXT = {
     projectInvited: (project: string, role: string) => `You have been invited to join <strong>${project}</strong> as a <strong>${role}</strong>.`,
     projectAccept: "Click here to accept the invitation",
     projectExpires: "This invitation will expire in 7 days.",
+    orgSubject: (org: string) => `ArchTime — ${org} invited you to join`,
+    orgInvited: (inviter: string, org: string, role: string) => `<strong>${inviter}</strong> invited you to join the organization <strong>${org}</strong> as ${article(role)} <strong>${role}</strong>.`,
+    orgInvitedText: (inviter: string, org: string, role: string) => `${inviter} invited you to join the organization ${org} as ${article(role)} ${role}.`,
+    orgOpen: "Open your invitations to accept or decline",
+    orgExpires: (days: number) => `The invitation holds a seat for you for ${days} days; after that it expires.`,
   },
   vi: {
     resetSubject: "ArchTime - Đặt lại mật khẩu",
@@ -53,6 +61,11 @@ export const EMAIL_TEXT = {
     projectInvited: (project: string, role: string) => `Bạn được mời tham gia <strong>${project}</strong> với vai trò <strong>${role}</strong>.`,
     projectAccept: "Bấm vào đây để chấp nhận lời mời",
     projectExpires: "Lời mời hết hạn sau 7 ngày.",
+    orgSubject: (org: string) => `ArchTime — ${org} mời bạn tham gia`,
+    orgInvited: (inviter: string, org: string, role: string) => `<strong>${inviter}</strong> mời bạn tham gia tổ chức <strong>${org}</strong> với vai trò <strong>${role}</strong>.`,
+    orgInvitedText: (inviter: string, org: string, role: string) => `${inviter} mời bạn tham gia tổ chức ${org} với vai trò ${role}.`,
+    orgOpen: "Mở danh sách lời mời để chấp nhận hoặc từ chối",
+    orgExpires: (days: number) => `Lời mời giữ một chỗ cho bạn trong ${days} ngày; sau đó lời mời hết hạn.`,
   },
 } as const;
 
@@ -130,6 +143,22 @@ export function otpEmailHtml(otp: string, language: UserLanguage): string {
   </table>
 </body>
 </html>`;
+}
+
+/** The organization invitation e-mail (UC-28): subject, HTML and plain text, with every user-written value escaped. */
+export function organizationInvitationMail(
+  invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number },
+  language: UserLanguage,
+): { subject: string; html: string; text: string } {
+  const t = EMAIL_TEXT[language];
+  const role = roleName(invitation.role, language);
+  return {
+    subject: t.orgSubject(invitation.organizationName),
+    html: `<p>${t.orgInvited(escapeHtml(invitation.invitedByName), escapeHtml(invitation.organizationName), escapeHtml(role))}</p>
+             <p><a href="${escapeHtml(invitation.url)}">${t.orgOpen}</a></p>
+             <p>${t.orgExpires(invitation.expiresInDays)}</p>`,
+    text: `${t.orgInvitedText(invitation.invitedByName, invitation.organizationName, role)}\n\n${t.orgOpen}: ${invitation.url}\n\n${t.orgExpires(invitation.expiresInDays)}`,
+  };
 }
 
 /** The project invitation e-mail body. */

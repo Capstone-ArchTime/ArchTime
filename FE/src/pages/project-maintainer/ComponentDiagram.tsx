@@ -7,7 +7,8 @@ import type { Component, Dependency, Diagram } from './workspace-store';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { downloadText } from '@/features/download';
 import { MAP_KIND, canonicalStatus, canonicalSummary } from '@/features/canonical-map';
-import { checkPathPrefixes, prefixOverlap, sameConfirmedContent } from '@/features/path-prefixes';
+import { checkPathPrefixes, folderSuggestions, prefixOverlap, sameConfirmedContent } from '@/features/path-prefixes';
+import { getRepositoryFiles } from '@/features/project-data';
 import { formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -24,7 +25,8 @@ const MSG = defineMessages({
   pathsOf: 'Paths of {name}', noPaths: 'No paths mapped yet', edit: 'Edit', removeTitle: 'Remove {name}?', removeBody: 'Connected dependencies will also be removed.', remove: 'Remove',
   dependencies: 'Dependencies', addDependency: 'Add dependency', noDependencies: 'No dependencies', removeDependency: 'Remove this dependency?', mapPaths: 'Map paths', editComponent: 'Edit component',
   apply: 'Apply changes', unique: 'Component names must be unique.', name: 'Name', type: 'Type', responsibility: 'Responsibility', prefixes: 'Path prefixes',
-  prefixesExtra: 'Folders or files in the repository that belong to this component, e.g. BE/src/billing. Press Enter after each. A path can belong to one component only; the longest matching path wins. Changing paths keeps the diagram confirmed.',
+  prefixesExtra: 'Folders or files in the repository that belong to this component, e.g. BE/src/billing. Type to pick a folder of the newest mined commit, or write a path and press Enter. A path can belong to one component only; the longest matching path wins. Changing paths keeps the diagram confirmed.',
+  takenBy: 'already {name}',
   editDependency: 'Edit dependency', different: 'Choose two different components.', exists: 'This dependency already exists.', source: 'Source (caller)', target: 'Target', protocol: 'Protocol / relationship',
   protocolPlaceholder: 'e.g. HTTPS, publishes events', saveFirst: 'Save or confirm your changes before switching workspace or leaving this page.', title: 'Component Diagram', intro: "Review, edit and confirm this workspace's components.",
 }, {
@@ -40,7 +42,8 @@ const MSG = defineMessages({
   pathsOf: 'Đường dẫn của {name}', noPaths: 'Chưa ánh xạ đường dẫn nào', edit: 'Sửa', removeTitle: 'Xoá {name}?', removeBody: 'Các phụ thuộc nối với nó cũng sẽ bị xoá.', remove: 'Xoá',
   dependencies: 'Phụ thuộc', addDependency: 'Thêm phụ thuộc', noDependencies: 'Không có phụ thuộc', removeDependency: 'Xoá phụ thuộc này?', mapPaths: 'Ánh xạ đường dẫn', editComponent: 'Sửa thành phần',
   apply: 'Áp dụng', unique: 'Tên thành phần phải là duy nhất.', name: 'Tên', type: 'Loại', responsibility: 'Trách nhiệm', prefixes: 'Tiền tố đường dẫn',
-  prefixesExtra: 'Thư mục hoặc tệp trong repository thuộc về thành phần này, vd. BE/src/billing. Nhấn Enter sau mỗi mục. Một đường dẫn chỉ thuộc một thành phần; đường dẫn khớp dài nhất được ưu tiên. Đổi đường dẫn vẫn giữ sơ đồ ở trạng thái đã xác nhận.',
+  takenBy: 'đã thuộc {name}',
+  prefixesExtra: 'Thư mục hoặc tệp trong repository thuộc về thành phần này, vd. BE/src/billing. Gõ để chọn thư mục của commit mới nhất đã mining, hoặc nhập đường dẫn rồi nhấn Enter. Một đường dẫn chỉ thuộc một thành phần; đường dẫn khớp dài nhất được ưu tiên. Đổi đường dẫn vẫn giữ sơ đồ ở trạng thái đã xác nhận.',
   editDependency: 'Sửa phụ thuộc', different: 'Hãy chọn hai thành phần khác nhau.', exists: 'Phụ thuộc này đã có.', source: 'Nguồn (bên gọi)', target: 'Đích', protocol: 'Giao thức / quan hệ',
   protocolPlaceholder: 'vd. HTTPS, phát sự kiện', saveFirst: 'Hãy lưu hoặc xác nhận thay đổi trước khi đổi không gian làm việc hoặc rời trang.', title: 'Sơ đồ thành phần', intro: 'Xem, sửa và xác nhận các thành phần của không gian làm việc này.',
 });
@@ -55,6 +58,13 @@ function DiagramEditor({ project, onDirtyChange }: { project: string; onDirtyCha
   const [editingEdge, setEditingEdge] = useState<Dependency | null>(null);
   const [componentForm] = Form.useForm<Component>();
   const [edgeForm] = Form.useForm<Dependency>();
+  // The folders of the repository, offered in the path prefix field; none until something is mined.
+  const [folders, setFolders] = useState<string[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    getRepositoryFiles(project, controller.signal).then(files => setFolders(folderSuggestions(files))).catch(() => setFolders([]));
+    return () => controller.abort();
+  }, [project]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.diagram);
   useUnsavedChanges(dirty);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
@@ -67,6 +77,12 @@ function DiagramEditor({ project, onDirtyChange }: { project: string; onDirtyCha
 
   if (loading) return <div className="py-20 flex justify-center"><Spin /></div>;
   const options = draft.components.map(c => ({ label: c.name, value: c.id }));
+  // A folder already mapped to another component is shown but cannot be picked again (MSG24).
+  const owner = new Map(draft.components.filter(c => c.id !== component?.id).flatMap(c => c.pathPrefixes.map(p => [p, c.name] as const)));
+  const folderOptions = folders.map(path => {
+    const taken = owner.get(path);
+    return { value: path, disabled: !!taken, label: taken ? <span className="flex justify-between gap-3"><span className="font-mono">{path}</span><span className="text-xs">{m('takenBy', { name: taken })}</span></span> : <span className="font-mono">{path}</span> };
+  });
   // A confirmed diagram is locked: the server refuses to change its components or dependencies (409 DIAGRAM_LOCKED) until
   // it is unlocked, or changes it through an approved architecture change request. Mapping files with path prefixes is
   // not a change of that content, so it stays possible and keeps the confirmation.
@@ -149,7 +165,8 @@ function DiagramEditor({ project, onDirtyChange }: { project: string; onDirtyCha
         <Form.Item name="kind" label={m('type')} rules={[{ required: true }]}><Select disabled={locked} options={['UI', 'Service', 'Database', 'Queue', 'External'].map(value => ({ value, label: value }))} /></Form.Item>
         <Form.Item name="description" label={m('responsibility')}><Input.TextArea rows={3} maxLength={1000} disabled={locked} /></Form.Item>
         <Form.Item name="pathPrefixes" label={m('prefixes')} extra={m('prefixesExtra')}>
-          <Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[',', ' ']} placeholder="BE/src/billing" aria-label={m('prefixes')} />
+          <Select mode="tags" suffixIcon={null} tokenSeparators={[',', ' ']} placeholder="BE/src/billing" aria-label={m('prefixes')}
+            options={folderOptions} optionFilterProp="value" notFoundContent={null} listHeight={240} />
         </Form.Item>
       </Form>
     </Modal>

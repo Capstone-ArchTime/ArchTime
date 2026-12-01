@@ -7,6 +7,7 @@ import { Download, Eye, FileText } from 'lucide-react';
 import { usePagination } from '@/hooks/usePagination';
 import PaginationBar from '@/components/PaginationBar';
 import type { ProjectSummary } from '@/features/project-data';
+import MiningCoverageNotice from '@/components/MiningCoverageNotice';
 import { ManagedWorkspaces } from './managed';
 import { describeAccessError, pickWorkspace } from './managed-access';
 import { downloadReportPdf, generateReport, getProjectReports } from '@/features/pm-api';
@@ -132,8 +133,9 @@ function ReportsView({ projects, managed }: { projects: ProjectSummary[]; manage
           </>} />
 
         {error && <Alert type="error" showIcon title={error} />}
+        {currentProject && <MiningCoverageNotice project={currentProject} context="report" canMine={canGenerate} />}
 
-        {canGenerate ? <section aria-labelledby="new-report">
+        {canGenerate ?<section aria-labelledby="new-report">
           <h3 id="new-report" className="text-sm font-bold text-[var(--at-text)] tracking-tight uppercase mb-4" style={mono}>{m('newReport')}</h3>
           <div className={`${panel} space-y-4`}>
             <div>

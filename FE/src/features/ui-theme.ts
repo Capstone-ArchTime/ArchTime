@@ -3,7 +3,7 @@ import { BASE_THEME, DEFAULT_CHOICE, SELECTABLE_THEMES, getTheme } from '../them
 import { ensureThemeFonts } from '../theme/css.ts';
 import type { ThemeDefinition } from '../theme/types.ts';
 
-// Which look the app wears. People pick one per browser from the account menu (the selectable themes of
+// Which look the app wears. People pick one per browser with the theme button (components/ThemeSwitch.tsx, the selectable themes of
 // src/theme/registry.ts); it applies to the public pages (landing page, sign-in, sign-up and their follow-ups) and to
 // every signed-in role. The base theme is left for a guarded page before the session is known. Wearing a theme sets
 // data-theme on <html> (the CSS variables, src/theme/css.ts) and the matching antd theme (App.tsx).
@@ -14,9 +14,14 @@ export type UiTheme = string;
 /** Pages anyone can open signed out: they wear the chosen look for every visitor, signed in or not. */
 const PUBLIC_PATHS = ['/', '/login', '/register', '/verify-email', '/forgot-password', '/reset-password', '/invitations/accept', '/auth/github/callback'];
 
-export function themeFor(role: string | undefined, pathname: string, choice: string = DEFAULT_CHOICE): UiTheme {
+/**
+ * `pending`: the session is still being checked. Every role the app supports wears the chosen look, so the check wears
+ * it too; otherwise a reload flashed the dark base theme before a light look such as Halftone ink.
+ */
+export function themeFor(role: string | undefined, pathname: string, choice: string = DEFAULT_CHOICE, pending = false): UiTheme {
   const path = pathname.replace(/\/+$/, '') || '/';
   if (PUBLIC_PATHS.includes(path)) return choice;
+  if (pending && !role) return choice;
   return role === 'developer-analyst' || role === 'system-administrator' ? choice : BASE_THEME.id;
 }
 
