@@ -81,7 +81,7 @@ function RootLayout() {
   useEffect(() => {
     if (location.pathname === '/') document.title = 'ArchTime · Architecture Observatory';
   }, [location.pathname]);
-  return <AuthProvider><RoleTheme /><PageErrorBoundary key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></AuthProvider>;
+  return <AuthProvider><RoleTheme /><PageErrorBoundary inApp key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></AuthProvider>;
 }
 
 const router = createBrowserRouter(createRoutesFromElements(

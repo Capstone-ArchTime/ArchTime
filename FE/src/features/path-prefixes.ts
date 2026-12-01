@@ -28,6 +28,21 @@ export function checkPathPrefixes(values: string[]): { prefixes: string[] } | { 
   return { prefixes };
 }
 
+/**
+ * The folders that hold the repository's files (BE, BE/src, BE/src/billing, …), sorted, to offer as path prefixes so
+ * nobody has to remember or type the paths. Files at the root have no folder and add nothing.
+ */
+export function folderSuggestions(files: string[]): string[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    const path = normalizePathPrefix(file);
+    if (!path) continue;
+    const parts = path.split('/');
+    for (let depth = 1; depth < parts.length; depth++) folders.add(parts.slice(0, depth).join('/'));
+  }
+  return [...folders].sort((a, b) => a.localeCompare(b));
+}
+
 /** MSG24 when one of `prefixes` is already mapped to another component; null otherwise. */
 export function prefixOverlap(componentId: string | undefined, componentName: string, prefixes: string[], others: { id: string; name: string; pathPrefixes?: string[] }[]): string | null {
   for (const other of others) {

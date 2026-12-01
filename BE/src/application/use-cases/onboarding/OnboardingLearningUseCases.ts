@@ -71,6 +71,18 @@ export class OnboardingLearningUseCases {
     return { progress: summarizeProgress(path, updated.progress) };
   }
 
+  /**
+   * Marks a step not done, to learn it again. A question is asked afresh: its answer and explanation are hidden again until
+   * it is answered right. The attempts already made stay, so the mentor still sees them.
+   */
+  async reopen(projectId: string, pathId: string, stepId: string, userId: string) {
+    const { path } = await this.mine(projectId, pathId, userId);
+    if (!path.steps.some(s => s.id === stepId)) throw new NotFoundError("This path has no such step.");
+    const updated = await this.assignments.reopen(pathId, userId, stepId);
+    if (!updated) throw new NotFoundError("You have not been given this learning path.");
+    return { progress: summarizeProgress(path, updated.progress) };
+  }
+
   /** Checks an answer. The step is done when it is right; the explanation is shown then, and not before. */
   async answer(projectId: string, pathId: string, stepId: string, userId: string, choice: unknown) {
     const { path } = await this.mine(projectId, pathId, userId);
