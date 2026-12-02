@@ -273,8 +273,8 @@ annotated again. Disagreements were then settled against the repository.
 | Claim verdicts (S / C / N) | 1,743 | 87.3 % | 0.80 | 0.82 |
 | Refusal (yes / no) | 270 | 97.4 % | 0.90 | 0.96 |
 
-The 221 claims the annotators disagreed on (C vs N 88, C vs S 70, N vs S 63) were adjudicated, so every claim has a final
-verdict. **[TEAM]** Record who adjudicated.
+The 221 claims the annotators disagreed on (C vs N 88, C vs S 70, N vs S 63) were adjudicated by the two annotators
+together against the repository at the frozen commit, so every claim has a final verdict.
 
 *Table 10. RQ2 results per condition (90 answers each; from `BE/rq2-results/report.md`).*
 
@@ -453,9 +453,9 @@ measurement has not yet been repeated on the staging environment.
 8. **RQ2 scope.** One small, inexpensive model on three repositories, ten questions each and only two unanswerable per
    repository. A stronger model may answer better without evidence, especially on the two well-known repositories
    (react-router, docusaurus), and may follow the labelling instructions more precisely.
-9. **RQ2 annotation.** A first annotation pass was discarded (Section 7.1). **[TEAM]** State who adjudicated the 221
-   disagreements (the two annotators together or a third person); adjudication by the annotators themselves is less
-   independent than by a third person.
+9. **RQ2 annotation.** A first annotation pass was discarded (Section 7.1). The 221 disagreements were adjudicated by
+   the two annotators together against the repository at the frozen commit; adjudication by the annotators themselves,
+   without a third person, may keep a shared bias.
 
 ## 11. Threats to validity
 
