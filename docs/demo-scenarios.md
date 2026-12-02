@@ -42,27 +42,27 @@ Khi đổi, mạch câu chuyện vẫn giữ được nếu WF-08 chạy sau WF-
 | 3 | **Một workspace lớn đã mine sẵn** (repo thật, vài trăm file) để chiếu architecture map 8–15 component | Công | Repo demo chỉ có 3 thư mục, nên map của nó có 3 component. Nên dùng một repo đã mine trong tập đánh giá (ví dụ react-router) hoặc chính repo ArchTime. **Mine từ hôm trước**, đừng mine trong lúc demo |
 | 4 | Một model AI hoạt động: key thật trong `BE/.env` (`LLM_*`) hoặc trang *AI Models*. Bật **Let users choose the model** | Bảo (admin) | Cần cho mentor (WF-02, WF-05) và *Refine with AI* (WF-01). Kiểm tra bằng nút **Test** |
 | 5 | Một model **có key sai** tên `broken-demo` (thêm bằng **Add manually**, key bất kỳ) | Bảo (admin) | Cho DS-02b. Không đặt model này làm default |
-| 6 | Trình duyệt: Eve (cửa sổ thường), Bob (ẩn danh), Carl (trình duyệt thứ hai), Ada admin (khi cần) | Từng người | Mỗi cửa sổ giữ phiên riêng |
+| 6 | Trình duyệt: Project Owner (cửa sổ thường), Mentor (ẩn danh), Newcomer (trình duyệt thứ hai), System Admin (khi cần) | Từng người | Mỗi cửa sổ giữ phiên riêng |
 | 7 | Quay video dự phòng toàn bộ kịch bản sau buổi tổng duyệt | Cả nhóm | Mạng hoặc model AI lỗi thì chiếu video |
 
 Tài khoản (đều do `npm run seed:test` tạo):
 
 | Vai trong câu chuyện | Tài khoản | Dùng ở |
 |---|---|---|
-| Chủ workspace (owner) | `eve@archtime.test` | WF-01, WF-02, WF-04 |
-| Maintainer (mentor) | `bob@archtime.test` | WF-04, WF-05 |
-| Newcomer (member) | `carl@archtime.test` | WF-02, WF-04, WF-05 |
-| System Administrator | `admin@archtime.test` | Chuẩn bị model AI, DS-02b |
+| Chủ workspace (owner) | `owner@archtime.test` | WF-01, WF-02, WF-04 |
+| Maintainer (mentor) | `mentor@archtime.test` | WF-04, WF-05 |
+| Newcomer (member) | `newcomer@archtime.test` | WF-02, WF-04, WF-05 |
+| System Administrator | `sysadmin@archtime.test` | Chuẩn bị model AI, DS-02b |
 
 ## 3. Thứ tự và thời lượng
 
 | Lượt | Người | Workflow | Thời lượng | Kết thúc ở trạng thái (người sau dùng) |
 |---|---|---|---|---|
 | 0 | Công (mở đầu) | Giới thiệu vấn đề và câu chuyện | 1 phút | — |
-| 1 | Công | WF-01 Onboard a repository | 6–7 phút | *Shop Demo* đã mine đủ 3 commit; Bob, Carl là thành viên |
+| 1 | Công | WF-01 Onboard a repository | 6–7 phút | *Shop Demo* đã mine đủ 3 commit; Mentor, Newcomer là thành viên |
 | 2 | Trường | WF-02 Analyse architecture evolution | 6–7 phút | Hội đồng đã thấy thay đổi Billing → Orders và Orders → Database |
 | 3 | Bảo | WF-04 Govern the architecture | 6–7 phút | Sơ đồ *Shop Demo* đã xác nhận (Canonical map), có luật và ADR |
-| 4 | Đức | WF-05 Onboard a newcomer | 5–6 phút | Carl học xong path, tiến độ 100 % |
+| 4 | Đức | WF-05 Onboard a newcomer | 5–6 phút | Newcomer học xong path, tiến độ 100 % |
 | 5 | Công | Tổng kết, kết quả RQ1 | 1–2 phút | — |
 
 Tổng khoảng 26–30 phút.
@@ -73,15 +73,15 @@ Tổng khoảng 26–30 phút.
 
 **Mục tiêu:** cho thấy một repo Git được đưa vào, mine theo từng batch, ra snapshot và architecture map. Kịch bản DS-01a, ngoại lệ DS-01b.
 
-**Tài khoản:** Eve. **Điều kiện trước:** repo demo đã tạo; workspace lớn đã mine sẵn (chuẩn bị #3).
+**Tài khoản:** Project Owner. **Điều kiện trước:** repo demo đã tạo; workspace lớn đã mine sẵn (chuẩn bị #3).
 
 | # | Thao tác | Kết quả mong đợi | Lời thoại gợi ý |
 |---|---|---|---|
-| 1 | Đăng nhập Eve → *Workspaces* → **New workspace**: tên `Shop Demo`, URL `file:///C:/archtime-demo-repo`, **Public** → tạo | Thẻ *Shop Demo* xuất hiện, trạng thái PENDING | "Newcomer chỉ cần link repo; ArchTime không cần ai viết tài liệu trước." |
+| 1 | Đăng nhập Project Owner → *Workspaces* → **New workspace**: tên `Shop Demo`, URL `file:///C:/archtime-demo-repo`, **Public** → tạo | Thẻ *Shop Demo* xuất hiện, trạng thái PENDING | "Newcomer chỉ cần link repo; ArchTime không cần ai viết tài liệu trước." |
 | 2 | Trên thẻ bấm **Manage mining** → **Scan repository** | Biểu đồ *Commit history by month*: 3 commit trong 10/2026; chưa có snapshot | "Scan chỉ đọc lịch sử để chọn phạm vi mine, chưa phân tích mã." |
 | 3 | **Time range** chọn 30/09–02/10/2026 → **Mine this range** | Dòng ước lượng *… commits, … to mine in 1 batch*; job xong, *1 / 3 commits mined* | "Mine theo batch, lưu từng batch; huỷ hay khởi động lại server không mất phần đã xong (N-03)." |
 | 4 | **Continue: mine all remaining** | *Fully mined*, 3 snapshot | — |
-| 5 | *Maintain → Team* → mời `bob@archtime.test` vai **Maintainer**, `carl@archtime.test` vai **Member** | Cả hai *Active* ngay (tài khoản đã có) | "Chuẩn bị đội cho các phần sau." |
+| 5 | *Maintain → Team* → mời `mentor@archtime.test` vai **Maintainer**, `newcomer@archtime.test` vai **Member** | Cả hai *Active* ngay (tài khoản đã có) | "Chuẩn bị đội cho các phần sau." |
 | 6 | Chuyển sang **workspace lớn đã mine sẵn** → *Architecture Map* | Map khoảng 8–15 component, có lớp; bấm một mũi tên thấy các import làm căn cứ (BR-08) | "Mỗi mũi tên đều có import chứng minh; AI không tạo ra quan hệ." |
 | 7 | (Nếu model AI sẵn sàng) **Refine with AI** → xác nhận gửi đường dẫn file | Biên nhận: model, số lần thử, token; tên và vai trò component cập nhật | "Model chỉ đặt tên và di chuyển tối đa 40 % file, qua 8 luật kiểm tra M001–M008; sai 3 lần thì giữ kết quả phân cụm." |
 | 8 | Mở **How these components were made** / **Quality** | Cách tạo nhóm và chỉ số chất lượng | Nối sang RQ1: "Trên 5 repo mã nguồn mở, MoJoFM trung bình 84,5 so với 56,2 của baseline theo thư mục." |
@@ -106,11 +106,11 @@ Repo demo 3 commit mine quá nhanh nên không dùng được cho bước này. 
 
 **Mục tiêu:** so sánh hai revision, mở evidence của thay đổi, hỏi AI mentor và nhận câu trả lời có nhãn, chỉ trích dẫn commit có thật. Kịch bản DS-02a, ngoại lệ DS-02b.
 
-**Tài khoản:** Carl (newcomer). DS-02b dùng Eve. **Điều kiện trước:** *Shop Demo* đã mine đủ 3 commit (lượt của Công); model AI hoạt động.
+**Tài khoản:** Newcomer. DS-02b dùng Project Owner. **Điều kiện trước:** *Shop Demo* đã mine đủ 3 commit (lượt của Công); model AI hoạt động.
 
 | # | Thao tác | Kết quả mong đợi | Lời thoại gợi ý |
 |---|---|---|---|
-| 1 | Đăng nhập Carl → *Analyze → Compare* → *Workspace* `Shop Demo` | Danh sách revision có hash, message, tác giả, ngày | "Carl mới vào nhóm, chưa biết gì về repo." |
+| 1 | Đăng nhập Newcomer → *Analyze → Compare* → *Workspace* `Shop Demo` | Danh sách revision có hash, message, tác giả, ngày | "Newcomer mới vào nhóm, chưa biết gì về repo." |
 | 2 | **Base Revision** = commit 01/10 *Baseline: orders, billing, db*; **Target Revision** = commit 09/10 *Orders writes to the db* → **Compare** | Thẻ *Dependencies* có phụ thuộc thêm; sơ đồ tô màu *Added*; *Detailed Change Log* có *Dependency Added* billing → orders và orders → db | "So sánh là phép hiệu tập file và phụ thuộc giữa hai snapshot; N-02: liệt kê 1.000 snapshot vẫn dưới 1 giây." |
 | 3 | *Analyze → Changes & Evidence* → `Shop Demo` → **View** trên commit 05/10 *Billing reads orders directly* | Chi tiết: commit, loại thay đổi, *+1 dependencies added*, file `src/billing/invoice.ts`, **View diff** | "Mỗi thay đổi kiến trúc truy về đúng commit và dòng import gây ra." |
 | 4 | *AI Insights* → `Shop Demo` → hỏi: `Which commit made billing depend on orders, and why might that matter?` | Câu trả lời có nhãn **[FACT]**, **[INFERENCE]**, **[UNKNOWN]**; hash trích dẫn là commit 05/10 có thật | "Mentor chỉ dùng dữ liệu đã mine; trích hash không có thật thì bị gỡ và FACT bị hạ xuống INFERENCE (BR-10)." |
@@ -118,7 +118,7 @@ Repo demo 3 commit mine quá nhanh nên không dùng được cho bước này. 
 
 **Ngoại lệ DS-02b: model AI hỏng thì vẫn giữ kết quả phân cụm (MSG08)**
 
-1. Đăng nhập Eve.
+1. Đăng nhập Project Owner.
 2. *Architecture Map* của `Shop Demo` → **Refine with AI** → chọn model `broken-demo` (đã thêm với key sai ở chuẩn bị #5).
 3. Chờ job xong.
 
@@ -142,19 +142,19 @@ Lời thoại: "AI là phần có thể hỏng; hệ thống không bao giờ đ
 
 Kịch bản DS-04a, ngoại lệ DS-04b (làm **trước** khi xác nhận sơ đồ, vì sơ đồ đã xác nhận sẽ bị khoá).
 
-**Tài khoản:** Eve (owner, maintainer) và Carl (member). Bob duyệt đề xuất. **Điều kiện trước:** *Shop Demo* có Bob và Carl (lượt của Công).
+**Tài khoản:** Project Owner (cũng là maintainer) và Newcomer (member). Mentor duyệt đề xuất. **Điều kiện trước:** *Shop Demo* có Mentor và Newcomer (lượt của Công).
 
 | # | Thao tác | Kết quả mong đợi | Lời thoại gợi ý |
 |---|---|---|---|
-| 1 | Eve: *Maintain → Component Diagram* → `Shop Demo` → **Add component** ba lần: Orders (Service, prefix `src/orders`), Billing (Service, `src/billing`), Database (Database, `src/db`) | Ba component trên sơ đồ | "Đây là kiến trúc mà đội muốn newcomer tin." |
+| 1 | Project Owner: *Maintain → Component Diagram* → `Shop Demo` → **Add component** ba lần: Orders (Service, prefix `src/orders`), Billing (Service, `src/billing`), Database (Database, `src/db`) | Ba component trên sơ đồ | "Đây là kiến trúc mà đội muốn newcomer tin." |
 | 2 | **Add dependency** Orders → Billing, protocol `REST` → **Save draft** | *Diagram draft saved.*, *Draft · needs confirmation*, *Revision N* | — |
 | 3 | **DS-04b**: mở thêm một tab trang này. Tab A sửa mô tả một component → **Save draft**. Tab B (bản cũ) sửa khác → **Save draft** | Tab B bị từ chối: *Diagram revision conflict: expected revision …, but the server has revision …. Reload before saving.* (MSG11). Bản của tab A được giữ | "Hai người sửa cùng lúc thì không ai ghi đè mất công của người kia (BR-11)." |
 | 4 | Tải lại tab B. *Maintain → Architecture Rules* → **Define rule**: `Billing never calls back into Orders`, Source Billing, Target Orders, **Forbidden**, mức Error, lý do `Orders publishes events; Billing consumes them.` → **Save rule** | *Architecture rule saved.* | "Luật biến kiến trúc thành thứ kiểm tra được." |
 | 5 | Về *Component Diagram* → **Confirm diagram** → OK | *Component diagram confirmed.*; tag **Canonical map**; khung *This diagram is confirmed and locked* | "Sơ đồ đã chốt chỉ đổi qua đề xuất được duyệt (BR-32)." |
-| 6 | Carl: *Propose a change* → `Shop Demo` → **Add dependency** Billing → Database → **Send proposal**, tiêu đề `Billing stores invoices`, lý do tuỳ ý → **Send** | *Proposal sent. A maintainer will review it in the Approval Queue.*; ở *Your proposals* trạng thái *Pending* | "Member không sửa trực tiếp, chỉ đề xuất." |
-| 7 | Bob: *Maintain → Approval Queue* → `Shop Demo` → mở đề xuất → **APPROVE** → ghi chú → **Submit** | *Proposal approved.*; sơ đồ có thêm Billing → Database, vẫn là Canonical map | — |
-| 8 | Bob: **APPROVE** lần nữa trên cùng đề xuất (nếu nút còn, hoặc gọi lại) | Bị từ chối vì đã quyết định (MSG12, BR-12) | Chỉ làm nếu giao diện còn cho bấm; nếu không thì nói "đề xuất đã duyệt không duyệt lại được". |
-| 9 | Eve hoặc Bob: *Maintain → Design Decisions* → **Record design decision**: tiêu đề `Billing keeps its own invoice store`, quyết định và lý do → Status **Accepted** → **Save decision** | *Design decision recorded.*; ADR có số tiếp theo, trạng thái Accepted | "Lý do của kiến trúc được lưu cạnh kiến trúc; đây cũng là nguyên liệu học cho newcomer." |
+| 6 | Newcomer: *Propose a change* → `Shop Demo` → **Add dependency** Billing → Database → **Send proposal**, tiêu đề `Billing stores invoices`, lý do tuỳ ý → **Send** | *Proposal sent. A maintainer will review it in the Approval Queue.*; ở *Your proposals* trạng thái *Pending* | "Member không sửa trực tiếp, chỉ đề xuất." |
+| 7 | Mentor: *Maintain → Approval Queue* → `Shop Demo` → mở đề xuất → **APPROVE** → ghi chú → **Submit** | *Proposal approved.*; sơ đồ có thêm Billing → Database, vẫn là Canonical map | — |
+| 8 | Mentor: **APPROVE** lần nữa trên cùng đề xuất (nếu nút còn, hoặc gọi lại) | Bị từ chối vì đã quyết định (MSG12, BR-12) | Chỉ làm nếu giao diện còn cho bấm; nếu không thì nói "đề xuất đã duyệt không duyệt lại được". |
+| 9 | Project Owner hoặc Mentor: *Maintain → Design Decisions* → **Record design decision**: tiêu đề `Billing keeps its own invoice store`, quyết định và lý do → Status **Accepted** → **Save decision** | *Design decision recorded.*; ADR có số tiếp theo, trạng thái Accepted | "Lý do của kiến trúc được lưu cạnh kiến trúc; đây cũng là nguyên liệu học cho newcomer." |
 
 **Dự phòng:** nếu bước 3 khó dựng lại trên sân khấu, nói rằng test `FE-08-TC01` và `DS-04b` đã pass trong CI, rồi chuyển tiếp.
 
@@ -164,26 +164,26 @@ Kịch bản DS-04a, ngoại lệ DS-04b (làm **trước** khi xác nhận sơ 
 
 **Mục tiêu:** mentor soạn và giao learning path dựa trên sơ đồ đã chốt; newcomer học, trả lời câu hỏi kiểm tra, đạt 100 %; mentor thấy tiến độ. Kịch bản DS-05a, ngoại lệ DS-05b. Các bước theo §6 của [demo-manual-guide.md](demo-manual-guide.md).
 
-**Tài khoản:** Bob (mentor), Carl (newcomer). **Điều kiện trước:** sơ đồ *Shop Demo* đã xác nhận (lượt của Bảo).
+**Tài khoản:** Mentor, Newcomer. **Điều kiện trước:** sơ đồ *Shop Demo* đã xác nhận (lượt của Bảo).
 
 | # | Thao tác | Kết quả mong đợi | Lời thoại gợi ý |
 |---|---|---|---|
-| 1 | Bob: *Learning* → **Manage paths** → `Shop Demo` → **New**: tiêu đề `Week 1: how billing fits in` | Trang *New learning path* | "Mentor viết tài liệu một lần, gắn với kiến trúc thật." |
+| 1 | Mentor: *Learning* → **Manage paths** → `Shop Demo` → **New**: tiêu đề `Week 1: how billing fits in` | Trang *New learning path* | "Mentor viết tài liệu một lần, gắn với kiến trúc thật." |
 | 2 | **Add a step** loại **Component** → chọn *Billing*, viết vài dòng | Bước 1 gắn với component Billing | — |
 | 3 | **Add a step** loại **Question**: `Which direction is allowed between Orders and Billing?`, đáp án `Billing calls Orders` và `Orders calls Billing`, đánh dấu cái thứ hai đúng | Bước 2 là câu hỏi kiểm tra | — |
-| 4 | **Published: people it is given to** → Save → ở danh sách bấm **People** → giao cho Carl | *Learning path saved.*; path có 1 người | "Chỉ giao được path đã xuất bản, và chỉ cho thành viên của workspace (BR-19)." |
-| 5 | Carl: *Learning* → *My learning* → mở path | Dải **Canonical map**; bước Billing hiện *Used by: Orders · REST* (và Billing → Database vừa được duyệt) | "Bài học luôn dựa trên sơ đồ đã chốt; sơ đồ đổi thì bước liên quan được báo có thể đã cũ." |
+| 4 | **Published: people it is given to** → Save → ở danh sách bấm **People** → giao cho Newcomer | *Learning path saved.*; path có 1 người | "Chỉ giao được path đã xuất bản, và chỉ cho thành viên của workspace (BR-19)." |
+| 5 | Newcomer: *Learning* → *My learning* → mở path | Dải **Canonical map**; bước Billing hiện *Used by: Orders · REST* (và Billing → Database vừa được duyệt) | "Bài học luôn dựa trên sơ đồ đã chốt; sơ đồ đổi thì bước liên quan được báo có thể đã cũ." |
 | 6 | **Mark as done** bước 1; câu hỏi chọn `Billing calls Orders` → **Check my answer** | *Not quite. Read the step again…* | — |
 | 7 | Chọn `Orders calls Billing` → **Check my answer** | **You finished this path**, tiến độ 100 % | — |
 | 8 | (Nếu model AI sẵn sàng) **Ask the AI mentor about this** | Câu trả lời có nhãn, trích commit có thật | — |
-| 9 | Bob: *Manage paths* → cột *People* 1, *Finished* 1 | Mentor thấy tiến độ của Carl | "Mentor biết ai đang kẹt ở bước nào." |
+| 9 | Mentor: *Manage paths* → cột *People* 1, *Finished* 1 | Mentor thấy tiến độ của Newcomer | "Mentor biết ai đang kẹt ở bước nào." |
 
 **Ngoại lệ DS-05b: member không soạn path, không xem tiến độ người khác (403)**
 
-1. Carl mở `http://localhost:5173/learning?tab=manage`.
-2. Carl thử tạo path hoặc xem tiến độ của người khác.
+1. Newcomer mở `http://localhost:5173/learning?tab=manage`.
+2. Newcomer thử tạo path hoặc xem tiến độ của người khác.
 
-**Mong đợi:** Carl không được phép (403); không có gì được tạo hay hiển thị.
+**Mong đợi:** Newcomer không được phép (403); không có gì được tạo hay hiển thị.
 
 **Dự phòng:** nếu UI không cho thấy rõ lỗi 403, nói rằng test `TC-05-02` và `onboarding-*` đã pass.
 
