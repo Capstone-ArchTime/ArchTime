@@ -1,0 +1,65 @@
+# Render Blueprint for the ArchTime API (staging). Guide: docs/deploy/staging.md
+# The web client is deployed on Vercel (FE/vercel.json); the database is MongoDB Atlas.
+# Values marked "sync: false" are entered in the Render dashboard when the Blueprint is created; never commit them.
+services:
+  - type: web
+    name: archtime-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: BE
+    branch: Develop
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      # Render puts one proxy in front of the service; needed for the client IP used by the rate limiter.
+      - key: TRUST_PROXY
+        value: "1"
+      # The free instance has 512 MB of memory: mine one repository at a time.
+      - key: MINING_MAX_CONCURRENT
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LLM_SECRET_KEY
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 60m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: MONGODB_URI
+        sync: false
+      # Address of the web client, e.g. https://arch-time.vercel.app (also used in e-mails and payment return pages).
+      - key: CORS_ORIGIN
+        sync: false
+      # Address of this API ending in /api, e.g. https://archtime-api.onrender.com/api (payment webhooks, AGENTS.md).
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Optional: GitHub sign-in. The callback is https://<api-host>/api/auth/github/callback.
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CALLBACK_URL
+        sync: false
+      # payOS is LIVE (real bank transfers). Leave these empty to keep payments off.
+      - key: PAYOS_CLIENT_ID
+        sync: false
+      - key: PAYOS_API_KEY
+        sync: false
+      - key: PAYOS_CHECKSUM_KEY
+        sync: false
