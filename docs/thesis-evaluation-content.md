@@ -93,8 +93,9 @@ architecture's 55.74; `docs/rq1-protocol.md` §7).
 repository's documentation, not by either writer's preference, and record each decision. The reconciled reference is
 imported into the repository's workspace and used for RQ1-A.
 
-**Timing and authorship (updated 3 December 2026, after the supervisor's review).** Drafts written by an AI assistant
-on 16 November 2026 (`<repo>.claude.json`) were **not used** (decision of 18 November 2026). Reference A of all five
+**Timing and authorship (updated 3 December 2026, after the supervisor's review).** Drafts written with an AI assistant
+and committed by Đặng Nhựt Trường on 16 November 2026 (`<repo>.claude.json`, commits `68f11ac` and `8f28936`) were
+**not used** (decision of 18 November 2026, `docs/architecture-references/ROLLOUT.md`). Reference A of all five
 repositories was written by Nguyễn Duy Công, who also designed the method, on 18 November 2026 and frozen in commit
 `0c5e1f8` on 19 November, before the test-set run of 21 November 2026. Reference B was written independently by
 Nguyễn Phạm Thiên Bảo and Nguyễn Đàm Chấn Đức on 28–29 November 2026, each for all five repositories, *after* the run and
