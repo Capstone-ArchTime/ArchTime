@@ -78,7 +78,7 @@ test('a file no prefix covers gets no component and is told to ask; a path outsi
   for (const bad of ['../etc/passwd', '', 'C:/x', 42]) assert.equal(agentContextFor(bad, workspace()), null);
 });
 
-test('the context holds names, paths and decisions only: no field carries source code (BR-31)', () => {
+test('FE-16-TC01 (F-15): the context holds names, paths and decisions only: no field carries source code (BR-31)', () => {
   const ctx = agentContextFor('BE/src/billing/invoice.ts', workspace());
   const keys = new Set();
   JSON.stringify(ctx, (k, v) => { keys.add(k); return v; });
@@ -125,7 +125,7 @@ function memoryTokens() {
 }
 const projects = { findById: async id => (['p1', 'p2'].includes(id) ? { id, name: id === 'p1' ? 'Shop' : 'Other' } : null) };
 
-test('creating a token: shown once, never the hash afterwards, expiry within 90 days, audited', async () => {
+test('FE-16-TC02 (F-15): creating a token: shown once, never the hash afterwards, expiry within 90 days, audited', async () => {
   let now = new Date('2026-11-15T00:00:00Z');
   const repo = memoryTokens(), audit = [];
   const uc = new AgentTokenUseCases(repo, projects, async e => { audit.push(e); }, () => now);
@@ -151,7 +151,7 @@ test('creating a token refuses a missing name, a bad expiry, an unknown project,
   await assert.rejects(uc.create({ projectId: 'p1', userId: 'u', name: 'one more' }), e => e.statusCode === 409);
 });
 
-test('authenticate: only a known, unexpired, unrevoked token of an existing project, and it binds that project', async () => {
+test('SM-12 active -> expired: authenticate takes only a known, unexpired, unrevoked token of an existing project, and it binds that project', async () => {
   let now = new Date('2026-11-15T00:00:00Z');
   const repo = memoryTokens();
   const uc = new AgentTokenUseCases(repo, projects, undefined, () => now);
@@ -166,7 +166,7 @@ test('authenticate: only a known, unexpired, unrevoked token of an existing proj
   await assert.rejects(uc.authenticate(`Bearer ${token}`), e => e.statusCode === 401 && /expired/.test(e.message));
 });
 
-test('revoking takes effect at once, only in its own project, and is audited', async () => {
+test('FE-16-TC03 (F-15), SM-12 active -> revoked: revoking takes effect at once, only in its own project, and is audited', async () => {
   const repo = memoryTokens(), audit = [];
   const uc = new AgentTokenUseCases(repo, projects, async e => { audit.push(e); });
   const { token, record } = await uc.create({ projectId: 'p1', userId: 'u', name: 'agent' });

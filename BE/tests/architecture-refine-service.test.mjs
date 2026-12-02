@@ -84,7 +84,7 @@ test('refining stores the verified answer with its receipt and reports what the 
   assert.deepEqual(again.view, payload.view, 'the stored mapping rebuilds the same view');
 });
 
-test('when the model cannot give a verifiable answer, the clustering result is stored with the reason', async () => {
+test('FE-06-TC03 (F-05), DS-02b: when the model cannot give a verifiable answer, the clustering result is stored with the reason', async () => {
   mappings = [];
   const client = fakeClient(() => '{"components":[]}');
   enable(client);

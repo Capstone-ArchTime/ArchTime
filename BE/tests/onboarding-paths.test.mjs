@@ -79,7 +79,7 @@ test("text and list sizes are limited", () => {
   assert.throws(() => parsePathInput({ ...base, steps: Array.from({ length: PATH_LIMITS.steps + 1 }, () => step) }, { update: false }), ValidationError);
 });
 
-test("a published path needs a step; a draft may be empty", () => {
+test("SM-06 draft -> published guard (BR-19): a published path needs a step; a draft may be empty", () => {
   assert.doesNotThrow(() => parsePathInput({ title: "T", steps: [] }, { update: false }));
   assert.throws(() => parsePathInput({ title: "T", status: "published", steps: [] }, { update: false }), error => !!error.fields.steps);
   assert.throws(() => parsePathInput({ title: "T", status: "archived", steps: [] }, { update: false }), error => !!error.fields.status);
@@ -155,7 +155,7 @@ test("a new path is stored with every step pinned to a revision, and the mentor 
   assert.equal(paths.size, 1);
 });
 
-test("a path starts as a draft unless it is published right away", async () => {
+test("SM-06 (start) -> draft / published: a path starts as a draft unless it is published right away", async () => {
   const { mentors } = setup();
   const { status } = await mentors.create(PROJECT, "mentor", { title: "Notes", steps: [] });
   assert.equal(status, "draft");
@@ -259,7 +259,7 @@ test("a step id that does not belong to the path is refused, and a new step gets
   assert.equal(new Set(grown.steps.map(s => s.id)).size, 5);
 });
 
-test("an update keeps the published state unless it says otherwise, and a published path cannot be emptied", async () => {
+test("SM-06 published -> published: an update keeps the published state unless it says otherwise, and a published path cannot be emptied", async () => {
   const { mentors } = setup();
   const created = await mentors.create(PROJECT, "m", goodPath());
   const { status, ...rest } = goodPath();
@@ -280,7 +280,7 @@ test("a path of another workspace is not found", async () => {
   await reject(() => mentors.get(PROJECT, "not-a-path"), 404);
 });
 
-test("deleting a path deletes what was given to people", async () => {
+test("SM-06 -> (end): deleting a path deletes what was given to people", async () => {
   const { mentors, learners, assignments } = setup();
   const created = await mentors.create(PROJECT, "m", goodPath());
   await mentors.assign(PROJECT, created.id, "m", ["alice", "bob"]);
@@ -326,7 +326,7 @@ test("the list counts people, finished learners and steps needing attention for 
 
 // ── Giving a path to people ───────────────────────────────────────────────────────────────────────────────────────
 
-test("only a published path can be given, and only to members of the workspace", async () => {
+test("SM-06 forbidden: assigning a draft path: only a published path can be given, and only to members of the workspace", async () => {
   const { mentors } = setup();
   const draft = await mentors.create(PROJECT, "m", goodPath({ status: "draft" }));
   await reject(() => mentors.assign(PROJECT, draft.id, "m", ["alice"]), 400, /Publish/);

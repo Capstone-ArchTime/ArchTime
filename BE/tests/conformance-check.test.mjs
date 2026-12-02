@@ -143,7 +143,7 @@ test('a re-check keeps decisions; what it no longer finds is removed, or marked 
   assert.deepEqual(store.rows.map(f => [f.snapshotHash, f.outdated]), [['bbbbbbb', true]]);
 });
 
-test('accept and dismiss carry over to the same finding in later snapshots; fix does not', async () => {
+test('SM-11 accepted / dismissed carried to later snapshots: accept and dismiss carry over to the same finding in later snapshots; fix does not', async () => {
   const store = memoryStore();
   const two = [{ id: 's1', hash: 'aaaaaaa', date: day(1) }, { id: 's2', hash: 'bbbbbbb', date: day(2) }];
   const ws = workspace();
@@ -157,7 +157,7 @@ test('accept and dismiss carry over to the same finding in later snapshots; fix 
 
 // ── Decide ───────────────────────────────────────────────────────────────────
 
-test('deciding: fix needs no note, accept and dismiss do, unknown decisions are refused, reopen clears it', async () => {
+test('SM-11 open -> fixed / accepted / dismissed -> open: deciding: fix needs no note, accept and dismiss do, unknown decisions are refused, reopen clears it', async () => {
   const store = memoryStore();
   await new CheckConformanceUseCase(workspaces(workspace()), snapshots(), store).execute('p1');
   const decide = new DecideFindingUseCase(store, () => day(9));
