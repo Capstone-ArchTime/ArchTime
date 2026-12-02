@@ -76,6 +76,20 @@ test('Swagger on the back end origin may finish the exchange only when GITHUB_EX
   }
 });
 
+test('the sign-in cookie reaches a web client on another site over HTTPS and stays Lax over HTTP', async () => {
+  for (const [callback, expected] of [['http://localhost:4000/api/auth/github/callback', /SameSite=Lax/i], ['https://api.example.com/api/auth/github/callback', /SameSite=None.*Secure|Secure.*SameSite=None/i]]) {
+    const config = { githubClientId: 'test', githubClientSecret: 'secret', githubCallbackUrl: callback, corsOrigin: 'https://app.example.org' };
+    const app = express();
+    app.use('/api/auth/github', createGitHubRouter(config, {}, {}, {}, {}));
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    try {
+      const start = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/github/`, { redirect: 'manual' });
+      assert.match(start.headers.get('set-cookie'), expected, callback);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
 test('GitHub identity requires verified email and sends PKCE verifier', async () => {
   let payload;
   const responses = [ { access_token: 'private-token' }, { id: 42, login: 'octocat' }, [

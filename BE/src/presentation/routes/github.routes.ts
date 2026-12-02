@@ -19,7 +19,10 @@ export function createGitHubRouter(config: Config, identity: GitHubIdentityServi
   /** One-time tickets that let a browser redirect start a link flow for a signed-in account (a redirect carries no Bearer token). */
   const linkTickets = new Map<string, { userId: string; expires: number }>();
   const cookieName = 'archtime_github';
-  const cookie = { httpOnly: true, sameSite: 'lax' as const, secure: config.githubCallbackUrl.startsWith('https:'), path: '/api/auth/github' };
+  // Deployed, the web client is on another site than the API (vercel.app, onrender.com): its exchange call carries the
+  // cookie only when SameSite=None, which browsers accept only with Secure. Over plain HTTP (local) it stays Lax.
+  const secure = config.githubCallbackUrl.startsWith('https:');
+  const cookie = { httpOnly: true, sameSite: secure ? 'none' as const : 'lax' as const, secure, path: '/api/auth/github' };
   const binding = (req: Request) => req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
   const sweep = () => { for (const map of [pending, tickets, linkTickets]) for (const [key, value] of map) if (value.expires <= Date.now()) map.delete(key); };
   const profileUrl = (hash: string) => `${config.corsOrigin}/profile#${hash}`;
