@@ -81,8 +81,9 @@ components, each with a responsibility and a set of path prefixes; a prefix may 
 file can be assigned by its function rather than by its directory (`docs/architecture-references/README.md`).
 
 **Independence.** For each repository two people write a reference independently, from the repository's documentation
-and code, **before** seeing any output of ArchTime. Each writes their own file, does not open the other's until both are
-submitted, and records the documents read and, for every component, the evidence for it. References are written by
+and code. Each writes their own file, does not open the other's until both are submitted, and records the documents read
+and, for every component, the evidence for it. The plan was to write both references before any output of ArchTime
+existed; only Reference A met it (see the timing below). References are written by
 function: the guide asks writers to assign individual files when a directory mixes functions. This addresses a known
 threat of the method: a reference written as directory prefixes favours the directory baseline (on the ArchTime
 repository the directory baseline scored MoJoFM 64.69 against a directory-shaped reference, above the recovered
@@ -92,14 +93,19 @@ architecture's 55.74; `docs/rq1-protocol.md` §7).
 repository's documentation, not by either writer's preference, and record each decision. The reconciled reference is
 imported into the repository's workspace and used for RQ1-A.
 
-**[PENDING]** By 16 November 2026, reference A had been written for all five repositories: react-router (13 components,
-208 of 542 analysed files; integration tests and playgrounds deliberately excluded), docusaurus (15 components, 671 of
-813), react-admin (16 components, 994 of 1,391; examples excluded), actual (19 components, 1,789 of 1,953) and outline
-(16 components, 2,035 of 2,056, assigned file by file because its folders follow tiers rather than functions). All were
-written by an AI assistant from the repositories' architecture documents and source, before
-ArchTime had been run on these repositories; this is disclosed as in the development set. Reference B, by a team
-member working independently, and therefore writer agreement, are pending for all five repositories
-(`docs/architecture-reference-evaluation.md`).
+**Timing and authorship (updated 3 December 2026, after the supervisor's review).** Drafts written by an AI assistant
+on 16 November 2026 (`<repo>.claude.json`) were **not used** (decision of 18 November 2026). Reference A of all five
+repositories was written by Nguyễn Duy Công, who also designed the method, on 18 November 2026 and frozen in commit
+`0c5e1f8` on 19 November, before the test-set run of 21 November 2026. Reference B was written independently by
+Nguyễn Phạm Thiên Bảo and Nguyễn Đàm Chấn Đức on 28–29 November 2026, each for all five repositories, *after* the run and
+after the RQ1-A results had been committed to the repository (24 and 27 November 2026), so its writers could have seen
+them; one of the two was drawn at random as the official Reference B of each repository. The reconciliation of
+1 December 2026 was decided component by component by Đặng Nhựt Trường with the Reference B writer of each repository,
+also after the results, with an AI assistant suggesting a default for each disagreement
+(`docs/architecture-reference-evaluation.md` §2–§3). Reference A scores ArchTime 12–14 points higher than either
+Reference B (mean MoJoFM over 59 milestones 84.46, against 72.33 and 70.91; reconciled reference 74.28); with every
+reference ArchTime beats the directory baseline on the same four repositories (Holm-adjusted Wilcoxon), so the conclusion
+does not depend on the reference, but the absolute values do.
 
 ## 5. Agreement between reference writers (MoJoFM)
 
@@ -431,9 +437,22 @@ measurement has not yet been repeated on the staging environment.
 
 ## 10. Limitations
 
-1. **Pending human data.** RQ1-B now has results (Section 6, 27 November 2026). Reference B for RQ1-A and the dependency
-   labels for EX did not exist at the time of writing; RQ1-A writer agreement and EX results on the test set are therefore
-   not reported here.
+1. **References written after the run, and by the method's designer.** Reference A was written by the designer of the
+   method before the test-set run; Reference B and the reconciliation were made after the RQ1-A results were in the
+   repository (Section 4). The dependency labels for EX did not exist at the time of writing; EX results on the test set
+   are therefore not reported here.
+1a. **The LLM is evaluated as a naming step only.** 57 of the 59 test milestones were refined in name-only mode and one
+   milestone was accepted with moved files, so the evaluation does not show whether a verified LLM improves component
+   boundaries; the gain over clustering alone comes from anchoring.
+1b. **The anchoring effect comes from one repository.** With the reconciled reference, anchoring raises MoJoFM on
+   react-router from 29.1 to 53.8; on the other four repositories (47 milestones) the milestone-weighted means are 79.5
+   with anchoring and 79.8 without (directory baseline 58.9), and on docusaurus anchoring is significantly lower than
+   clustering (Holm p = .03, r = −1.00).
+1c. **Milestones are not independent.** The Wilcoxon tests pair consecutive milestones of one history as if they were
+   independent; they share most of their files, so the p-values are optimistic.
+1d. **Mentor threshold set after the run.** The threshold of OBJ-02 (Report 1) was written on 2 December 2026, after the
+   RQ2 run of 28 November; RQ2 is an observed result, not a test of a threshold fixed in advance. The onboarding study
+   (RQ3 of the registration form) and N-01 were not carried out and are future work.
 2. **Small samples.** Five test repositories, about a dozen milestones each (54 pairs and 133 true changes for RQ1-B), and
    40 files per repository for EX; confidence intervals are wide and conclusions apply to similar JavaScript/TypeScript
    repositories only.
@@ -465,6 +484,9 @@ measurement has not yet been repeated on the staging environment.
   what counts as one architectural change is open to interpretation: before reconciliation the two labellers' agreement
   was only fair by κ (0.21) and moderate by AC1 (0.53), and lowest on `trueChanges` (Section 10, item 3), so recall depends on the counting
   rule of the guide.
+- **Timing of the references.** Reference B and the reconciliation were made after the RQ1-A results were committed
+  (Section 4); the analysis with each reference separately (Section 5) shows the direction of the result holds, but a
+  reader should weigh the reconciled values with this in mind.
 - **Internal validity.** Labellers could be biased toward the tool. Mitigation: hidden-method sheets, independent labelling,
   `trueChanges` recorded before verdicts, agreement reported before reconciliation, and rule-based reconciliation.
   Tuning on test data is prevented by the development/test separation and by freezing the algorithm before the run.
