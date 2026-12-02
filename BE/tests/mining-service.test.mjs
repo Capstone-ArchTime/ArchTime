@@ -111,13 +111,13 @@ test('scan records history without analyzing any commit', async () => {
   assert.equal(fakes.snap.rows.length, 0);
 });
 
-test('a single job per project at a time', async () => {
+test('FE-03-TC01 (F-03), DS-01b, SM-01 forbidden second job (MSG04): a single job per project at a time', async () => {
   const id = await MiningService.startScanJob(project._id, 'u1');
   await assert.rejects(MiningService.startScanJob(project._id, 'u1'), /already queued or running/);
   await settled(id);
 });
 
-test('mining a date range analyzes only that range, in batches', async () => {
+test('SM-01 PENDING -> ANALYZING -> PARTIAL: mining a date range analyzes only that range, in batches', async () => {
   const request = { mode: 'range', since: new Date('2024-02-01T00:00:00Z'), until: new Date('2024-02-28T23:59:59Z'), force: false };
   const estimate = await MiningService.estimate(project, request);
   assert.deepEqual([estimate.inRange, estimate.toMine], [2, 2]);
@@ -131,7 +131,7 @@ test('mining a date range analyzes only that range, in batches', async () => {
   assert.equal(second.depAdded, 1);
 });
 
-test('continuing mines only what is left and finishes the project', async () => {
+test('FE-03-TC03 (F-03), SM-01 PARTIAL -> ANALYZING -> COMPLETED: continuing mines only what is left and finishes the project', async () => {
   const job = await settled(await MiningService.startMiningJob(project._id, 'u1'));
   assert.equal(job.status, 'completed', job.error);
   assert.equal(job.total, 4);
@@ -145,7 +145,7 @@ test('continuing mines only what is left and finishes the project', async () => 
   assert.equal(fakes.snap.rows.length, 6);
 });
 
-test('cancelling stops at a batch boundary and keeps finished batches', async () => {
+test('FE-03-TC02 (F-03), N-03, SM-01 ANALYZING -> PARTIAL on cancel: cancelling stops at a batch boundary and keeps finished batches', async () => {
   fakes.snap.rows.length = 0;
   fakes.evid.rows.length = 0;
   process.env.MINING_BATCH_SIZE = '2';

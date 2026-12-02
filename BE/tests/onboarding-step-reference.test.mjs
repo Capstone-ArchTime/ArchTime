@@ -254,7 +254,7 @@ test("re-pinning a flagged step in the editor clears the flag; saving without it
   assert.equal(repinned.steps[0].id, created.steps[0].id, "the step and its learners' progress stay");
 });
 
-test("a step whose component was removed is missing, and the list counts it so", async () => {
+test("FE-12-TC03 (F-11): a step whose component was removed is missing (MSG19), and the list counts it so", async () => {
   const { mentors, save } = live();
   const created = await mentors.create(PROJECT, "m", goodPath());
   save(refs => { refs.components = refs.components.filter(c => c.id !== "billing"); refs.dependencies = []; });

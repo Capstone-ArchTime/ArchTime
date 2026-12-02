@@ -86,7 +86,7 @@ test("nothing works without signing in", async t => {
   }
 });
 
-test("owners and maintainers write paths, members and outsiders cannot", async t => {
+test("FE-12-TC01 (F-11): owners and maintainers write paths, members and outsiders cannot (403)", async t => {
   const { call, paths } = await world(t);
   const created = await call("maintainer", "POST", paths, goodPath({ status: "draft" }));
   assert.equal(created.status, 201);
@@ -110,7 +110,7 @@ test("owners and maintainers write paths, members and outsiders cannot", async t
   assert.equal((await call("maintainer", "DELETE", `${paths}/${id}`)).status, 200);
 });
 
-test("a member cannot see how far their colleagues have got, only the mentors can", async t => {
+test("FE-12-TC02 (F-11): a member cannot see how far their colleagues have got, only the mentors can", async t => {
   const { call, paths, published } = await world(t);
   const path = await published();
   assert.equal((await call("alice", "GET", `${paths}/${path.id}/assignments`)).status, 403);

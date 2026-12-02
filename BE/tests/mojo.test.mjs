@@ -54,7 +54,7 @@ test('maxMno equals the brute-force farthest partition, for every target partiti
   }
 });
 
-test('MoJoFM is 100 for the same grouping, whatever the group names, and 0 for the farthest one', () => {
+test('N-06: MoJoFM is 100 for the same grouping, whatever the group names, and 0 for the farthest one', () => {
   const a = new Map([['x', '1'], ['y', '1'], ['z', '2'], ['w', '2']]);
   const renamed = new Map([['x', 'p'], ['y', 'p'], ['z', 'q'], ['w', 'q']]);
   assert.deepEqual(mojoFM(a, renamed), { score: 100, distance: 0, common: 4 });
