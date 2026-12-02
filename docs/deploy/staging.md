@@ -1,5 +1,16 @@
 # Staging deployment
 
+## Current staging (02/12/2026)
+
+| Part | Address |
+|---|---|
+| Web client | https://arch-time.vercel.app (Vercel project `arch-time`, `VITE_API_URL=https://archtime-be.onrender.com/api`) |
+| API | https://archtime-be.onrender.com/api (team Render service `archtime-be`); Swagger UI at https://archtime-be.onrender.com/api-docs |
+
+The API accepts requests from a single web address, the one in its `CORS_ORIGIN` variable. That variable must be `https://arch-time.vercel.app`. The person who owns the Render service changes it there.
+
+The steps below set up the same staging from scratch. `render.yaml` names that service `archtime-api`.
+
 The staging copy of ArchTime runs on three free services:
 
 | Part | Service | Configuration |
