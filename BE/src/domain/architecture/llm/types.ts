@@ -14,12 +14,25 @@ export interface LlmInfo {
 
 export type LlmErrorKind = 'auth' | 'billing' | 'request' | 'rate_limit' | 'too_large' | 'timeout' | 'refusal' | 'truncated' | 'network' | 'other';
 
+/**
+ * Hides every API key in a provider's error text, also one the provider already masked in part ("sk-proj-***abcd"
+ * still shows its first and last characters). The text ends up in job stages and model health, which members of a
+ * workspace can read (K15). Keys are recognised by the prefixes providers use and by "API key provided: <value>".
+ */
+export function redactApiKeys(text: string): string {
+  return text
+    .replace(/(api[ _-]?key(?: provided)?\s*[:=]\s*)[^\s,;.)]+/gi, '$1[hidden]')
+    .replace(/\b(?:sk|pk|rk|gsk|xai|csk|nvapi|hf)[-_][A-Za-z0-9_\-*.]{16,}/g, '[hidden key]')
+    .replace(/\bAIza[A-Za-z0-9_\-*]{6,}/g, '[hidden key]')
+    .replace(/\b[A-Za-z0-9_\-]{2,}\*{3,}[A-Za-z0-9_\-]*/g, '[hidden key]');
+}
+
 export class LlmError extends Error {
   readonly kind: LlmErrorKind;
   /** How long the provider asked us to wait before trying again (rate limits). */
   readonly retryAfterMs?: number;
   constructor(kind: LlmErrorKind, message: string, retryAfterMs?: number) {
-    super(message);
+    super(redactApiKeys(message));
     this.name = 'LlmError';
     this.kind = kind;
     if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) this.retryAfterMs = retryAfterMs;
