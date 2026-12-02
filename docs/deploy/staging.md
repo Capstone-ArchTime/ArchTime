@@ -4,10 +4,13 @@
 
 | Part | Address |
 |---|---|
-| Web client | https://arch-time.vercel.app (Vercel project `arch-time`, `VITE_API_URL=https://archtime-be.onrender.com/api`) |
+| Web client | https://arch-time-teal.vercel.app (team Vercel project) |
 | API | https://archtime-be.onrender.com/api (team Render service `archtime-be`); Swagger UI at https://archtime-be.onrender.com/api-docs |
 
-The API accepts requests from a single web address, the one in its `CORS_ORIGIN` variable. That variable must be `https://arch-time.vercel.app`. The person who owns the Render service changes it there.
+The API's `CORS_ORIGIN` is `https://arch-time-teal.vercel.app`, so the API accepts that web address. Two fixes are still needed in the team Vercel project (checked on 02/12/2026):
+
+1. The web build calls `http://localhost:4000/api`. Set `VITE_API_URL=https://archtime-be.onrender.com/api` for Production and redeploy, because Vite builds the value in.
+2. Opening `/login` or any other deep link directly returns 404. Set the Root Directory to `FE` so that `FE/vercel.json` applies; it rewrites every path to `index.html`.
 
 The steps below set up the same staging from scratch. `render.yaml` names that service `archtime-api`.
 
