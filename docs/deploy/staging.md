@@ -7,10 +7,12 @@
 | Web client | https://arch-time-teal.vercel.app (team Vercel project) |
 | API | https://archtime-be.onrender.com/api (team Render service `archtime-be`); Swagger UI at https://archtime-be.onrender.com/api-docs |
 
-The API's `CORS_ORIGIN` is `https://arch-time-teal.vercel.app`, so the API accepts that web address. Two fixes are still needed in the team Vercel project (checked on 02/12/2026):
+Checked on 02/12/2026, 13:00:
 
-1. The web build calls `http://localhost:4000/api`. Set `VITE_API_URL=https://archtime-be.onrender.com/api` for Production and redeploy, because Vite builds the value in.
-2. Opening `/login` or any other deep link directly returns 404. Set the Root Directory to `FE` so that `FE/vercel.json` applies; it rewrites every path to `index.html`.
+- The web build calls `https://archtime-be.onrender.com/api`.
+- Deep links such as `/login` and `/projects` open, so `FE/vercel.json` applies.
+- The API's `CORS_ORIGIN` is `https://arch-time-teal.vercel.app`, and a request sent from that page reaches the API.
+- `/api/health` answers 200, and a sign-in with an unknown account answers 401, so the API reaches its database.
 
 The steps below set up the same staging from scratch. `render.yaml` names that service `archtime-api`.
 
