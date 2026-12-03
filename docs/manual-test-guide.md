@@ -13,7 +13,7 @@ cd ..\FE
 npm run dev              # frontend: http://localhost:5173
 ```
 
-- `npm run seed:test` **đặt lại mọi thứ về trạng thái ban đầu**: thêm lại frank vào Acme, trả mật khẩu về mặc định, đăng xuất mọi phiên. Chạy lại lệnh này trước mỗi vòng test.
+- `npm run seed:test` **đặt lại mọi thứ về trạng thái ban đầu**: thêm lại orgmember vào Acme, trả mật khẩu về mặc định, đăng xuất mọi phiên. Chạy lại lệnh này trước mỗi vòng test.
 - Mỗi tab trình duyệt giữ phiên đăng nhập riêng. Muốn dùng hai tài khoản cùng lúc thì mở hai tab, hoặc một cửa sổ thường và một cửa sổ ẩn danh.
 - Test xong, xoá dữ liệu test: `npm run seed:test -- --remove`. Lệnh chỉ xoá tài khoản `@archtime.test` và những gì nằm trong workspace của các tài khoản đó.
 
@@ -23,24 +23,24 @@ Mật khẩu chung: **`Test@12345`**
 
 | Email | Vai trò | Dùng để test |
 |---|---|---|
-| `admin@archtime.test` | System Administrator | Quản trị tổ chức, chặn nội dung project tổ chức |
-| `alice@archtime.test` | Owner tổ chức **Acme (test)**, Project Owner của acme-api và acme-web | Quản lý tổ chức, gỡ thành viên |
-| `bob@archtime.test` | Thành viên Acme, **Maintainer (Mentor)** của acme-api | Xác nhận Canonical Map, soạn learning path |
-| `carl@archtime.test` | Thành viên Acme, **Member (Newcomer)** của acme-api | Giao diện học, AI Mentor |
-| `frank@archtime.test` | Thành viên Acme, Maintainer của acme-web; có project cá nhân frank-own | Người bị gỡ khỏi tổ chức |
-| `dora@archtime.test` | Owner tổ chức **Beta (test)** | Cách ly giữa các tổ chức |
-| `eve@archtime.test` | Không thuộc tổ chức nào; có eve-public và eve-private | Project cá nhân |
-| `gina@archtime.test` | Không thuộc tổ chức hay project nào | Viewer |
-| `sam@archtime.test` | Tài khoản **bị khoá** | Đăng nhập bị từ chối |
+| `sysadmin@archtime.test` | System Administrator | Quản trị tổ chức, chặn nội dung project tổ chức |
+| `orgowner@archtime.test` | Owner tổ chức **Acme (test)**, Project Owner của acme-api và acme-web | Quản lý tổ chức, gỡ thành viên |
+| `mentor@archtime.test` | Thành viên Acme, **Maintainer (Mentor)** của acme-api | Xác nhận Canonical Map, soạn learning path |
+| `newcomer@archtime.test` | Thành viên Acme, **Member (Newcomer)** của acme-api | Giao diện học, AI Mentor |
+| `orgmember@archtime.test` | Thành viên Acme, Maintainer của acme-web; có project cá nhân member-own | Người bị gỡ khỏi tổ chức |
+| `betaowner@archtime.test` | Owner tổ chức **Beta (test)** | Cách ly giữa các tổ chức |
+| `owner@archtime.test` | Không thuộc tổ chức nào; có owner-public và owner-private | Project cá nhân |
+| `viewer@archtime.test` | Không thuộc tổ chức hay project nào | Viewer |
+| `suspended@archtime.test` | Tài khoản **bị khoá** | Đăng nhập bị từ chối |
 
 | Workspace | Thuộc | Repo |
 |---|---|---|
-| acme-api (test) | Acme · owner alice · bob (mentor), carl (newcomer) | axios/axios (có 149 tag) |
-| acme-web (test) | Acme · owner alice · frank (maintainer) | koajs/koa |
-| beta-core (test) | Beta · owner dora | expressjs/express |
-| eve-public (test) | Cá nhân của eve, public | expressjs/express |
-| eve-private (test) | Cá nhân của eve, private, không có token (mở được, không mine được) | koajs/koa |
-| frank-own (test) | Cá nhân của frank, public · carl là member | koajs/koa |
+| acme-api (test) | Acme · owner orgowner · mentor, newcomer | axios/axios (có 149 tag) |
+| acme-web (test) | Acme · owner orgowner · orgmember (maintainer) | koajs/koa |
+| beta-core (test) | Beta · owner betaowner | expressjs/express |
+| owner-public (test) | Cá nhân của owner, public | expressjs/express |
+| owner-private (test) | Cá nhân của owner, private, không có token (mở được, không mine được) | koajs/koa |
+| member-own (test) | Cá nhân của orgmember, public · newcomer là member | koajs/koa |
 
 ## 2. Từng chức năng
 
@@ -48,7 +48,7 @@ Mỗi bước ghi **Làm gì** và **Kết quả đúng**. Bước nào không r
 
 ### T17: Mine theo mốc (làm trước, vì các test sau cần dữ liệu mine)
 
-Đăng nhập **alice** → *Workspaces* → acme-api (test) → mở *Mining*.
+Đăng nhập **orgowner** → *Workspaces* → acme-api (test) → mở *Mining*.
 
 1. Bấm **Scan repository** và chờ xong.
    → Thấy tổng số commit của axios và biểu đồ commit theo tháng.
@@ -73,64 +73,64 @@ Mỗi bước ghi **Làm gì** và **Kết quả đúng**. Bước nào không r
    → Có danh sách thành viên với vai trò, danh sách workspace với trạng thái mining và số commit. **Không có** địa chỉ repo, mô tả project, hay link vào workspace.
 4. Trên thanh địa chỉ, mở `/workspace/<id của acme-api>`, hoặc gọi API `GET /api/projects/<id>/snapshots` bằng token admin.
    → Trang báo không có quyền / API trả 403. Admin chỉ xem được metadata.
-5. Đăng nhập **alice**, mở `http://localhost:5173/system-administrator/organizations`.
+5. Đăng nhập **orgowner**, mở `http://localhost:5173/system-administrator/organizations`.
    → Trang *Access denied*.
 
 ### T30: Gỡ thành viên khỏi tổ chức (U2)
 
-1. Tab 1: đăng nhập **frank**, mở workspace acme-web (test). Để tab mở.
-2. Tab 2: đăng nhập **alice** → *Organizations* → Acme (test) → tab *Members* → dòng Frank Leaver → **Remove**.
+1. Tab 1: đăng nhập **orgmember**, mở workspace acme-web (test). Để tab mở.
+2. Tab 2: đăng nhập **orgowner** → *Organizations* → Acme (test) → tab *Members* → dòng Org Member → **Remove**.
    → Có hộp xác nhận trước khi gỡ. Bấm xác nhận thì thông báo ghi số vai trò workspace đã kết thúc.
-3. Quay lại tab 1 (frank), tải lại trang hoặc chuyển tab trong workspace.
-   → Không còn quyền vào acme-web. Danh sách Workspaces không còn acme-web, acme-api. Frank vẫn ngay trong phiên cũ, không cần đăng nhập lại.
-4. Vẫn với frank, mở *Workspaces*.
-   → **frank-own (test)** vẫn còn; project cá nhân không bị ảnh hưởng.
-5. Đăng nhập **bob**, thử gỡ carl khỏi Acme.
-   → Không có nút Remove (bob không phải owner). Nếu gọi thẳng API thì nhận 403.
-6. Đăng nhập **alice**, thử gỡ chính mình khi Acme chỉ có một owner.
+3. Quay lại tab 1 (orgmember), tải lại trang hoặc chuyển tab trong workspace.
+   → Không còn quyền vào acme-web. Danh sách Workspaces không còn acme-web, acme-api. Org Member vẫn ngay trong phiên cũ, không cần đăng nhập lại.
+4. Vẫn với orgmember, mở *Workspaces*.
+   → **member-own (test)** vẫn còn; project cá nhân không bị ảnh hưởng.
+5. Đăng nhập **mentor**, thử gỡ newcomer khỏi Acme.
+   → Không có nút Remove (mentor không phải owner). Nếu gọi thẳng API thì nhận 403.
+6. Đăng nhập **orgowner**, thử gỡ chính mình khi Acme chỉ có một owner.
    → Bị từ chối: tổ chức phải còn ít nhất một owner.
 
-**Kiểm tra lời mời bị thu hồi:** chạy lại `npm run seed:test`. Đăng nhập alice → acme-api → *Team* → mời `frank@archtime.test`. Sau đó gỡ frank khỏi Acme như bước 2.
-→ Thông báo có thêm "1 pending workspace invitation was withdrawn". Link mời gửi frank không còn dùng được.
+**Kiểm tra lời mời bị thu hồi:** chạy lại `npm run seed:test`. Đăng nhập orgowner → acme-api → *Team* → mời `orgmember@archtime.test`. Sau đó gỡ orgmember khỏi Acme như bước 2.
+→ Thông báo có thêm "1 pending workspace invitation was withdrawn". Link mời gửi orgmember không còn dùng được.
 
-**Kiểm tra không mời được người ngoài tổ chức:** alice → acme-api → *Team* → mời `gina@archtime.test`.
-→ Bị từ chối với thông báo người này không thuộc tổ chức. Mời gina vào một project cá nhân (đăng nhập eve, eve-public → Team) thì vẫn được.
+**Kiểm tra không mời được người ngoài tổ chức:** orgowner → acme-api → *Team* → mời `viewer@archtime.test`.
+→ Bị từ chối với thông báo người này không thuộc tổ chức. Mời viewer vào một project cá nhân (đăng nhập owner, owner-public → Team) thì vẫn được.
 
-> Chạy lại `npm run seed:test` để đưa frank trở lại Acme.
+> Chạy lại `npm run seed:test` để đưa orgmember trở lại Acme.
 
 ### T32: Canonical Map (U3)
 
 Cần đã có kiến trúc cho acme-api (xem cuối phần T17).
 
-1. Đăng nhập **bob** → *Maintain* → **Component Diagram** → chọn acme-api. Thêm vài component và dependency (hoặc giữ những gì có sẵn), rồi bấm **Confirm diagram**.
-   → Hộp xác nhận nói rõ diagram sẽ thành kiến trúc tham chiếu. Sau khi xác nhận: tag **Canonical map** màu xanh và dòng *Confirmed by Bob Mentor on … (revision N)*.
+1. Đăng nhập **mentor** → *Maintain* → **Component Diagram** → chọn acme-api. Thêm vài component và dependency (hoặc giữ những gì có sẵn), rồi bấm **Confirm diagram**.
+   → Hộp xác nhận nói rõ diagram sẽ thành kiến trúc tham chiếu. Sau khi xác nhận: tag **Canonical map** màu xanh và dòng *Confirmed by Mentor on … (revision N)*.
 2. Sửa tên một component rồi **Save draft**.
    → Tag chuyển thành **Draft · needs confirmation**, dòng "Confirmed by…" biến mất. Server tự bỏ xác nhận khi nội dung đổi.
 3. Confirm lại.
-4. Đăng nhập **carl**, mở Component Diagram (hoặc gọi `POST /api/projects/<id>/diagram/confirm` bằng token carl).
-   → Carl không có trang Maintain cho acme-api / API trả 403. Newcomer không tự xác nhận được.
-5. Carl mở *Architecture Map* → acme-api.
+4. Đăng nhập **newcomer**, mở Component Diagram (hoặc gọi `POST /api/projects/<id>/diagram/confirm` bằng token newcomer).
+   → Newcomer không có trang Maintain cho acme-api / API trả 403. Newcomer không tự xác nhận được.
+5. Newcomer mở *Architecture Map* → acme-api.
    → Phần *Architecture* có tag **Clustered map** (hoặc **Refined map** nếu đã refine bằng AI), kèm dòng nói rõ đây không phải canonical map.
 
 ### T39: Giao diện học cho Newcomer (U4)
 
-1. Đăng nhập **bob** → *Learning* → *Manage* → tạo một path cho acme-api. Thêm một bước component, một bước commit và một bước câu hỏi trắc nghiệm. **Publish**, rồi giao cho Carl Newcomer.
-2. Đăng nhập **carl** → *Learning*.
+1. Đăng nhập **mentor** → *Learning* → *Manage* → tạo một path cho acme-api. Thêm một bước component, một bước commit và một bước câu hỏi trắc nghiệm. **Publish**, rồi giao cho Newcomer.
+2. Đăng nhập **newcomer** → *Learning*.
    → Thấy path vừa được giao và tiến độ 0%.
 3. Mở path.
-   → Ngay dưới thanh tiến độ có dải **Canonical map** ("The components in these steps are the reference architecture. Confirmed by Bob Mentor…"). Nếu bob chưa confirm thì là **Draft component diagram**.
+   → Ngay dưới thanh tiến độ có dải **Canonical map** ("The components in these steps are the reference architecture. Confirmed by Mentor…"). Nếu mentor chưa confirm thì là **Draft component diagram**.
 4. Mở từng bước: link tới component, commit, evidence; trả lời câu hỏi; đánh dấu hoàn thành.
    → Tiến độ tăng. Trả lời đúng thì hiện phần giải thích.
 5. Bấm **Ask the AI mentor about this**.
    → Mở trang AI Insights với câu hỏi đã điền sẵn.
-6. Thử mở trang tiến độ của cả nhóm (*Manage* → path → *People*), hoặc gọi `GET .../assignments` bằng token carl.
-   → Không có quyền (403). Carl chỉ thấy tiến độ của mình.
+6. Thử mở trang tiến độ của cả nhóm (*Manage* → path → *People*), hoặc gọi `GET .../assignments` bằng token newcomer.
+   → Không có quyền (403). Newcomer chỉ thấy tiến độ của mình.
 
 ### T31: AI Mentor hạ nhãn FACT (U5)
 
 Cần cấu hình mô hình AI trong `BE/.env` (`LLM_*`) và acme-api đã có snapshot.
 
-Đăng nhập **carl** → *AI Insights* → chọn acme-api.
+Đăng nhập **newcomer** → *AI Insights* → chọn acme-api.
 
 1. Hỏi một câu bình thường, ví dụ: *"Which commits changed the adapters?"*
    → Câu trả lời có nhãn FACT / INFERENCE / UNKNOWN. Mỗi FACT trích ít nhất một hash commit có thật; bấm vào hash xem được evidence.
@@ -144,7 +144,7 @@ Cần cấu hình mô hình AI trong `BE/.env` (`LLM_*`) và acme-api đã có s
 
 ### T45: Đổi mật khẩu (U7)
 
-Đăng nhập **eve** → menu tài khoản → *Profile* → phần đổi mật khẩu.
+Đăng nhập **owner** → menu tài khoản → *Profile* → phần đổi mật khẩu.
 
 1. Nhập sai mật khẩu hiện tại.
    → Lỗi hiện ngay ở ô mật khẩu hiện tại.
@@ -154,21 +154,21 @@ Cần cấu hình mô hình AI trong `BE/.env` (`LLM_*`) và acme-api đã có s
    → Lỗi "không khớp".
 4. Hiện tại `Test@12345`, mới `NewPass@2026`, nhập lại giống.
    → Thông báo thành công và bị đăng xuất. Đăng nhập bằng `Test@12345` thất bại, bằng `NewPass@2026` thành công.
-5. Nếu eve đang đăng nhập ở tab khác từ trước khi đổi mật khẩu thì tab đó cũng bị đăng xuất ở lần gọi tiếp theo.
+5. Nếu owner đang đăng nhập ở tab khác từ trước khi đổi mật khẩu thì tab đó cũng bị đăng xuất ở lần gọi tiếp theo.
 
-> Chạy `npm run seed:test` để trả mật khẩu eve về `Test@12345`.
+> Chạy `npm run seed:test` để trả mật khẩu owner về `Test@12345`.
 
 ### T50: Phân quyền (kiểm tra nhanh trên giao diện)
 
 | # | Làm gì | Kết quả đúng |
 |---|---|---|
-| 1 | Đăng nhập **sam** | Bị từ chối: tài khoản bị khoá |
-| 2 | **dora** mở `/organizations/<id Acme>` | Không tìm thấy tổ chức |
-| 3 | **bob** mở beta-core (dán `/workspace/<id>`) | Không có quyền |
-| 4 | **gina** mở eve-public | Xem được, không có nút sửa hay confirm |
-| 5 | **gina** mở eve-private và acme-api (acme-api để public nhưng là project tổ chức) | Không có quyền ở cả hai |
-| 6 | **bob** tìm nút xoá acme-api | Không có (chỉ alice, là owner, xoá được) |
-| 7 | **carl** mở `/system-administrator` | *Access denied* |
+| 1 | Đăng nhập **suspended** | Bị từ chối: tài khoản bị khoá |
+| 2 | **betaowner** mở `/organizations/<id Acme>` | Không tìm thấy tổ chức |
+| 3 | **mentor** mở beta-core (dán `/workspace/<id>`) | Không có quyền |
+| 4 | **viewer** mở owner-public | Xem được, không có nút sửa hay confirm |
+| 5 | **viewer** mở owner-private và acme-api (acme-api để public nhưng là project tổ chức) | Không có quyền ở cả hai |
+| 6 | **mentor** tìm nút xoá acme-api | Không có (chỉ orgowner, là owner, xoá được) |
+| 7 | **newcomer** mở `/system-administrator` | *Access denied* |
 | 8 | **admin** mở `/dashboard` | *Access denied* (admin có khu riêng) |
 
 Lấy id của workspace hay tổ chức: đăng nhập tài khoản có quyền, mở trang đó, rồi copy từ thanh địa chỉ.
@@ -193,12 +193,12 @@ npm run extractor-eval -- score --truth eval/extractor/axios.json --checkout C:\
 
 | Mục | Tài khoản | Pass / Fail | Ghi chú |
 |---|---|---|---|
-| T17 | alice | | |
+| T17 | orgowner | | |
 | T44 | admin | | |
-| T30 | alice, frank, bob | | |
-| T32 | bob, carl | | |
-| T39 | bob, carl | | |
-| T31 | carl | | |
-| T45 | eve | | |
+| T30 | orgowner, orgmember, mentor | | |
+| T32 | mentor, newcomer | | |
+| T39 | mentor, newcomer | | |
+| T31 | newcomer | | |
+| T45 | owner | | |
 | T50 | nhiều | | |
 | T33 | dòng lệnh | | |

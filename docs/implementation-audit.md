@@ -4,8 +4,9 @@
 |---|---|
 | Ngày | 2026-11-16 |
 | Nguồn | `SEP490_FA26SE279_Tasks_Truong.pdf` (danh sách việc lập 12/11/2026); repo tại `Develop` `718415e` |
-| BM04 | Đã đối chiếu với `SWP490_FA26SE279_R2_Commitment.pdf` (BM04 Review 2) ngày 2026-11-16: Report 5 §7 |
+| BM04 | Đã đối chiếu với `SEP490_FA26SE279_R2_Commitment.pdf` (BM04 Review 2) ngày 2026-11-16: Report 5 §7 |
 | Tài liệu không có | SRS, SDD, BM03 (BR, MSG, UC chi tiết). Chỗ dựa vào chúng ghi rõ là **diễn giải** |
+| Cập nhật 2026-11-27 | Bảng §1 và §2 mô tả repo **lúc bắt đầu audit** (16/11). Trạng thái hiện tại ghi ở các dòng "Hiện tại" và mục 7 |
 
 ## 1. Kiến trúc hiện có
 
@@ -18,9 +19,9 @@
 | Mining | `MiningService`: scan / mine theo batch, mốc release; `DependencyExtractor` (AST, chỉ `import`); hook `onHistoryChanged` → conformance check + e-mail (D6) |
 | So sánh, evidence (F-04) | `CompareSnapshotsUseCase` (diff file và cạnh), `GetEvidencesUseCase`, `bridge.ts` (chiếu thay đổi lên component, INFERENCE), component matching; FE `Compare.tsx`, `Evidence.tsx` |
 | Conformance (D5, Đức) | `conformance.ts` (thuần) + `CheckConformanceUseCase`; kiểu finding chung `IConformanceFinding` (`forbidden-dependency`, `missing-required-dependency`, `undeclared-dependency`), khoá `(project, snapshot, key)` |
-| Quy ước commit | Chỉ có `COMMIT_CONVENTION` (mô tả cho agent, `domain/agent/context.ts`), **chưa có kiểm tra** |
-| Jira, task, sprint (F-13) | **Chưa có gì** (không model, API, màn hình) |
-| Admin tổ chức | Danh sách + chi tiết chỉ metadata (T44). **Chưa có tạm khoá / mở lại** |
+| Quy ước commit | Lúc audit: chỉ có `COMMIT_CONVENTION` (mô tả cho agent, `domain/agent/context.ts`), chưa có kiểm tra. **Hiện tại:** đã có kiểm tra (T5, `commitConvention.ts`, finding `convention`) |
+| Jira, task, sprint (F-13) | Lúc audit (16/11): chưa có gì (không model, API, màn hình). **Hiện tại:** đã có đủ. Có nhập file JSON export, kết nối Jira Cloud qua REST API v3 (lưu site, e-mail, API token mã hoá, JQL) và nút đồng bộ. Tất cả dùng chung parser và quy tắc nhập. Xem [jira-integration.md](jira-integration.md) |
+| Admin tổ chức | Lúc audit: danh sách + chi tiết chỉ metadata (T44), chưa có tạm khoá / mở lại. **Hiện tại:** đã có tạm khoá / mở lại (T7, `organization-suspension.test.mjs`) |
 | Đánh giá | `domain/evaluation/{extractor,rq1,rq2,stats}.ts`, `mojo.ts` (MoJoFM, kiểm chứng brute force); scripts `rq1`, `rq1:milestones`, `extractor-eval`. Phiếu extractor cũ (axios / nest) **chưa từng được tạo trong repo** |
 | Test | `node:test`; BE 685 test (có test MongoDB thật, CI cấp MongoDB 7 và fail khi có test bị bỏ qua), FE 404 test |
 | CI | `.github/workflows/ci.yml`: BE (tsc, test trên MongoDB), FE (test, oxlint, build) ở mỗi push |
@@ -78,6 +79,8 @@
 
 Nhánh 3–5 xếp chồng: mở PR theo thứ tự, PR sau chỉ còn diff riêng của nó khi PR trước đã merge.
 
+**Cập nhật 2026-11-27:** cả 5 nhánh trên đã được push và merge vào `Develop`. CI của `Develop` tại `875cb09` (25/11/2026) thành công. Câu "các nhánh chưa được push" ở cuối mục 4 không còn đúng. Trạng thái review của từng PR: **cần nhóm xác nhận**.
+
 ## 6. Diễn giải đã chọn (cần đối chiếu SRS / BM04)
 
 | Chỗ | Diễn giải | Vì sao |
@@ -91,3 +94,33 @@ Nhánh 3–5 xếp chồng: mở PR theo thứ tự, PR sau chỉ còn diff riê
 | Quy ước commit | Scope bắt buộc; `Task:` bắt buộc khi commit đổi phụ thuộc giữa component; merge / revert của git được miễn; mọi finding là `warning` | Theo đúng chữ `type(scope): summary` và "kèm Task:, Arch-Change: khi đổi kiến trúc" |
 | Tạm khoá tổ chức | Đóng mọi workspace của tổ chức với mọi người (kể cả owner), owner không sửa được tổ chức, token agent bị chặn; không xoá dữ liệu; cần lý do | UC-25 không có trong repo |
 | SM-09, SM-10 | **Đã đối chiếu BM04 §6.7:** SM-09 là máy trạng thái của Task (4 chuyển trạng thái), SM-10 của Sprint (2). Cách gán theo luồng ở bản trước là sai và đã bỏ | Report 5 §7.2 |
+
+## 7. Thay đổi sau audit (cập nhật 2026-11-27)
+
+| Phần | Trạng thái | Code | Tài liệu |
+|---|---|---|---|
+| F-13: kết nối Jira Cloud qua API, đồng bộ theo JQL | Đã code, có test (`jira-connection.test.mjs` 10, `FE/tests/jira.test.mjs` 4), đã ở `Develop` (`ddf3bd8`) | `infrastructure/jira/JiraCloudClient.ts`, `domain/tasks/jiraConnection.ts`, `application/use-cases/tasks/JiraUseCases.ts`, `FE/.../JiraSync.tsx` | [jira-integration.md](jira-integration.md) |
+| F-13: parser đọc thêm export của board (`rawFields`) | Đã code, có test (`jira-export-parser.test.mjs` nay có 14 test) | `domain/tasks/jiraExport.ts` | [jira-integration.md](jira-integration.md) §3.1 |
+| FE-17: gói (Free / Pro / Team), AI credit, thanh toán MoMo / VNPay | Đã code (`4340900`, `0541f18`), merge vào `Develop` qua PR #86 ngày 27/11/2026 (Iteration 2 kết thúc 22/11 theo R2, tức trễ 5 ngày). CI của `Develop` tại `9cee2f0` xanh | `domain/billing/`, `application/use-cases/billing/`, `infrastructure/billing/`, `infrastructure/services/AiCreditService.ts`, `presentation/routes/billing.routes.ts`, test `billing-plans-payments.test.mjs` (22 test) | [billing/pricing-policy.md](billing/pricing-policy.md), [billing/payment-setup.md](billing/payment-setup.md). Còn 2 quyết định của PO (pricing-policy §4, §5) |
+| UC-34: tab tiến độ onboarding của tổ chức (cho owner) | Đã code cùng `4340900`, đã ở `Develop` (PR #86) | `OnboardingPathUseCases.ts`, `OrganizationController.ts`, `FE/src/features/billing-api.ts` | Route đã ghi vào [onboarding-paths-design.md](onboarding-paths-design.md) §4. Có 1 test use case (`billing-plans-payments.test.mjs`, "UC-34: …"); chưa có test qua HTTP cho quyền chỉ-owner |
+
+## 8. Kiểm tra Iteration 2 (2026-11-28, `Develop` `9cee2f0`)
+
+CI của `Develop` tại `9cee2f0` (run `46020831397`, 27/11/2026) xanh: BE 945 / 945, FE 477 / 477, không test nào bị bỏ qua.
+
+| Feature (Iteration 2) | Use case (Report 3) | Trạng thái |
+|---|---|---|
+| FE-11 Organizations | UC-28 – UC-31; admin tạm khoá / mở lại tổ chức | Xong: `organizations`, `project-transfer`, `organization-ai-cost`, `organization-suspension`, `admin-organizations` |
+| FE-12 Onboarding Paths | UC-32 – UC-34 | Xong; UC-34 (tiến độ toàn tổ chức) vào cùng PR #86 |
+| FE-13 User Profile | UC-35 | Xong, kể cả liên kết GitHub (`github-link`, `profile-and-sessions`) |
+| FE-14 Project Tasks & Progress | UC-36 – UC-39 | Xong, kể cả kết nối Jira Cloud ([jira-integration.md](jira-integration.md)) |
+| FE-15 Conformance Check | UC-40, UC-41 | Xong (`conformance-*`, `nfr-n07-n08`) |
+| FE-16 Architecture Context for AI Coding Agents | UC-42, UC-44 | Xong (`agent-context`, `nfr-n07-n08`) |
+| FE-16 | UC-43 Generate Task Context Pack | Lúc kiểm tra (`9cee2f0`) chưa có code. **Đã làm sau đó:** `GET /api/agent/task-context?task=…`, PR #88, merge 28/11/2026 (`agent-task-context.test.mjs`, UC-43-01…06) |
+| FE-17 Plans, AI Credit & Payments | — | Xong; merge 27/11 (PR #86) |
+| Viewer access (UC-16, phần Iteration 2) | UC-16 | Xong, có giới hạn câu hỏi mỗi ngày (`viewer-access`) |
+
+Ghi chú:
+- Cách đánh số UC agent trong code nay theo Report 3 (UC-42 Get Architecture Context, UC-43 Generate Task Context Pack, UC-44 Manage Agent Access Tokens), sửa cùng PR #88.
+- Test cam kết: `node scripts/committed-tests.mjs` tìm được **51** test mang mã BM04 (BM04 cần ít nhất 52 trong CI). Iteration 2 còn thiếu tên mã cho WF-03 (FE-11-TC, DS-03a/b, E2E), WF-05 (toàn bộ), WF-08 (FE-15-TC, SM-11, DS-08a/b), WF-09 (FE-16-TC, SM-12, DS-09a/b). Phần lớn test đã có, chỉ cần đặt tên theo mã ([ci-test-tracking.md](ci-test-tracking.md)).
+

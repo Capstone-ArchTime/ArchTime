@@ -8,7 +8,7 @@ import { ProjectReportModel } from '../src/infrastructure/database/models/Projec
 
 // RF-23: only states the system can actually reach are kept, in the entities and in what the database accepts.
 
-test('a workspace has no separate cloning status: cloning is a stage of the running job', () => {
+test('SM-01 forbidden CLONING: a workspace has no separate cloning status: cloning is a stage of the running job', () => {
   assert.deepEqual(Object.values(ProjectStatus), ['PENDING', 'ANALYZING', 'PARTIAL', 'COMPLETED', 'FAILED']);
   assert.deepEqual(ProjectModel.schema.path('status').enumValues, Object.values(ProjectStatus));
   assert.ok(new ProjectModel({ name: 'w', repoUrl: 'https://github.com/a/b.git', visibility: 'public', userId: 'u', status: 'CLONING' })

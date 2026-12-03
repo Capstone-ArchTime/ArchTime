@@ -129,8 +129,14 @@ export function splitClaims(answer: string): ClaimPart[] {
   return out;
 }
 
-/** The answer as annotators see it: no labels (they would give away C2), citations kept (they are needed to judge). */
-export const blindText = (text: string) => text.replace(LABEL, "").replace(/[ \t]{2,}/g, " ").trim();
+/** A label written into a longer bracket, as models sometimes do: "[INFERENCE: based on `x`]", "[FACT - ...]". */
+const INLINE_LABEL = /\[(?:FACT|INFERENCE|UNKNOWN)\b\s*[:\-–—]?\s*(?=[^\]\s])/g;
+
+/**
+ * The answer as annotators see it: no labels (they would give away C2), citations kept (they are needed to judge). A
+ * label inside a longer bracket is removed and the rest of the bracket (what the claim rests on) is kept.
+ */
+export const blindText = (text: string) => text.replace(LABEL, "").replace(INLINE_LABEL, "[").replace(/[ \t]{2,}/g, " ").trim();
 
 // ── Recorded answers, sheets and keys ───────────────────────────────────────────────────────────────────────────────
 
@@ -160,6 +166,11 @@ export interface RecordedAnswer {
   promptVersion?: string;
   /** Fingerprint of the project data (C1, C2; null for C0); the text is saved once as contexts/<repo>.<sha>.txt. */
   contextSha256?: string | null;
+  /** Mentor context version of the project data (1.2 before protocol 1.3), and whether the test-set lock withheld its ARCHITECTURE block. */
+  contextVersion?: string;
+  contextWithheld?: boolean;
+  /** Size of the project data and what it held (C1, C2): characters, truncation, snapshots and evidence records shown. */
+  contextStats?: { chars: number; truncated: boolean; snapshotsShown: number; evidencesShown: number; hasStructure: boolean };
   /** Version of docs/rq2/questions.json the question came from. */
   questionsVersion?: string;
   /** Provider and model details as the client reports them. */

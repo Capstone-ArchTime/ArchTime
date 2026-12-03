@@ -30,6 +30,13 @@ export async function countManagedProjects(signal?: AbortSignal): Promise<number
   if (Array.isArray(rows)) return rows.length;
   throw new Error('The server returned an invalid list of workspaces.');
 }
+/** The files of the newest mined commit (its module nodes), or none when nothing is mined yet. */
+export async function getRepositoryFiles(projectId: string, signal?: AbortSignal): Promise<string[]> {
+  const body = await apiRequest<{ data?: { snapshots?: { nodes?: { id?: unknown; type?: unknown }[] }[] } }>(`/projects/${encodeURIComponent(projectId)}/snapshots?page=1&limit=1`, { signal });
+  const nodes = body?.data?.snapshots?.[0]?.nodes;
+  if (!Array.isArray(nodes)) return [];
+  return nodes.filter(n => n && n.type === 'module' && typeof n.id === 'string').map(n => n.id as string);
+}
 export async function getSnapshots(projectId: string, signal?: AbortSignal): Promise<Snapshot[]> {
   const body = await apiRequest<{ data?: { snapshots?: Snapshot[] } }>(`/projects/${encodeURIComponent(projectId)}/snapshots`, { signal });
   const rows = body?.data?.snapshots;

@@ -51,7 +51,7 @@ test('a re-check upserts by key: no copies, decision and explanation kept, evide
   assert.equal((await ConformanceCheckModel.countDocuments({ projectId: 'p1', snapshotId: 's1' })), 1);
 });
 
-test('what a re-check no longer finds: removed when open, kept as outdated when decided', async t => {
+test('SM-11 open -> removed, decided -> outdated: what a re-check no longer finds: removed when open, kept as outdated when decided', async t => {
   if (!connected) return t.skip(unavailable);
   await repo.recordCheck({ check: check('s2', 'bbbbbbb', day(4), 2), findings: [finding('open'), finding('decided')], inherited: new Map() });
   const decided = (await repo.findings('p1', { snapshotId: 's2' })).find(f => f.key === 'decided');

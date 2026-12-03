@@ -80,7 +80,7 @@ test('files that connect to nothing are not guessed into a component', () => {
   assert.deepEqual(result.leftovers, ['scripts/lonely.ts']);
 });
 
-test('every file lands in exactly one group on random graphs, and the result is stable', () => {
+test('FE-06-TC01 (F-05): every file lands in exactly one group on random graphs, and the result is stable', () => {
   for (let seed = 1; seed <= 25; seed++) {
     const r = rng(seed * 7919);
     const n = 20 + Math.floor(r() * 180);

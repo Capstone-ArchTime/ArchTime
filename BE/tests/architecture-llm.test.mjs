@@ -84,7 +84,7 @@ test('a rejected answer is sent back with the rule codes, and a corrected one is
   assert.match(retry.at(-2).content, /Order Management/);
 });
 
-test('after three failed attempts the clustering result is returned unchanged', async () => {
+test('FE-06-TC02 (F-05): after three failed attempts the clustering result is returned unchanged', async () => {
   const bad = { components: [{ name: 'Everything', role: 'service', description: 'x', files: [0, 1] }] };
   const client = fake(bad);
   const result = await run(client);

@@ -234,8 +234,22 @@ export function createOnboardingRouter(
    *         description: Bước này là câu hỏi
    *       404:
    *         description: Lộ trình chưa được giao cho bạn, hoặc không có bước này
+   *   delete:
+   *     tags: [Onboarding]
+   *     summary: Đánh dấu một bước là chưa xong để học lại. Câu hỏi được hỏi lại từ đầu (ẩn đáp án); số lần thử cũ được giữ
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: pathId, required: true, schema: { type: string } }
+   *       - { in: path, name: stepId, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ progress: { done, total, percent } }"
+   *       404:
+   *         description: Lộ trình chưa được giao cho bạn, hoặc không có bước này
    */
   router.post("/:id/onboarding-paths/:pathId/steps/:stepId/complete", ...read, controller.complete);
+  router.delete("/:id/onboarding-paths/:pathId/steps/:stepId/complete", ...read, controller.reopen);
 
   /**
    * @swagger

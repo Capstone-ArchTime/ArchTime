@@ -1,8 +1,8 @@
 // Sets up the data of the demo (docs/demo-script.md) on the demo server. Safe to run again: every step checks first.
 //   1. test accounts (BE/scripts/seed-test-accounts.ts) on the demo database
-//   2. Acme (test): Free, exactly Alice (owner), Bob, Carl; no orders
+//   2. Acme (test): Free, exactly Org Owner, Mentor, Newcomer; no orders
 //   3. workspaces in Acme: "acme-shop" (C:\archtime-demo\acme-shop) and "shop-demo" (C:\archtime-demo\shop-demo),
-//      Bob maintainer and Carl member of both
+//      Mentor maintainer and Newcomer member of both
 //   4. mining: acme-shop — whole history; shop-demo — the baseline commit only (01/10/2026), so Đức fetches the rest live
 // Needs: the repositories (node demo/build-repos.mjs) and the demo server running with ARCHTIME_ALLOW_LOCAL_REPOS=true
 // (launch config "be-demo"). Usage: node demo/setup.mjs [--api http://localhost:4320/api] [--db archtime_demo_flow]
@@ -43,16 +43,16 @@ try { await fetch(API.replace(/\/api$/, "/health")); } catch { throw new Error(`
 execFileSync(process.execPath, [path.join(BE, "node_modules", "tsx", "dist", "cli.mjs"), "scripts/seed-test-accounts.ts"], {
   cwd: BE, stdio: "ignore", env: { ...process.env, DOTENV_CONFIG_PATH: ENV_FILE, MONGODB_URI: `${MONGO}/${DB}` },
 });
-console.log("    seeded (alice, bob, carl, dora, eve, frank, gina, admin, sam)");
-const alice = await login("alice");
+console.log("    seeded (sysadmin, orgowner, mentor, newcomer, orgmember, betaowner, owner, viewer, suspended)");
+const orgOwner = await login("orgowner");
 
 // 2 ─ Acme
-step(2, "Acme (test): Free, Alice + Bob + Carl");
-const orgs = (await call(alice, "GET", "/organizations")).data;
+step(2, "Acme (test): Free, Org Owner + Mentor + Newcomer");
+const orgs = (await call(orgOwner, "GET", "/organizations")).data;
 const acme = (orgs?.organizations ?? orgs ?? []).find(o => o.name === "Acme (test)");
 const ORG = acme.id ?? acme._id;
-for (const m of (await call(alice, "GET", `/organizations/${ORG}/members`)).data?.members ?? []) {
-  if (!["alice", "bob", "carl"].includes(m.email.split("@")[0])) console.log(`    remove ${m.email}: ${(await call(alice, "DELETE", `/organizations/${ORG}/members/${m.id}`)).status}`);
+for (const m of (await call(orgOwner, "GET", `/organizations/${ORG}/members`)).data?.members ?? []) {
+  if (!["orgowner", "mentor", "newcomer"].includes(m.email.split("@")[0])) console.log(`    remove ${m.email}: ${(await call(orgOwner, "DELETE", `/organizations/${ORG}/members/${m.id}`)).status}`);
 }
 const client = new MongoClient(MONGO);
 await client.connect();
@@ -63,37 +63,37 @@ console.log(`    billing reset (${removed[0]} account, ${removed[1]} orders remo
 
 // 3 ─ workspaces
 step(3, "Workspaces acme-shop and shop-demo in Acme");
-const users = Object.fromEntries((await db.collection("users").find({ email: { $in: ["alice@archtime.test", "bob@archtime.test", "carl@archtime.test"] } }).toArray()).map(u => [u.email.split("@")[0], u]));
+const users = Object.fromEntries((await db.collection("users").find({ email: { $in: ["orgowner@archtime.test", "mentor@archtime.test", "newcomer@archtime.test"] } }).toArray()).map(u => [u.email.split("@")[0], u]));
 const WORKSPACES = [
   { name: "acme-shop", repo: `file:///${REPOS}/acme-shop`, description: "Demo: online shop (releases v1.0 to v1.3). Trường, Bảo." },
   { name: "shop-demo", repo: `file:///${REPOS}/shop-demo`, description: "Demo: conformance and coding agents. Đức." },
 ];
 const ids = {};
 for (const w of WORKSPACES) {
-  const list = (await call(alice, "GET", "/projects?limit=100")).data;
+  const list = (await call(orgOwner, "GET", "/projects?limit=100")).data;
   let p = (list?.projects ?? list?.items ?? list ?? []).find(x => x.name === w.name);
   if (!p) {
-    const r = await call(alice, "POST", "/projects", { name: w.name, description: w.description, repoUrl: w.repo, visibility: "public", organizationId: ORG });
+    const r = await call(orgOwner, "POST", "/projects", { name: w.name, description: w.description, repoUrl: w.repo, visibility: "public", organizationId: ORG });
     if (r.status >= 300) throw new Error(`create ${w.name}: ${r.status} ${r.message}`);
     p = r.data?.project ?? r.data;
     console.log(`    created ${w.name}`);
   } else console.log(`    ${w.name} exists`);
   ids[w.name] = String(p.id ?? p._id);
-  for (const [who, role] of [["bob", "project-maintainer"], ["carl", "developer-analyst"]]) {
+  for (const [who, role] of [["mentor", "project-maintainer"], ["newcomer", "developer-analyst"]]) {
     await db.collection("projectmembers").updateOne(
       { projectId: ids[w.name], email: `${who}@archtime.test` },
-      { $set: { userId: String(users[who]._id), name: users[who].name, role, status: "active", invitedBy: String(users.alice._id) }, $setOnInsert: { createdAt: new Date() }, $currentDate: { updatedAt: true } },
+      { $set: { userId: String(users[who]._id), name: users[who].name, role, status: "active", invitedBy: String(users.orgowner._id) }, $setOnInsert: { createdAt: new Date() }, $currentDate: { updatedAt: true } },
       { upsert: true },
     );
   }
-  console.log(`    ${w.name}: Bob maintainer, Carl member`);
+  console.log(`    ${w.name}: Mentor maintainer, Newcomer member`);
 }
 await client.close();
 
 // 4 ─ mining
 async function idle(id, label) {
   for (let i = 0; i < 240; i++) {
-    const m = (await call(alice, "GET", `/projects/${id}/mining`)).data ?? {};
+    const m = (await call(orgOwner, "GET", `/projects/${id}/mining`)).data ?? {};
     const job = m.activeJob ?? m.job ?? m.running;
     if (!job || ["completed", "failed", "cancelled", "COMPLETED", "FAILED", "CANCELLED"].includes(job.status)) return m;
     if (i % 6 === 0) console.log(`    ${label}: waiting for ${job.kind ?? job.type ?? "job"} (${job.status}${job.progress != null ? ", " + job.progress + "%" : ""})`);
@@ -103,7 +103,7 @@ async function idle(id, label) {
 }
 async function mine(id, label, body) {
   await idle(id, label);
-  const r = await call(alice, "POST", `/projects/${id}/mine`, body);
+  const r = await call(orgOwner, "POST", `/projects/${id}/mine`, body);
   if (r.status >= 300 && r.status !== 409) throw new Error(`mine ${label}: ${r.status} ${r.message}`);
   console.log(`    ${label}: ${r.status >= 300 ? "already mining" : "mining started"} (${JSON.stringify(body)})`);
   await sleep(1500);

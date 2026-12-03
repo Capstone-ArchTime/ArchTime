@@ -9,7 +9,7 @@ import { GitHubLinkError, type GitHubLinkUseCase } from '../../application/use-c
 import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
 import { sendSuccess } from '../../shared/utils/apiResponse.js';
 
-type Config = { githubClientId: string; githubClientSecret: string; githubCallbackUrl: string; corsOrigin: string };
+type Config = { githubClientId: string; githubClientSecret: string; githubCallbackUrl: string; corsOrigin: string; githubExchangeAllowSwagger?: boolean };
 export function createGitHubRouter(config: Config, identity: GitHubIdentityService,
   login: GitHubLoginUseCase, users: IUserRepository, jwt: JwtTokenService, linking?: GitHubLinkUseCase) {
   const router = Router();
@@ -19,11 +19,18 @@ export function createGitHubRouter(config: Config, identity: GitHubIdentityServi
   /** One-time tickets that let a browser redirect start a link flow for a signed-in account (a redirect carries no Bearer token). */
   const linkTickets = new Map<string, { userId: string; expires: number }>();
   const cookieName = 'archtime_github';
-  const cookie = { httpOnly: true, sameSite: 'lax' as const, secure: config.githubCallbackUrl.startsWith('https:'), path: '/api/auth/github' };
+  // Deployed, the web client is on another site than the API (vercel.app, onrender.com): its exchange call carries the
+  // cookie only when SameSite=None, which browsers accept only with Secure. Over plain HTTP (local) it stays Lax.
+  const secure = config.githubCallbackUrl.startsWith('https:');
+  const cookie = { httpOnly: true, sameSite: secure ? 'none' as const : 'lax' as const, secure, path: '/api/auth/github' };
   const binding = (req: Request) => req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
   const sweep = () => { for (const map of [pending, tickets, linkTickets]) for (const [key, value] of map) if (value.expires <= Date.now()) map.delete(key); };
   const profileUrl = (hash: string) => `${config.corsOrigin}/profile#${hash}`;
   const failUrl = (reason: string) => `${config.corsOrigin}/auth/github/callback#error=${reason}`;
+  // Swagger UI is served from the back end's own origin (that of the callback URL). For local testing only,
+  // GITHUB_EXCHANGE_ALLOW_SWAGGER=true lets it finish the exchange; an unparsable callback URL adds nothing.
+  const ownOrigin = (() => { try { return new URL(config.githubCallbackUrl).origin; } catch { return null; } })();
+  const exchangeOrigins = new Set([config.corsOrigin, ...(config.githubExchangeAllowSwagger && ownOrigin ? [ownOrigin] : [])]);
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('Referrer-Policy', 'no-referrer'); sweep(); next(); });
 
   /**
@@ -140,6 +147,10 @@ export function createGitHubRouter(config: Config, identity: GitHubIdentityServi
    *       FE gửi ticket code (nhận từ redirect callback) để lấy access/refresh tokens.
    *       Ticket chỉ dùng được một lần và hết hạn sau 60 giây.
    *       Yêu cầu cookie `archtime_github` và header `Origin` khớp với `CORS_ORIGIN`.
+   *
+   *       **Test bằng Swagger (chỉ máy dev):** đặt `GITHUB_EXCHANGE_ALLOW_SWAGGER=true` trong `.env` để
+   *       chấp nhận thêm origin của chính BE. Tắt FE, mở `/api/auth/github` ở tab mới **cùng trình duyệt**,
+   *       đăng nhập GitHub, copy phần sau `#code=` trên thanh địa chỉ rồi dán vào đây trong vòng 60 giây.
    *     requestBody:
    *       required: true
    *       content:
@@ -176,7 +187,7 @@ export function createGitHubRouter(config: Config, identity: GitHubIdentityServi
    *                 code: "TOKEN_INVALID"
    *                 message: "Sign-in expired. Please try again."
    *       403:
-   *         description: Origin header không khớp với CORS_ORIGIN
+   *         description: Origin header không khớp với CORS_ORIGIN (gọi từ Swagger mà chưa bật GITHUB_EXCHANGE_ALLOW_SWAGGER)
    *         content:
    *           application/json:
    *             schema:
@@ -188,7 +199,7 @@ export function createGitHubRouter(config: Config, identity: GitHubIdentityServi
    *                 message: "Invalid origin."
    */
   router.post('/exchange', async (req, res, next) => {
-    if (req.headers.origin !== config.corsOrigin) {
+    if (!exchangeOrigins.has(req.headers.origin ?? '')) {
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Invalid origin.' } });
       return;
     }

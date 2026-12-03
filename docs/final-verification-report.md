@@ -10,6 +10,8 @@
 
 > Tài liệu này **không** khẳng định đã kiểm tra trên staging hay CI xanh. Cột "Staging" để trống cho tới khi có quyền.
 
+> **Cập nhật 2026-11-27:** các nhánh trên đã được push và merge vào `Develop`. CI của `Develop` tại `875cb09` (25/11/2026) thành công; bản mới nhất `9cee2f0` (27/11/2026, sau khi merge FE-17) cũng xanh: BE 945, FE 477. Phần staging vẫn chưa kiểm tra. Sau đợt này, F-13 có thêm kết nối Jira Cloud qua API: xem [jira-integration.md](jira-integration.md).
+
 ## 1. Các RF của mình (BM04 §9)
 
 | RF | Nội dung | Làm ở | Bằng chứng (cục bộ) | Trạng thái đề xuất | Còn thiếu để Done |

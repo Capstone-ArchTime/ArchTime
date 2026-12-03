@@ -47,6 +47,13 @@ export function memoryStores() {
       a.updatedAt = at;
       return copy(a);
     },
+    reopen: async (pathId, userId, stepId) => {
+      const a = assignments.get(key(pathId, userId));
+      if (!a) return null;
+      if (a.progress[stepId]) { delete a.progress[stepId].completedAt; delete a.progress[stepId].lastChoice; }
+      a.updatedAt = tick();
+      return copy(a);
+    },
     recordAnswer: async (pathId, userId, stepId, choice, correct, at) => {
       const a = assignments.get(key(pathId, userId));
       if (!a) return null;

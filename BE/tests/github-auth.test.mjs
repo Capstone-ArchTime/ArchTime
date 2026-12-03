@@ -50,6 +50,46 @@ test('OAuth binds state and one-use exchange to the initiating browser', async (
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('Swagger on the back end origin may finish the exchange only when GITHUB_EXCHANGE_ALLOW_SWAGGER is on', async () => {
+  for (const allow of [false, true]) {
+    const config = { githubClientId: 'test', githubClientSecret: 'secret', githubCallbackUrl: 'http://localhost:4000/api/auth/github/callback', corsOrigin: 'http://localhost:5173', githubExchangeAllowSwagger: allow };
+    const app = express(); app.use(express.json());
+    app.use('/api/auth/github', createGitHubRouter(config,
+      { identify: async () => ({ id: '123', email: 'test@example.com', name: 'Test' }) },
+      { execute: async () => 'user1' },
+      { findById: async () => ({ id: 'user1', role: 'developer-analyst', isVerified: true, tokenVersion: 0 }) },
+      { generateTokens: () => ({ accessToken: 'access', refreshToken: 'refresh' }) }));
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}/api/auth/github`;
+    const request = (path, options = {}) => fetch(base + path, { redirect: 'manual', ...options });
+    try {
+      const start = await request('/');
+      const cookie = start.headers.get('set-cookie').split(';')[0];
+      const state = new URL(start.headers.get('location')).searchParams.get('state');
+      const ok = await request(`/callback?state=${state}&code=good`, { headers: { cookie } });
+      const code = new URLSearchParams(new URL(ok.headers.get('location')).hash.slice(1)).get('code');
+      const exchange = origin => request('/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json', origin, cookie }, body: JSON.stringify({ code }) });
+      assert.equal((await exchange('https://evil.example')).status, 403, 'a foreign origin is refused either way');
+      assert.equal((await exchange('http://localhost:4000')).status, allow ? 200 : 403, `Swagger origin with the flag ${allow ? 'on' : 'off'}`);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
+test('the sign-in cookie reaches a web client on another site over HTTPS and stays Lax over HTTP', async () => {
+  for (const [callback, expected] of [['http://localhost:4000/api/auth/github/callback', /SameSite=Lax/i], ['https://api.example.com/api/auth/github/callback', /SameSite=None.*Secure|Secure.*SameSite=None/i]]) {
+    const config = { githubClientId: 'test', githubClientSecret: 'secret', githubCallbackUrl: callback, corsOrigin: 'https://app.example.org' };
+    const app = express();
+    app.use('/api/auth/github', createGitHubRouter(config, {}, {}, {}, {}));
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    try {
+      const start = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/github/`, { redirect: 'manual' });
+      assert.match(start.headers.get('set-cookie'), expected, callback);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
 test('GitHub identity requires verified email and sends PKCE verifier', async () => {
   let payload;
   const responses = [ { access_token: 'private-token' }, { id: 42, login: 'octocat' }, [

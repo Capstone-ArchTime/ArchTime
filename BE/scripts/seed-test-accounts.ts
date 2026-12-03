@@ -24,40 +24,68 @@ export const PASSWORD = "Test@12345";
 const DOMAIN = "@archtime.test";
 const SEED_NOTE = "[test seed] created by scripts/seed-test-accounts.ts";
 
+// Named after the actor each account plays, so whoever watches a demo knows the role from the e-mail and the name.
 const USERS = [
-  { key: "admin", name: "Ada Admin", role: UserRole.SYSTEM_ADMINISTRATOR },
-  { key: "alice", name: "Alice Owner" },     // owner of organization Acme
-  { key: "bob", name: "Bob Mentor" },        // Acme member; maintainer (mentor) of acme-api
-  { key: "carl", name: "Carl Newcomer" },    // Acme member; member (newcomer) of acme-api
-  { key: "frank", name: "Frank Leaver" },    // Acme member; maintainer of acme-web; to be removed in a test
-  { key: "dora", name: "Dora Beta" },        // owner of organization Beta
-  { key: "eve", name: "Eve Solo" },          // no organization; owns personal workspaces
-  { key: "gina", name: "Gina Viewer" },      // nobody's member: a viewer of public personal workspaces
-  { key: "sam", name: "Sam Suspended", status: UserStatus.SUSPENDED },
+  { key: "sysadmin", name: "System Admin", role: UserRole.SYSTEM_ADMINISTRATOR },
+  { key: "orgowner", name: "Org Owner" },               // owner of organization Acme
+  { key: "mentor", name: "Mentor" },                    // Acme member; maintainer (mentor) of acme-api
+  { key: "newcomer", name: "Newcomer" },                // Acme member; member (newcomer) of acme-api
+  { key: "orgmember", name: "Org Member" },             // Acme member; maintainer of acme-web; to be removed in a test
+  { key: "betaowner", name: "Beta Org Owner" },         // owner of organization Beta
+  { key: "owner", name: "Project Owner" },              // no organization; owns personal workspaces
+  { key: "viewer", name: "Viewer" },                    // nobody's member: a viewer of public personal workspaces
+  { key: "suspended", name: "Suspended User", status: UserStatus.SUSPENDED },
 ] as const;
 type Key = (typeof USERS)[number]["key"];
 const email = (key: Key) => `${key}${DOMAIN}`;
 
+/** Earlier names of the accounts and workspaces: re-seeding renames them in place, so what was made in them is kept. */
+const RENAMED_USERS: Record<string, Key> = {
+  admin: "sysadmin", alice: "orgowner", bob: "mentor", carl: "newcomer", frank: "orgmember", dora: "betaowner", eve: "owner", gina: "viewer", sam: "suspended",
+};
+const RENAMED_PROJECTS: Record<string, string> = {
+  "eve-public (test)": "owner-public (test)", "eve-private (test)": "owner-private (test)", "frank-own (test)": "member-own (test)",
+};
+
 const ORGS = [
-  { key: "acme", name: "Acme (test)", owner: "alice", members: ["bob", "carl", "frank"] },
-  { key: "beta", name: "Beta (test)", owner: "dora", members: [] },
+  { key: "acme", name: "Acme (test)", owner: "orgowner", members: ["mentor", "newcomer", "orgmember"] },
+  { key: "beta", name: "Beta (test)", owner: "betaowner", members: [] },
 ] as const;
 
 /** Public repositories, so they can be scanned and mined without a token. */
 const PROJECTS = [
-  { name: "acme-api (test)", repoUrl: "https://github.com/axios/axios.git", owner: "alice", org: "acme", visibility: RepoVisibility.PUBLIC,
-    members: [["bob", ProjectMemberRole.MAINTAINER], ["carl", ProjectMemberRole.MEMBER]] },
-  { name: "acme-web (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "alice", org: "acme", visibility: RepoVisibility.PUBLIC,
-    members: [["frank", ProjectMemberRole.MAINTAINER]] },
-  { name: "beta-core (test)", repoUrl: "https://github.com/expressjs/express.git", owner: "dora", org: "beta", visibility: RepoVisibility.PUBLIC, members: [] },
-  { name: "eve-public (test)", repoUrl: "https://github.com/expressjs/express.git", owner: "eve", visibility: RepoVisibility.PUBLIC, members: [] },
+  { name: "acme-api (test)", repoUrl: "https://github.com/axios/axios.git", owner: "orgowner", org: "acme", visibility: RepoVisibility.PUBLIC,
+    members: [["mentor", ProjectMemberRole.MAINTAINER], ["newcomer", ProjectMemberRole.MEMBER]] },
+  { name: "acme-web (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "orgowner", org: "acme", visibility: RepoVisibility.PUBLIC,
+    members: [["orgmember", ProjectMemberRole.MAINTAINER]] },
+  { name: "beta-core (test)", repoUrl: "https://github.com/expressjs/express.git", owner: "betaowner", org: "beta", visibility: RepoVisibility.PUBLIC, members: [] },
+  { name: "owner-public (test)", repoUrl: "https://github.com/expressjs/express.git", owner: "owner", visibility: RepoVisibility.PUBLIC, members: [] },
   // Private without a token: opening it is enough to test who may see it; it cannot be mined.
-  { name: "eve-private (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "eve", visibility: RepoVisibility.PRIVATE, members: [] },
-  { name: "frank-own (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "frank", visibility: RepoVisibility.PUBLIC,
-    members: [["carl", ProjectMemberRole.MEMBER]] },
+  { name: "owner-private (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "owner", visibility: RepoVisibility.PRIVATE, members: [] },
+  { name: "member-own (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "orgmember", visibility: RepoVisibility.PUBLIC,
+    members: [["newcomer", ProjectMemberRole.MEMBER]] },
 ] as const;
 
+/** Moves accounts and workspaces seeded under their earlier names to the current ones (skipped when both exist). */
+async function renameEarlierSeed() {
+  let renamed = 0;
+  for (const [before, key] of Object.entries(RENAMED_USERS)) {
+    const [from, to] = [`${before}${DOMAIN}`, email(key)];
+    if (await UserModel.exists({ email: to })) continue;
+    if ((await UserModel.updateOne({ email: from }, { $set: { email: to } })).modifiedCount) {
+      await ProjectMemberModel.updateMany({ email: from }, { $set: { email: to } });
+      renamed++;
+    }
+  }
+  for (const [from, to] of Object.entries(RENAMED_PROJECTS)) {
+    if (await ProjectModel.exists({ name: to, description: SEED_NOTE })) continue;
+    renamed += (await ProjectModel.updateMany({ name: from, description: SEED_NOTE }, { $set: { name: to } })).modifiedCount;
+  }
+  if (renamed) console.log(`Renamed ${renamed} account(s) and workspace(s) seeded under their earlier names.`);
+}
+
 async function seed() {
+  await renameEarlierSeed();
   const hash = await new BcryptHasher().hashPassword(PASSWORD);
   const ids = {} as Record<Key, string>;
   for (const u of USERS) {

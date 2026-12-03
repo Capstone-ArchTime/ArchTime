@@ -48,7 +48,7 @@ function claimStore(rows) {
 }
 const directory = (people = [{ email: 'mia@x.test', name: 'Mia' }, { email: 'owner@x.test', name: 'Olga' }]) => ({ projectName: async () => 'Shop', recipients: async () => people });
 
-test('one e-mail per person per run, and a finding is never e-mailed twice', async () => {
+test('FE-15-TC03 (F-14): one e-mail per person per run, and a finding is never e-mailed twice', async () => {
   const store = claimStore([finding('k1', 'bbbbbbb', day(2)), finding('k2', 'bbbbbbb', day(2), { decision: { kind: 'dismiss' } })]);
   const sent = [];
   let clock = 1;

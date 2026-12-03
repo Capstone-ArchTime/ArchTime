@@ -132,6 +132,22 @@ test("a step is finished once: the first time stays", async t => {
   assert.equal(await assignments.complete(pathId, "nobody", "step-1", new Date()), null);
 });
 
+test("reopening a step makes it not done and forgets the last choice, but keeps the attempts", async t => {
+  if (!ready(t)) return;
+  const projectId = project();
+  const pathId = new mongoose.Types.ObjectId().toString();
+  await assignments.assign(projectId, pathId, "alice", "m");
+  await assignments.recordAnswer(pathId, "alice", "step-2", 0, false, new Date());
+  await assignments.recordAnswer(pathId, "alice", "step-2", 1, true, new Date("2026-10-24T09:00:00Z"));
+  await assignments.complete(pathId, "alice", "step-1", new Date("2026-10-24T08:00:00Z"));
+  const reopened = await assignments.reopen(pathId, "alice", "step-2");
+  assert.deepEqual(reopened.progress["step-2"], { attempts: 2 });
+  assert.ok(reopened.progress["step-1"].completedAt, "the other step is untouched");
+  const later = await assignments.complete(pathId, "alice", "step-2", new Date("2026-10-30T09:00:00Z"));
+  assert.equal(later.progress["step-2"].completedAt.toISOString(), "2026-10-30T09:00:00.000Z", "finishing it again records the new time");
+  assert.equal(await assignments.reopen(pathId, "nobody", "step-1"), null);
+});
+
 test("attempts are counted exactly, and a right answer finishes the step for good", async t => {
   if (!ready(t)) return;
   const projectId = project();
