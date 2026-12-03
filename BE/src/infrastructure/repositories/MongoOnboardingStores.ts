@@ -109,6 +109,14 @@ export class MongoAssignmentStore implements AssignmentStore {
     return this.find(pathId, userId);
   }
 
+  async reopen(pathId: string, userId: string, stepId: string): Promise<IOnboardingAssignment | null> {
+    await OnboardingAssignmentModel.updateOne(
+      { pathId, userId },
+      { $unset: { [`progress.${stepId}.completedAt`]: "", [`progress.${stepId}.lastChoice`]: "" } },
+    );
+    return this.find(pathId, userId);
+  }
+
   async recordAnswer(pathId: string, userId: string, stepId: string, choice: number, correct: boolean, at: Date): Promise<IOnboardingAssignment | null> {
     await OnboardingAssignmentModel.updateOne(
       { pathId, userId },

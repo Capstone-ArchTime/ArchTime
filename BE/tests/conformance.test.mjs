@@ -15,7 +15,7 @@ const components = [
   { id: 'ext', name: 'Payments', pathPrefixes: [] },
 ];
 
-test('a file belongs to the component with the longest prefix that contains it, on whole path segments', () => {
+test('FE-15-TC01 (F-14): a file belongs to the component with the longest prefix that contains it, on whole path segments', () => {
   assert.equal(componentOf('BE/src/domain/order.ts', components), 'domain');
   assert.equal(componentOf('BE/src/app.ts', components), 'api');
   assert.equal(componentOf('BE/src/infrastructure/database/models/Order.ts', components), 'db');
@@ -73,7 +73,7 @@ test('imports add up to dependencies between components, with the imports behind
   assert.deepEqual(result.unmappedFiles, ['scripts/seed.ts']);
 });
 
-test('a forbidden dependency found in the code is a rule violation, with the files that make it', () => {
+test('FE-15-TC02 (F-14): a forbidden dependency found in the code is a rule violation, with the files that make it', () => {
   const finding = checkConformance(input()).findings.find(f => f.type === 'forbidden-dependency');
   assert.deepEqual(
     { type: finding.type, ruleId: finding.ruleId, severity: finding.severity, source: finding.source, target: finding.target, files: finding.files },

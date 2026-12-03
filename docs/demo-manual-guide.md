@@ -63,34 +63,34 @@ npm run dev              # http://localhost:5173
 
 | Vai | Tài khoản | Ghi chú |
 |---|---|---|
-| Chủ workspace | `eve@archtime.test` | Không thuộc tổ chức nào |
-| Maintainer (mentor) | `bob@archtime.test` | |
-| Newcomer | `carl@archtime.test` | |
+| Chủ workspace | `owner@archtime.test` | Không thuộc tổ chức nào |
+| Maintainer (mentor) | `mentor@archtime.test` | |
+| Newcomer | `newcomer@archtime.test` | |
 
-Mật khẩu: `Test@12345`. Mỗi tab trình duyệt giữ phiên riêng: mở cửa sổ thường cho Eve, một cửa sổ ẩn danh cho Bob, một
-trình duyệt khác (hoặc đăng xuất/đăng nhập lại) cho Carl.
+Mật khẩu: `Test@12345`. Mỗi tab trình duyệt giữ phiên riêng: mở cửa sổ thường cho Project Owner, một cửa sổ ẩn danh cho Mentor, một
+trình duyệt khác (hoặc đăng xuất/đăng nhập lại) cho Newcomer.
 
 ---
 
-## 1. Tạo workspace và mine commit đầu tiên (Eve)
+## 1. Tạo workspace và mine commit đầu tiên (Project Owner)
 
-1. Đăng nhập Eve → *Workspaces* → **New workspace**.
+1. Đăng nhập Project Owner → *Workspaces* → **New workspace**.
 2. *Workspace name*: `Shop Demo`; *Repository URL*: `file:///C:/archtime-demo-repo`; chọn **Public** → tạo.
 3. Trên thẻ *Shop Demo* bấm **Manage mining** → **Scan repository** (đọc lịch sử commit).
 4. Ở **Time range**, chọn khoảng chỉ chứa **01/10/2026** (ví dụ 30/09–02/10/2026) → **Mine this range**.
 
 **Mong đợi:** job hoàn thành, workspace có **1 snapshot**. Chưa có finding nào (sơ đồ chưa xác nhận).
 
-## 2. Thêm thành viên (Eve)
+## 2. Thêm thành viên (Project Owner)
 
 *Maintain → Team* → chọn *Shop Demo*:
 
-1. *Email* `bob@archtime.test`, *Workspace role* **Maintainer** → **Send invitation**.
-2. *Email* `carl@archtime.test`, vai **Member** → **Send invitation**.
+1. *Email* `mentor@archtime.test`, *Workspace role* **Maintainer** → **Send invitation**.
+2. *Email* `newcomer@archtime.test`, vai **Member** → **Send invitation**.
 
 **Mong đợi:** tài khoản đã có sẵn nên vào ngay, trạng thái *Active* (không cần e-mail mời).
 
-## 3. Sơ đồ, path prefix và luật (Eve) — WF-08 chuẩn bị
+## 3. Sơ đồ, path prefix và luật (Project Owner) — WF-08 chuẩn bị
 
 ### 3.1 Vẽ sơ đồ
 
@@ -120,12 +120,12 @@ Orders, **Forbidden**, mức **Error**, lý do `Orders publishes events; Billing
 Về *Component Diagram* → **Confirm diagram** → OK.
 
 **Mong đợi:**
-- Tag **Canonical map**, dòng *Confirmed by Eve Solo … (revision N)*.
+- Tag **Canonical map**, dòng *Confirmed by Project Owner … (revision N)*.
 - Khung **This diagram is confirmed and locked**: không thêm/xoá component được nữa.
 - Bấm *Edit* một component: hộp thoại tên **Map paths**, chỉ sửa được path. Đổi path thì sơ đồ **vẫn** là Canonical map.
 - Commit 01/10 trở thành **baseline**: commit sau nó mới bị kiểm tra.
 
-## 4. Mine commit mới: check tự chạy (Eve) — WF-08
+## 4. Mine commit mới: check tự chạy (Project Owner) — WF-08
 
 1. *Workspaces* → *Shop Demo* → **Manage mining** → **Mine entire history** (mine nốt 2 commit còn lại).
 2. Chờ job xong (vài giây). **Không cần bấm gì thêm**: check tự chạy sau khi mine.
@@ -133,7 +133,7 @@ Về *Component Diagram* → **Confirm diagram** → OK.
 **Mong đợi:**
 - *Maintain → Maintainer overview* (chọn *Shop Demo*): khung vàng **You have N new conformance findings in Shop Demo to
   review**. Trên menu, mục *Conformance Findings* (và nhóm *Maintain* khi thu gọn) có số chưa đọc.
-- **E-mail:** hệ thống gửi **1 e-mail** cho Eve và Bob (Carl là member thường thì không). Với địa chỉ `@archtime.test` thư
+- **E-mail:** hệ thống gửi **1 e-mail** cho Project Owner và Mentor (Newcomer là member thường thì không). Với địa chỉ `@archtime.test` thư
   không tới hộp thư được. Muốn xem e-mail thật: ở bước 2 thêm tài khoản của chính bạn (e-mail thật) làm Maintainer, với
   SMTP trong `BE/.env` đang chạy.
 
@@ -170,7 +170,7 @@ Lưu ý: nếu mine xong hệ thống đã tự gửi thì bấm nút sẽ báo 
 
 ### 4.1 Xem findings
 
-*Maintain → Conformance Findings* → *Shop Demo*. Mở trang này là đánh dấu đã xem: số trên menu biến mất (chỉ với Eve; Bob
+*Maintain → Conformance Findings* → *Shop Demo*. Mở trang này là đánh dấu đã xem: số trên menu biến mất (chỉ với Project Owner; Mentor
 vẫn thấy số của mình).
 
 **Mong đợi** (commit mới nhất, ô *Commit*):
@@ -192,13 +192,13 @@ Mở **Files to look at** để thấy import gây ra, ví dụ `src/billing/inv
    commit …*.
 4. **Reopen** đưa finding về *Open*. **Fix** không cần lý do.
 
-**Thử quyền:** đăng nhập Carl, mở `http://localhost:5173/project-maintainer/conformance` → Carl không phải maintainer nên
+**Thử quyền:** đăng nhập Newcomer, mở `http://localhost:5173/project-maintainer/conformance` → Newcomer không phải maintainer nên
 không quyết định được.
 
 **Explain:** bấm **Explain** chỉ chạy khi máy có model AI (cấu hình `LLM_*` trong `BE/.env` hoặc trang AI Models). Câu trả
 lời được lưu, bấm lại không tốn thêm.
 
-## 5. Coding agent (Eve) — WF-09
+## 5. Coding agent (Project Owner) — WF-09
 
 *Maintain → Agent Access* → *Shop Demo*:
 
@@ -230,39 +230,39 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer $env:ARCHTIME_A
 3. Trên trang bấm **Revoke** token → xác nhận. Chạy lại lệnh 1. **Mong đợi:** `This project token was revoked. Ask a
    maintainer for a new one.` (401).
 
-## 6. Newcomer học (Bob, Carl) — WF-05
+## 6. Newcomer học (Mentor, Newcomer) — WF-05
 
-**Bob** (mentor): *Learning* → tab **Manage paths** → chọn *Shop Demo* → **New**:
+**Mentor**: *Learning* → tab **Manage paths** → chọn *Shop Demo* → **New**:
 
 1. *Title* `Week 1: how billing fits in`, *Description* tuỳ ý.
 2. **Add a step** loại **Component** → chọn *Billing*, viết vài dòng.
 3. **Add a step** loại **Question**: câu hỏi `Which direction is allowed between Orders and Billing?`, hai đáp án
    `Billing calls Orders` và `Orders calls Billing`, chọn đáp án đúng là cái thứ hai.
 4. *Who can see it* → **Published: people it is given to** → **Save**.
-5. Ở danh sách, bấm **People** → giao cho **Carl**.
+5. Ở danh sách, bấm **People** → giao cho **Newcomer**.
 
-**Carl** (newcomer): *Learning* → *My learning* → mở path.
+**Newcomer**: *Learning* → *My learning* → mở path.
 
-1. **Mong đợi:** dải **Canonical map** (sơ đồ Eve đã xác nhận); bước Billing cho thấy *Used by: Orders · REST*.
+1. **Mong đợi:** dải **Canonical map** (sơ đồ Project Owner đã xác nhận); bước Billing cho thấy *Used by: Orders · REST*.
 2. **Mark as done** bước 1.
 3. Câu hỏi: chọn *Billing calls Orders* → **Check my answer** → **Mong đợi:** *Not quite. Read the step again…*.
 4. Chọn *Orders calls Billing* → **Check my answer** → bước hoàn thành, **You finished this path**, tiến độ 100 %.
 5. (Tuỳ chọn, cần model AI) **Ask the AI mentor about this**: câu trả lời có nhãn `[FACT]`/`[INFERENCE]`/`[UNKNOWN]`; hash
    commit không có thật bị bỏ.
 
-**Bob**: *Manage paths* → cột *People* 1, *Finished* 1. Carl mở `/learning?tab=manage` thì không xem được tiến độ người khác.
+**Mentor**: *Manage paths* → cột *People* 1, *Finished* 1. Newcomer mở `/learning?tab=manage` thì không xem được tiến độ người khác.
 
-## 7. Chuyển workspace vào tổ chức (Eve) — D8
+## 7. Chuyển workspace vào tổ chức (Project Owner) — D8
 
-1. *Organizations* → tạo tổ chức `Eve Org` (Eve là owner).
-2. *Workspaces* → trên thẻ *Shop Demo* bấm biểu tượng tòa nhà (**Move into an organization**) → chọn `Eve Org`.
-3. **Mong đợi:** cảnh báo *2 members of this workspace are not in Eve Org and will lose access: Bob Mentor, Carl
+1. *Organizations* → tạo tổ chức `Owner Org` (Project Owner là owner).
+2. *Workspaces* → trên thẻ *Shop Demo* bấm biểu tượng tòa nhà (**Move into an organization**) → chọn `Owner Org`.
+3. **Mong đợi:** cảnh báo *2 members of this workspace are not in Owner Org and will lose access: Mentor, Newcomer
    Newcomer…*; nút **Move workspace** màu đỏ.
-4. **Move workspace** → *Shop Demo now belongs to Eve Org.*; biểu tượng tòa nhà biến mất khỏi thẻ.
-5. Eve vẫn thấy đủ lịch sử (Compare, Evidence, Conformance Findings). Bob và Carl mở workspace thì không thấy nữa.
+4. **Move workspace** → *Shop Demo now belongs to Owner Org.*; biểu tượng tòa nhà biến mất khỏi thẻ.
+5. Project Owner vẫn thấy đủ lịch sử (Compare, Evidence, Conformance Findings). Mentor và Newcomer mở workspace thì không thấy nữa.
 
 **Thử MSG18:** tạo workspace thứ hai cùng URL `file:///C:/archtime-demo-repo` (tên `Shop Demo again`) → **Move into an
-organization** → chọn `Eve Org` → **Mong đợi:** *Eve Org already has a workspace for this repository ("Shop Demo")…*,
+organization** → chọn `Owner Org` → **Mong đợi:** *Owner Org already has a workspace for this repository ("Shop Demo")…*,
 nút Move bị khoá.
 
 ## 8. Liên kết GitHub (D9) và gia hạn phiên (D1)
@@ -270,7 +270,7 @@ nút Move bị khoá.
 ### 8.1 GitHub
 
 *My profile* (menu tài khoản góc phải) → **How you sign in**:
-- Eve có mật khẩu, chưa liên kết: nút **Link GitHub**. Bấm sẽ chuyển sang GitHub — **cần** `GITHUB_CLIENT_ID`,
+- Project Owner có mật khẩu, chưa liên kết: nút **Link GitHub**. Bấm sẽ chuyển sang GitHub — **cần** `GITHUB_CLIENT_ID`,
   `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` trong `BE/.env`. Không có thì quay về Profile với *GitHub sign-in is not
   configured…*.
 - Khi đã liên kết: nút **Unlink** (có xác nhận). Tài khoản tạo bằng GitHub, chưa có mật khẩu: **Unlink** bị khoá, rê chuột

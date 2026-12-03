@@ -24,6 +24,8 @@ export const env = {
   githubClientId: process.env.GITHUB_CLIENT_ID ?? "",
   githubClientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
   githubCallbackUrl: process.env.GITHUB_CALLBACK_URL ?? "http://localhost:4000/api/auth/github/callback",
+  // Local testing only: lets Swagger UI (served by this back end) finish the GitHub ticket exchange.
+  githubExchangeAllowSwagger: process.env.GITHUB_EXCHANGE_ALLOW_SWAGGER === "true",
   port: Number(required("PORT", "4000")),
   mongodbUri: required("MONGODB_URI", "mongodb://localhost:27017/archtime"),
   corsOrigin: required("CORS_ORIGIN", "http://localhost:5173"),

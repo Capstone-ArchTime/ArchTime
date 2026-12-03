@@ -23,8 +23,8 @@ qua cặp server `be-demo` (cổng 4320) và `fe-demo` (cổng 5191) trong `.cla
 
 | Thành phần | Trạng thái |
 |---|---|
-| Tổ chức **Acme (test)** | Gói **Free**, đúng 3 thành viên: Alice (owner), Bob, Carl; 300 AI credit; chưa có đơn nào |
-| Workspace **acme-shop** (Acme) | `file:///C:/archtime-demo/acme-shop`; **17/17 commit đã mine**; Bob maintainer, Carl member |
+| Tổ chức **Acme (test)** | Gói **Free**, đúng 3 thành viên: Org Owner, Mentor, Newcomer; 300 AI credit; chưa có đơn nào |
+| Workspace **acme-shop** (Acme) | `file:///C:/archtime-demo/acme-shop`; **17/17 commit đã mine**; Mentor maintainer, Newcomer member |
 | Workspace **shop-demo** (Acme) | `file:///C:/archtime-demo/shop-demo`; **1/3 commit đã mine** (baseline 01/10); 2 commit còn lại để Đức fetch trên sân khấu |
 | Workspace `acme-api (test)`, `acme-web (test)` | Của seed (axios, koa trên GitHub), chưa mine. Bảo dùng `acme-web` để thử **hủy job mining** (cần mạng) |
 
@@ -54,7 +54,7 @@ trình bày.
 
 ### 2.1 acme-shop: nhóm component (Trường) · khoảng 5 phút
 
-Tài khoản **Alice**. *Analyze → Architecture Map* → **acme-shop** → *Open architecture*.
+Tài khoản **Org Owner**. *Analyze → Architecture Map* → **acme-shop** → *Open architecture*.
 
 1. Ở danh sách snapshot bên trái, chọn commit mới nhất `957c4e3` → **Group files into components**.
    **Mong đợi** (khoảng 5 giây, không cần AI):
@@ -69,7 +69,7 @@ Tài khoản **Alice**. *Analyze → Architecture Map* → **acme-shop** → *Op
 
 ### 2.2 acme-shop: sơ đồ nháp cho Bảo · khoảng 10 phút
 
-Tài khoản **Bob**. *Maintain → Component Diagram* → **acme-shop**.
+Tài khoản **Mentor**. *Maintain → Component Diagram* → **acme-shop**.
 
 - Nếu sơ đồ đã có component (lấy từ bước 2.1): giữ nguyên, chỉ kiểm tra path prefix.
 - Nếu trống: **Add component** theo bảng dưới (gõ path prefix rồi nhấn Enter):
@@ -97,7 +97,7 @@ Tài khoản **Bob**. *Maintain → Component Diagram* → **acme-shop**.
 
 ### 2.3 shop-demo: sơ đồ, luật, xác nhận (Đức) · khoảng 5 phút
 
-Tài khoản **Bob**. *Maintain → Component Diagram* → **shop-demo**:
+Tài khoản **Mentor**. *Maintain → Component Diagram* → **shop-demo**:
 
 1. **Add component** ba lần:
 
@@ -116,18 +116,18 @@ Tài khoản **Bob**. *Maintain → Component Diagram* → **shop-demo**:
 
 ### 2.4 Learning path (Đức) · khoảng 5 phút
 
-Tài khoản **Bob**. *Learning* → **Manage paths** → **shop-demo** → **New**:
+Tài khoản **Mentor**. *Learning* → **Manage paths** → **shop-demo** → **New**:
 
 1. *Title* `Week 1: how billing fits in`.
 2. **Add a step** loại **Component** → *Billing*, viết 2–3 dòng: Billing nhận sự kiện từ Orders, không gọi ngược lại.
 3. **Add a step** loại **Question**: `Which direction is allowed between Orders and Billing?`, hai đáp án
    `Billing calls Orders` và `Orders calls Billing`; đáp án đúng là cái thứ hai.
 4. *Who can see it* → **Published: people it is given to** → **Save**.
-5. **Không** giao cho Carl: Bob giao trên sân khấu, ở phần của Đức.
+5. **Không** giao cho Newcomer: Mentor giao trên sân khấu, ở phần của Đức.
 
 ### 2.5 Kiểm tra AI (ai cũng được) · khoảng 2 phút
 
-Tài khoản **Alice**. *Analyze → AI Insights* → **acme-shop** → hỏi `Why does Billing depend on Orders?`.
+Tài khoản **Org Owner**. *Analyze → AI Insights* → **acme-shop** → hỏi `Why does Billing depend on Orders?`.
 **Mong đợi:** câu trả lời có nhãn FACT / INFERENCE, có trích commit `d1be4c4`. Nếu lỗi (key AI hết hạn hoặc sai):
 sửa key trong `BE/.env`, khởi động lại `be-demo`, hỏi lại.
 
@@ -142,12 +142,12 @@ node demo/snapshot.mjs save
 ```
 
 Từ đây, mỗi lần tổng duyệt chỉ cần: `node demo/snapshot.mjs restore` → khởi động lại `be-demo` → đăng nhập 4 cửa sổ
-(Alice, Bob, Carl, Ada) → chạy kịch bản.
+(Org Owner, Mentor, Newcomer, System Admin) → chạy kịch bản.
 
 ## 4. Ngày thuyết trình
 
 1. Khởi động `be-demo` và `fe-demo`; `node demo/snapshot.mjs restore`; khởi động lại `be-demo`.
-2. Đăng nhập: Alice (Chrome profile 1), Bob (profile 2), Carl (ẩn danh), Ada (Edge).
+2. Đăng nhập: Org Owner (Chrome profile 1), Mentor (profile 2), Newcomer (ẩn danh), System Admin (Edge).
 3. Terminal của Đức: gõ sẵn `curl -H "Authorization: Bearer <token>" "http://localhost:4320/api/agent/context?file=src/billing/invoice.ts"`
    và lệnh `task-context` (xem kịch bản), chỉ thiếu token.
 4. Trước lượt của Bảo (WF-06): bấm mine `acme-web (test)` để có job đang chạy cho Bảo hủy (cần mạng tới GitHub).

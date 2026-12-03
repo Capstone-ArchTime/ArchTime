@@ -7,14 +7,14 @@
 | Nguồn | BM04 §6.2 (WF-02), §6.7 (WF-07), §7, §8; danh sách việc T10, T12 |
 | Kế hoạch chung | [report5-test-plan.md](report5-test-plan.md) (mức kiểm thử, môi trường, tiêu chí pass/fail dùng chung); [system-test-report.md](system-test-report.md) (S01–S12); [d11-test-cases-wf05-wf08-wf09.md](d11-test-cases-wf05-wf08-wf09.md) (phần của Đức) |
 | Môi trường | Windows 11, Node.js 22.15.0, MongoDB cục bộ `127.0.0.1:27017` (test tạo database tạm và xoá sau khi chạy), git 2.50 |
-| CI | `.github/workflows/ci.yml` chạy toàn bộ test BE (MongoDB 8) và FE ở mỗi lần push; job BE fail nếu có test bị bỏ qua. **Các nhánh của đợt này chưa được push, nên CI chưa chạy trên chúng** (mục 6) |
+| CI | `.github/workflows/ci.yml` chạy toàn bộ test BE (MongoDB 8) và FE ở mỗi lần push; job BE fail nếu có test bị bỏ qua. Lúc chạy (16/11), các nhánh của đợt này chưa được push, nên CI chưa chạy trên chúng (mục 6). **Cập nhật 2026-11-27:** cả 5 nhánh đã merge vào `Develop`; CI của `Develop` tại `875cb09` (25/11/2026) thành công |
 
 ## 1. Phạm vi
 
 | Trong phạm vi | Ngoài phạm vi |
 |---|---|
 | WF-02 Analyse architecture evolution; WF-07 Track project work against architecture changes | Chất lượng kiến trúc khôi phục (RQ1, cần nhãn người) |
-| F-04 Comparison & evidence; F-13 Project tasks & sprints (Jira export) | Độ chính xác extractor (T8, cần nhãn người) |
+| F-04 Comparison & evidence; F-13 Project tasks & sprints (Jira export; kết nối Jira Cloud được thêm sau đợt chạy này, xem mục 4.2) | Độ chính xác extractor (T8, cần nhãn người) |
 | RF-07 (Jira), RF-14 (tạm khoá tổ chức), RF-30 (quy ước commit) | Giao diện trên trình duyệt (chưa có test tự động; UAT ở mục 5) |
 | N-02 Performance ≤ 1 s | Staging (chưa có quyền truy cập) |
 
@@ -90,6 +90,17 @@ Ba test cho mỗi feature: **F-04** = WF02-03, WF02-04, WF02-05; **F-13** = WF07
 | `BE/tests/conformance-check.test.mjs` | +2 | T5 trong use case: finding `convention` cạnh finding cũ; quyết định không chuyển sang commit khác |
 | `BE/tests/conformance-repository.test.mjs` | +1 | T5 trên MongoDB: message và đồ thị base của snapshot |
 | `BE/tests/nfr-n07-n08.test.mjs` | (sửa) | N-07 giờ kiểm cả finding `convention` là tất định |
+
+### 4.2 Bổ sung sau đợt chạy 16/11: kết nối Jira Cloud
+
+Kết nối Jira Cloud qua API (commit `ddf3bd8`, 21/11/2026) **không có trong đợt chạy 16/11**. Các test dưới đây nằm trong CI của `Develop` tại `875cb09` (25/11/2026, thành công). Bảng 4.1 giữ số liệu của ngày 16/11. Từ đó tới nay, `jira-export-parser.test.mjs` có thêm 3 test (tổng 14), gồm test đọc export của board (`rawFields`). Mô tả đầy đủ ở [jira-integration.md](jira-integration.md).
+
+| File | Số test | Nội dung |
+|---|---:|---|
+| `BE/tests/jira-connection.test.mjs` | 10 | Kiểm tra site `*.atlassian.net`, tìm field story points và sprint, Basic auth và phân trang, lỗi của Jira. JIRA-01…05 qua HTTP với Jira giả lập: kết nối và đồng bộ, token không bao giờ trả về; Jira từ chối thì không lưu (400, không phải 401); giữ token cũ khi sửa JQL; JQL rỗng kết quả không đổi gì; chỉ maintainer; Jira không tới được thì 503 |
+| `FE/tests/jira.test.mjs` | 4 | Gọi API kết nối, chỉ gửi token khi có nhập, tách site và project key từ địa chỉ Jira |
+
+Chưa có UAT ghi lại cho luồng đồng bộ trên một site Jira thật: **cần nhóm bổ sung** (mục 5).
 | `BE/tests/system-permissions.test.mjs` | +2 | **S13, S14** (T7, mục 4.2) |
 | `BE/tests/organization-suspension.test.mjs` | 3 | T7: ghi có điều kiện trên MongoDB, token agent bị chặn, policy |
 | `BE/tests/reference-agreement.test.mjs` | 6 | T1/T6: MoJoFM giữa hai tham chiếu (ví dụ tính tay), luật độc lập |
@@ -146,7 +157,7 @@ Môi trường: máy phát triển, `npm run dev` (BE + FE), MongoDB cục bộ,
 
 ## 7. Đối chiếu với BM04 Review 2 (phần của Trường)
 
-Nguồn: `SWP490_FA26SE279_R2_Commitment.pdf` (BM04 Review 2), §6.2 WF-02, §6.7 WF-07, §4 N-02, §8 và §9. BM04 cam kết **101 test case cho cả nhóm, 52 tự động trong CI**; phần của Trường là **18 test, ít nhất 9 trong CI**, 4 demo (DS-02a, DS-02b, DS-07a, DS-07b).
+Nguồn: `SEP490_FA26SE279_R2_Commitment.pdf` (BM04 Review 2), §6.2 WF-02, §6.7 WF-07, §4 N-02, §8 và §9. BM04 cam kết **101 test case cho cả nhóm, 52 tự động trong CI**; phần của Trường là **18 test, ít nhất 9 trong CI**, 4 demo (DS-02a, DS-02b, DS-07a, DS-07b).
 
 ### 7.1 WF-02: 8 test (BM04: 4 trong CI)
 

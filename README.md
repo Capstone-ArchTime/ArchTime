@@ -60,6 +60,10 @@ The evaluation pipeline, its protocols and its status are documented in:
 - Protocols: [rq1-protocol.md](docs/rq1-protocol.md), [rq2-protocol.md](docs/rq2-protocol.md),
   [extractor-evaluation-report.md](docs/extractor-evaluation-report.md)
 
+Feature documents: [jira-integration.md](docs/jira-integration.md) (Jira export import and Jira Cloud sync),
+[billing/pricing-policy.md](docs/billing/pricing-policy.md) and [billing/payment-setup.md](docs/billing/payment-setup.md)
+(plans, AI credit, MoMo / VNPay).
+
 Metrics: MoJoFM against reference architectures (RQ1-A), precision/recall/F1 of reported changes against annotated real
 changes (RQ1-B), and claim-level unsupported / contradicted rates, citation accuracy and validity, FACT precision,
 refusal and coverage (RQ2). Extractor precision/recall/F1 is measured against human-labelled samples.

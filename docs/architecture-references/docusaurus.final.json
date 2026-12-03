@@ -1,0 +1,157 @@
+{
+  "repo": "docusaurus",
+  "commit": "4c4ec4aaabc6d70288d53e10203c6d271f0cac7a",
+  "author": "A + B, reconciled",
+  "reconciledBy": "Đặng Nhựt Trường và Nguyễn Đàm Chấn Đức",
+  "writtenAt": "2026-12-01",
+  "sources": [
+    "Reference A: docusaurus.cong.json (Nguyễn Duy Công)",
+    "Reference B: docusaurus.duc.json",
+    "Quyết định: Phieu-thong-nhat-Truong-Duc.da-dien.xlsx, sheet docusaurus (cột H–K)"
+  ],
+  "components": [
+    {
+      "name": "Core CLI commands",
+      "responsibility": "Lệnh docusaurus start, build, serve, deploy, swizzle... điều phối toàn bộ quá trình build site.",
+      "prefixes": [
+        "packages/docusaurus/"
+      ],
+      "evidence": [
+        "packages/docusaurus/src/commands/",
+        "packages/docusaurus/package.json: 'Easy to Maintain Open Source Documentation Websites'"
+      ]
+    },
+    {
+      "name": "Site loading & plugin orchestration",
+      "responsibility": "Chạy trong Node: nạp docusaurus.config, khởi tạo plugin, gọi lifecycle, sinh route và code (codegen), i18n, kiểm tra broken link.",
+      "prefixes": [
+        "packages/docusaurus/src/server/"
+      ],
+      "evidence": [
+        "architecture.mdx: 'All plugin lifecycle methods are run in Node', 'through JSON temp files and calls to addRoute'"
+      ]
+    },
+    {
+      "name": "Client runtime",
+      "responsibility": "Runtime phía trình duyệt: router, hydrate, preload, useDocusaurusContext.",
+      "prefixes": [
+        "packages/docusaurus/src/client/"
+      ],
+      "evidence": [
+        "architecture.mdx: theme nhận config qua useDocusaurusContext()"
+      ]
+    },
+    {
+      "name": "Bundling & SSG",
+      "responsibility": "Bundle client và server, sinh HTML tĩnh (static site generation), trừu tượng hoá bundler.",
+      "prefixes": [
+        "packages/docusaurus/src/webpack/",
+        "packages/docusaurus/src/ssg/",
+        "packages/docusaurus-bundler/",
+        "packages/docusaurus-babel/"
+      ],
+      "evidence": [
+        "architecture.mdx: 'The bundler bundles all the components and emits a server bundle and a client bundle'",
+        "packages/docusaurus-bundler/package.json: 'util package to abstract the current bundler'"
+      ]
+    },
+    {
+      "name": "Compiler MDX và tiện ích nền",
+      "responsibility": "Biên dịch MDX và các tiện ích nền dùng chung (utils, logger, fs, glob, kiểm tra cấu hình, lint) cho core, plugin và theme.",
+      "prefixes": [
+        "packages/docusaurus-mdx-loader/",
+        "packages/docusaurus-remark-plugin-npm2yarn/",
+        "packages/docusaurus-utils/",
+        "packages/docusaurus-utils-common/",
+        "packages/docusaurus-utils-validation/",
+        "packages/docusaurus-logger/",
+        "packages/docusaurus-fs/",
+        "packages/docusaurus-glob/",
+        "packages/eslint-plugin/",
+        "packages/stylelint-copyright/"
+      ],
+      "evidence": [
+        "website/docs/advanced/architecture.mdx",
+        "phiếu docusaurus #1: MDX pipeline và tiện ích không được tài liệu mô tả là khối riêng"
+      ]
+    },
+    {
+      "name": "Content plugins",
+      "responsibility": "Thu thập nội dung docs, blog, pages và phát JSON dữ liệu cho theme.",
+      "prefixes": [
+        "packages/docusaurus-plugin-content-docs/",
+        "packages/docusaurus-plugin-content-blog/",
+        "packages/docusaurus-plugin-content-pages/"
+      ],
+      "evidence": [
+        "architecture.mdx: 'Plugins each collect their content and emit JSON data'"
+      ]
+    },
+    {
+      "name": "Feature plugins",
+      "responsibility": "Plugin bổ sung tính năng: sitemap, redirect, PWA, ảnh tối ưu, analytics, SVGR, debug.",
+      "prefixes": [
+        "packages/docusaurus-plugin-client-redirects/",
+        "packages/docusaurus-plugin-css-cascade-layers/",
+        "packages/docusaurus-plugin-debug/",
+        "packages/docusaurus-plugin-google-gtag/",
+        "packages/docusaurus-plugin-google-tag-manager/",
+        "packages/docusaurus-plugin-ideal-image/",
+        "packages/docusaurus-plugin-pwa/",
+        "packages/docusaurus-plugin-rsdoctor/",
+        "packages/docusaurus-plugin-sitemap/",
+        "packages/docusaurus-plugin-svgr/",
+        "packages/docusaurus-plugin-vercel-analytics/",
+        "packages/lqip-loader/"
+      ],
+      "evidence": [
+        "packages/docusaurus-plugin-*/package.json (description)"
+      ]
+    },
+    {
+      "name": "Classic theme",
+      "responsibility": "Component layout mặc định nhận JSON từ plugin làm route module, và preset cấu hình sẵn.",
+      "prefixes": [
+        "packages/docusaurus-theme-classic/",
+        "packages/docusaurus-preset-classic/"
+      ],
+      "evidence": [
+        "architecture.mdx: 'themes provide layout components which receive the JSON data as route modules'",
+        "packages/docusaurus-preset-classic/package.json"
+      ]
+    },
+    {
+      "name": "Theme common",
+      "responsibility": "Hook, tiện ích và bản dịch dùng chung cho các theme.",
+      "prefixes": [
+        "packages/docusaurus-theme-common/",
+        "packages/docusaurus-theme-translations/"
+      ],
+      "evidence": [
+        "packages/docusaurus-theme-common/package.json: 'Common code for Docusaurus themes'"
+      ]
+    },
+    {
+      "name": "Optional themes",
+      "responsibility": "Theme bổ sung: tìm kiếm Algolia, live code block, sơ đồ Mermaid.",
+      "prefixes": [
+        "packages/docusaurus-theme-search-algolia/",
+        "packages/docusaurus-theme-live-codeblock/",
+        "packages/docusaurus-theme-mermaid/"
+      ],
+      "evidence": [
+        "packages/docusaurus-theme-*/package.json (description)"
+      ]
+    },
+    {
+      "name": "Project scaffolding",
+      "responsibility": "Tạo site Docusaurus mới từ template.",
+      "prefixes": [
+        "packages/create-docusaurus/"
+      ],
+      "evidence": [
+        "packages/create-docusaurus/package.json: 'Create Docusaurus apps easily.'"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,166 @@
+{
+  "repo": "react-admin",
+  "commit": "f466cf73330d1458c9e371c5a7bce2659ede5817",
+  "author": "A + B, reconciled",
+  "reconciledBy": "Đặng Nhựt Trường và Nguyễn Phạm Thiên Bảo",
+  "writtenAt": "2026-12-01",
+  "sources": [
+    "Reference A: react-admin.cong.json (Nguyễn Duy Công)",
+    "Reference B: react-admin.bao.json",
+    "Quyết định: Phieu-thong-nhat-Truong-Bao.xlsx, sheet react-admin (cột H–K)"
+  ],
+  "components": [
+    {
+      "name": "Material UI component library",
+      "responsibility": "Implements the smart UI components (layout, lists, datagrids, fields, inputs, buttons, detail views, theme) on top of Material UI and ra-core hooks.",
+      "prefixes": [
+        "packages/ra-ui-materialui/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Smart Components: 'It provides a library of React components ... built on top of Material UI'",
+        "docs/Architecture.md §Composition"
+      ]
+    },
+    {
+      "name": "CRUD controllers",
+      "responsibility": "Controllers and hooks behind the List, Show, Edit and Create views, including form state, inputs and validation used by Edit and Create.",
+      "prefixes": [
+        "packages/ra-core/src/controller/",
+        "packages/ra-core/src/dataTable/",
+        "packages/ra-core/src/inference/",
+        "packages/ra-core/src/form/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Hooks: controllers (MVC)",
+        "phiếu react-admin #2: Form handling gộp vào CRUD controllers"
+      ]
+    },
+    {
+      "name": "Data provider layer",
+      "responsibility": "Defines the dataProvider contract and the hooks that fetch, cache and mutate records, including optimistic and undoable mutations and data export.",
+      "prefixes": [
+        "packages/ra-core/src/dataProvider/",
+        "packages/ra-core/src/export/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Providers: 'react-admin components do not call fetch or axios directly. Instead, they rely on the data provider'; 'useGetList ... caches results'"
+      ]
+    },
+    {
+      "name": "Authentication and authorization",
+      "responsibility": "Defines the authProvider contract and handles login, logout, identity, permissions and access control, plus the login UI.",
+      "prefixes": [
+        "packages/ra-core/src/auth/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Providers: react-admin 'defines its own syntax for data fetching, authentication, internationalization, and preferences'",
+        "packages/ra-core/src/auth/ (useAuthProvider, useCanAccess)"
+      ]
+    },
+    {
+      "name": "Application state and preferences",
+      "responsibility": "Persists UI state and user preferences in a pluggable store and shows notifications.",
+      "prefixes": [
+        "packages/ra-core/src/store/",
+        "packages/ra-core/src/preferences/",
+        "packages/ra-core/src/notification/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Providers: 'preferences' are handled through a provider (store)",
+        "packages/ra-core/src/store/ (localStorageStore, useStore)"
+      ]
+    },
+    {
+      "name": "Routing",
+      "responsibility": "Maps URLs to screens and abstracts the router so that react-router or TanStack Router can be plugged in.",
+      "prefixes": [
+        "packages/ra-core/src/routing/",
+        "packages/ra-router-tanstack/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Single-Page Application: 'this router is powered by react-router, but you can also use TanStack Router through the routerProvider prop'"
+      ]
+    },
+    {
+      "name": "Admin bootstrap and resource registry",
+      "responsibility": "Wires the application together from Admin, Resource and CustomRoutes, registering resources and their CRUD views.",
+      "prefixes": [
+        "packages/ra-core/src/core/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Single-Page Application: 'Resource component for CRUD routes and the CustomRoutes component for other routes'",
+        "packages/ra-core/src/core/ (CoreAdmin, Resource, CustomRoutes)"
+      ]
+    },
+    {
+      "name": "Internationalization",
+      "responsibility": "Defines the i18nProvider contract, translation hooks and the Polyglot/i18next adapters and language packs.",
+      "prefixes": [
+        "packages/ra-core/src/i18n/",
+        "packages/ra-i18n-polyglot/",
+        "packages/ra-i18n-i18next/",
+        "packages/ra-language-english/",
+        "packages/ra-language-french/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Providers: internationalization handled through a provider"
+      ]
+    },
+    {
+      "name": "Data provider adapters",
+      "responsibility": "Translate dataProvider calls into requests for specific backends such as REST, JSON Server, GraphQL, local storage and fake data.",
+      "prefixes": [
+        "packages/ra-data-fakerest/",
+        "packages/ra-data-graphql/",
+        "packages/ra-data-graphql-simple/",
+        "packages/ra-data-json-server/",
+        "packages/ra-data-local-forage/",
+        "packages/ra-data-local-storage/",
+        "packages/ra-data-simple-rest/"
+      ],
+      "evidence": [
+        "docs/Architecture.md §Providers: 'React-admin comes with more than 50 data providers for various backends, including REST, GraphQL'"
+      ]
+    },
+    {
+      "name": "Rich text input",
+      "responsibility": "Provides a WYSIWYG rich text input based on TipTap.",
+      "prefixes": [
+        "packages/ra-input-rich-text/"
+      ],
+      "evidence": [
+        "packages/ra-input-rich-text/src/RichTextInput.tsx"
+      ]
+    },
+    {
+      "name": "Khởi tạo dự án quản trị",
+      "responsibility": "Tạo bộ khung và cấu hình ban đầu cho dự án sử dụng react-admin.",
+      "prefixes": [
+        "packages/create-react-admin/"
+      ],
+      "evidence": [
+        "Package boundary packages/create-react-admin trong monorepo; package được đặt riêng cho luồng tạo dự án."
+      ]
+    },
+    {
+      "name": "Xây dựng ứng dụng quản trị không cần code",
+      "responsibility": "Cung cấp chức năng tạo hoặc cấu hình ứng dụng quản trị theo hướng no-code.",
+      "prefixes": [
+        "packages/ra-no-code/"
+      ],
+      "evidence": [
+        "Package boundary packages/ra-no-code trong monorepo; tên package thể hiện miền chức năng no-code."
+      ]
+    },
+    {
+      "name": "API công khai của framework",
+      "responsibility": "Tập hợp và công bố API package chính để ứng dụng tiêu thụ react-admin.",
+      "prefixes": [
+        "packages/react-admin/"
+      ],
+      "evidence": [
+        "docs/Architecture.md: mô tả react-admin như một framework được lắp ghép từ core, UI, router và các thư viện hỗ trợ."
+      ]
+    }
+  ]
+}

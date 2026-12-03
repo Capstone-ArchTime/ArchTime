@@ -185,7 +185,7 @@ test("Organization: owners add members by email; members cannot manage", async (
   assert.equal((await w.orgUC.listMembers(org.id, "dev")).length, 2, "members can see who else is in");
 });
 
-test("Organization: the last owner cannot be demoted or removed", async () => {
+test("FE-11-TC01 (F-10): Organization: the last owner cannot be demoted or removed (MSG16)", async () => {
   const w = world();
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const self = w.orgMembers.find((m) => m.userId === "owner");
@@ -196,7 +196,7 @@ test("Organization: the last owner cannot be demoted or removed", async () => {
   assert.equal(w.orgMembers.find((m) => m.id === dev.id).role, OrganizationRole.OWNER);
 });
 
-test("Organization: removing a member also removes them from every project of the organization", async () => {
+test("FE-11-TC02 (F-10): Organization: removing a member also removes them from every project of the organization", async () => {
   const w = world();
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
@@ -381,7 +381,7 @@ function personalProject(w, extra = {}) {
   return p;
 }
 
-test("Delete permission: the project owner may delete; maintainers, members and System Administrators may not", async () => {
+test("SM-01 -> deleted (BR-20): the project owner may delete; maintainers, members and System Administrators may not", async () => {
   const w = world();
   const p = personalProject(w);
   w.projectMembers.push({ id: "m1", projectId: p.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE });
@@ -396,7 +396,7 @@ test("Delete permission: the project owner may delete; maintainers, members and 
   assert.equal((await run(w.checkRole("write"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins still operate everything else");
 });
 
-test("Organization projects: org owners act as maintainer and may delete; non-members see nothing, public or not", async () => {
+test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and may delete; non-members see nothing (404), public or not", async () => {
   const w = world();
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });

@@ -98,7 +98,7 @@ test("UpdateProfile: undefined leaves fields alone; an account without a usernam
   assert.equal(set.name, "Jane D");
 });
 
-test("UpdateProfile: rejects a taken username with 409, but keeping your own is fine", async () => {
+test("FE-13-TC01 (F-12): UpdateProfile: rejects a taken username with 409 (MSG21), but keeping your own is fine", async () => {
   const repo = userRepo([
     { id: "u1", name: "A", email: "a@x.io", username: "alice" },
     { id: "u2", name: "B", email: "b@x.io", username: "bob" },
@@ -140,7 +140,7 @@ test("UpdateProfile: a duplicate-key race on the unique index becomes 409", asyn
 
 // ── T46: sign out everywhere ─────────────────────────────────────────────────
 
-test("LogoutAllDevices: bumps the token version so every issued token stops working", async () => {
+test("FE-13-TC03 (F-12): LogoutAllDevices: bumps the token version so every issued token stops working", async () => {
   const repo = userRepo([{ id: "u1", name: "A", email: "a@x.io", tokenVersion: 3 }]);
   const result = await new LogoutAllDevicesUseCase(repo).execute({ userId: "u1" });
   assert.equal(repo.users[0].tokenVersion, 4);
@@ -310,7 +310,7 @@ test("HTTP: GET and PATCH /auth/me send the allow-listed user, and set-password 
   assert.equal((await fetch(`${base}/me`, { headers: as("gh") })).status, 200, "the same token still works afterwards");
 });
 
-test("HTTP: change-password checks the current password, hashes the new one, leaks nothing and ends every session", async (t) => {
+test("FE-13-TC02 (F-12): HTTP: change-password checks the current password (MSG20), hashes the new one, leaks nothing and ends every session", async (t) => {
   const repo = userRepo([{ id: "pw", name: "Pat", email: "pat@x.io", passwordHash: "hashed:OldPassword1!", tokenVersion: 3 }]);
   repo.findByEmail = async (email) => repo.users.find((u) => u.email === email) ?? null;
   repo.updatePassword = async (userId, passwordHash) => {

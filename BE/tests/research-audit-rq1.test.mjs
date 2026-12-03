@@ -129,7 +129,7 @@ test('recoveryTests can test the frozen method (anchored) against each grouping,
   assert.deepEqual(recoveryTests(data, ['recovered', 'anchored', 'baseline']).map(t => t.primary), ['recovered', 'recovered', 'recovered', 'recovered'], 'the default stays recovered');
 });
 
-test("aggregateMeans: the report's All row is milestone-weighted; the paper's Table 3 directory mean 56.2 is that one", () => {
+test("N-06: aggregateMeans: the report's All row is milestone-weighted over the 59 milestones; the paper's Table 3 directory mean 56.2 is that one", () => {
   // Per-repository means as printed in the paper (Table 3), with the milestones of each repository (12, 11, 12, 12, 12).
   const table = [['outline', 59.8, 12], ['docusaurus', 33.1, 11], ['actual', 99.9, 12], ['react-admin', 44.7, 12], ['react-router', 41.5, 12]];
   const data = table.flatMap(([project, value, n]) => Array.from({ length: n }, (_, i) => ({ project, snapshot: `${project}${i}`, baselineVsReference: value })));

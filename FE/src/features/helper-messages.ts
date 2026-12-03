@@ -18,6 +18,7 @@ export const HELPER_TEXT = defineMessages({
   inOne: ' in {name}', inMany: ' in {n} workspaces', unread: 'You have {count} new conformance findings{where} to review.', unread_one: 'You have 1 new conformance finding{where} to review.',
   // mining-coverage
   preparing: 'Preparing', batch: 'Batch {index}/{count} · {processed}/{total} commits',
+  monthSpan: '{from} to {to}', missingItem: '{span} ({n})', andMore: '{list} and {n} more',
   // agent-access
   active: 'Active', expired: 'Expired', revoked: 'Revoked',
   // organizations-api
@@ -56,6 +57,7 @@ export const HELPER_TEXT = defineMessages({
   checked: 'ArchTime đã kiểm tra: {parts}.', today: 'Hôm nay {time}',
   inOne: ' trong {name}', inMany: ' trong {n} không gian làm việc', unread: 'Bạn có {count} phát hiện tuân thủ mới{where} cần xem.',
   preparing: 'Đang chuẩn bị', batch: 'Đợt {index}/{count} · {processed}/{total} commit',
+  monthSpan: '{from} đến {to}', missingItem: '{span} ({n})', andMore: '{list} và {n} khoảng khác',
   active: 'Đang dùng', expired: 'Hết hạn', revoked: 'Đã thu hồi',
   other: 'Khác', nameLength: 'Dùng từ {min} đến {max} ký tự.', atMost: 'Dùng tối đa {max} ký tự.', validEmail: 'Hãy nhập địa chỉ email hợp lệ.',
   lastOwner: 'Tổ chức cần ít nhất một chủ sở hữu. Hãy cho người khác làm chủ sở hữu trước.', personal: 'Không gian cá nhân', and: ' và ',

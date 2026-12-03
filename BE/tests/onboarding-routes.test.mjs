@@ -86,7 +86,7 @@ test("nothing works without signing in", async t => {
   }
 });
 
-test("owners and maintainers write paths, members and outsiders cannot", async t => {
+test("FE-12-TC01 (F-11): owners and maintainers write paths, members and outsiders cannot (403)", async t => {
   const { call, paths } = await world(t);
   const created = await call("maintainer", "POST", paths, goodPath({ status: "draft" }));
   assert.equal(created.status, 201);
@@ -110,7 +110,7 @@ test("owners and maintainers write paths, members and outsiders cannot", async t
   assert.equal((await call("maintainer", "DELETE", `${paths}/${id}`)).status, 200);
 });
 
-test("a member cannot see how far their colleagues have got, only the mentors can", async t => {
+test("FE-12-TC02 (F-11): a member cannot see how far their colleagues have got, only the mentors can", async t => {
   const { call, paths, published } = await world(t);
   const path = await published();
   assert.equal((await call("alice", "GET", `${paths}/${path.id}/assignments`)).status, 403);
@@ -200,6 +200,35 @@ test("answers and completion work over HTTP, and the replies say what to show", 
   assert.deepEqual((await call("alice", "GET", `${paths}/${path.id}/mine`)).body.data.progress, { done: 4, total: 4, percent: 100 });
   const rows = await call("maintainer", "GET", `${paths}`);
   assert.deepEqual(rows.body.data.paths.map(p => [p.assigned, p.finished]), [[2, 1]]);
+});
+
+test("a step marked done can be marked not done again, and a question is then asked afresh", async t => {
+  const { call, paths, published } = await world(t);
+  const path = await published();
+  const question = path.steps[3];
+  const read = path.steps[0];
+  await call("alice", "POST", `${paths}/${path.id}/steps/${question.id}/answer`, { choice: 0 });
+  await call("alice", "POST", `${paths}/${path.id}/steps/${question.id}/answer`, { choice: 1 });
+  for (const step of path.steps.slice(0, 3)) await call("alice", "POST", `${paths}/${path.id}/steps/${step.id}/complete`);
+
+  const reread = await call("alice", "DELETE", `${paths}/${path.id}/steps/${read.id}/complete`);
+  assert.equal(reread.status, 200);
+  assert.deepEqual(reread.body.data.progress, { done: 3, total: 4, percent: 75 });
+  const again = await call("alice", "DELETE", `${paths}/${path.id}/steps/${question.id}/complete`);
+  assert.deepEqual(again.body.data.progress, { done: 2, total: 4, percent: 50 });
+
+  const mine = (await call("alice", "GET", `${paths}/${path.id}/mine`)).body.data.path.steps;
+  assert.equal(mine[0].progress.completed, false);
+  assert.deepEqual([mine[3].progress.completed, mine[3].progress.attempts], [false, 2], "the attempts already made stay");
+  assert.equal(mine[3].question.correctIndex, undefined, "the answer is hidden again");
+  assert.equal(mine[3].question.explanation, undefined);
+  assert.deepEqual((await call("maintainer", "GET", paths)).body.data.paths.map(p => p.finished), [0]);
+
+  assert.equal((await call("alice", "DELETE", `${paths}/${path.id}/steps/${read.id}/complete`)).status, 200, "a step not done stays not done");
+  assert.equal((await call("alice", "DELETE", `${paths}/${path.id}/steps/no-such-step/complete`)).status, 404);
+  assert.equal((await call("outsider", "DELETE", `${paths}/${path.id}/steps/${read.id}/complete`)).status, 404);
+  const right = await call("alice", "POST", `${paths}/${path.id}/steps/${question.id}/answer`, { choice: 1 });
+  assert.deepEqual([right.body.data.completed, right.body.data.attempts], [true, 3], "it is finished again by answering it right");
 });
 
 test("invalid paths are refused with the fields at fault, and a stale save is a conflict", async t => {
