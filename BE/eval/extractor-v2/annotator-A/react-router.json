@@ -1,0 +1,62 @@
+{
+  "sheetFormat": 2,
+  "repo": "react-router",
+  "commit": "5d7962ea44fefef43718a6f9e6cce17f4e7e04ab",
+  "labeledBy": [
+    "<annotator A: write your name>"
+  ],
+  "agreement": null,
+  "rules": "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as {\"target\": \"<repository-relative path with forward slashes>\", \"specifier\": \"<the string written in the import>\"}. Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json (imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a folder or of an index file points to that index file, not to the files it re-exports. When an import points into the repository but you cannot determine the file, do not guess: add {\"specifier\": \"...\", \"reason\": \"...\"} to unresolved[\"<file>\"]. A file that depends on nothing gets []. Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
+  "files": {
+    "integration/cli-test.ts": null,
+    "integration/redirects-test.ts": null,
+    "integration/rendering-test.ts": null,
+    "integration/route-pattern-preload-test.ts": null,
+    "integration/rsc-await-test.ts": null,
+    "integration/vite-route-added-test.ts": null,
+    "packages/create-react-router/cli.ts": null,
+    "packages/create-react-router/prompts-multi-select.ts": null,
+    "packages/react-router-dev/bin.cjs": null,
+    "packages/react-router-dev/development-condition-enabled/false.d.mts": null,
+    "packages/react-router-dev/invariant.ts": null,
+    "packages/react-router-dev/vite/dev.ts": null,
+    "packages/react-router-dev/vite/load-dotenv.ts": null,
+    "packages/react-router-dev/vite/plugin.ts": null,
+    "packages/react-router-fs-routes/normalizeSlashes.ts": null,
+    "packages/react-router-fs-routes/tsdown.config.ts": null,
+    "packages/react-router/lib/dom/lib.tsx": null,
+    "packages/react-router/lib/dom/ssr/routeModules.ts": null,
+    "packages/react-router/lib/dom/ssr/server.tsx": null,
+    "packages/react-router/lib/rsc/server.rsc.ts": null,
+    "packages/react-router/lib/server-runtime/mode.ts": null,
+    "packages/react-router/lib/server-runtime/warnings.ts": null,
+    "packages/react-router/lib/types/params.ts": null,
+    "playground/framework-express/app/routes/_index.tsx": null,
+    "playground/framework-spa/vite.config.ts": null,
+    "playground/framework/app/root.tsx": null,
+    "playground/framework/app/routes.ts": null,
+    "playground/middleware/vite.config.ts": null,
+    "playground/rsc-vite-7-framework/app/routes/mdx-glob._index/route.tsx": null,
+    "playground/rsc-vite-framework/app/routes.ts": null,
+    "playground/rsc-vite-framework/app/routes/server-loader/route.tsx": null,
+    "playground/rsc-vite/src/routes/render-redirects.tsx": null,
+    "playground/rsc-vite/src/routes/root/root.client.tsx": null,
+    "playground/rsc-vite/vite.config.ts": null,
+    "playground/split-route-modules/app/routes/unsplittable.tsx": null,
+    "playground/vite-plugin-cloudflare/app/root.tsx": null,
+    "scripts/bench/passthrough-requests.bench.mjs": null,
+    "scripts/changes/version.ts": null,
+    "tutorials/address-book/react-router.config.ts": null,
+    "typedoc.mjs": null
+  },
+  "unresolved": {},
+  "sample": {
+    "n": 40,
+    "seed": 2027,
+    "pool": 502,
+    "excludedSheets": [
+      "eval/extractor/react-router.json"
+    ],
+    "excludedFiles": 40
+  }
+}

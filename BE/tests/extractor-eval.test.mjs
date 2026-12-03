@@ -126,3 +126,115 @@ test("Extractor eval: the script refuses a checkout at another commit than the l
   assert.equal(wrongCommit.code, 1);
   assert.match(wrongCommit.out, /labelled at bbbbbbb/);
 });
+
+// ── Phase 1: sheet format 2 (specifiers), recall by import kind, coverage, held-out sampling ──────────────────────
+import {
+  coverage, edgeClass, recallByClass, sampledFilesOf, validateSheet, LABEL_RULES_V2,
+} from "../src/domain/evaluation/extractor.ts";
+
+test("Phase 1: format-2 entries keep their specifier, format-1 sheets still parse", () => {
+  const gt = truth({
+    "src/a.ts": [{ target: "src/b.ts", specifier: "./b" }, { target: ".\\src\\c.ts", specifier: " @/c " }, "src/d.ts"],
+    "src/b.ts": [],
+  }, { unresolved: { "src/a.ts": [{ specifier: "~icons/x", reason: "generated at build time" }] } });
+  assert.deepEqual(gt.files["src/a.ts"], ["src/b.ts", "src/c.ts", "src/d.ts"]);
+  assert.deepEqual(gt.specifiers["src/a.ts"], { "src/b.ts": "./b", "src/c.ts": "@/c" });
+  assert.deepEqual(gt.unresolved, { "src/a.ts": [{ specifier: "~icons/x", reason: "generated at build time" }] });
+  const old = truth({ "src/a.ts": ["src/b.ts"] });
+  assert.deepEqual(old.specifiers, {});
+  assert.deepEqual(old.unresolved, {});
+  assert.throws(() => truth({ "src/a.ts": [{ target: "src/b.ts" }] }), /target, specifier/);
+  assert.throws(() => truth({ "src/a.ts": [] }, { unresolved: { "src/a.ts": [{ reason: "x" }] } }), /unresolved/);
+});
+
+test("Phase 1: an import is relative only when it starts with ./ or ../", () => {
+  assert.equal(edgeClass("./b"), "relative");
+  assert.equal(edgeClass("../x/y"), "relative");
+  assert.equal(edgeClass(".."), "relative");
+  assert.equal(edgeClass("@/c"), "alias");
+  assert.equal(edgeClass("~/c"), "alias");
+  assert.equal(edgeClass("@scope/pkg/src/x"), "alias");
+  assert.equal(edgeClass("shared/utils"), "alias");
+  assert.equal(edgeClass(".hidden"), "alias", "a dot-name is not a relative path");
+  assert.equal(edgeClass(undefined), "unknown");
+});
+
+test("Phase 1: recall is split by import kind; coverage counts labelled files the extractor read", () => {
+  const gt = truth({
+    "src/a.ts": [{ target: "src/b.ts", specifier: "./b" }, { target: "src/c.ts", specifier: "@/c" }, { target: "src/d.ts", specifier: "@/d" }],
+    "src/b.ts": ["src/c.ts"],
+    "src/e.ts": null,
+  });
+  const cmp = compareEdges([{ source: "src/a.ts", target: "src/b.ts" }, { source: "src/a.ts", target: "src/c.ts" }], gt);
+  const byClass = recallByClass(cmp, gt);
+  assert.deepEqual(byClass.relative, { tp: 1, fn: 0, recall: 1 });
+  assert.deepEqual(byClass.alias, { tp: 1, fn: 1, recall: 0.5 });
+  assert.deepEqual(byClass.unknown, { tp: 0, fn: 1, recall: 0 });
+  assert.deepEqual(coverage(new Set(["src/a.ts", "src/e.ts"]), gt), { files: 2, analysed: 1, share: 0.5 }, "unlabelled files are not counted");
+});
+
+test("Phase 1: format-2 validation needs a specifier on every edge and a reason for every unresolved import", () => {
+  const gt = truth({ "src/a.ts": [{ target: "src/b.ts", specifier: "./b" }, "src/c.ts"], "src/b.ts": [] },
+    { agreement: 0.9, unresolved: { "src/a.ts": [{ specifier: "virtual:x" }], "src/zz.ts": [{ specifier: "y", reason: "r" }] } });
+  const messages = validateSheet(gt, () => true, 2).map(p => `${p.severity}: ${p.message}`);
+  assert.ok(messages.some(m => /^error: src\/a\.ts: 1 dependency has no specifier/.test(m)), messages.join("\n"));
+  assert.ok(messages.some(m => /^error: unresolved lists src\/zz\.ts/.test(m)), messages.join("\n"));
+  assert.ok(messages.some(m => /^warning: src\/a\.ts: unresolved "virtual:x" has no reason/.test(m)), messages.join("\n"));
+  assert.ok(!validateSheet(gt, () => true, 1).some(p => /specifier/.test(p.message)), "format 1 does not ask for specifiers");
+});
+
+test("Phase 1: a format-2 sheet starts empty, carries the v2 rules and an unresolved section", () => {
+  const sheet = labelSheet("demo", "ABCDEF1", ["src\\a.ts"], 2);
+  assert.equal(sheet.sheetFormat, 2);
+  assert.equal(sheet.rules, LABEL_RULES_V2);
+  assert.deepEqual(sheet.files, { "src/a.ts": null });
+  assert.deepEqual(sheet.unresolved, {});
+  assert.match(LABEL_RULES_V2, /language-model assistant/);
+  assert.deepEqual(sampledFilesOf(sheet), ["src/a.ts"]);
+  assert.throws(() => sampledFilesOf({ repo: "x" }), /not a labelling sheet/);
+});
+
+test("Phase 1 CLI: --exclude draws a held-out sample that shares no file with the earlier sheet", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "extractor-eval-p1-"));
+  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  fs.mkdirSync(path.join(dir, "src"));
+  for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(dir, "src", `f${i}.ts`), i ? `import './f${i - 1}';\n` : "export {};\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+
+  const script = path.resolve(import.meta.dirname, "../scripts/extractor-eval.ts");
+  const run = (...args) => {
+    try { return { code: 0, out: execFileSync(process.execPath, ["--import", "tsx", script, ...args], { cwd: path.dirname(path.dirname(script)), encoding: "utf8", stdio: "pipe" }) }; }
+    catch (e) { return { code: e.status, out: `${e.stdout}${e.stderr}` }; }
+  };
+  const dev = path.join(dir, "dev.json"), heldOut = path.join(dir, "test.json");
+  assert.equal(run("sample", "--checkout", dir, "--repo", "demo", "--n", "3", "--seed", "2026", "--out", dev).code, 0);
+  const r = run("sample", "--checkout", dir, "--repo", "demo", "--n", "10", "--seed", "2027", "--exclude", dev, "--sheet-version", "2", "--out", heldOut);
+  assert.equal(r.code, 0, r.out);
+  const a = JSON.parse(fs.readFileSync(dev, "utf8")), b = JSON.parse(fs.readFileSync(heldOut, "utf8"));
+  const devFiles = Object.keys(a.files), testFiles = Object.keys(b.files);
+  assert.equal(testFiles.length, 3, "6 files minus the 3 already sampled");
+  assert.deepEqual(testFiles.filter(f => devFiles.includes(f)), []);
+  assert.equal(b.sheetFormat, 2);
+  assert.equal(b.sample.excludedFiles, 3);
+  assert.equal(run("sample", "--checkout", dir, "--repo", "other", "--exclude", dev, "--out", path.join(dir, "x.json")).code, 1, "refuses a sheet of another repository");
+
+  b.files = Object.fromEntries(testFiles.map(f => {
+    const i = Number(f.match(/f(\d)/)[1]);
+    return [f, i ? [{ target: `src/f${i - 1}.ts`, specifier: `./f${i - 1}` }] : []];
+  }));
+  b.labeledBy = ["A", "B"]; b.agreement = 1;
+  fs.writeFileSync(heldOut, JSON.stringify(b));
+  const v = run("validate", "--truth", heldOut, "--checkout", dir);
+  assert.equal(v.code, 0, v.out);
+  const s = run("score", "--truth", heldOut, "--checkout", dir, "--out", path.join(dir, "res"));
+  assert.equal(s.code, 0, s.out);
+  const results = JSON.parse(fs.readFileSync(path.join(dir, "res", "results.json"), "utf8"));
+  assert.equal(results.byRepository[0].coverage.share, 1);
+  assert.equal(results.byRepository[0].recallByClass.alias.recall, null);
+  assert.match(fs.readFileSync(path.join(dir, "res", "report.md"), "utf8"), /## Coverage and recall by import kind/);
+  assert.match(fs.readFileSync(path.join(dir, "res", "edges.csv"), "utf8"), /relative/);
+});

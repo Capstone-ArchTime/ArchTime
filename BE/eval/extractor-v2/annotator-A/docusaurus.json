@@ -1,0 +1,62 @@
+{
+  "sheetFormat": 2,
+  "repo": "docusaurus",
+  "commit": "4c4ec4aaabc6d70288d53e10203c6d271f0cac7a",
+  "labeledBy": [
+    "<annotator A: write your name>"
+  ],
+  "agreement": null,
+  "rules": "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as {\"target\": \"<repository-relative path with forward slashes>\", \"specifier\": \"<the string written in the import>\"}. Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json (imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a folder or of an index file points to that index file, not to the files it re-exports. When an import points into the repository but you cannot determine the file, do not guess: add {\"specifier\": \"...\", \"reason\": \"...\"} to unresolved[\"<file>\"]. A file that depends on nothing gets []. Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
+  "files": {
+    ".syncpackrc.ts": null,
+    "admin/new.docusaurus.io/functions/codesandbox-ts.ts": null,
+    "examples/classic-typescript/src/pages/index.tsx": null,
+    "packages/docusaurus-fs/src/fsUtils.ts": null,
+    "packages/docusaurus-mdx-loader/src/createMDXLoader.ts": null,
+    "packages/docusaurus-plugin-content-blog/src/readingTime.ts": null,
+    "packages/docusaurus-plugin-content-blog/src/routes.ts": null,
+    "packages/docusaurus-theme-classic/src/inlineSvgSprites.ts": null,
+    "packages/docusaurus-theme-classic/src/theme/Admonition/Type/Note.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/Blog/Components/Author/Socials/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/BlogPostPage/Metadata/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/BlogPostPage/StructuredData/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/CodeInline/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/Details/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/ErrorPageContent.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/Footer/Logo/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/Icon/Language/index.tsx": null,
+    "packages/docusaurus-theme-classic/src/theme/Tag/index.tsx": null,
+    "packages/docusaurus-theme-common/src/components/Details/index.tsx": null,
+    "packages/docusaurus-utils/src/routeUtils.ts": null,
+    "packages/docusaurus-utils/src/vcs/vcsGitAdHoc.ts": null,
+    "packages/docusaurus/src/client/exports/router.ts": null,
+    "packages/docusaurus/src/client/exports/useBaseUrl.ts": null,
+    "packages/docusaurus/src/client/theme-fallback/NotFound/index.tsx": null,
+    "packages/docusaurus/src/client/theme-fallback/Root/index.tsx": null,
+    "packages/docusaurus/src/commands/swizzle/context.ts": null,
+    "packages/docusaurus/src/index.ts": null,
+    "packages/docusaurus/src/server/config.ts": null,
+    "packages/docusaurus/src/server/getHostPort.ts": null,
+    "packages/docusaurus/src/server/htmlTags.ts": null,
+    "packages/docusaurus/src/server/plugins/routeConfig.ts": null,
+    "packages/docusaurus/src/server/siteMessages.ts": null,
+    "packages/docusaurus/src/ssg/ssgParams.ts": null,
+    "packages/lqip-loader/src/index.ts": null,
+    "website/docusaurus.config.localized.d.json.ts": null,
+    "website/src/components/ProductHuntCard.tsx": null,
+    "website/src/components/UpgradeGuide/index.tsx": null,
+    "website/src/plugins/changelog/theme/ChangelogItem/Header/index.tsx": null,
+    "website/src/sw.js": null,
+    "website/src/utils/prismLight.ts": null
+  },
+  "unresolved": {},
+  "sample": {
+    "n": 40,
+    "seed": 2027,
+    "pool": 773,
+    "excludedSheets": [
+      "eval/extractor/docusaurus.json"
+    ],
+    "excludedFiles": 40
+  }
+}

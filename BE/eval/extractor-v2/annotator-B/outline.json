@@ -1,0 +1,62 @@
+{
+  "sheetFormat": 2,
+  "repo": "outline",
+  "commit": "c0288df8eb4f4b33171e2a26b1f1f51a95f76ae5",
+  "labeledBy": [
+    "<annotator B: write your name>"
+  ],
+  "agreement": null,
+  "rules": "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as {\"target\": \"<repository-relative path with forward slashes>\", \"specifier\": \"<the string written in the import>\"}. Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json (imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a folder or of an index file points to that index file, not to the files it re-exports. When an import points into the repository but you cannot determine the file, do not guess: add {\"specifier\": \"...\", \"reason\": \"...\"} to unresolved[\"<file>\"]. A file that depends on nothing gets []. Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
+  "files": {
+    "app/actions/definitions/users.tsx": null,
+    "app/components/Avatar/AvatarWithHoverCard.tsx": null,
+    "app/components/Header.tsx": null,
+    "app/components/Icons/FilterIcon.tsx": null,
+    "app/components/Sidebar/components/CollectionLink.tsx": null,
+    "app/components/Sidebar/components/DraftsLink.tsx": null,
+    "app/components/Sidebar/components/HistoryNavigation.tsx": null,
+    "app/components/SplitView/index.tsx": null,
+    "app/components/SwatchButton.tsx": null,
+    "app/editor/components/HighlightColorPicker.tsx": null,
+    "app/editor/menus/mention.tsx": null,
+    "app/menus/GroupMenu.tsx": null,
+    "app/models/decorators/Lifecycle.ts": null,
+    "app/scenes/Settings/components/FileOperationListItem.tsx": null,
+    "app/stores/AuthStore.ts": null,
+    "app/stores/UiStore.ts": null,
+    "app/utils/isTextInput.ts": null,
+    "plugins/google/client/index.tsx": null,
+    "plugins/linear/shared/LinearUtils.ts": null,
+    "plugins/matomo/client/Settings.tsx": null,
+    "plugins/slack/server/api/hooks.ts": null,
+    "server/emails/templates/DocumentSharedEmail.tsx": null,
+    "server/mcp/util.ts": null,
+    "server/migrations/20260104155140-baseline-schema.js": null,
+    "server/migrations/20260224021319-add-subscription-event-indexes.js": null,
+    "server/models/DocumentInsight.ts": null,
+    "server/models/helpers/OKFHelper.ts": null,
+    "server/presenters/group.ts": null,
+    "server/queues/processors/SearchIndexProcessor.ts": null,
+    "server/queues/tasks/ExportTask.ts": null,
+    "server/queues/tasks/InviteReminderTask.ts": null,
+    "server/queues/tasks/UploadAttachmentFromUrlTask.ts": null,
+    "server/routes/api/templates/schema.ts": null,
+    "server/services/web.ts": null,
+    "server/utils/PluginManager.ts": null,
+    "shared/components/CustomEmoji.tsx": null,
+    "shared/editor/commands/clearNodes.ts": null,
+    "shared/editor/embeds/Vimeo.tsx": null,
+    "shared/editor/rules/notices.ts": null,
+    "shared/utils/naturalSort.ts": null
+  },
+  "unresolved": {},
+  "sample": {
+    "n": 40,
+    "seed": 2027,
+    "pool": 2016,
+    "excludedSheets": [
+      "eval/extractor/outline.json"
+    ],
+    "excludedFiles": 40
+  }
+}

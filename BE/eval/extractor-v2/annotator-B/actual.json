@@ -1,0 +1,62 @@
+{
+  "sheetFormat": 2,
+  "repo": "actual",
+  "commit": "33912a083822f19090fe45a562d58fe29499ca25",
+  "labeledBy": [
+    "<annotator B: write your name>"
+  ],
+  "agreement": null,
+  "rules": "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as {\"target\": \"<repository-relative path with forward slashes>\", \"specifier\": \"<the string written in the import>\"}. Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json (imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a folder or of an index file points to that index file, not to the files it re-exports. When an import points into the repository but you cannot determine the file, do not guess: add {\"specifier\": \"...\", \"reason\": \"...\"} to unresolved[\"<file>\"]. A file that depends on nothing gets []. Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
+  "files": {
+    "packages/cli/src/commands/query.ts": null,
+    "packages/component-library/src/ModeButton.tsx": null,
+    "packages/component-library/src/icons/v0/RightArrow2.tsx": null,
+    "packages/component-library/src/icons/v1/AddOutline.tsx": null,
+    "packages/component-library/src/icons/v1/BackwardStep.tsx": null,
+    "packages/component-library/src/icons/v1/CloudDownload.tsx": null,
+    "packages/component-library/src/icons/v1/Explore.tsx": null,
+    "packages/component-library/src/icons/v1/Globe.tsx": null,
+    "packages/component-library/src/icons/v1/MoodNeutralSolid.tsx": null,
+    "packages/component-library/src/icons/v1/ShareAlt.tsx": null,
+    "packages/component-library/src/icons/v1/Shield.tsx": null,
+    "packages/component-library/src/styles.ts": null,
+    "packages/desktop-client/bin/serve-build.mjs": null,
+    "packages/desktop-client/src/components/Background.tsx": null,
+    "packages/desktop-client/src/components/EnableBankingCallback.tsx": null,
+    "packages/desktop-client/src/components/banksync/AccountsList.tsx": null,
+    "packages/desktop-client/src/components/budget/envelope/budgetsummary/BudgetSummary.tsx": null,
+    "packages/desktop-client/src/components/mobile/budget/CategoryPage.tsx": null,
+    "packages/desktop-client/src/components/mobile/budget/ExpenseCategoryListItem.tsx": null,
+    "packages/desktop-client/src/components/modals/BudgetAutomationsModal/BudgetAutomationsBody.tsx": null,
+    "packages/desktop-client/src/components/modals/GoCardlessExternalMsgModal.tsx": null,
+    "packages/desktop-client/src/components/modals/SelectLinkedAccountsModal.tsx": null,
+    "packages/desktop-client/src/components/reports/graphs/renderCustomLabel.tsx": null,
+    "packages/desktop-client/src/components/reports/graphs/tableGraph/ReportTableTotals.tsx": null,
+    "packages/desktop-client/src/components/reports/graphs/util/useMonteCarloTickFormatter.ts": null,
+    "packages/desktop-client/src/components/settings/Themes.tsx": null,
+    "packages/desktop-client/src/components/sidebar/sidebarMenu.ts": null,
+    "packages/desktop-client/src/gocardless.ts": null,
+    "packages/desktop-client/src/hooks/useMetadataPref.ts": null,
+    "packages/desktop-client/src/hooks/usePluggyAiStatus.ts": null,
+    "packages/desktop-client/src/hooks/useSyncedPref.ts": null,
+    "packages/desktop-client/src/notes/linkParser.ts": null,
+    "packages/desktop-client/src/util/schedule-actions.ts": null,
+    "packages/loot-core/src/platform/client/browser-preload/index.ts": null,
+    "packages/loot-core/src/platform/server/asyncStorage/index-types.ts": null,
+    "packages/loot-core/src/platform/server/connection/index-types.ts": null,
+    "packages/loot-core/src/server/aql/schema/index.ts": null,
+    "packages/loot-core/src/server/importers/ynab4.ts": null,
+    "packages/sync-server/src/app-gocardless/utils.ts": null,
+    "packages/sync-server/src/util/mutex.ts": null
+  },
+  "unresolved": {},
+  "sample": {
+    "n": 40,
+    "seed": 2027,
+    "pool": 1915,
+    "excludedSheets": [
+      "eval/extractor/actual.json"
+    ],
+    "excludedFiles": 40
+  }
+}

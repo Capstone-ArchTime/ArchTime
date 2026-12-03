@@ -1,0 +1,62 @@
+{
+  "sheetFormat": 2,
+  "repo": "react-admin",
+  "commit": "f466cf73330d1458c9e371c5a7bce2659ede5817",
+  "labeledBy": [
+    "<annotator B: write your name>"
+  ],
+  "agreement": null,
+  "rules": "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as {\"target\": \"<repository-relative path with forward slashes>\", \"specifier\": \"<the string written in the import>\"}. Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json (imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a folder or of an index file points to that index file, not to the files it re-exports. When an import points into the repository but you cannot determine the file, do not guess: add {\"specifier\": \"...\", \"reason\": \"...\"} to unresolved[\"<file>\"]. A file that depends on nothing gets []. Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
+  "files": {
+    "cypress/cypress.config.js": null,
+    "cypress/e2e/permissions.cy.js": null,
+    "docs/js/materialize.min.js": null,
+    "examples/crm/src/dashboard/DashboardStepper.tsx": null,
+    "examples/crm/src/dashboard/HotContacts.tsx": null,
+    "examples/crm/src/dashboard/TasksListFilter.tsx": null,
+    "examples/crm/src/deals/deal.ts": null,
+    "examples/crm/src/misc/ContactOption.tsx": null,
+    "examples/crm/src/root/ConfigurationContext.tsx": null,
+    "examples/demo/src/categories/CategoryEdit.tsx": null,
+    "examples/demo/src/reviews/index.ts": null,
+    "packages/create-react-admin/templates/common/eslint.config.mjs": null,
+    "packages/ra-core/src/controller/checkMinimumRequiredProps.tsx": null,
+    "packages/ra-core/src/controller/field/ReferenceFieldBase.tsx": null,
+    "packages/ra-core/src/controller/input/useReferenceParams.ts": null,
+    "packages/ra-core/src/controller/list/ListFilterContext.tsx": null,
+    "packages/ra-core/src/core/CustomRoutes.withLayout.stories.tsx": null,
+    "packages/ra-core/src/dataProvider/useLoading.ts": null,
+    "packages/ra-core/src/form/FilterLiveForm.tsx": null,
+    "packages/ra-core/src/form/groups/useFormGroups.ts": null,
+    "packages/ra-core/src/i18n/TestTranslationProvider.tsx": null,
+    "packages/ra-core/src/i18n/TranslatableContextProvider.tsx": null,
+    "packages/ra-core/src/routing/useNavigate.ts": null,
+    "packages/ra-core/src/test-ui/AutocompleteArrayInput.tsx": null,
+    "packages/ra-core/src/util/getSafeUrl.ts": null,
+    "packages/ra-data-graphql/src/index.ts": null,
+    "packages/ra-input-rich-text/src/buttons/QuoteButtons.tsx": null,
+    "packages/ra-input-rich-text/src/index.ts": null,
+    "packages/ra-ui-materialui/src/button/ListButton.tsx": null,
+    "packages/ra-ui-materialui/src/field/ArrayField.tsx": null,
+    "packages/ra-ui-materialui/src/field/ReferenceManyCount.tsx": null,
+    "packages/ra-ui-materialui/src/input/ReferenceArrayInput.tsx": null,
+    "packages/ra-ui-materialui/src/input/TextArrayInput.tsx": null,
+    "packages/ra-ui-materialui/src/input/TranslatableInputs.stories.tsx": null,
+    "packages/ra-ui-materialui/src/list/ListGuesser.tsx": null,
+    "packages/ra-ui-materialui/src/list/datagrid/ExpandAllButton.tsx": null,
+    "packages/ra-ui-materialui/src/list/datatable/ColumnsSelectorItem.tsx": null,
+    "packages/ra-ui-materialui/src/list/datatable/DataTableNumberColumn.tsx": null,
+    "packages/ra-ui-materialui/src/list/filter/FilterLiveSearch.tsx": null,
+    "packages/ra-ui-materialui/src/list/pagination/index.ts": null
+  },
+  "unresolved": {},
+  "sample": {
+    "n": 40,
+    "seed": 2027,
+    "pool": 1351,
+    "excludedSheets": [
+      "eval/extractor/react-admin.json"
+    ],
+    "excludedFiles": 40
+  }
+}

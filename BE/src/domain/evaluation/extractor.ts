@@ -17,6 +17,21 @@ export interface GroundTruth {
   /** Agreement between two labellers before they reconciled, if measured (0..1). */
   agreement: number | null;
   files: Record<string, string[] | null>;
+  /**
+   * Sheet format 2 (Phase 1, docs/phase1-extractor-protocol.md): the import specifier as written in the source for each
+   * labelled edge (file -> target -> specifier), so that edges can be split into relative and alias imports. Empty for
+   * format-1 sheets, whose entries are plain paths.
+   */
+  specifiers: Record<string, Record<string, string>>;
+  /** Imports the labeller found but could not resolve to a repository file, with the reason. Never scored as edges. */
+  unresolved: Record<string, { specifier: string; reason: string }[]>;
+}
+
+/** How an import reaches its target: through a relative path, or through anything else (path alias, workspace package name, bundler alias). */
+export type EdgeClass = "relative" | "alias" | "unknown";
+export function edgeClass(specifier: string | undefined): EdgeClass {
+  if (specifier === undefined) return "unknown";
+  return /^\.{1,2}(\/|$)/.test(specifier.trim()) ? "relative" : "alias";
 }
 
 export const LABEL_RULES = [
@@ -25,6 +40,21 @@ export const LABEL_RULES = [
   "as they appear in the tree (src/a/b.ts). Count only source files of the JavaScript/TypeScript family that are not",
   "tests, build output or dependencies (node_modules). Leave out npm packages and Node built-ins. A file that depends",
   "on nothing gets []. Do not look at ArchTime's output while labelling.",
+].join(" ");
+
+/** Rules of sheet format 2 (Phase 1). The protocol is docs/phase1-extractor-protocol.md. */
+export const LABEL_RULES_V2 = [
+  "For each file under `files`, replace null with a list of its dependencies on other files of this repository at module",
+  "level: import, import type, export ... from, require(), and import() with a literal string. Write each dependency as",
+  '{"target": "<repository-relative path with forward slashes>", "specifier": "<the string written in the import>"}.',
+  "Resolve path aliases, workspace package names and bundler aliases by reading tsconfig/jsconfig, package.json",
+  "(imports, exports, workspaces) and bundler configuration. Count only JS/TS source files that are not tests, build",
+  "output, declaration files or dependencies (node_modules). Leave out npm packages and Node built-ins. An import of a",
+  "folder or of an index file points to that index file, not to the files it re-exports. When an import",
+  "points into the repository but you cannot determine the file, do not guess: add",
+  '{"specifier": "...", "reason": "..."} to unresolved["<file>"]. A file that depends on nothing gets [].',
+  "Label alone. Do not use ArchTime's output, the extractor, or any language-model assistant (ChatGPT, Claude, Copilot",
+  "chat) to produce or check the lists. Editor navigation (Go to Definition) is allowed, but open the target to confirm it.",
 ].join(" ");
 
 const HASH = /^[0-9a-f]{7,64}$/i;
@@ -42,12 +72,36 @@ export function parseGroundTruth(raw: unknown, origin = "ground truth"): GroundT
   if (agreement !== null && !(agreement >= 0 && agreement <= 1)) fail("agreement must be between 0 and 1, or null");
   if (!o!.files || typeof o!.files !== "object" || Array.isArray(o!.files)) fail("files must map each sampled file to its dependencies");
   const files: Record<string, string[] | null> = {};
+  const specifiers: Record<string, Record<string, string>> = {};
+  const isEntry = (d: unknown): d is { target: string; specifier: string } =>
+    !!d && typeof d === "object" && typeof (d as { target?: unknown }).target === "string" && typeof (d as { specifier?: unknown }).specifier === "string";
   for (const [file, deps] of Object.entries(o!.files as Record<string, unknown>)) {
-    if (deps === null) { files[norm(file)] = null; continue; }
-    if (!Array.isArray(deps) || deps.some(d => typeof d !== "string")) fail(`files["${file}"] must be a list of paths, [] or null`);
-    files[norm(file)] = [...new Set((deps as string[]).map(norm).filter(d => d && d !== norm(file)))].sort();
+    const f = norm(file);
+    if (deps === null) { files[f] = null; continue; }
+    if (!Array.isArray(deps) || deps.some(d => typeof d !== "string" && !isEntry(d))) {
+      fail(`files["${file}"] must be a list of paths or of {target, specifier} entries, [] or null`);
+    }
+    const targets: string[] = [];
+    for (const d of deps as unknown[]) {
+      const target = norm(typeof d === "string" ? d : (d as { target: string }).target);
+      if (!target || target === f) continue;
+      targets.push(target);
+      if (isEntry(d)) (specifiers[f] ??= {})[target] = d.specifier.trim();
+    }
+    files[f] = [...new Set(targets)].sort();
   }
-  return { repo: (o!.repo as string).trim(), commit: (o!.commit as string).toLowerCase(), labeledBy, agreement, files };
+  const unresolved: GroundTruth["unresolved"] = {};
+  if (o!.unresolved !== undefined && o!.unresolved !== null) {
+    if (typeof o!.unresolved !== "object" || Array.isArray(o!.unresolved)) fail("unresolved must map files to lists of {specifier, reason}");
+    for (const [file, list] of Object.entries(o!.unresolved as Record<string, unknown>)) {
+      if (!Array.isArray(list) || list.some(x => !x || typeof (x as { specifier?: unknown }).specifier !== "string")) {
+        fail(`unresolved["${file}"] must be a list of {specifier, reason}`);
+      }
+      unresolved[norm(file)] = (list as { specifier: string; reason?: unknown }[])
+        .map(x => ({ specifier: x.specifier.trim(), reason: typeof x.reason === "string" ? x.reason.trim() : "" }));
+    }
+  }
+  return { repo: (o!.repo as string).trim(), commit: (o!.commit as string).toLowerCase(), labeledBy, agreement, files, specifiers, unresolved };
 }
 
 /** The files that count: labelled ones. */
@@ -120,9 +174,45 @@ export function sampleFiles(files: string[], n: number, seed: number): string[] 
   return pool.slice(0, Math.max(0, Math.min(n, pool.length))).sort();
 }
 
-/** An empty sheet for people to fill in: every file starts as null (not labelled), never with the extractor's answer. */
-export function labelSheet(repo: string, commit: string, files: string[]): GroundTruth & { rules: string } {
-  return { repo, commit: commit.toLowerCase(), labeledBy: [], agreement: null, rules: LABEL_RULES, files: Object.fromEntries(files.map(f => [norm(f), null])) };
+/**
+ * An empty sheet for people to fill in: every file starts as null (not labelled), never with the extractor's answer.
+ * Format 2 asks for the import specifier of every edge and has an `unresolved` section (Phase 1).
+ */
+export function labelSheet(repo: string, commit: string, files: string[], format: 1 | 2 = 1) {
+  const base = { repo, commit: commit.toLowerCase(), labeledBy: [] as string[], agreement: null as number | null };
+  const empty: Record<string, null> = Object.fromEntries(files.map(f => [norm(f), null]));
+  return format === 2
+    ? { sheetFormat: 2 as const, ...base, rules: LABEL_RULES_V2, files: empty, unresolved: {} as Record<string, { specifier: string; reason: string }[]> }
+    : { ...base, rules: LABEL_RULES, files: empty };
+}
+
+/** Files that an earlier sheet already sampled; a new held-out sample must not contain them. */
+export function sampledFilesOf(sheet: unknown): string[] {
+  const files = (sheet as { files?: unknown } | null)?.files;
+  if (!files || typeof files !== "object" || Array.isArray(files)) throw new Error("not a labelling sheet (no files)");
+  return Object.keys(files).map(norm);
+}
+
+/**
+ * Recall split by how the labelled edge is written (relative or alias import). Needs format-2 labels; edges labelled
+ * without a specifier count as "unknown". Predicted edges carry no specifier, so precision is not split.
+ */
+export function recallByClass(comparison: Comparison, truth: GroundTruth): Record<EdgeClass, { tp: number; fn: number; recall: number | null }> {
+  const out: Record<EdgeClass, { tp: number; fn: number; recall: number | null }> = {
+    relative: { tp: 0, fn: 0, recall: null }, alias: { tp: 0, fn: 0, recall: null }, unknown: { tp: 0, fn: 0, recall: null },
+  };
+  const cls = (e: Edge) => edgeClass(truth.specifiers[e.source]?.[e.target]);
+  for (const e of comparison.tp) out[cls(e)].tp++;
+  for (const e of comparison.fn) out[cls(e)].fn++;
+  for (const c of Object.values(out)) c.recall = c.tp + c.fn ? c.tp / (c.tp + c.fn) : null;
+  return out;
+}
+
+/** Share of the labelled files that the extractor analysed at all (a file it skips yields no edges, right or wrong). */
+export function coverage(analysed: Set<string>, truth: GroundTruth): { files: number; analysed: number; share: number | null } {
+  const files = labelledFiles(truth);
+  const n = files.filter(f => analysed.has(f)).length;
+  return { files: files.length, analysed: n, share: files.length ? n / files.length : null };
 }
 
 // ── Two labellers, before they reconcile ──────────────────────────────────────────────────────────────────────────
@@ -162,7 +252,7 @@ export interface SheetProblem { severity: "error" | "warning"; message: string }
  * Completeness and consistency of a labelled sheet before it is scored: every file labelled, every path present in the
  * checkout (`exists`), no labelled dependency that the rules exclude (tests, build output, node_modules, non-JS/TS files).
  */
-export function validateSheet(truth: GroundTruth, exists: (path: string) => boolean): SheetProblem[] {
+export function validateSheet(truth: GroundTruth, exists: (path: string) => boolean, format: 1 | 2 = 1): SheetProblem[] {
   const problems: SheetProblem[] = [];
   const pending = Object.keys(truth.files).filter(f => truth.files[f] === null);
   if (pending.length) problems.push({ severity: "error", message: `${pending.length} of ${Object.keys(truth.files).length} files are not labelled yet (null).` });
@@ -175,6 +265,16 @@ export function validateSheet(truth: GroundTruth, exists: (path: string) => bool
     for (const d of deps ?? []) {
       if (!exists(d)) problems.push({ severity: "error", message: `${file} → ${d}: the target does not exist in the checkout.` });
       else if (!source.test(d) || excluded.test(d)) problems.push({ severity: "warning", message: `${file} → ${d}: the labelling rules exclude this target (not JS/TS source, a test, build output or a declaration file).` });
+    }
+  }
+  if (format === 2) {
+    for (const [file, deps] of Object.entries(truth.files)) {
+      const missing = (deps ?? []).filter(d => truth.specifiers[file]?.[d] === undefined);
+      if (missing.length) problems.push({ severity: "error", message: `${file}: ${missing.length} dependenc${missing.length === 1 ? "y has" : "ies have"} no specifier (format 2 needs {"target", "specifier"}).` });
+    }
+    for (const file of Object.keys(truth.unresolved)) {
+      if (!(file in truth.files)) problems.push({ severity: "error", message: `unresolved lists ${file}, which is not a sampled file.` });
+      for (const u of truth.unresolved[file]) if (!u.reason) problems.push({ severity: "warning", message: `${file}: unresolved "${u.specifier}" has no reason.` });
     }
   }
   return problems;
