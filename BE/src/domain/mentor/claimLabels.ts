@@ -14,6 +14,8 @@ export interface LabelCheck {
   removedCitations: string[];
   /** Labels in the answer as returned to the user. */
   labels: Record<ClaimLabel, number>;
+  /** Mentor v2 only: cited FACT claims with no term in common with their commits, downgraded to INFERENCE (claimSupport.ts). */
+  unanchored?: number;
 }
 
 const LABEL = /\[(FACT|INFERENCE|UNKNOWN)\]/g;

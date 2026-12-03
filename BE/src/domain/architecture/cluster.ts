@@ -15,6 +15,11 @@ export interface ClusterOptions {
   minSize: number;
   /** Strength of the pull between files in the same folder (a dependency counts as 1). */
   folderAffinity: number;
+  /**
+   * Strength of the link from each folder to its parent folder (v2). 0, the v1 value, leaves sibling folders without any
+   * link, so groups that share no dependency can never be folded together and the component range can be exceeded.
+   */
+  folderHierarchy?: number;
 }
 export interface ClusterResult {
   groups: string[][];
@@ -89,10 +94,14 @@ interface Model {
   adj: Adj;
 }
 
-function buildModel(graph: ClusterGraph, folderAffinity: number): Model {
+const parentOf = (folder: string) => folder.slice(0, Math.max(0, folder.lastIndexOf('/')));
+
+function buildModel(graph: ClusterGraph, folderAffinity: number, folderHierarchy = 0): Model {
   const files = [...new Set(graph.files)].sort();
   const index = new Map(files.map((f, i) => [f, i]));
-  const folders = [...new Set(files.map(f => f.slice(0, Math.max(0, f.lastIndexOf('/')))))].sort();
+  const direct = new Set(files.map(f => f.slice(0, Math.max(0, f.lastIndexOf('/')))));
+  if (folderHierarchy > 0) for (const d of [...direct]) for (let p = d; p; p = parentOf(p)) direct.add(parentOf(p));
+  const folders = [...direct].sort();
   const ids = [...files, ...folders.map(d => `folder:${d}`)];
   const adj: Adj = ids.map(() => new Map());
   const link = (a: number, b: number, w: number) => {
@@ -110,6 +119,7 @@ function buildModel(graph: ClusterGraph, folderAffinity: number): Model {
   }
   const folderIndex = new Map(folders.map((d, i) => [d, files.length + i]));
   files.forEach((f, i) => link(i, folderIndex.get(f.slice(0, Math.max(0, f.lastIndexOf('/'))))!, folderAffinity));
+  if (folderHierarchy > 0) for (const d of folders) if (d) link(folderIndex.get(d)!, folderIndex.get(parentOf(d))!, folderHierarchy);
   return { ids, realCount: files.length, adj };
 }
 
@@ -162,7 +172,7 @@ const LADDER_UP = [1.4, 2, 3, 5, 8];
 
 export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOptions> = {}): ClusterResult {
   const o = { ...DEFAULT_CLUSTER_OPTIONS, ...options };
-  const model = buildModel(graph, o.folderAffinity);
+  const model = buildModel(graph, o.folderAffinity, o.folderHierarchy ?? 0);
   if (model.realCount === 0) return { groups: [], leftovers: [], resolution: 1 };
 
   // Start at the standard resolution. Lowering it would glue whole subsystems together, so too many groups are

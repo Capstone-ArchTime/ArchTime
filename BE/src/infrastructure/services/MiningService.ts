@@ -34,7 +34,8 @@ import { MongoProjectRepository } from '../repositories/MongoProjectRepository.j
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
-import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
+import { edgeKey, extractDependencies, extractorOptions, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
+import { methodVersion } from '../../config/method.js';
 
 const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
 const PROGRESS_WRITE_INTERVAL_MS = 750;
@@ -425,7 +426,8 @@ export class MiningService {
 
           try {
             await git.raw(['checkout', '--force', '--quiet', commit.hash]);
-            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)));
+            const extractor = methodVersion('extractor');
+            const { nodes, edges, packageDirs } = extractDependencies(this.repoDir(String(project._id)), extractorOptions(extractor));
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
             const baseHash = firstParentBase(commit.hash, parents, isMined) ?? '';
@@ -439,6 +441,7 @@ export class MiningService {
               title: commit.message || '(no message)', trailers: commit.trailers ?? [], author: commit.author || 'unknown', date: commit.date,
               branches: commit.ref ? [commit.ref] : [], files: nodes.length, archChanges,
               depAdded: diff.depAdded, depRemoved: diff.depRemoved, baseHash, nodes, edges,
+              ...(extractor === 'v2' ? { extractor, packageDirs: packageDirs ?? [] } : {}),
             });
             if (archChanges > 0 && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, before, nodes.length, diff));
 

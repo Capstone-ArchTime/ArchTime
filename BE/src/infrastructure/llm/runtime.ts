@@ -78,6 +78,20 @@ export function createLlmClient(c: LlmClientConfig): LlmClient {
   throw new Error(`Unknown provider "${c.provider}".`);
 }
 
+/**
+ * Optional LLM_TEMPERATURE and LLM_MAX_TOKENS, so an evaluation can fix and report the sampling settings (LLM guidelines:
+ * report model configuration). Unset keeps each provider's default: Gemini's own temperature, 0 for openai-compatible
+ * servers such as a local Ollama with an open-weight model, 16000 output tokens.
+ */
+function sampling(env: NodeJS.ProcessEnv): { temperature?: number; maxTokens?: number } {
+  const out: { temperature?: number; maxTokens?: number } = {};
+  const t = Number(env.LLM_TEMPERATURE);
+  if (env.LLM_TEMPERATURE !== undefined && env.LLM_TEMPERATURE !== '' && Number.isFinite(t) && t >= 0 && t <= 2) out.temperature = t;
+  const m = Number(env.LLM_MAX_TOKENS);
+  if (env.LLM_MAX_TOKENS !== undefined && Number.isInteger(m) && m > 0) out.maxTokens = m;
+  return out;
+}
+
 /** Reads the environment's model configuration without building a client (used to seed the registry). */
 export function envClientConfig(env: NodeJS.ProcessEnv = process.env): LlmClientConfig | { error: string } {
   const provider = (env.LLM_PROVIDER ?? (env.ANTHROPIC_API_KEY ? 'anthropic' : env.GEMINI_API_KEY ? 'gemini' : 'none')).toLowerCase();
@@ -90,11 +104,11 @@ export function envClientConfig(env: NodeJS.ProcessEnv = process.env): LlmClient
   if (provider === 'gemini') {
     const apiKey = env.GEMINI_API_KEY || env.LLM_API_KEY;
     if (!apiKey) return { error: 'LLM_PROVIDER is gemini but GEMINI_API_KEY is not set.' };
-    return { provider, model: env.LLM_MODEL || 'gemini-3.6-flash', apiKey, baseUrl: env.LLM_BASE_URL || undefined, timeoutMs, jsonMode: env.LLM_JSON_MODE !== 'false' };
+    return { provider, model: env.LLM_MODEL || 'gemini-3.6-flash', apiKey, baseUrl: env.LLM_BASE_URL || undefined, timeoutMs, jsonMode: env.LLM_JSON_MODE !== 'false', ...sampling(env) };
   }
   if (provider === 'openai-compatible') {
     if (!env.LLM_BASE_URL || !env.LLM_MODEL) return { error: 'LLM_BASE_URL and LLM_MODEL are required for an openai-compatible provider.' };
-    return { provider, model: env.LLM_MODEL, apiKey: env.LLM_API_KEY || undefined, baseUrl: env.LLM_BASE_URL, timeoutMs, jsonMode: env.LLM_JSON_MODE !== 'false', temperature: 0 };
+    return { provider, model: env.LLM_MODEL, apiKey: env.LLM_API_KEY || undefined, baseUrl: env.LLM_BASE_URL, timeoutMs, jsonMode: env.LLM_JSON_MODE !== 'false', temperature: 0, ...sampling(env) };
   }
   return { error: `Unknown LLM_PROVIDER "${provider}".` };
 }

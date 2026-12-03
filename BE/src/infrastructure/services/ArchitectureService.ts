@@ -6,7 +6,10 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { assessView } from "../../domain/architecture/quality.js";
 import type { ReferenceComponent, ViewAssessment } from "../../domain/architecture/quality.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
-import { ALGORITHM_VERSION, buildView, fileDependencies, graphHash, proposeMapping } from "../../domain/architecture/buildView.js";
+import { ALGORITHM_VERSION, buildView, fileDependencies, graphHash, proposeMapping, proposeMappingWith } from "../../domain/architecture/buildView.js";
+import { clusterHierarchical, HIERARCHICAL_ALGORITHM_VERSION } from "../../domain/architecture/clusterV2.js";
+import { methodVersion } from "../../config/method.js";
+import { coChangeFor } from "./CoChangeSource.js";
 import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { compactImpact, diffResolved, fileChangeTotals, IMPACT_LABEL, ownerMapOf, projectImpact, resolveGraph } from "../../domain/architecture/bridge.js";
 import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/bridge.js";
@@ -18,6 +21,7 @@ import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/arch
 import type { ComponentMatching, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
 import { anchorSequence } from "../../domain/architecture/anchored.js";
+import { filterChangeSteps } from "../../domain/architecture/changeFilter.js";
 import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.js";
 import type { LlmCapability } from "../llm/runtime.js";
 import { LlmModelRegistry } from "../llm/registry.js";
@@ -26,6 +30,8 @@ import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js"
 
 // Clustering runs in the request: it takes a few tens of milliseconds for typical repositories, so it only needs a size
 // guard. Asking a model takes much longer and runs as a background job (see ArchitectureJob).
+/** Version stored with a mapping; a mapping made by the other grouping version reads as stale. */
+const currentAlgorithmVersion = () => (methodVersion("grouping") === "v2" ? HIERARCHICAL_ALGORITHM_VERSION : ALGORITHM_VERSION);
 const MAX_FILES = 20_000;
 /** Snapshots followed by a lineage request (the most recent ones that have components). */
 const MAX_LINEAGE_SNAPSHOTS = 60;
@@ -181,7 +187,7 @@ export class ArchitectureService {
       validation: validateView(view, mapping.options),
       mapping: {
         generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, createdAt: mapping.updatedAt ?? mapping.createdAt,
-        stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION, receipt: mapping.receipt ?? null,
+        stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== currentAlgorithmVersion(), receipt: mapping.receipt ?? null,
       },
       llm,
       quality: context ? assessView(view, context) : null,
@@ -203,15 +209,24 @@ export class ArchitectureService {
     if (graph.nodes.length > MAX_FILES) throw new BadRequestError(`This snapshot has ${graph.nodes.length} files; grouping is limited to ${MAX_FILES}`);
     const minComponents = clampInt(options.minComponents, 2, 30, 8);
     const maxComponents = clampInt(options.maxComponents, minComponents, 40, Math.max(15, minComponents));
-    const proposal = proposeMapping(graph, { minComponents, maxComponents });
+    const proposal = methodVersion("grouping") === "v2"
+      ? await this.proposeV2(projectId, snapshot, graph, { minComponents, maxComponents })
+      : proposeMapping(graph, { minComponents, maxComponents });
     if (proposal.components.length === 0) throw new BadRequestError("No analyzable source files were found in this snapshot");
     return { snapshot, graph, minComponents, maxComponents, components: proposal.components };
+  }
+
+  /** Grouping v2 (config/method.ts): package-first hierarchical clustering with co-change from the mining clone. */
+  private static async proposeV2(projectId: string, snapshot: any, graph: SnapshotGraph, range: { minComponents: number; maxComponents: number }) {
+    const { files } = fileDependencies(graph);
+    const coChange = await coChangeFor(projectId, snapshot.fullHash ?? snapshot.hash, files);
+    return proposeMappingWith(graph, (fs, edges) => clusterHierarchical({ files: fs, edges, coChange, packageDirs: snapshot.packageDirs ?? [] }, range));
   }
 
   private static async store(projectId: string, snapshot: any, graph: SnapshotGraph, set: Record<string, unknown>) {
     return ArchitectureMappingModel.findOneAndUpdate(
       { projectId, snapshotId: String(snapshot._id) },
-      { $set: { algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(graph), ...set } },
+      { $set: { algorithmVersion: currentAlgorithmVersion(), graphHash: graphHash(graph), ...set } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).lean();
   }
@@ -302,7 +317,7 @@ export class ArchitectureService {
       if (!mapping) throw new BadRequestError(`Snapshot ${snapshot.hash} has no components yet. Generate its architecture first.`);
       const graph = this.toGraph(snapshot);
       const { components, described } = this.matchable(snapshot, mapping);
-      const stale = mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION;
+      const stale = mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== currentAlgorithmVersion();
       return { components, info: { snapshot: this.summary(snapshot), stale, components: described } as MatchedSide };
     };
     const a = side(earlier), b = side(later);
@@ -325,7 +340,13 @@ export class ArchitectureService {
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot } = await this.mappedSnapshots(projectId);
-    const tracked = trackLineages(snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components })), { evidence: EVIDENCE_RULE });
+    const inputs = snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components }));
+    const tracked = trackLineages(inputs, { evidence: EVIDENCE_RULE });
+    if (methodVersion("changes") === "v2") {
+      // Change reporting v2: small and short-lived additions/removals are shown as kept (domain/architecture/changeFilter.ts).
+      const filtered = filterChangeSteps(tracked.steps.map((st, i) => ({ before: inputs[i].components, after: inputs[i + 1].components, matching: st.matching })));
+      tracked.steps.forEach((st, i) => { st.matching = filtered[i]; });
+    }
     return {
       snapshots: snapshots.map(s => this.summary(s)),
       lineages: tracked.lineages,
@@ -411,7 +432,7 @@ export class ArchitectureService {
     const { label: _label, hasBaseline: _hasBaseline, fileChanges: _fileChanges, ...rest } = projectImpact(diff, ownerMapOf(mapping.components));
     return {
       ...head, grouped: true, ...rest,
-      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION },
+      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== currentAlgorithmVersion() },
     };
   }
 

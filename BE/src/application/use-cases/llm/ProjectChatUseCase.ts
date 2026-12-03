@@ -16,6 +16,8 @@ import {
 } from "./ProjectChatContext.js";
 import { ChatHistoryUseCases, parseConversationId } from "./ChatHistoryUseCases.js";
 import { citedHashes, enforceClaimLabels, minedCommitMatcher, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
+import { enforceFactSupport } from "../../../domain/mentor/claimSupport.js";
+import { methodVersion } from "../../../config/method.js";
 
 /** The mentor's instructions; exported so the RQ2 evaluation runs exactly the mentor people use (scripts/rq2.ts, C2). */
 export const SYSTEM_PROMPT = `You are ArchTime AI, an assistant that explains how a software project's architecture evolved.
@@ -103,12 +105,26 @@ const runLog: ChatRunLog = { record: input => LlmRunService.recordChat(input) };
 /** The mined commits of a project among some cited hashes; vanished commits (no longer in the repository) are left out. */
 export interface MinedCommitLookup {
   among(projectId: string, hashes: string[]): Promise<{ hash: string; fullHash?: string | null }[]>;
+  /** Mentor v2: evidence text (message, trailers, changed source files, summary) per cited commit, keyed by its first 7 characters. */
+  evidence?(projectId: string, hashes: string[]): Promise<Map<string, string>>;
 }
 const minedCommits: MinedCommitLookup = {
   async among(projectId, hashes) {
     if (!hashes.length) return [];
     const shorts = [...new Set(hashes.map(h => h.slice(0, 7)))];
     return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash").lean<{ hash: string; fullHash?: string }[]>();
+  },
+  async evidence(projectId, hashes) {
+    const shorts = [...new Set(hashes.map(h => h.slice(0, 7).toLowerCase()))];
+    const out = new Map<string, string>();
+    if (!shorts.length) return out;
+    const snaps = await SnapshotModel.find({ projectId, hash: { $in: shorts } }).select("hash fullHash title trailers").lean<{ hash: string; fullHash?: string; title?: string; trailers?: string[] }[]>();
+    const fulls = snaps.map(s => s.fullHash).filter((h): h is string => !!h);
+    const evidence = await EvidenceModel.find({ projectId, commit: { $in: [...shorts, ...fulls] } }).select("commit changeTitle summary sourceFiles").lean<{ commit: string; changeTitle?: string; summary?: string; sourceFiles?: string[] }[]>();
+    const add = (key: string, text: string) => out.set(key, [out.get(key), text].filter(Boolean).join("\n"));
+    for (const s of snaps) add(s.hash.slice(0, 7).toLowerCase(), [s.title, ...(s.trailers ?? [])].filter(Boolean).join("\n"));
+    for (const e of evidence) add(e.commit.slice(0, 7).toLowerCase(), [e.changeTitle, e.summary, ...(e.sourceFiles ?? [])].filter(Boolean).join("\n"));
+    return out;
   },
 };
 
@@ -148,7 +164,14 @@ export class ProjectChatUseCase {
     if (result.check.downgraded || result.check.removedCitations.length) {
       console.info(`[mentor] project ${projectId}: ${result.check.downgraded} FACT without a valid citation downgraded to INFERENCE; removed citations: ${result.check.removedCitations.join(", ") || "none"}`);
     }
-    return result;
+    if (methodVersion("mentor") !== "v2" || !this.commits.evidence || !known.length) return result;
+    // Mentor v2 (domain/mentor/claimSupport.ts): a FACT must share a specific term with the evidence of what it cites.
+    const evidence = await this.commits.evidence(projectId, known.map(k => k.fullHash ?? k.hash));
+    const supported = enforceFactSupport(result.text, hash => evidence.get(hash.slice(0, 7).toLowerCase()) ?? null);
+    if (supported.check.unanchored) console.info(`[mentor] project ${projectId}: ${supported.check.unanchored} of ${supported.check.checked} cited FACT claims had no term in common with their commits; now INFERENCE`);
+    const labels = { FACT: 0, INFERENCE: 0, UNKNOWN: 0 };
+    for (const m of supported.text.matchAll(/\[(FACT|INFERENCE|UNKNOWN)\]/g)) labels[m[1] as keyof typeof labels]++;
+    return { text: supported.text, check: { ...result.check, labels, unanchored: supported.check.unanchored } };
   }
 
   /**

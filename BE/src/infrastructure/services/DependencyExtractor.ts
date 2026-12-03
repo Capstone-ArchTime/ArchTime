@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
+import { aliasConfigFrom, resolveGraphAliases, workspacePackageDirs } from '../../domain/architecture/aliasResolver.js';
+import { isAnalyzable } from '../../domain/architecture/buildView.js';
 
 // The dependency extractor mining runs on every commit: the files of a checkout and the imports between them.
 // Moved out of MiningService unchanged so the extractor-accuracy evaluation (scripts/extractor-eval.ts, T33) measures
@@ -9,6 +11,8 @@ import ts from 'typescript';
 export type GraphNode = { id: string; name: string; type: string };
 export type GraphEdge = { source: string; target: string; type: string };
 export type Graph = { nodes: GraphNode[]; edges: GraphEdge[] };
+/** What extractDependencies returns: the graph, plus the workspace package folders when aliases were resolved. */
+export type ExtractedGraph = Graph & { packageDirs?: string[]; aliasesResolved?: number };
 
 export const edgeKey = (e: { source: string; target: string }) => `${e.source}\u0000${e.target}`;
 
@@ -49,7 +53,32 @@ export function getAllFiles(dirPath: string, exts: string[], arrayOfFiles: strin
  *    guessed. Used by the extractor evaluation to measure what the extended syntax would add; not used by mining.
  */
 export type ModuleSyntax = 'es-import' | 'all-static';
-export interface ExtractOptions { moduleSyntax?: ModuleSyntax }
+export interface ExtractOptions {
+  moduleSyntax?: ModuleSyntax;
+  /** Extractor v2: rewrite imports through tsconfig paths, package.json imports/exports and workspace package names to the files they name. */
+  resolveAliases?: boolean;
+}
+
+/** The extractor options of a method version (config/method.ts): v1 is the frozen 'es-import' extractor. */
+export function extractorOptions(version: 'v1' | 'v2'): ExtractOptions {
+  return version === 'v2' ? { moduleSyntax: 'all-static', resolveAliases: true } : {};
+}
+
+/** tsconfig.json and package.json files of a checkout, relative to it, skipping the folders the extractor skips. */
+function configFiles(dirPath: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIPPED_DIRS.includes(e.name)) walk(full); }
+      else if (e.name === 'tsconfig.json' || e.name === 'package.json') out.push(path.relative(dirPath, full).split(path.sep).join('/'));
+    }
+  };
+  walk(dirPath);
+  return out;
+}
 
 const JS_EXTENSIONS: Record<ModuleSyntax, string[]> = {
   'es-import': ['.ts', '.tsx', '.js', '.jsx'],
@@ -101,7 +130,7 @@ export function moduleSpecifiers(sourceFile: ts.SourceFile, moduleSyntax: Module
  * targets are import specifiers joined with the importer's folder, or package names; fileDependencies
  * (domain/architecture/buildView.ts) resolves them to files.
  */
-export function extractDependencies(dirPath: string, options: ExtractOptions = {}): Graph {
+export function extractDependencies(dirPath: string, options: ExtractOptions = {}): ExtractedGraph {
   const moduleSyntax = options.moduleSyntax ?? 'es-import';
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
@@ -255,5 +284,15 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
     return true;
   });
 
-  return { nodes, edges: deduped };
+  if (!options.resolveAliases) return { nodes, edges: deduped };
+
+  // Extractor v2: imports through aliases become edges to the files they name (domain/architecture/aliasResolver.ts).
+  const config = aliasConfigFrom(configFiles(dirPath), rel => {
+    try { return fs.readFileSync(path.join(dirPath, rel), 'utf-8'); } catch { return null; }
+  });
+  const files = new Set(nodes.map(n => n.id).filter(isAnalyzable));
+  const { edges: resolved, resolved: aliasesResolved } = resolveGraphAliases(files, config, deduped);
+  const again = new Set<string>();
+  const unique = resolved.filter(e => { const k = edgeKey(e); if (again.has(k) || e.source === e.target) return false; again.add(k); return true; });
+  return { nodes, edges: unique, packageDirs: workspacePackageDirs(config), aliasesResolved };
 }

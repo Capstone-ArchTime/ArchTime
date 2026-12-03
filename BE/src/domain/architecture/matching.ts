@@ -54,8 +54,10 @@ export interface ComponentChange {
    * added: made of new files, or assembled from files no earlier component dominated.
    * kept with reason regrouped: a split, merge, restructuring, assembled or dissolved component without file evidence
    * (only when MatchOptions.evidence is set).
+   * kept with reason minor / transient: an addition or removal of a small or short-lived component (change reporting v2,
+   * changeFilter.ts).
    */
-  reason?: 'deleted' | 'dissolved' | 'new-files' | 'assembled' | 'regrouped';
+  reason?: 'deleted' | 'dissolved' | 'new-files' | 'assembled' | 'regrouped' | 'minor' | 'transient';
 }
 
 export interface ComponentMatching {

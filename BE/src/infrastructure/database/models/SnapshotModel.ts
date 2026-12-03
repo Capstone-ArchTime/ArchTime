@@ -24,6 +24,10 @@ export interface ISnapshot {
    * first-parent line, or "" when there is none. Absent on snapshots counted before this rule; they are recounted.
    */
   baseHash?: string;
+  /** Extractor that produced nodes/edges ("v1" when absent; config/method.ts). Snapshots of one project should share it. */
+  extractor?: "v1" | "v2";
+  /** Extractor v2: folders of the repository's workspace packages at this commit, for package-first grouping. */
+  packageDirs?: string[];
   nodes: { id: string; name: string; type: string }[];
   edges: { source: string; target: string; type: string }[];
   /** Set when a scan found the commit no longer reachable from the remote's branches and tags (force-push, deleted branch). */
@@ -51,6 +55,8 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     depAdded: { type: Number, default: 0 },
     depRemoved: { type: Number, default: 0 },
     baseHash: { type: String },
+    extractor: { type: String, enum: ["v1", "v2"], default: undefined },
+    packageDirs: { type: [String], default: undefined },
     missingSince: { type: Date, default: null },
     nodes: [
       {

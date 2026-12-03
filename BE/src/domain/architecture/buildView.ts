@@ -66,8 +66,16 @@ export function fileDependencies(graph: SnapshotGraph): { files: string[]; edges
 }
 
 export function proposeMapping(graph: SnapshotGraph, options: Partial<ClusterOptions> = {}): { components: MappingComponent[]; resolution: number } {
+  return proposeMappingWith(graph, (files, edges) => clusterFiles({ files, edges }, options));
+}
+
+/** Like proposeMapping, with another grouping function (grouping v2: clusterV2.clusterHierarchical); naming is shared. */
+export function proposeMappingWith(
+  graph: SnapshotGraph,
+  group: (files: string[], edges: { source: string; target: string }[]) => { groups: string[][]; leftovers: string[]; resolution: number },
+): { components: MappingComponent[]; resolution: number } {
   const { files, edges } = fileDependencies(graph);
-  const result = clusterFiles({ files, edges }, options);
+  const result = group(files, edges);
   const fanIn = new Map<string, number>();
   for (const e of edges) fanIn.set(e.target, (fanIn.get(e.target) ?? 0) + 1);
   const named = describeGroups(result.groups, fanIn);
