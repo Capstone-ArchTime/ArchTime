@@ -1,4 +1,5 @@
 import { isPrivateHost } from './ClaudeClient.js';
+import { redactApiKeys } from '../../domain/architecture/llm/types.js';
 
 // Lists the models a provider offers for a key, so administrators pick from real ids instead of typing them.
 
@@ -20,7 +21,7 @@ export interface DiscoveredModel {
 export const MIN_CONTEXT = 16_000;
 
 export class DiscoveryError extends Error {
-  constructor(message: string, readonly status?: number) { super(message); this.name = 'DiscoveryError'; }
+  constructor(message: string, readonly status?: number) { super(redactApiKeys(message)); this.name = 'DiscoveryError'; }
 }
 
 const NOT_CHAT: [RegExp, string][] = [
