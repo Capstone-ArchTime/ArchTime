@@ -41,6 +41,11 @@ const PROGRESS_WRITE_INTERVAL_MS = 750;
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
 const RECENT_GRAPHS = 64;
+/**
+ * Snapshots saved per insert. Mongoose turns every node and edge into a subdocument, so one insert of a whole batch of a
+ * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
+ */
+const SNAPSHOTS_PER_INSERT = 5;
 
 class CancelledError extends Error {}
 
@@ -456,7 +461,7 @@ export class MiningService {
         }
 
         // Persist the batch so a cancel or crash keeps everything analyzed so far.
-        if (snapshotDocs.length) await SnapshotModel.insertMany(snapshotDocs, { ordered: false });
+        for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) await SnapshotModel.insertMany(part, { ordered: false });
         if (evidenceDocs.length) await EvidenceModel.insertMany(evidenceDocs, { ordered: false });
         await this.afterBatchSaved(String(project._id), snapshotDocs);
         batchGraphs.clear();
