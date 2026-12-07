@@ -100,9 +100,12 @@ export async function fetchFindings(projectId: string, query: { snapshotId?: str
   return res.data.findings;
 }
 
-/** Starts the check as a background job on the server and answers at once; follow it through `Overview.job`. */
-export async function runCheck(projectId: string, force = false): Promise<{ jobId: string }> {
-  const res = await apiRequest<{ data: { jobId: string } }>(base(projectId), { method: 'POST', ...json({ force }) });
+/**
+ * Starts the check as a background job on the server and answers at once; follow it through `Overview.job`. Commits
+ * already checked against the current diagram and rules are skipped (the server's `force` is left to scripts).
+ */
+export async function runCheck(projectId: string): Promise<{ jobId: string }> {
+  const res = await apiRequest<{ data: { jobId: string } }>(base(projectId), { method: 'POST', ...json({}) });
   return res.data;
 }
 

@@ -5,18 +5,34 @@ import type { AuthUser } from './permissions';
 import { clearTokens, readTokens, saveTokens, tokenStorage, InvalidSessionError, verifySession } from './session';
 import type { Tokens } from './session';
 import { onSessionEnded } from '../api/client';
-import { getLanguage, setLanguage } from '../i18n';
+import { getLanguage, isLanguage, languageAtSignIn, setLanguage, storedLanguage, type Language } from '../i18n';
 
 // Whose account language this page has already applied. Kept outside the component, so a remount (or the check that
 // runs every minute) never undoes a language the person chose afterwards.
 let appliedFor: string | null = null;
 
-/** On sign-in, and when the page opens signed in, the account's language wins over the one this browser last used. */
-function applyLanguage(user: AuthUser, signedInNow = false) {
-  if (appliedFor === user.id && !signedInNow) return;
+/**
+ * Signing in keeps the language this browser already shows, so choosing Vietnamese on the sign-in page is enough. A
+ * browser that has none takes the account's. When the page opens already signed in, the account's language wins, so a
+ * change made on another device shows here too. Returns the language to save to the account, if it needs one.
+ */
+function applyLanguage(user: AuthUser, signedInNow = false): Language | null {
+  if (appliedFor === user.id && !signedInNow) return null;
   appliedFor = user.id;
-  const language = user.language;
-  if ((language === 'en' || language === 'vi') && language !== getLanguage()) void setLanguage(language);
+  const { show, save } = signedInNow
+    ? languageAtSignIn(storedLanguage(), user.language)
+    : { show: isLanguage(user.language) ? user.language : null, save: null };
+  if (show && show !== getLanguage()) void setLanguage(show);
+  return save;
+}
+
+/** Saves to the account the language kept at sign-in. Loaded only now, so the landing page stays small. */
+async function saveAccountLanguage(language: Language): Promise<boolean> {
+  try {
+    const profile = await import('../features/profile-api');
+    await profile.saveAccountLanguage(language);
+    return true;
+  } catch { return false; } // the page keeps it; the account keeps its own until the next change
 }
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
@@ -43,7 +59,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         saveTokens({ ...tokens, accessToken: verified.accessToken }, rememberMe);
       } catch { clearTokens(); throw new Error('Browser storage is unavailable. Enable it to sign in.'); }
       setUser(verified.user); setError(null); setLoading(false);
-      applyLanguage(verified.user, true);
+      const save = applyLanguage(verified.user, true);
+      if (save) void saveAccountLanguage(save).then(saved => {
+        if (saved) setUser(current => (current?.id === verified.user.id ? { ...current, language: save } : current));
+      });
       return verified.user;
     } finally { if (active.current === controller) signingIn.current = false; }
   }

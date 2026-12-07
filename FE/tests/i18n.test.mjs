@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { en } from '../src/i18n/messages/en.ts';
 import { vi } from '../src/i18n/messages/vi.ts';
-import { getLanguage, localeTag, localizeServerMessage, localizeStage, preferredLanguage, setLanguage, translate, translateOr, translateRich } from '../src/i18n/index.ts';
+import { getLanguage, languageAtSignIn, localeTag, localizeServerMessage, localizeStage, preferredLanguage, setLanguage, storedLanguage, translate, translateOr, translateRich } from '../src/i18n/index.ts';
 import { formatDate, formatNumber } from '../src/i18n/format.ts';
 import { mockGlobal } from './mock-global.mjs';
 
@@ -71,6 +71,27 @@ test('switching language loads Vietnamese, remembers it, and dates and numbers f
   assert.equal(translate('common.signOut'), 'Sign out');
   assert.equal(formatDate('not a date'), '', 'an invalid date is empty, not "Invalid Date"');
   assert.equal(formatNumber(null), '');
+});
+
+test('signing in keeps the language this browser shows, and saves it to an account that has another', () => {
+  assert.deepEqual(languageAtSignIn('vi', 'en'), { show: 'vi', save: 'vi' }, 'Vietnamese chosen on the sign-in page stays inside');
+  assert.deepEqual(languageAtSignIn('vi', 'vi'), { show: 'vi', save: null }, 'nothing to save when they agree');
+  assert.deepEqual(languageAtSignIn('en', 'vi'), { show: 'en', save: 'en' });
+  assert.deepEqual(languageAtSignIn(null, 'vi'), { show: 'vi', save: null }, "a browser with no language of its own takes the account's");
+  assert.deepEqual(languageAtSignIn(null, undefined), { show: null, save: null });
+  assert.deepEqual(languageAtSignIn('vi', undefined), { show: 'vi', save: null }, 'an older server reports no language: nothing to save to');
+});
+
+test('the language saved in this browser: only a known one, and none when storage is blocked', t => {
+  const store = storage();
+  mockGlobal(t, 'localStorage', store);
+  assert.equal(storedLanguage(), null);
+  store.setItem('archtime.language', 'vi');
+  assert.equal(storedLanguage(), 'vi');
+  store.setItem('archtime.language', 'de');
+  assert.equal(storedLanguage(), null);
+  mockGlobal(t, 'localStorage', { getItem() { throw new Error('blocked'); } });
+  assert.equal(storedLanguage(), null);
 });
 
 test('job stages and server sentences with a number in them are translated; English stays as sent', () => {
