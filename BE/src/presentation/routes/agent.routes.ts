@@ -68,6 +68,28 @@ export function createAgentRouter(controller: AgentController): Router {
    *     responses: { 200: { description: text/markdown } }
    */
   router.get("/agents-md", controller.agentAuth, controller.agentsMd);
+  /**
+   * @swagger
+   * /api/agent/mcp:
+   *   post:
+   *     tags: [Agent]
+   *     summary: MCP server cho coding agent (Streamable HTTP, không giữ phiên)
+   *     description: >
+   *       Agent (Claude Code, Cursor, VS Code…) kết nối một lần bằng project token rồi tự gọi các tool get_file_context
+   *       (UC-42), get_task_context (UC-43) và get_architecture_overview (AGENTS.md). Mỗi request là một thông điệp
+   *       JSON-RPC 2.0 (initialize, ping, tools/list, tools/call) hoặc một batch; trả JSON. Không bao giờ trả source code (BR-31).
+   *     security: [{ AgentToken: [] }]
+   *     requestBody: { required: true, content: { application/json: { schema: { type: object }, example: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: get_file_context, arguments: { file: src/billing/invoice.ts } } } } } }
+   *     responses:
+   *       200: { description: Câu trả lời JSON-RPC }
+   *       202: { description: Chỉ có notification, không có gì để trả }
+   *       401: { description: Token không hợp lệ, hết hạn hoặc đã thu hồi }
+   *   get:
+   *     tags: [Agent]
+   *     summary: Không mở luồng SSE (405)
+   */
+  router.post("/mcp", controller.agentAuth, controller.mcp);
+  router.all("/mcp", (_req, res) => { res.setHeader("Allow", "POST"); res.status(405).json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed: this MCP server answers POST only." } }); });
   return router;
 }
 
@@ -83,10 +105,10 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *     summary: Danh sách project token (không bao giờ trả token hay hash)
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
-   *     responses: { 200: { description: "{ tokens: [{ id, name, prefix, createdAt, expiresAt, revokedAt, lastUsedAt, status }] }" } }
+   *     responses: { 200: { description: "{ tokens: [{ id, name, prefix, createdAt, expiresAt, revokedAt, lastUsedAt, status, revealable }] }" } }
    *   post:
    *     tags: [Agent]
-   *     summary: Tạo project token (UC-44) - token chỉ hiện một lần
+   *     summary: Tạo project token (UC-44) - trả token một lần, sau đó xem lại bằng /reveal
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     requestBody:
@@ -112,6 +134,25 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *     responses: { 200: { description: "{ token }" }, 404: { description: Không có token đang hoạt động } }
    */
   router.delete("/:id/agent-tokens/:tokenId", auth, projectRoleMiddleware("admin"), controller.revokeToken);
+  /**
+   * @swagger
+   * /api/projects/{id}/agent-tokens/{tokenId}/reveal:
+   *   post:
+   *     tags: [Agent]
+   *     summary: Xem lại một project token đang hoạt động (UC-44) - mỗi lần xem được ghi vào nhật ký kiểm toán
+   *     description: >
+   *       Token được lưu mã hoá AES-256-GCM (khoá LLM_SECRET_KEY, hoặc JWT_SECRET) bên cạnh hash dùng để xác thực, nên
+   *       người bảo trì xem lại được để kết nối thêm agent. Token đã thu hồi hoặc hết hạn thì không xem được.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: tokenId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ token: 'atk_...', record }" }
+   *       404: { description: Không có token này trong workspace }
+   *       409: { description: Token đã thu hồi hoặc hết hạn, hoặc tạo trước khi có thể xem lại }
+   */
+  router.post("/:id/agent-tokens/:tokenId/reveal", auth, projectRoleMiddleware("admin"), controller.revealToken);
   /**
    * @swagger
    * /api/projects/{id}/agent-tokens/{tokenId}/record:

@@ -134,7 +134,7 @@ test("DS-08b: new findings count as unread (MSG26) for the maintainer only, and 
 
 // ── WF-09 ────────────────────────────────────────────────────────────────────
 
-test("WF-09 end to end (DS-09a): the maintainer creates a token (shown once), the agent reads the context of a file and of the workspace, never source code, and stops when the token is revoked", async (t) => {
+test("WF-09 end to end (DS-09a): the maintainer creates a token (and can see it again), the agent reads the context of a file and of the workspace, never source code, and stops when the token is revoked", async (t) => {
   if (unavailable) return t.skip(unavailable);
   // A member cannot hand out tokens (BR-30).
   assert.equal((await h.call(newcomerToken, "POST", `${P()}/agent-tokens`, { name: "mine" })).status, 403);
@@ -143,11 +143,16 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (shown once), th
   assert.equal(created.status, 200, created.text);
   const { token, record } = created.body.data;
   assert.match(token, /^atk_/);
-  // Afterwards only the prefix is listed; the secret and its hash are never shown again.
+  // Afterwards only the prefix is listed; the token and its hash are never in the list.
   const listed = await h.call(ownerToken, "GET", `${P()}/agent-tokens`);
   assert.equal(listed.status, 200);
-  assert.ok(!listed.text.includes(token) && !/tokenHash/.test(listed.text));
-  assert.ok(listed.body.data.tokens.some((x) => x.id === record.id && token.startsWith(x.prefix)));
+  assert.ok(!listed.text.includes(token) && !/tokenHash|ciphertext/.test(listed.text));
+  assert.ok(listed.body.data.tokens.some((x) => x.id === record.id && token.startsWith(x.prefix) && x.revealable === true));
+  // A maintainer can see it again (audited) to connect another agent; a member cannot.
+  const revealed = await h.call(ownerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`);
+  assert.equal(revealed.status, 200, revealed.text);
+  assert.equal(revealed.body.data.token, token);
+  assert.equal((await h.call(newcomerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`)).status, 403);
 
   // Before changing a file the agent asks which component it is in and what it may use (UC-42, BR-31).
   const ctx = await h.call(token, "GET", "/agent/context?file=src/orders/cart.ts");
@@ -164,6 +169,17 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (shown once), th
   assert.match(md.text, /Orders/);
   assert.match(md.text, /\| Orders \| Service \| `src\/orders` \|/, "with its path prefix");
 
+  // The same answers through MCP: an agent connects once with the token and calls the tools itself.
+  const mcp = (body, token_ = token) => h.call(token_, "POST", "/agent/mcp", body);
+  const init = await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+  assert.equal(init.status, 200, init.text);
+  assert.equal(init.body.result.serverInfo.name, "archtime");
+  assert.equal((await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
+  const viaMcp = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_file_context", arguments: { file: "src/orders/cart.ts" } } });
+  assert.deepEqual(JSON.parse(viaMcp.body.result.content[0].text), context, "the same context as the REST call");
+  assert.equal((await mcp({ jsonrpc: "2.0", id: 3, method: "ping" }, "atk_not-a-real-token")).status, 401);
+  assert.equal((await h.call(token, "GET", "/agent/mcp")).status, 405);
+
   // The agent's token opens nothing else.
   assert.equal((await h.call(token, "GET", `${P()}/workspace`)).status, 401);
 
@@ -172,6 +188,7 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (shown once), th
   const refused = await h.call(token, "GET", "/agent/context?file=src/orders/cart.ts");
   assert.equal(refused.status, 401);
   assert.match(refused.text, /revoked/i);
+  assert.equal((await h.call(ownerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`)).status, 409, "a revoked token is not shown again");
 
   // Then the maintainer clears it from the list (UC-44 delete); a token that still works must be revoked first.
   const spare = (await h.call(ownerToken, "POST", `${P()}/agent-tokens`, { name: "spare" })).body.data.record;

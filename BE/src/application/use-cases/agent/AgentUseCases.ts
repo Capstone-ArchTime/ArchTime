@@ -27,7 +27,7 @@ export class AgentTokenUseCases {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** UC-44 (create). The token is in the answer this once; afterwards only its prefix is shown. */
+  /** UC-44 (create). The token is in the answer; afterwards the list shows only its prefix, and `reveal` shows it again. */
   async create(input: { projectId: string; userId: string; name: unknown; expiresInDays?: unknown }): Promise<{ token: string; record: AgentTokenView }> {
     const name = typeof input.name === "string" ? input.name.trim() : "";
     if (!name || name.length > 80) throw new BadRequestError("Give the token a name of 1 to 80 characters, for example the agent or machine that uses it.");
@@ -42,7 +42,7 @@ export class AgentTokenUseCases {
     const saved = await this.tokens.create({
       projectId: input.projectId, name, tokenHash: hash, prefix, createdBy: input.userId, createdAt: now,
       expiresAt: new Date(now.getTime() + days * 86_400_000), revokedAt: null, revokedBy: null, lastUsedAt: null,
-    });
+    }, token);
     await this.audit({ action: "AGENT_TOKEN_CREATE", userId: input.userId, targetId: input.projectId, details: { tokenId: saved.id, name, prefix, expiresAt: saved.expiresAt } });
     return { token, record: viewOf(saved, now) };
   }
@@ -50,6 +50,23 @@ export class AgentTokenUseCases {
   async list(projectId: string): Promise<AgentTokenView[]> {
     const now = this.now();
     return (await this.tokens.listByProject(projectId)).map(t => viewOf(t, now));
+  }
+
+  /**
+   * UC-44 (show again). A working token's value, for the maintainers of its workspace, to set up another agent with it.
+   * Every look is audited. A revoked or expired token is not shown: it is of no use, and a new one is.
+   */
+  async reveal(projectId: string, tokenId: string, userId: string): Promise<{ token: string; record: AgentTokenView }> {
+    const found = await this.tokens.secretOf(projectId, tokenId);
+    if (!found) throw new NotFoundError("No token with this id in this workspace.");
+    const record = viewOf(found.token, this.now());
+    if (record.status !== "active") throw new ConflictError("This token no longer works, so there is nothing to show. Create a new one.", "CONFLICT");
+    // The copy must still be this token: one that cannot be decrypted, or does not match the hash, is not shown.
+    if (!found.secret || hashAgentToken(found.secret) !== found.token.tokenHash) {
+      throw new ConflictError("ArchTime keeps no readable copy of this token (it was created before tokens could be shown again, or the server's key changed). Create a new token and revoke this one.", "CONFLICT");
+    }
+    await this.audit({ action: "AGENT_TOKEN_REVEAL", userId, targetId: projectId, details: { tokenId, name: record.name, prefix: record.prefix } });
+    return { token: found.secret, record };
   }
 
   /** UC-44 (revoke). Takes effect on the agent's next request. */

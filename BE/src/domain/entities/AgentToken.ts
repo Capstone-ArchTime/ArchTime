@@ -1,7 +1,8 @@
 /**
  * A project token a coding agent uses to read the architecture context of one project (RF-09, UC-42–44, BR-30).
- * Only the SHA-256 hash of the token is stored; the token itself is shown once, when it is created. It expires at most
- * 90 days after creation and can be revoked at any time.
+ * A request is checked against the SHA-256 hash of the token. ArchTime also keeps the token encrypted (AES-256-GCM),
+ * so the workspace's maintainers can see it again while it works; every look is audited. It expires at most 90 days
+ * after creation and can be revoked at any time.
  */
 export interface IAgentToken {
   id: string;
@@ -16,7 +17,12 @@ export interface IAgentToken {
   revokedAt: Date | null;
   revokedBy: string | null;
   lastUsedAt: Date | null;
+  /** Whether an encrypted copy is kept, so it can be shown again. Tokens made before that was possible have none. */
+  revealable: boolean;
 }
+
+/** What a new token is saved with; the repository decides whether a copy can be shown again. */
+export type NewAgentToken = Omit<IAgentToken, "id" | "revealable">;
 
 /** What is ever shown about a token: never its hash. */
 export type AgentTokenView = Omit<IAgentToken, "tokenHash"> & { status: "active" | "expired" | "revoked" };

@@ -112,12 +112,17 @@ test('tokens: atk_ followed by 256 random bits; only the hash is kept, with a sh
 // ── Use cases with an in-memory repository ───────────────────────────────────
 
 function memoryTokens() {
-  const rows = [];
+  const rows = [], secrets = new Map();
   return {
-    rows,
-    async create(t) { const row = { ...t, id: `t${rows.length + 1}` }; rows.push(row); return { ...row }; },
+    rows, secrets,
+    async create(t, plain) {
+      const row = { ...t, id: `t${rows.length + 1}`, revealable: !!plain };
+      rows.push(row); if (plain) secrets.set(row.id, plain);
+      return { ...row };
+    },
     async listByProject(p) { return rows.filter(r => r.projectId === p).map(r => ({ ...r })); },
     async findByHash(h) { const r = rows.find(x => x.tokenHash === h); return r ? { ...r } : null; },
+    async secretOf(p, id) { const r = rows.find(x => x.id === id && x.projectId === p); return r ? { token: { ...r }, secret: secrets.get(id) ?? null } : null; },
     async revoke(p, id, by, at) { const r = rows.find(x => x.id === id && x.projectId === p && !x.revokedAt); if (!r) return null; Object.assign(r, { revokedAt: at, revokedBy: by }); return { ...r }; },
     async remove(p, id, now) {
       const i = rows.findIndex(x => x.id === id && x.projectId === p && (x.revokedAt || x.expiresAt <= now));
@@ -134,7 +139,7 @@ function memoryTokens() {
 }
 const projects = { findById: async id => (['p1', 'p2'].includes(id) ? { id, name: id === 'p1' ? 'Shop' : 'Other' } : null) };
 
-test('FE-16-TC02 (F-15): creating a token: shown once, never the hash afterwards, expiry within 90 days, audited', async () => {
+test('FE-16-TC02 (F-15): creating a token: in the answer, never the hash afterwards, expiry within 90 days, audited', async () => {
   let now = new Date('2026-11-15T00:00:00Z');
   const repo = memoryTokens(), audit = [];
   const uc = new AgentTokenUseCases(repo, projects, async e => { audit.push(e); }, () => now);
@@ -217,6 +222,35 @@ test('UC-44 delete: only a revoked or expired token leaves the list, one at a ti
     [['u2', 'p1', 'gone'], ['u2', 'p1', 1]]);
 });
 
+test('UC-44 show again: a working token of the workspace, audited without the token; never a revoked, expired, foreign or unreadable one', async () => {
+  let now = new Date('2026-11-15T00:00:00Z');
+  const repo = memoryTokens(), audit = [];
+  const uc = new AgentTokenUseCases(repo, projects, async e => { audit.push(e); }, () => now);
+  const { token, record } = await uc.create({ projectId: 'p1', userId: 'u', name: 'agent', expiresInDays: 1 });
+  assert.equal(record.revealable, true);
+  const shown = await uc.reveal('p1', record.id, 'u2');
+  assert.equal(shown.token, token);
+  assert.equal(shown.record.id, record.id);
+  assert.ok(!('tokenHash' in shown.record));
+  assert.deepEqual(audit.filter(a => a.action === 'AGENT_TOKEN_REVEAL').map(a => [a.userId, a.targetId, a.details.tokenId]), [['u2', 'p1', record.id]]);
+  assert.ok(!JSON.stringify(audit).includes(token), 'the token never reaches the audit log');
+
+  await assert.rejects(uc.reveal('p2', record.id, 'u'), e => e.statusCode === 404, 'not from another workspace');
+  await assert.rejects(uc.reveal('p1', 'nope', 'u'), e => e.statusCode === 404);
+  // A copy that is not this token (swapped in the database) is not shown.
+  const other = await uc.create({ projectId: 'p1', userId: 'u', name: 'other' });
+  repo.secrets.set(other.record.id, token);
+  await assert.rejects(uc.reveal('p1', other.record.id, 'u'), e => e.statusCode === 409 && /no readable copy/.test(e.message));
+  // A token from before copies were kept has none.
+  repo.secrets.delete(other.record.id);
+  await assert.rejects(uc.reveal('p1', other.record.id, 'u'), e => e.statusCode === 409 && /Create a new token/.test(e.message));
+  await uc.revoke('p1', other.record.id, 'u');
+  await assert.rejects(uc.reveal('p1', other.record.id, 'u'), e => e.statusCode === 409 && /no longer works/.test(e.message), 'revoked');
+  now = new Date('2026-11-17T00:00:00Z');
+  await assert.rejects(uc.reveal('p1', record.id, 'u'), e => e.statusCode === 409 && /no longer works/.test(e.message), 'expired');
+  assert.equal(audit.filter(a => a.action === 'AGENT_TOKEN_REVEAL').length, 1, 'only the look that showed something is audited');
+});
+
 test('context and AGENTS.md need a confirmed diagram and a file inside the repository', async () => {
   const confirmed = workspace(), draft = { ...workspace(), diagram: { ...workspace().diagram, confirmedAt: null } };
   const uc = ws => new AgentContextUseCases({ findByProjectId: async () => ws }, projects, 'http://api');
@@ -240,16 +274,25 @@ before(async () => {
 });
 after(async () => { if (connected) await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
 
-test('the Mongo repository stores the hash only, finds by hash, revokes once and counts active tokens', async t => {
+test('the Mongo repository keeps the hash and an encrypted copy only, finds by hash, revokes once and counts active tokens', async t => {
   if (!connected) return t.skip('MongoDB is not reachable');
   const repo = new MongoAgentTokenRepository();
   const now = new Date('2026-11-15T00:00:00Z');
   const { token, hash, prefix } = newAgentToken();
   const base = { projectId: 'p1', name: 'a', prefix, createdBy: 'u', createdAt: now, revokedAt: null, revokedBy: null, lastUsedAt: null };
-  const saved = await repo.create({ ...base, tokenHash: hash, expiresAt: new Date('2026-12-15T00:00:00Z') });
-  await repo.create({ ...base, tokenHash: newAgentToken().hash, expiresAt: new Date('2026-11-01T00:00:00Z') });
+  const saved = await repo.create({ ...base, tokenHash: hash, expiresAt: new Date('2026-12-15T00:00:00Z') }, token);
+  const old = await repo.create({ ...base, tokenHash: newAgentToken().hash, expiresAt: new Date('2026-11-01T00:00:00Z') });
   const stored = await AgentTokenModel.findById(saved.id).lean();
-  assert.ok(!JSON.stringify(stored).includes(token));
+  assert.ok(!JSON.stringify(stored).includes(token), 'never in plain text');
+  assert.ok(stored.secret.ciphertext && stored.secret.iv && stored.secret.tag);
+  assert.deepEqual([saved.revealable, old.revealable, 'secret' in saved], [true, false, false], 'the copy never leaves the repository');
+  assert.equal((await repo.secretOf('p1', saved.id)).secret, token);
+  assert.equal((await repo.secretOf('p1', old.id)).secret, null, 'no copy kept');
+  assert.equal(await repo.secretOf('p2', saved.id), null, 'not from another project');
+  assert.equal(await repo.secretOf('p1', 'not-an-id'), null);
+  await AgentTokenModel.updateOne({ _id: old.id }, { $set: { secret: { ciphertext: 'AAAA', iv: 'AAAAAAAAAAAAAAAA', tag: 'AAAAAAAAAAAAAAAAAAAAAA==' } } });
+  assert.equal((await repo.secretOf('p1', old.id)).secret, null, 'an unreadable copy is no copy');
+  assert.ok(!('secret' in (await repo.listByProject('p1'))[0]));
   assert.equal((await repo.findByHash(hash)).id, saved.id);
   assert.equal(await repo.countActive('p1', now), 1);
   await assert.rejects(repo.create({ ...base, tokenHash: hash, expiresAt: now }), /duplicate key/);

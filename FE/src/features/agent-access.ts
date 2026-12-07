@@ -3,7 +3,8 @@ import { hx } from './helper-messages.ts';
 import { API_BASE_URL } from '../auth/session.ts';
 
 // Agent access (RF-09, UC-42 Get Architecture Context, UC-43 Generate Task Context Pack, UC-44 Manage Agent Access Tokens): project tokens a coding agent uses to ask ArchTime about the architecture, and
-// the AGENTS.md generated from the confirmed diagram. The server keeps only a hash of each token.
+// the AGENTS.md generated from the confirmed diagram. The server checks requests against a hash of each token and keeps
+// an encrypted copy, so maintainers can see a working token again.
 
 export interface AgentToken {
   id: string;
@@ -14,6 +15,8 @@ export interface AgentToken {
   revokedAt: string | null;
   lastUsedAt: string | null;
   status: 'active' | 'expired' | 'revoked';
+  /** Whether it can be shown again: tokens made before ArchTime kept a copy cannot. */
+  revealable?: boolean;
 }
 
 export const EXPIRY_CHOICES = [7, 30, 60, 90] as const;
@@ -25,112 +28,61 @@ export const STATUS_LABEL: Record<AgentToken['status'], { label: string; color: 
   revoked: { get label() { return hx('revoked'); }, color: 'red' },
 };
 
-/** How an agent asks about one file, with the token in an environment variable rather than on the command line. */
-export function contextCommand(apiBase: string = API_BASE_URL, file = 'path/in/repo.ts'): string {
-  return `curl -H "Authorization: Bearer $ARCHTIME_AGENT_TOKEN" "${apiBase.replace(/\/+$/, '')}/agent/context?file=${encodeURIComponent(file).replace(/%2F/gi, '/')}"`;
-}
+// ── Connecting an agent: ArchTime is an MCP server, so the agent is set up once and then calls the tools itself ──
 
-/** How an agent asks for the context pack of one task (UC-43): the components its commits touched and their rules. */
-export function taskContextCommand(apiBase: string = API_BASE_URL, task = 'TASK-KEY'): string {
-  return `curl -H "Authorization: Bearer $ARCHTIME_AGENT_TOKEN" "${apiBase.replace(/\/+$/, '')}/agent/task-context?task=${encodeURIComponent(task)}"`;
-}
-
-// ── The step-by-step guide shown with a new token: commands filled in with this workspace's own files and tasks ──
-
-export type Shell = 'powershell' | 'bash';
-export type GuideStepId = 'token' | 'file' | 'task' | 'agentsMd';
-/** `file` is set on a "file" step: there is one such step per file asked about. */
-export interface GuideStep { id: GuideStepId; command: string; file?: string }
-
-/** Shown in place of the token when the page no longer has it (it is shown once). */
+/** Stands in for the token in the setup until a token is picked. */
 export const TOKEN_PLACEHOLDER = 'atk_...';
 
-const queryValue = (value: string, keepSlashes: boolean) => {
-  const encoded = encodeURIComponent(value.trim());
-  return keepSlashes ? encoded.replace(/%2F/gi, '/') : encoded;
-};
+/** The name the server is added under; agents prefix its tools with it (mcp__archtime__get_file_context). */
+export const MCP_SERVER_NAME = 'archtime';
 
-/**
- * The four commands a person runs to try a token by hand, for one shell: keep the token in ARCHTIME_AGENT_TOKEN (an
- * agent started from the same terminal reads it), ask about a file, ask about a task, save AGENTS.md. PowerShell calls
- * curl.exe, because "curl" there is Invoke-WebRequest, and re-indents the JSON so it can be read.
- */
-export function commandGuide(input: { apiBase?: string; shell: Shell; token?: string | null; file?: string; files?: string[]; task?: string }): GuideStep[] {
-  const api = (input.apiBase ?? API_BASE_URL).replace(/\/+$/, '');
-  const token = input.token?.trim() || TOKEN_PLACEHOLDER;
-  const chosen = [...new Set((input.files ?? [input.file ?? '']).map(f => f.trim()).filter(Boolean))];
-  const files = chosen.length ? chosen : ['path/in/repo.ts'];
-  const task = queryValue(input.task?.trim() || 'TASK-KEY', false);
-  const ps = input.shell === 'powershell';
-  const ask = (url: string) => (ps
-    ? `curl.exe -s -H "Authorization: Bearer $env:ARCHTIME_AGENT_TOKEN" "${url}" | ConvertFrom-Json | ConvertTo-Json -Depth 8`
-    : `curl -s -H "Authorization: Bearer $ARCHTIME_AGENT_TOKEN" "${url}"`);
-  return [
-    { id: 'token', command: ps ? `$env:ARCHTIME_AGENT_TOKEN = "${token}"` : `export ARCHTIME_AGENT_TOKEN="${token}"` },
-    ...files.map(file => ({ id: 'file' as const, file, command: ask(`${api}/agent/context?file=${queryValue(file, true)}`) })),
-    { id: 'task', command: ask(`${api}/agent/task-context?task=${task}`) },
-    { id: 'agentsMd', command: ps
-      ? `curl.exe -s -H "Authorization: Bearer $env:ARCHTIME_AGENT_TOKEN" "${api}/agent/agents-md" -o AGENTS.md`
-      : `curl -s -H "Authorization: Bearer $ARCHTIME_AGENT_TOKEN" "${api}/agent/agents-md" -o AGENTS.md` },
-  ];
+/** Agents with a ready-made setup; "other" is any agent that speaks MCP over HTTP. */
+export const AGENT_CLIENTS = ['claude-code', 'cursor', 'vscode', 'other'] as const;
+export type AgentClient = typeof AGENT_CLIENTS[number];
+
+/** Where the MCP server of this ArchTime answers; absolute even when the API base is only a path. */
+export function mcpUrl(apiBase: string = API_BASE_URL, origin: string = typeof window === 'undefined' ? 'http://localhost' : window.location.origin): string {
+  return `${new URL(apiBase, origin).href.replace(/\/+$/, '')}/agent/mcp`;
 }
 
-/**
- * The steps as one block to paste into a terminal: each command under a "# …" comment (a comment in PowerShell and in
- * Bash alike). Steps without a comment are left out, so a workspace with no tasks gets no task command.
- */
-export function guideScript(steps: GuideStep[], comments: { token?: string; file?: (file: string) => string; task?: string; agentsMd?: string }): string {
-  const comment = (step: GuideStep) => (step.id === 'file' ? comments.file?.(step.file ?? '') : comments[step.id]);
-  return steps.flatMap(step => {
-    const text = comment(step);
-    return text ? [`# ${text}\n${step.command}`] : [];
-  }).join('\n\n');
+export interface McpSetup {
+  /** One command that adds the server (Claude Code). */
+  command?: string;
+  /** A link that opens the agent and offers to add the server, token included. Only with a real token. */
+  installLink?: string;
+  /** A configuration to paste by hand, and the file it goes in. */
+  config?: { file: string; json: string };
 }
 
-export interface GuideComponent { id: string; name: string; pathPrefixes: string[] }
-export interface FileSuggestion { file: string; componentId: string; componentName: string }
-
-/** The component whose longest prefix holds the path, matching whole folders, as the server decides it. */
-export function guideComponentOf(file: string, components: GuideComponent[]): GuideComponent | null {
-  let best: { component: GuideComponent; length: number } | null = null;
-  for (const component of components) {
-    for (const prefix of component.pathPrefixes) {
-      if (!prefix || (file !== prefix && !file.startsWith(`${prefix}/`))) continue;
-      if (!best || prefix.length > best.length) best = { component, length: prefix.length };
-    }
+/** How to add this ArchTime to one agent. Without a token the placeholder stands in, and there is no install link. */
+export function mcpSetup(client: AgentClient, input: { url: string; token?: string | null }): McpSetup {
+  const token = input.token?.trim() || '';
+  const authorization = `Bearer ${token || TOKEN_PLACEHOLDER}`;
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+  const server = { url: input.url, headers: { Authorization: authorization } };
+  switch (client) {
+    case 'claude-code':
+      return { command: `claude mcp add --transport http ${MCP_SERVER_NAME} "${input.url}" --header "Authorization: ${authorization}"` };
+    case 'cursor':
+      return {
+        ...(token ? { installLink: `cursor://anysphere.cursor-deeplink/mcp/install?name=${MCP_SERVER_NAME}&config=${encodeURIComponent(btoa(JSON.stringify(server)))}` } : {}),
+        config: { file: '~/.cursor/mcp.json', json: json({ mcpServers: { [MCP_SERVER_NAME]: server } }) },
+      };
+    case 'vscode':
+      return {
+        ...(token ? { installLink: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: MCP_SERVER_NAME, type: 'http', ...server }))}` } : {}),
+        // VS Code asks each person for the token when it starts the server, so this file can be committed.
+        config: {
+          file: '.vscode/mcp.json',
+          json: json({
+            inputs: [{ type: 'promptString', id: 'archtime-token', description: 'ArchTime project token (atk_...)', password: true }],
+            servers: { [MCP_SERVER_NAME]: { type: 'http', url: input.url, headers: { Authorization: 'Bearer ${input:archtime-token}' } } },
+          }),
+        },
+      };
+    default:
+      return { config: { file: 'mcp.json', json: json({ mcpServers: { [MCP_SERVER_NAME]: { type: 'http', ...server } } }) } };
   }
-  return best?.component ?? null;
-}
-
-/**
- * Files worth asking about: a few mined files of each component of the diagram, so every suggestion has an answer.
- * A component with paths but no mined file yet is offered its first path. Files no component covers are left out.
- */
-export function suggestFiles(files: string[], components: GuideComponent[], perComponent = 3): FileSuggestion[] {
-  const mapped = components.filter(c => c.pathPrefixes.length);
-  const byComponent = new Map<string, string[]>();
-  for (const file of [...new Set(files)].sort((a, b) => a.localeCompare(b))) {
-    const owner = guideComponentOf(file, mapped);
-    if (!owner) continue;
-    const list = byComponent.get(owner.id) ?? [];
-    if (list.length < perComponent) list.push(file);
-    byComponent.set(owner.id, list);
-  }
-  return [...mapped].sort((a, b) => a.name.localeCompare(b.name)).flatMap(c => {
-    const picked = byComponent.get(c.id) ?? [c.pathPrefixes[0]];
-    return picked.map(file => ({ file, componentId: c.id, componentName: c.name }));
-  });
-}
-
-export interface TaskSuggestion { key: string; summary: string; commits: number }
-
-/** Imported tasks worth asking about: those with linked commits first (their pack names components), most commits first. */
-export function suggestTasks(tasks: { key: string; summary: string; removed: boolean; commits: unknown[] }[], limit = 30): TaskSuggestion[] {
-  return tasks
-    .filter(t => !t.removed && t.key)
-    .map(t => ({ key: t.key, summary: t.summary, commits: t.commits.length }))
-    .sort((a, b) => b.commits - a.commits || a.key.localeCompare(b.key, undefined, { numeric: true }))
-    .slice(0, limit);
 }
 
 /** Active tokens first, then newest first: what a maintainer looks for when revoking. */
@@ -149,6 +101,11 @@ export async function createToken(projectId: string, name: string, expiresInDays
   return (await apiRequest<{ data: { token: string; record: AgentToken } }>(`${base(projectId)}/agent-tokens`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, expiresInDays }),
   })).data;
+}
+
+/** A working token again, to connect another agent with it. The server writes each look to the audit log. */
+export async function revealToken(projectId: string, tokenId: string): Promise<{ token: string; record: AgentToken }> {
+  return (await apiRequest<{ data: { token: string; record: AgentToken } }>(`${base(projectId)}/agent-tokens/${encodeURIComponent(tokenId)}/reveal`, { method: 'POST' })).data;
 }
 
 export async function revokeToken(projectId: string, tokenId: string): Promise<AgentToken> {
