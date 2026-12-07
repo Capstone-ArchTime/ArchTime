@@ -80,12 +80,17 @@ test("POST starts a background job and answers at once; the overview follows it;
   const { jobId } = (await started.json()).data;
   assert.match(jobId, /^[0-9a-f]{24}$/);
 
-  let job;
-  for (let i = 0; i < 40; i++) {
-    job = (await (await fetch(`${base}/${shopId}/conformance`, { headers })).json()).data.job;
-    if (job && ["completed", "failed"].includes(job.status)) break;
-    await new Promise(r => setTimeout(r, 100));
-  }
+  /** The workspace's latest check job, once it has ended. */
+  const finished = async projectId => {
+    let job;
+    for (let i = 0; i < 40; i++) {
+      job = (await (await fetch(`${base}/${projectId}/conformance`, { headers })).json()).data.job;
+      if (job && ["completed", "failed"].includes(job.status)) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return job;
+  };
+  const job = await finished(shopId);
   assert.deepEqual([job.id, job.status, job.progress], [jobId, "completed", 100]);
   assert.match(job.stage, /^Checked 1 commit: [0-9]+ findings?$/);
 
@@ -98,4 +103,13 @@ test("POST starts a background job and answers at once; the overview follows it;
   assert.equal(waited.status, 200);
   assert.equal((await waited.json()).data.checked.length, 1);
   assert.ok(MiningService.conformanceRunner, "the container sets the runner");
+
+  // The notice tells "everything was checked already" apart from "there is nothing after the baseline to check".
+  assert.equal((await fetch(`${base}/${shopId}/conformance`, { method: "POST", headers, body: "{}" })).status, 202);
+  assert.match((await finished(shopId)).stage, /^Nothing new to check: every commit after the baseline was already checked/);
+  const empty = await ProjectModel.create({ name: "Empty", repoUrl: "https://github.com/acme/empty", visibility: "private", userId: String(eve._id), status: "COMPLETED" });
+  await WorkspaceModel.create({ projectId: String(empty._id), revision: 1, diagram: { components: [{ id: "a", name: "A", kind: "Service", description: "", pathPrefixes: ["src/a"] }], dependencies: [], revision: 1, confirmedAt: new Date("2026-11-01T00:00:00Z"), baselineCommit: null }, rules: [], decisions: [] });
+  assert.equal((await fetch(`${base}/${empty._id}/conformance`, { method: "POST", headers, body: "{}" })).status, 202);
+  const nothing = await finished(String(empty._id));
+  assert.deepEqual([nothing.status, nothing.stage], ["completed", "No commit after the baseline yet: mine new commits, then run the check"]);
 });

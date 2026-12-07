@@ -227,6 +227,7 @@ export const serverMessagesVi: Record<string, string> = {
   'Checking commits after the baseline': 'Đang kiểm tra các commit sau mốc chuẩn',
   'No commit after the baseline': 'Không có commit nào sau mốc chuẩn',
   'Nothing new to check: every commit after the baseline was already checked against this diagram and these rules': 'Không có gì mới để kiểm tra: mọi commit sau mốc chuẩn đều đã được kiểm tra với sơ đồ và quy tắc này',
+  'No commit after the baseline yet: mine new commits, then run the check': 'Chưa có commit nào sau mốc chuẩn: hãy mining commit mới rồi chạy kiểm tra',
   'Grouping files by their dependencies': 'Đang nhóm tệp theo phụ thuộc',
   'Asking the model': 'Đang hỏi mô hình',
   'Checking the answer': 'Đang kiểm tra câu trả lời',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Modal, Progress, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
-import { Mail, RefreshCw, ScanSearch, Sparkles } from 'lucide-react';
+import { Mail, ScanSearch, Sparkles } from 'lucide-react';
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
 import {
@@ -28,7 +28,8 @@ const MSG = defineMessages({
   leave: 'You can leave this page and keep working; you will be told when it finishes. The findings below update when it does.', lastFailed: 'The last check failed.',
   afterBaseline: 'Commits after the baseline {hash} are checked.', everyCommit: 'The diagram was confirmed before anything was mined: every commit is checked.',
   mailTip: 'E-mail the owner, the maintainers and the organization owner about open findings nobody was told about yet. Each finding is e-mailed once; this also happens by itself after every fetch or mine.',
-  mail: 'E-mail new findings', checkAll: 'Check everything again', checking: 'Checking…', run: 'Run check', noneChecked: 'No commit has been checked yet. Run the check, or mine new commits.', nothing: 'Nothing checked yet.',
+  mail: 'E-mail new findings', checking: 'Checking…', run: 'Run check',
+  runTip: 'Checks the commits after the baseline that were not checked against the current diagram and rules yet. A commit checked before is checked again by itself when the diagram, the rules or the baseline change.', noneChecked: 'No commit has been checked yet. Run the check, or mine new commits.', nothing: 'Nothing checked yet.',
   commitLabel: 'Commit', findingsCount: '{count} findings', findingsCount_one: '1 finding', recheck: ' · needs re-check', which: 'Which findings', open: 'Open', decided: 'Decided', all: 'All',
   summary: '{files} files checked, {unmapped} outside every component · {errors} · {warnings} · checked {date}', errors: '{count} errors', errors_one: '1 error', warnings: '{count} warnings', warnings_one: '1 warning',
   unresolved: ' · {count} rules name a component the diagram no longer has', unresolved_one: ' · 1 rule names a component the diagram no longer has', noOpen: 'No open findings for this commit.', noFindings: 'No findings to show.',
@@ -48,7 +49,8 @@ const MSG = defineMessages({
   leave: 'Bạn có thể rời trang và tiếp tục làm việc; bạn sẽ được báo khi xong. Các phát hiện bên dưới sẽ cập nhật khi đó.', lastFailed: 'Lần kiểm tra gần nhất thất bại.',
   afterBaseline: 'Các commit sau mốc chuẩn {hash} được kiểm tra.', everyCommit: 'Sơ đồ được xác nhận trước khi có gì được mining: mọi commit đều được kiểm tra.',
   mailTip: 'Gửi e-mail cho chủ sở hữu, người bảo trì và chủ tổ chức về các phát hiện mở chưa ai được báo. Mỗi phát hiện chỉ được gửi một lần; việc này cũng tự chạy sau mỗi lần lấy hoặc mining.',
-  mail: 'Gửi e-mail phát hiện mới', checkAll: 'Kiểm tra lại toàn bộ', checking: 'Đang kiểm tra…', run: 'Chạy kiểm tra', noneChecked: 'Chưa commit nào được kiểm tra. Hãy chạy kiểm tra, hoặc mining commit mới.', nothing: 'Chưa kiểm tra gì.',
+  mail: 'Gửi e-mail phát hiện mới', checking: 'Đang kiểm tra…', run: 'Chạy kiểm tra',
+  runTip: 'Kiểm tra các commit sau mốc chuẩn chưa được kiểm tra với sơ đồ và quy tắc hiện tại. Commit đã kiểm tra sẽ tự được kiểm tra lại khi sơ đồ, quy tắc hoặc mốc chuẩn thay đổi.', noneChecked: 'Chưa commit nào được kiểm tra. Hãy chạy kiểm tra, hoặc mining commit mới.', nothing: 'Chưa kiểm tra gì.',
   commitLabel: 'Commit', findingsCount: '{count} phát hiện', recheck: ' · cần kiểm tra lại', which: 'Phát hiện nào', open: 'Mở', decided: 'Đã quyết', all: 'Tất cả',
   summary: '{files} tệp được kiểm tra, {unmapped} nằm ngoài mọi thành phần · {errors} · {warnings} · kiểm tra lúc {date}', errors: '{count} lỗi', warnings: '{count} cảnh báo',
   unresolved: ' · {count} quy tắc nhắc tới thành phần không còn trong sơ đồ', noOpen: 'Commit này không có phát hiện mở nào.', noFindings: 'Không có phát hiện để hiển thị.',
@@ -193,10 +195,10 @@ function Findings({ project }: { project: string }) {
     return () => clearInterval(timer);
   }, [checking, project]);
 
-  async function check(force: boolean) {
+  async function check() {
     setRunning(true);
     try {
-      const { jobId } = await runCheck(project, force);
+      const { jobId } = await runCheck(project);
       trackJobs(jobId);
       message.info(m('running'), 6);
       setRevision(v => v + 1);
@@ -231,8 +233,10 @@ function Findings({ project }: { project: string }) {
         <Tooltip title={m('mailTip')}>
           <Button icon={<Mail size={14} />} loading={mailing} disabled={!overview.confirmed || running} onClick={() => void emailNow()}>{m('mail')}</Button>
         </Tooltip>
-        <Button icon={<RefreshCw size={14} />} disabled={!overview.confirmed || running || checking} onClick={() => check(true)}>{m('checkAll')}</Button>
-        <Button type="primary" icon={<ScanSearch size={14} />} loading={running || checking} disabled={!overview.confirmed} onClick={() => check(false)}>{checking ? m('checking') : m('run')}</Button>
+        {/* One check: commits whose diagram, rules or baseline changed are checked again by it, so there is no "re-check all". */}
+        <Tooltip title={m('runTip')}>
+          <Button type="primary" icon={<ScanSearch size={14} />} loading={running || checking} disabled={!overview.confirmed} onClick={() => void check()}>{checking ? m('checking') : m('run')}</Button>
+        </Tooltip>
       </div>
     </div>
 

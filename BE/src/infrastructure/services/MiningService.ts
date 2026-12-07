@@ -336,7 +336,9 @@ export class MiningService {
           status: JobStatus.COMPLETED, progress: 100, finishedAt: new Date(),
           stage: result.checked
             ? `Checked ${result.checked} commit${result.checked === 1 ? "" : "s"}: ${result.findings} finding${result.findings === 1 ? "" : "s"}`
-            : "Nothing new to check: every commit after the baseline was already checked against this diagram and these rules",
+            : result.skipped
+              ? "Nothing new to check: every commit after the baseline was already checked against this diagram and these rules"
+              : "No commit after the baseline yet: mine new commits, then run the check",
         });
       } catch (error: any) {
         const message = String(error?.message ?? error);
