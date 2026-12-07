@@ -19,6 +19,7 @@ import CompareDiagram, { GROUP_HEIGHT, GROUP_WIDTH } from '@/components/compare/
 import CompareFilesDrawer from '@/components/compare/CompareFilesDrawer';
 import { OTHER, buildCompareGraph, layoutCompareGraph, compareFiles } from '@/features/compare-graph';
 import { getComponentMatch } from '@/features/component-matching';
+import { defaultPair, isNewer, newestFirst, targetAfter } from '@/features/compare-revisions';
 import type { ComponentMatchResult } from '@/features/component-matching';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -99,18 +100,11 @@ const Compare: React.FC = () => {
         // Without summary=1 a workspace of 1,000 snapshots sent ~36 MB and took ~3.8 s (N-02, docs/report-5-test-plan-and-results.md).
         const data = await apiRequest<{ data?: { snapshots?: any[] } }>(`/projects/${selectedProjectId}/snapshots?summary=1`);
         {
-          const sList = data.data?.snapshots || [];
+          const sList = newestFirst(data.data?.snapshots || []);
           setSnapshots(sList);
-          if (sList.length >= 2) {
-            setBaseId(sList[sList.length - 1].id); // Oldest as base
-            setTargetId(sList[0].id); // Newest as target
-          } else if (sList.length === 1) {
-            setBaseId(sList[0].id);
-            setTargetId(sList[0].id);
-          } else {
-            setBaseId('');
-            setTargetId('');
-          }
+          const pair = defaultPair(sList);
+          setBaseId(pair.baseId);
+          setTargetId(pair.targetId);
         }
       } catch (e) {
         console.error(e);
@@ -154,6 +148,13 @@ const Compare: React.FC = () => {
     value: s.id as string,
     label: `${s.version || s.hash.substring(0, 7)} · ${formatDate(s.date, {}, m.language)}${s.title ? ` · ${s.title}` : ''}`,
   })), [snapshots, m.language]);
+  // Before is always the older revision: the newest cannot be Before, and After lists only what came after Before.
+  const baseOptions = useMemo(() => revisionOptions.map((o, i) => ({ ...o, disabled: i === 0 && revisionOptions.length > 1 })), [revisionOptions]);
+  const targetOptions = useMemo(() => revisionOptions.map(o => ({ ...o, disabled: !!baseId && !isNewer(snapshots, o.value, baseId) })), [revisionOptions, snapshots, baseId]);
+  const chooseBase = (value: string) => {
+    setBaseId(value);
+    setTargetId(current => targetAfter(snapshots, value, current));
+  };
   const getBaseSnapshot = () => snapshots.find(s => s.id === baseId);
   const getTargetSnapshot = () => snapshots.find(s => s.id === targetId);
   const baseSnapshot = getBaseSnapshot();
@@ -247,8 +248,8 @@ const Compare: React.FC = () => {
                 aria-label={m('baseLabel')}
                 placeholder={m('searchRevision')}
                 value={baseId || undefined}
-                onChange={(value: string) => setBaseId(value)}
-                options={revisionOptions}
+                onChange={chooseBase}
+                options={baseOptions}
                 size="large"
                 className="w-full max-w-[420px]"
                 popupMatchSelectWidth={false}
@@ -290,7 +291,7 @@ const Compare: React.FC = () => {
                 placeholder={m('searchRevision')}
                 value={targetId || undefined}
                 onChange={(value: string) => setTargetId(value)}
-                options={revisionOptions}
+                options={targetOptions}
                 size="large"
                 className="w-full max-w-[420px]"
                 popupMatchSelectWidth={false}
