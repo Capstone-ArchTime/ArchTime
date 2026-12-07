@@ -25,6 +25,9 @@ const toToken = (doc: any): IAgentToken => {
   return { ...rest, id: String(_id), revokedAt: doc.revokedAt ?? null, revokedBy: doc.revokedBy ?? null, lastUsedAt: doc.lastUsedAt ?? null };
 };
 
+/** A token that no longer works: revoked, or past its expiry. Only these may be deleted. */
+const inactive = (now: Date) => ({ $or: [{ revokedAt: { $ne: null } }, { expiresAt: { $lte: now } }] });
+
 export class MongoAgentTokenRepository implements IAgentTokenRepository {
   async create(token: Omit<IAgentToken, "id">): Promise<IAgentToken> {
     const doc = await AgentTokenModel.create(token);
@@ -44,6 +47,16 @@ export class MongoAgentTokenRepository implements IAgentTokenRepository {
     if (!mongoose.Types.ObjectId.isValid(tokenId)) return null;
     const doc = await AgentTokenModel.findOneAndUpdate({ _id: tokenId, projectId, revokedAt: null }, { $set: { revokedAt: at, revokedBy: by } }, { new: true }).lean();
     return doc ? toToken(doc) : null;
+  }
+
+  async remove(projectId: string, tokenId: string, now: Date): Promise<IAgentToken | null> {
+    if (!mongoose.Types.ObjectId.isValid(tokenId)) return null;
+    const doc = await AgentTokenModel.findOneAndDelete({ _id: tokenId, projectId, ...inactive(now) }).lean();
+    return doc ? toToken(doc) : null;
+  }
+
+  async removeInactive(projectId: string, now: Date): Promise<number> {
+    return (await AgentTokenModel.deleteMany({ projectId, ...inactive(now) })).deletedCount ?? 0;
   }
 
   async touch(tokenId: string, at: Date): Promise<void> {

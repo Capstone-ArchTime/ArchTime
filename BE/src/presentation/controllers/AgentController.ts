@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AgentContextUseCases, AgentTokenUseCases } from "../../application/use-cases/agent/AgentUseCases.js";
-import { UnauthorizedError } from "../../shared/errors/AppError.js";
+import { BadRequestError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
 
 declare module "express-serve-static-core" {
@@ -41,6 +41,17 @@ export class AgentController {
 
   revokeToken = async (req: Request, res: Response, next: NextFunction) => {
     try { sendSuccess(res, { token: await this.tokens.revoke(req.params.id, req.params.tokenId, this.user(req)) }); } catch (error) { next(error); }
+  };
+
+  deleteToken = async (req: Request, res: Response, next: NextFunction) => {
+    try { sendSuccess(res, await this.tokens.remove(req.params.id, req.params.tokenId, this.user(req)), { message: "Token deleted." }); } catch (error) { next(error); }
+  };
+
+  deleteInactiveTokens = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (req.query.status !== "inactive") throw new BadRequestError("Say which tokens to delete: ?status=inactive deletes the revoked and expired ones.");
+      sendSuccess(res, await this.tokens.removeInactive(req.params.id, this.user(req)));
+    } catch (error) { next(error); }
   };
 
   downloadAgentsMd = async (req: Request, res: Response, next: NextFunction) => {
