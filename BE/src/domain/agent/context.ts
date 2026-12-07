@@ -254,7 +254,7 @@ export const AGENT_TOKEN_PREFIX = "atk_";
 export const MAX_TOKEN_DAYS = 90;
 export const DEFAULT_TOKEN_DAYS = 30;
 
-/** A new token: shown once; only its hash is stored, with a short prefix so people can tell tokens apart. */
+/** A new token: its hash is what a request is checked against, with a short prefix so people can tell tokens apart. */
 export function newAgentToken(): { token: string; hash: string; prefix: string } {
   const token = AGENT_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   return { token, hash: hashAgentToken(token), prefix: token.slice(0, AGENT_TOKEN_PREFIX.length + 6) };

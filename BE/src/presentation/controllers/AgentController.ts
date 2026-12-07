@@ -2,6 +2,7 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AgentContextUseCases, AgentTokenUseCases } from "../../application/use-cases/agent/AgentUseCases.js";
 import { BadRequestError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
+import { handleMcp } from "../mcp/agentMcp.js";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -35,12 +36,20 @@ export class AgentController {
   createToken = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const created = await this.tokens.create({ projectId: req.params.id, userId: this.user(req), name: req.body?.name, expiresInDays: req.body?.expiresInDays });
-      sendSuccess(res, created, { message: "Copy the token now: it is not shown again." });
+      sendSuccess(res, created, { message: "Token created. Maintainers of this workspace can see it again while it works." });
     } catch (error) { next(error); }
   };
 
   revokeToken = async (req: Request, res: Response, next: NextFunction) => {
     try { sendSuccess(res, { token: await this.tokens.revoke(req.params.id, req.params.tokenId, this.user(req)) }); } catch (error) { next(error); }
+  };
+
+  revealToken = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const shown = await this.tokens.reveal(req.params.id, req.params.tokenId, this.user(req));
+      res.setHeader("Cache-Control", "no-store");
+      sendSuccess(res, shown);
+    } catch (error) { next(error); }
   };
 
   deleteToken = async (req: Request, res: Response, next: NextFunction) => {
@@ -69,6 +78,15 @@ export class AgentController {
 
   agentsMd = async (req: Request, res: Response, next: NextFunction) => {
     try { this.sendMarkdown(res, await this.contexts.agentsMd(req.agent!.projectId)); } catch (error) { next(error); }
+  };
+
+  /** The same context as an MCP server: the agent connects once and calls the tools itself. */
+  mcp = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const answer = await handleMcp(req.body, req.agent!.projectId, this.contexts);
+      if (answer === null) { res.status(202).end(); return; }
+      res.status(!Array.isArray(answer) && "error" in answer && answer.error.code === -32600 ? 400 : 200).json(answer);
+    } catch (error) { next(error); }
   };
 
   private sendMarkdown(res: Response, file: { filename: string; content: string }) {
