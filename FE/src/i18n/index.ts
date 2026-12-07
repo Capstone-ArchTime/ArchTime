@@ -21,12 +21,31 @@ const dictionaries: Partial<Record<Language, Dictionary>> = { en };
 let current: Language = 'en';
 const listeners = new Set<() => void>();
 
-const isLanguage = (value: unknown): value is Language => value === 'en' || value === 'vi';
+export const isLanguage = (value: unknown): value is Language => value === 'en' || value === 'vi';
 
 /** The saved choice, else the browser's language (Vietnamese browsers start in Vietnamese), else English. */
 export function preferredLanguage(stored: string | null, browser: readonly string[]): Language {
   if (isLanguage(stored)) return stored;
   return browser.some(tag => tag.toLowerCase().startsWith('vi')) ? 'vi' : 'en';
+}
+
+/** The language saved in this browser (by the EN/VI switch, Settings or an earlier sign-in), or null when there is none. */
+export function storedLanguage(): Language | null {
+  try {
+    const stored = localStorage.getItem(LANGUAGE_KEY);
+    return isLanguage(stored) ? stored : null;
+  } catch { return null; }
+}
+
+/**
+ * The language when someone signs in. A language saved in this browser stays, so the app speaks the language the
+ * sign-in page did. If the account has a different one, `save` is that language, to save to the account for its
+ * e-mails, reports and other devices. A browser with no saved language takes the account's. An account without a
+ * language (older servers leave it out) is not saved to.
+ */
+export function languageAtSignIn(browser: Language | null, account: unknown): { show: Language | null; save: Language | null } {
+  if (browser) return { show: browser, save: isLanguage(account) && account !== browser ? browser : null };
+  return { show: isLanguage(account) ? account : null, save: null };
 }
 
 /** Other things to fetch before a language shows (antd's own texts, see antd-locale.ts); run with every switch. */

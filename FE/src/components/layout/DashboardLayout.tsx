@@ -15,6 +15,7 @@ import { readSidebarCollapsed, SIDEBAR_EVENT, writeSidebarCollapsed } from '@/fe
 import { useT } from '@/i18n';
 import type { NavItem } from './navigation';
 import ThemeSwitch from '@/components/ThemeSwitch';
+import LanguageSwitch from '@/components/LanguageSwitch';
 
 const CONFORMANCE_PATH = '/project-maintainer/conformance';
 
@@ -214,8 +215,10 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
             <Search size={18} aria-hidden="true" /><span className="hidden sm:inline text-sm sm:min-w-32 text-left">{t('layout.findPage')}</span>
             <kbd className="hidden md:inline-flex items-center rounded-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 py-0.5 font-sans text-[11px] text-[var(--at-muted)]">Ctrl K</kbd>
           </button>
-          {/* The look has its own button, as on the landing page, not a group inside the account menu. */}
+          {/* The look and the language each have their own control, side by side as on the sign-in page. A phone has no
+              room for the language here (the page name would vanish): it is in the navigation drawer there. */}
           <ThemeSwitch size="lg" />
+          <div className="hidden sm:flex"><LanguageSwitch size="lg" /></div>
           <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
             { key: 'who', disabled: true, label: <span className="block max-w-56 py-0.5"><span className="block truncate text-sm font-medium text-[var(--at-text)]">{user.name}</span><span className="block truncate text-xs text-[var(--at-muted)]">{user.email}</span></span> },
             { type: 'divider' as const },
@@ -247,7 +250,9 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
       </main>
     </div>
     <Drawer title={t('layout.drawerTitle')} placement="left" open={menuOpen} onClose={() => setMenuOpen(false)} size={300}>
-      {renderNav(false)}<div className="mt-6 pt-5 border-t border-[var(--at-line)]"><p className="text-sm mb-3 truncate">{user.name}</p><Button icon={<LogOut size={15} />} onClick={logout}>{t('common.signOut')}</Button></div>
+      {renderNav(false)}<div className="mt-6 pt-5 border-t border-[var(--at-line)]"><p className="text-sm mb-3 truncate">{user.name}</p>
+        <div className="mb-3 sm:hidden"><LanguageSwitch /></div>
+        <Button icon={<LogOut size={15} />} onClick={logout}>{t('common.signOut')}</Button></div>
     </Drawer>
     <Modal title={t('layout.searchTitle')} open={searchOpen} onCancel={() => setSearchOpen(false)} footer={null}>
       <Input autoFocus aria-label={t('layout.searchLabel')} aria-describedby="page-search-hint" placeholder={t('layout.searchPlaceholder')} value={query}

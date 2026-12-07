@@ -6,8 +6,8 @@ import { setThemeChoice, useThemeChoice } from '@/features/ui-theme';
 import { useLanguage, useT } from '@/i18n';
 
 /**
- * The theme picker: its own button on the landing and sign-in pages (beside the language switch) and in the app's header
- * (beside the account menu, `size="lg"` to match the header's buttons). Each theme shows a swatch of its own floor and
+ * The theme picker: its own button beside the language switch, on the landing and sign-in pages and in the app's header
+ * (`size="lg"` there, to match the header's buttons). Each theme shows a swatch of its own floor and
  * main action, its name and a hint. Plain HTML, no antd: the landing page must stay small. The choice is kept in this
  * browser and applies at once.
  */
