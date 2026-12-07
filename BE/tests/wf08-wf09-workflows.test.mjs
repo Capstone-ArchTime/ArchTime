@@ -172,4 +172,16 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (shown once), th
   const refused = await h.call(token, "GET", "/agent/context?file=src/orders/cart.ts");
   assert.equal(refused.status, 401);
   assert.match(refused.text, /revoked/i);
+
+  // Then the maintainer clears it from the list (UC-44 delete); a token that still works must be revoked first.
+  const spare = (await h.call(ownerToken, "POST", `${P()}/agent-tokens`, { name: "spare" })).body.data.record;
+  assert.equal((await h.call(ownerToken, "DELETE", `${P()}/agent-tokens/${spare.id}/record`)).status, 409);
+  assert.equal((await h.call(newcomerToken, "DELETE", `${P()}/agent-tokens/${record.id}/record`)).status, 403);
+  assert.equal((await h.call(ownerToken, "DELETE", `${P()}/agent-tokens`)).status, 400, "the bulk delete says which tokens");
+  const removed = await h.call(ownerToken, "DELETE", `${P()}/agent-tokens/${record.id}/record`);
+  assert.equal(removed.status, 200, removed.text);
+  const after = (await h.call(ownerToken, "GET", `${P()}/agent-tokens`)).body.data.tokens;
+  assert.ok(!after.some((x) => x.id === record.id) && after.some((x) => x.id === spare.id));
+  assert.equal((await h.call(ownerToken, "DELETE", `${P()}/agent-tokens?status=inactive`)).status, 200);
+  assert.deepEqual((await h.call(ownerToken, "GET", `${P()}/agent-tokens`)).body.data.tokens.map((x) => x.status), ["active"], "only the spare, which still works, is left");
 });

@@ -114,6 +114,35 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
   router.delete("/:id/agent-tokens/:tokenId", auth, projectRoleMiddleware("admin"), controller.revokeToken);
   /**
    * @swagger
+   * /api/projects/{id}/agent-tokens/{tokenId}/record:
+   *   delete:
+   *     tags: [Agent]
+   *     summary: Xoá hẳn một project token đã thu hồi hoặc hết hạn khỏi danh sách (UC-44)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: tokenId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ id }" }
+   *       404: { description: Không có token này trong workspace }
+   *       409: { description: Token vẫn còn dùng được, cần thu hồi trước }
+   */
+  router.delete("/:id/agent-tokens/:tokenId/record", auth, projectRoleMiddleware("admin"), controller.deleteToken);
+  /**
+   * @swagger
+   * /api/projects/{id}/agent-tokens:
+   *   delete:
+   *     tags: [Agent]
+   *     summary: Xoá mọi project token đã thu hồi hoặc hết hạn (UC-44); token đang hoạt động được giữ lại
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: status, required: true, schema: { type: string, enum: [inactive] } }
+   *     responses: { 200: { description: "{ deleted }" }, 400: { description: Thiếu status=inactive } }
+   */
+  router.delete("/:id/agent-tokens", auth, projectRoleMiddleware("admin"), controller.deleteInactiveTokens);
+  /**
+   * @swagger
    * /api/projects/{id}/agents-md:
    *   get:
    *     tags: [Agent]

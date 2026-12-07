@@ -119,6 +119,15 @@ function memoryTokens() {
     async listByProject(p) { return rows.filter(r => r.projectId === p).map(r => ({ ...r })); },
     async findByHash(h) { const r = rows.find(x => x.tokenHash === h); return r ? { ...r } : null; },
     async revoke(p, id, by, at) { const r = rows.find(x => x.id === id && x.projectId === p && !x.revokedAt); if (!r) return null; Object.assign(r, { revokedAt: at, revokedBy: by }); return { ...r }; },
+    async remove(p, id, now) {
+      const i = rows.findIndex(x => x.id === id && x.projectId === p && (x.revokedAt || x.expiresAt <= now));
+      return i < 0 ? null : { ...rows.splice(i, 1)[0] };
+    },
+    async removeInactive(p, now) {
+      const before = rows.length;
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].projectId === p && (rows[i].revokedAt || rows[i].expiresAt <= now)) rows.splice(i, 1);
+      return before - rows.length;
+    },
     async touch(id, at) { const r = rows.find(x => x.id === id); if (r) r.lastUsedAt = at; },
     async countActive(p, now) { return rows.filter(r => r.projectId === p && !r.revokedAt && r.expiresAt > now).length; },
   };
@@ -182,6 +191,32 @@ test('FE-16-TC03 (F-15), SM-12 active -> revoked: revoking takes effect at once,
   await assert.rejects(gone.authenticate(`Bearer ${other.token}`), e => e.statusCode === 401 && /no longer exists/.test(e.message));
 });
 
+test('UC-44 delete: only a revoked or expired token leaves the list, one at a time or all at once, never in another project, and it is audited', async () => {
+  let now = new Date('2026-11-15T00:00:00Z');
+  const repo = memoryTokens(), audit = [];
+  const uc = new AgentTokenUseCases(repo, projects, async e => { audit.push(e); }, () => now);
+  const live = (await uc.create({ projectId: 'p1', userId: 'u', name: 'live', expiresInDays: 90 })).record;
+  await uc.create({ projectId: 'p1', userId: 'u', name: 'old', expiresInDays: 1 });
+  const gone = (await uc.create({ projectId: 'p1', userId: 'u', name: 'gone' })).record;
+  const elsewhere = (await uc.create({ projectId: 'p2', userId: 'u', name: 'p2', expiresInDays: 1 })).record;
+  await uc.revoke('p1', gone.id, 'u');
+
+  await assert.rejects(uc.remove('p1', live.id, 'u'), e => e.statusCode === 409 && /Revoke it first/.test(e.message), 'an active token is revoked first');
+  await assert.rejects(uc.remove('p2', gone.id, 'u'), e => e.statusCode === 404, 'not from another project');
+  await assert.rejects(uc.remove('p1', 'nope', 'u'), e => e.statusCode === 404);
+  assert.deepEqual(await uc.remove('p1', gone.id, 'u2'), { id: gone.id });
+  await assert.rejects(uc.remove('p1', gone.id, 'u2'), e => e.statusCode === 404, 'not twice');
+  assert.deepEqual((await uc.list('p1')).map(t => t.name), ['live', 'old']);
+
+  assert.deepEqual(await uc.removeInactive('p1', 'u2'), { deleted: 0 }, 'nothing expired yet');
+  now = new Date('2026-11-17T00:00:00Z');
+  assert.deepEqual(await uc.removeInactive('p1', 'u2'), { deleted: 1 });
+  assert.deepEqual((await uc.list('p1')).map(t => t.name), ['live'], 'the active one stays');
+  assert.equal((await uc.list('p2'))[0].id, elsewhere.id, 'another project is untouched');
+  assert.deepEqual(audit.filter(a => a.action === 'AGENT_TOKEN_DELETE').map(a => [a.userId, a.targetId, a.details.name ?? a.details.count]),
+    [['u2', 'p1', 'gone'], ['u2', 'p1', 1]]);
+});
+
 test('context and AGENTS.md need a confirmed diagram and a file inside the repository', async () => {
   const confirmed = workspace(), draft = { ...workspace(), diagram: { ...workspace().diagram, confirmedAt: null } };
   const uc = ws => new AgentContextUseCases({ findByProjectId: async () => ws }, projects, 'http://api');
@@ -223,4 +258,22 @@ test('the Mongo repository stores the hash only, finds by hash, revokes once and
   assert.ok((await repo.revoke('p1', saved.id, 'u', now)).revokedAt);
   assert.equal(await repo.revoke('p1', saved.id, 'u', now), null);
   assert.equal(await repo.countActive('p1', now), 0);
+});
+
+test('the Mongo repository deletes only revoked or expired tokens of the project', async t => {
+  if (!connected) return t.skip('MongoDB is not reachable');
+  const repo = new MongoAgentTokenRepository();
+  const now = new Date('2026-11-15T00:00:00Z');
+  const make = (projectId, extra) => repo.create({ projectId, name: 'x', tokenHash: newAgentToken().hash, prefix: 'atk_x', createdBy: 'u', createdAt: now,
+    expiresAt: new Date('2026-12-15T00:00:00Z'), revokedAt: null, revokedBy: null, lastUsedAt: null, ...extra });
+  const live = await make('d1'), revoked = await make('d1', { revokedAt: now });
+  await make('d1', { expiresAt: new Date('2026-11-01T00:00:00Z') });
+  const other = await make('d2', { revokedAt: now });
+  assert.equal(await repo.remove('d1', live.id, now), null, 'an active token stays');
+  assert.equal(await repo.remove('d1', other.id, now), null, 'another project');
+  assert.equal(await repo.remove('d1', 'not-an-id', now), null);
+  assert.equal((await repo.remove('d1', revoked.id, now)).id, revoked.id);
+  assert.equal(await repo.removeInactive('d1', now), 1);
+  assert.deepEqual((await repo.listByProject('d1')).map(x => x.id), [live.id]);
+  assert.equal((await repo.listByProject('d2')).length, 1);
 });

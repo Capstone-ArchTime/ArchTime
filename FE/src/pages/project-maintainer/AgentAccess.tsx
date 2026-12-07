@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Alert, App, Button, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Tag, Typography } from 'antd';
-import { Download, KeyRound, Plus } from 'lucide-react';
+import { Download, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
 import {
-  DEFAULT_EXPIRY, EXPIRY_CHOICES, STATUS_LABEL, contextCommand, createToken, taskContextCommand, downloadAgentsMd, listTokens, revokeToken, sortTokens,
+  DEFAULT_EXPIRY, EXPIRY_CHOICES, STATUS_LABEL, createToken, deleteInactiveTokens, deleteToken, downloadAgentsMd, isInactive, listTokens, revokeToken, sortTokens,
 } from '@/features/agent-access';
 import type { AgentToken } from '@/features/agent-access';
+import AgentCommandGuide from './AgentCommandGuide';
 import { Details } from '@/components/PageHeader';
 import { translateOr } from '@/i18n';
 import { formatDate } from '@/i18n/format';
@@ -24,8 +25,13 @@ const MSG = defineMessages({
   howTask: 'Before starting a task, the agent asks for its context pack: the components the commits of the task touched, and for each the components it may and may not depend on (with the rule and its reason) and its design decisions.',
   newTitle: 'New project token', createToken: 'Create token', name: 'Name', nameExtra: 'Who uses it, e.g. Claude Code on my laptop, or CI pipeline.', expiresAfter: 'Expires after', days: '{n} days',
   createdTitle: 'Token "{name}" created', copied: 'I have copied it', copyNow: 'Copy it now: it is not shown again. ArchTime keeps only a fingerprint of it.',
-  envHint: 'Give it to the agent as the ARCHTIME_AGENT_TOKEN environment variable; do not commit it.', title: 'Agent Access', intro: "Let coding agents follow this workspace's architecture.",
+  envHint: 'Give it to the agent as the ARCHTIME_AGENT_TOKEN environment variable; do not commit it.', tryIt: 'Try it now',
+  howIntro: 'Run these in a terminal to see what an agent gets.', title: 'Agent Access', intro: "Let coding agents follow this workspace's architecture.",
   details: 'An agent reads the architecture through the context API with a project token, or from an AGENTS.md file generated from the confirmed diagram.',
+  delete: 'Delete', deleteTitle: 'Delete "{name}" from the list?', deleteBody: 'It already no longer works. The audit log keeps that it existed.',
+  deleted: '"{name}" was deleted.', deleteFailed: 'Could not delete the token.',
+  clearInactive: 'Delete revoked and expired ({n})', clearTitle: 'Delete the revoked and expired tokens ({n})?', clearBody: 'Active tokens stay.',
+  cleared: 'Tokens deleted: {n}.',
 }, {
   loadFailed: 'Không tải được các token.', createFailed: 'Không tạo được token.', revoked: 'Đã thu hồi "{name}". Agent dùng token này sẽ bị từ chối từ giờ.', revokeFailed: 'Không thu hồi được token.',
   mdFailed: 'Không tạo được AGENTS.md.', mdIntro: 'Đặt tệp ở thư mục gốc của repository; tải lại sau khi sơ đồ thay đổi.',
@@ -38,8 +44,13 @@ const MSG = defineMessages({
   howTask: 'Trước khi bắt đầu một task, agent hỏi gói ngữ cảnh của task: các thành phần mà commit của task đã đụng tới, và với mỗi thành phần: được và không được phụ thuộc vào thành phần nào (kèm quy tắc và lý do) và các quyết định thiết kế liên quan.',
   newTitle: 'Token dự án mới', createToken: 'Tạo token', name: 'Tên', nameExtra: 'Ai dùng nó, vd. Claude Code trên laptop của tôi, hoặc pipeline CI.', expiresAfter: 'Hết hạn sau', days: '{n} ngày',
   createdTitle: 'Đã tạo token "{name}"', copied: 'Tôi đã sao chép', copyNow: 'Hãy sao chép ngay: token không hiển thị lại. ArchTime chỉ giữ dấu vân tay của nó.',
-  envHint: 'Đưa token cho agent qua biến môi trường ARCHTIME_AGENT_TOKEN; đừng commit nó.', title: 'Quyền cho agent', intro: 'Cho các coding agent tuân theo kiến trúc của không gian làm việc này.',
+  envHint: 'Đưa token cho agent qua biến môi trường ARCHTIME_AGENT_TOKEN; đừng commit nó.', tryIt: 'Thử ngay',
+  howIntro: 'Chạy các lệnh này trong terminal để xem agent nhận được gì.', title: 'Quyền cho agent', intro: 'Cho các coding agent tuân theo kiến trúc của không gian làm việc này.',
   details: 'Agent đọc kiến trúc qua context API bằng token dự án, hoặc từ tệp AGENTS.md tạo từ sơ đồ đã xác nhận.',
+  delete: 'Xoá', deleteTitle: 'Xoá "{name}" khỏi danh sách?', deleteBody: 'Token này đã không còn dùng được. Nhật ký kiểm toán vẫn ghi lại nó.',
+  deleted: 'Đã xoá "{name}".', deleteFailed: 'Không xoá được token.',
+  clearInactive: 'Xoá token đã thu hồi và hết hạn ({n})', clearTitle: 'Xoá các token đã thu hồi và hết hạn ({n})?', clearBody: 'Các token đang hoạt động được giữ lại.',
+  cleared: 'Đã xoá {n} token.',
 });
 const day = (iso: string | null) => (iso ? formatDate(iso) : '—');
 
@@ -86,6 +97,28 @@ function Access({ project }: { project: string }) {
     }
   }
 
+  async function remove(token: AgentToken) {
+    try {
+      await deleteToken(project, token.id);
+      setTokens(list => (list ?? []).filter(t => t.id !== token.id));
+      message.success(m('deleted', { name: token.name }));
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : m('deleteFailed'));
+    }
+  }
+
+  async function clearInactive() {
+    try {
+      const n = await deleteInactiveTokens(project);
+      setTokens(list => (list ?? []).filter(t => !isInactive(t)));
+      message.success(m('cleared', { n }));
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : m('deleteFailed'));
+    }
+  }
+
+  const inactive = (tokens ?? []).filter(isInactive).length;
+
   async function download() {
     setDownloading(true);
     try {
@@ -120,7 +153,12 @@ function Access({ project }: { project: string }) {
           <p className="text-sm text-[var(--at-muted)] mt-1">{m('tokensIntro')}</p>
           <Details className="mt-2"><p>{m('tokensDetails')}</p></Details>
         </div>
-        <Button icon={<Plus size={14} />} onClick={() => { form.setFieldsValue({ name: '', expiresInDays: DEFAULT_EXPIRY }); setCreating(true); }}>{m('newToken')}</Button>
+        <div className="flex flex-wrap gap-2">
+          {inactive > 0 && <Popconfirm title={m('clearTitle', { n: inactive })} description={m('clearBody')} okText={m('delete')} okButtonProps={{ danger: true }} onConfirm={clearInactive}>
+            <Button icon={<Trash2 size={14} />}>{m('clearInactive', { n: inactive })}</Button>
+          </Popconfirm>}
+          <Button icon={<Plus size={14} />} onClick={() => { form.setFieldsValue({ name: '', expiresInDays: DEFAULT_EXPIRY }); setCreating(true); }}>{m('newToken')}</Button>
+        </div>
       </div>
       {error && <Alert type="error" showIcon title={error} action={<Button size="small" onClick={() => setRevision(v => v + 1)}>{m('retry')}</Button>} />}
       {tokens === null && !error
@@ -136,16 +174,18 @@ function Access({ project }: { project: string }) {
               {t.status === 'active' && <Popconfirm title={m('revokeTitle', { name: t.name })} description={m('revokeBody')} okText={m('revoke')} okButtonProps={{ danger: true }} onConfirm={() => revoke(t)}>
                 <Button size="small" danger>{m('revoke')}</Button>
               </Popconfirm>}
+              {isInactive(t) && <Popconfirm title={m('deleteTitle', { name: t.name })} description={m('deleteBody')} okText={m('delete')} okButtonProps={{ danger: true }} onConfirm={() => remove(t)}>
+                <Button size="small" icon={<Trash2 size={13} aria-hidden="true" />}>{m('delete')}</Button>
+              </Popconfirm>}
             </li>)}
           </ul>}
     </section>
 
     <section className={`${panel} space-y-2`}>
       <h3 className="text-lg font-semibold">{m('howAsks')}</h3>
-      <Details><p>{m('howDetails')}</p></Details>
-      <Typography.Paragraph copyable={{ text: contextCommand() }} className="!mb-0"><code className="break-all text-xs">{contextCommand()}</code></Typography.Paragraph>
-      <p className="!mb-0 pt-2">{m('howTask')}</p>
-      <Typography.Paragraph copyable={{ text: taskContextCommand() }} className="!mb-0"><code className="break-all text-xs">{taskContextCommand()}</code></Typography.Paragraph>
+      <p className="text-sm text-[var(--at-muted)] !mb-0">{m('howIntro')}</p>
+      <Details><p>{m('howDetails')}</p><p>{m('howTask')}</p></Details>
+      <div className="pt-2"><AgentCommandGuide project={project} /></div>
     </section>
 
     <Modal title={m('newTitle')} open={creating} okText={m('createToken')} confirmLoading={saving} onOk={() => form.submit()} onCancel={() => setCreating(false)}>
@@ -155,11 +195,15 @@ function Access({ project }: { project: string }) {
       </Form>
     </Modal>
 
-    <Modal title={m('createdTitle', { name: shown?.name ?? '' })} open={shown !== null} closable={false} mask={{ closable: false }} keyboard={false} destroyOnHidden
+    <Modal title={m('createdTitle', { name: shown?.name ?? '' })} open={shown !== null} closable={false} mask={{ closable: false }} keyboard={false} destroyOnHidden width={760}
       footer={<Button type="primary" onClick={() => setShown(null)}>{m('copied')}</Button>}>
       <Alert type="warning" showIcon title={m('copyNow')} className="!mb-3" />
       <Typography.Paragraph copyable={{ text: shown?.token ?? '' }}><code className="break-all">{shown?.token}</code></Typography.Paragraph>
       <p className="text-xs text-[var(--at-muted)]">{m('envHint')}</p>
+      {shown && <div className="mt-4 pt-4 border-t border-[var(--at-line)] space-y-2">
+        <p className="text-sm font-medium !mb-0">{m('tryIt')}</p>
+        <AgentCommandGuide project={project} token={shown.token} />
+      </div>}
     </Modal>
   </div>;
 }

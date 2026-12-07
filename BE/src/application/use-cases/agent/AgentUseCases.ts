@@ -60,6 +60,26 @@ export class AgentTokenUseCases {
     return viewOf(revoked, this.now());
   }
 
+  /** UC-44 (delete). Only a token that no longer works leaves the list: an active one is revoked first, so deleting never cuts an agent off. */
+  async remove(projectId: string, tokenId: string, userId: string): Promise<{ id: string }> {
+    const now = this.now();
+    const removed = await this.tokens.remove(projectId, tokenId, now);
+    if (!removed) {
+      const found = (await this.tokens.listByProject(projectId)).find(t => t.id === tokenId);
+      if (found) throw new ConflictError("This token still works. Revoke it first, then delete it.", "CONFLICT");
+      throw new NotFoundError("No token with this id in this workspace.");
+    }
+    await this.audit({ action: "AGENT_TOKEN_DELETE", userId, targetId: projectId, details: { tokenId, name: removed.name, prefix: removed.prefix } });
+    return { id: removed.id };
+  }
+
+  /** UC-44 (clean up). Deletes every revoked or expired token of the workspace at once; active ones stay. */
+  async removeInactive(projectId: string, userId: string): Promise<{ deleted: number }> {
+    const deleted = await this.tokens.removeInactive(projectId, this.now());
+    if (deleted) await this.audit({ action: "AGENT_TOKEN_DELETE", userId, targetId: projectId, details: { inactive: true, count: deleted } });
+    return { deleted };
+  }
+
   /** The project a token gives access to; 401 for anything but a known, unexpired, unrevoked token. */
   async authenticate(header: string | undefined): Promise<{ tokenId: string; projectId: string }> {
     const match = /^Bearer\s+(\S+)$/i.exec(header ?? "");
