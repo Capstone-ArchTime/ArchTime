@@ -13,6 +13,7 @@ qua cặp server `be-demo` (cổng 4320) và `fe-demo` (cổng 5191) trong `.cla
 | Khôi phục trước mỗi lần tổng duyệt | `node demo/snapshot.mjs restore`, rồi **khởi động lại `be-demo`** |
 | Xem số tài liệu của hai DB | `node demo/snapshot.mjs status` |
 | Bản gốc trước các bước giao diện | đã lưu ở `archtime_demo_base`; khôi phục: `node demo/snapshot.mjs restore --snap archtime_demo_base` |
+| Mang DB sang máy khác (không cần mongodump) | máy cũ: `node demo/snapshot.mjs export --db <db> --file <db>.json.gz`; máy mới: `node demo/snapshot.mjs import --db <db> --file <db>.json.gz` (thay toàn bộ DB đó), rồi khởi động lại server. Repo `C:\archtime-demo` chép nguyên thư mục hoặc dựng lại bằng `build-repos.mjs`; `BE/.env` phải giống máy cũ |
 
 - Sau mỗi lần khôi phục, **mọi người phải đăng nhập lại**: phiên đăng nhập nằm trong database.
 - Mật khẩu chung của tài khoản test nằm ở hằng `PASSWORD` trong `BE/scripts/seed-test-accounts.ts`.
