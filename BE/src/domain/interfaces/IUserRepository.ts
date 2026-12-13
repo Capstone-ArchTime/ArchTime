@@ -50,4 +50,18 @@ export interface IUserRepository {
    * same write so two requests cannot both set one. Keeps the sessions; false when nothing was written.
    */
   setPasswordIfNone(userId: string, passwordHash: string): Promise<boolean>;
+  /**
+   * An account for someone invited without one (status "invited", not verified, no usable password), holding the hash
+   * of its activation token. A concurrent creation for the same email fails on the unique index (code 11000).
+   */
+  createInvited(data: { name: string; email: string; language?: UserLanguage; tokenHash: string; expiresAt: Date }): Promise<IUser>;
+  /** A new activation token for an account that is still invited; false when the account is no longer invited. */
+  renewActivation(userId: string, tokenHash: string, expiresAt: Date): Promise<boolean>;
+  /**
+   * Activates an invited account if the token matches and has not expired, in one write: sets the password, marks it
+   * active and verified, and removes the token. Returns the account, or null when nothing was activated.
+   */
+  activateInvited(email: string, tokenHash: string, passwordHash: string, now: Date): Promise<IUser | null>;
+  /** The activation state of an account, to tell an expired link (410) from a wrong one; null when there is none. */
+  findActivation(email: string): Promise<{ status: UserStatus; tokenHash: string | null; expiresAt: Date | null } | null>;
 }

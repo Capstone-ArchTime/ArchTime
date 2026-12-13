@@ -15,10 +15,10 @@ export class OrganizationController {
     private readonly onboardingProgress?: (organizationId: string) => Promise<unknown>,
   ) {}
 
-  /** UC-34: how far every learner has got on every path in the organization's workspaces (owners only). */
+  /** UC-34: how far every learner has got on every path in the organization's workspaces (owners and admins, org:reports). */
   onboarding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.organizations.requireOwner(req.params.orgId, req.user!.userId);
+      await this.organizations.requireAction(req.params.orgId, req.user!.userId, "org:reports");
       if (!this.onboardingProgress) throw new BadRequestError("Onboarding progress is not available.");
       sendSuccess(res, await this.onboardingProgress(req.params.orgId));
     } catch (error) {
@@ -64,10 +64,10 @@ export class OrganizationController {
     } catch (err) { next(err); }
   };
 
-  /** UC-30: owners see AI tokens and cost per project of the organization for a period; there is no per-member view. */
+  /** UC-30: owners and admins (org:reports) see AI tokens and cost per project of the organization for a period; there is no per-member view. */
   aiCost = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.organizations.requireOwner(req.params.orgId, req.user!.userId);
+      await this.organizations.requireAction(req.params.orgId, req.user!.userId, "org:reports");
       const parse = (v: unknown, name: string) => {
         if (v === undefined || v === "") return undefined;
         const d = new Date(String(v));
@@ -126,7 +126,18 @@ export class OrganizationController {
       const member = await this.organizations.updateMemberRole({
         organizationId: req.params.orgId, userId: req.user!.userId, memberId: req.params.memberId, role: req.body?.role,
       });
+      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ROLE_CHANGE, "organization", req.params.orgId, { memberId: req.params.memberId, role: member.role });
       sendSuccess(res, { member }, { message: "Member role updated." });
+    } catch (err) { next(err); }
+  };
+
+  assignProjectManager = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await this.organizations.assignProjectManager({
+        organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, pmUserId: req.body?.pmUserId,
+      });
+      await this.audit(req, AuditAction.PROJECT_MANAGER_ASSIGN, "project", req.params.projectId, { organizationId: req.params.orgId, pmUserId: member.userId });
+      sendSuccess(res, { member }, { message: "Project manager assigned." });
     } catch (err) { next(err); }
   };
 

@@ -42,6 +42,7 @@ const ProjectSchema = new Schema<IProjectDocument>(
       ),
     },
     userId: { type: String, required: true, ref: "User" },
+    createdBy: { type: String, ref: "User" },
     organizationId: { type: String, ref: "Organization", index: true },
     credentialId: { type: String, ref: "OrganizationCredential", index: true },
     viewerAccess: {

@@ -1,4 +1,4 @@
-import { normalizeLanguage, UserRole } from "../../domain/entities/User.js";
+import { normalizeLanguage, UserRole, UserStatus } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
@@ -27,7 +27,11 @@ export class RegisterUseCase {
   }): Promise<{ message: string; email: string; expiresAt: string }> {
     const language = normalizeLanguage(input.language);
     const email = normalizeEmail(input.email);
-    const exists = await this.userRepo.existsByEmail(email);
+    const existing = await this.userRepo.findByEmail(email);
+    if (existing?.status === UserStatus.INVITED) {
+      throw new ConflictError("This email has a pending organization invitation. Use the activation link in the invitation e-mail.");
+    }
+    const exists = existing !== null || await this.userRepo.existsByEmail(email);
     if (exists) {
       throw new ConflictError("Email is already registered");
     }

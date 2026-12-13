@@ -109,7 +109,8 @@ function world() {
   const orgUC = new OrganizationUseCases(organizations, userRepo, projectRepo, memberRepo, invitationStore);
   const credUC = new OrganizationCredentialUseCases(orgUC, credentialRepo, projectRepo);
   const register = new RegisterProjectUseCase(projectRepo, memberRepo, userRepo, {
-    requireOwner: (o, u) => orgUC.requireOwner(o, u),
+    requireProjectCreator: (o, u) => orgUC.requireAction(o, u, "org:projects"),
+    activeMembership: (o, u) => orgUC.activeMembership(o, u),
     requireCredential: (o, c) => credUC.requireCredential(o, c),
   });
   const checkRole = createProjectRoleMiddleware(projectRepo, memberRepo, organizations);
@@ -189,11 +190,14 @@ test("FE-11-TC01 (F-10): Organization: the last owner cannot be demoted or remov
   const w = world();
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const self = w.orgMembers.find((m) => m.userId === "owner");
-  await assert.rejects(w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" }), rejectsWith(400));
-  await assert.rejects(w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: self.id }), rejectsWith(400));
+  // BR-ACC-05: nobody changes their own organization role, so the only owner cannot demote themselves either.
+  await assert.rejects(w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" }), (e) => rejectsWith(403)(e) && e.code === "SELF_GRANT_FORBIDDEN");
+  await assert.rejects(w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: self.id }), (e) => rejectsWith(409)(e) && e.code === "LAST_OWNER");
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io", role: "owner" });
-  await w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" });
+  // With a second owner, that owner may demote the first one.
+  await w.orgUC.updateMemberRole({ organizationId: org.id, userId: "dev", memberId: self.id, role: "member" });
   assert.equal(w.orgMembers.find((m) => m.id === dev.id).role, OrganizationRole.OWNER);
+  assert.equal(w.orgMembers.find((m) => m.id === self.id).role, OrganizationRole.MEMBER);
 });
 
 test("FE-11-TC02 (F-10): Organization: removing a member also removes them from every project of the organization", async () => {
@@ -393,7 +397,9 @@ test("SM-01 -> deleted (BR-20): the project owner may delete; maintainers, membe
   assert.equal((await run(owner, as("other"), p.id)).error?.statusCode, 404, "stranger");
 
   assert.equal((await run(w.checkRole("admin"), as("dev"), p.id)).error, undefined, "maintainers still manage members");
-  assert.equal((await run(w.checkRole("write"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins still operate everything else");
+  // Q-03 (CONFIRMED BY PRODUCT OWNER): a System Administrator sees only the metadata of a customer's personal project.
+  assert.equal((await run(w.checkRole("write"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error?.statusCode, 403, "admins do not operate a customer's project");
+  assert.equal((await run(w.checkRole("metadata"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins see its metadata");
 });
 
 test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and may delete; non-members see nothing (404), public or not", async () => {

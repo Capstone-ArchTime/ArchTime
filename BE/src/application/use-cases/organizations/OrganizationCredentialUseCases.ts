@@ -51,12 +51,12 @@ export class OrganizationCredentialUseCases {
   }
 
   async list(organizationId: string, userId: string): Promise<CredentialView[]> {
-    await this.organizations.requireOwner(organizationId, userId);
+    await this.organizations.requireAction(organizationId, userId, "org:credentials");
     return Promise.all((await this.credentials.list(organizationId)).map(c => this.view(c)));
   }
 
   async create(input: { organizationId: string; userId: string; name: unknown; provider?: unknown; token: unknown }): Promise<CredentialView> {
-    await this.organizations.requireOwner(input.organizationId, input.userId);
+    await this.organizations.requireAction(input.organizationId, input.userId, "org:credentials");
     const name = parseName(input.name);
     const provider = parseProvider(input.provider);
     const secret = parseSecret(input.token);
@@ -69,7 +69,7 @@ export class OrganizationCredentialUseCases {
 
   /** Replaces the token, for example after it expired; projects using the credential pick it up on their next job. */
   async rotate(input: { organizationId: string; userId: string; credentialId: string; token: unknown }): Promise<CredentialView> {
-    await this.organizations.requireOwner(input.organizationId, input.userId);
+    await this.organizations.requireAction(input.organizationId, input.userId, "org:credentials");
     const secret = parseSecret(input.token);
     const rotated = await this.credentials.rotate(input.organizationId, input.credentialId, secret);
     if (!rotated) throw new NotFoundError("Credential not found.");
@@ -77,7 +77,7 @@ export class OrganizationCredentialUseCases {
   }
 
   async delete(input: { organizationId: string; userId: string; credentialId: string }): Promise<void> {
-    await this.organizations.requireOwner(input.organizationId, input.userId);
+    await this.organizations.requireAction(input.organizationId, input.userId, "org:credentials");
     const credential = await this.credentials.findById(input.organizationId, input.credentialId);
     if (!credential) throw new NotFoundError("Credential not found.");
     const usedBy = await this.projects.countByCredentialId(credential.id);

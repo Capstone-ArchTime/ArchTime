@@ -10,7 +10,7 @@ import {
   ProjectMemberRole,
   MemberStatus,
 } from "../../../domain/entities/ProjectMember.js";
-import { BadRequestError } from "../../../shared/errors/AppError.js";
+import { BadRequestError, ForbiddenError, UnprocessableEntityError } from "../../../shared/errors/AppError.js";
 import { RepoUrlError, validateRepoUrl } from "../../../domain/mining/repoUrl.js";
 
 export interface RegisterProjectRequest {
@@ -20,17 +20,33 @@ export interface RegisterProjectRequest {
   visibility: RepoVisibility;
   token?: string;
   userId: string;
-  /** Registers the project in this organization instead of the caller's personal space; the caller must own it. */
+  /**
+   * Registers the project in this organization instead of the caller's personal space; the caller must be allowed to
+   * create organization projects (org:projects: an Owner or an Admin).
+   */
   organizationId?: string;
   /** An organization credential to clone with, instead of a personal token. */
   credentialId?: string;
+  /**
+   * Organization projects (BR-ACC-09): the active Org Owner who owns the project. Defaults to the caller when the
+   * caller is an Owner; an Admin must choose one (422 OWNER_REQUIRED).
+   */
+  ownerUserId?: unknown;
+  /** Organization projects: an active organization member made the project's first manager. Never the caller, when an Admin. */
+  pmUserId?: unknown;
 }
 
 /** What registration needs from the organization module, so it does not depend on its storage. */
 export interface ProjectOrganizationAccess {
-  requireOwner(organizationId: string, userId: string): Promise<unknown>;
+  /** 404 for non-members, 403 without org:projects; returns the caller's membership. */
+  requireProjectCreator(organizationId: string, userId: string): Promise<{ role: string }>;
+  /** The person's active membership of the organization, or null. */
+  activeMembership(organizationId: string, userId: string): Promise<{ role: string } | null>;
   requireCredential(organizationId: string, credentialId: string): Promise<unknown>;
 }
+
+const ORG_OWNER = "owner";
+const optionalId = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 
 export class RegisterProjectUseCase {
   constructor(
@@ -70,9 +86,11 @@ export class RegisterProjectUseCase {
     if (credentialId && req.token) {
       throw new BadRequestError("Send either token or credentialId, not both.", "VALIDATION_ERROR");
     }
+    let ownerId = req.userId;
+    let managerId: string | undefined;
     if (organizationId) {
       if (!this.organizationAccess) throw new BadRequestError("Organizations are not available.");
-      await this.organizationAccess.requireOwner(organizationId, req.userId);
+      ({ ownerId, managerId } = await this.organizationRoles(organizationId, req));
       if (credentialId) await this.organizationAccess.requireCredential(organizationId, credentialId);
     }
 
@@ -90,30 +108,77 @@ export class RegisterProjectUseCase {
       visibility: req.visibility,
       token: req.token,
       status: ProjectStatus.PENDING,
-      userId: req.userId,
+      userId: ownerId,
+      createdBy: req.userId,
       ...(organizationId ? { organizationId } : {}),
       ...(credentialId ? { credentialId } : {}),
     });
 
-    // Automatically record creator as active maintainer in project_members
+    // The owner is recorded as an active maintainer in project_members. The creator is the owner unless an Organization
+    // Admin registered the project, and that Admin is deliberately not added (BR-ACC-09): creating a project grants no
+    // access to its content.
     if (this.memberRepository && this.userRepository) {
       try {
-        const user = await this.userRepository.findById(req.userId);
-        if (user) {
-          await this.memberRepository.addMember({
-            projectId: project.id,
-            userId: user.id,
-            email: user.email,
-            name: user.name,
-            role: ProjectMemberRole.MAINTAINER,
-            status: MemberStatus.ACTIVE,
-          });
-        }
+        await this.addMaintainer(project.id, ownerId);
       } catch {
         // Safe to ignore if member already exists
+      }
+      if (managerId && managerId !== ownerId) {
+        try {
+          await this.addMaintainer(project.id, managerId);
+        } catch (error) {
+          // The project and its first manager are one unit (BR-ACC-09): without the manager the project is taken back.
+          await this.projectRepository.delete(project.id).catch(() => undefined);
+          throw error;
+        }
       }
     }
 
     return project;
+  }
+
+  /**
+   * BR-ACC-09/02: who owns an organization project and who manages it first. The owner is always an active Org Owner
+   * (the caller when they are one; an Admin must name one), so an Admin never gets everything through Project.userId.
+   * An Admin cannot make themselves the manager.
+   */
+  private async organizationRoles(organizationId: string, req: RegisterProjectRequest): Promise<{ ownerId: string; managerId?: string }> {
+    const access = this.organizationAccess!;
+    const caller = await access.requireProjectCreator(organizationId, req.userId);
+    const callerIsOwner = caller.role === ORG_OWNER;
+    const requestedOwner = optionalId(req.ownerUserId);
+    let ownerId = req.userId;
+    if (requestedOwner && requestedOwner !== req.userId) {
+      const membership = await access.activeMembership(organizationId, requestedOwner);
+      if (membership?.role !== ORG_OWNER) {
+        throw new UnprocessableEntityError("The project owner must be an active owner of the organization.", "OWNER_REQUIRED");
+      }
+      ownerId = requestedOwner;
+    } else if (!callerIsOwner) {
+      throw new UnprocessableEntityError("Choose an owner of the organization to own this project.", "OWNER_REQUIRED");
+    }
+    const managerId = optionalId(req.pmUserId);
+    if (managerId) {
+      if (managerId === req.userId && !callerIsOwner) {
+        throw new ForbiddenError("Organization admins cannot make themselves the manager of a project.", "SELF_GRANT_FORBIDDEN");
+      }
+      if (!(await access.activeMembership(organizationId, managerId))) {
+        throw new BadRequestError("The project manager must be an active member of the organization.", "VALIDATION_ERROR");
+      }
+    }
+    return { ownerId, managerId };
+  }
+
+  private async addMaintainer(projectId: string, userId: string): Promise<void> {
+    const user = await this.userRepository!.findById(userId);
+    if (!user) throw new BadRequestError("User not found.", "VALIDATION_ERROR");
+    await this.memberRepository!.addMember({
+      projectId,
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: ProjectMemberRole.MAINTAINER,
+      status: MemberStatus.ACTIVE,
+    });
   }
 }

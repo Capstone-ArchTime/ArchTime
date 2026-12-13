@@ -147,7 +147,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *             required: [email]
    *             properties:
    *               email: { type: string, format: email }
-   *               role: { type: string, enum: [owner, member], default: member }
+   *               role: { type: string, enum: [owner, admin, member], default: member, description: "Admin chỉ mời được member; role khác từ Admin → 403 (BR-ACC-10)" }
    *     responses:
    *       201:
    *         description: "{ member }"
@@ -161,7 +161,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    * /api/organizations/{orgId}/ai-cost:
    *   get:
    *     tags: [Organizations]
-   *     summary: Token và chi phí AI theo từng project của tổ chức trong một khoảng thời gian (Organization Owner, UC-30)
+   *     summary: Token và chi phí AI theo từng project của tổ chức trong một khoảng thời gian (Organization Owner/Admin, org:reports, UC-30)
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: orgId, required: true, schema: { type: string } }
@@ -183,7 +183,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    * /api/organizations/{orgId}/members/{memberId}:
    *   patch:
    *     tags: [Organizations]
-   *     summary: Đổi role thành viên (Organization Owner); không hạ được owner cuối cùng
+   *     summary: Đổi role thành viên (chỉ Organization Owner, org:roles); không ai tự đổi role của mình (403 SELF_GRANT_FORBIDDEN); không hạ được owner cuối cùng (409 LAST_OWNER)
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: orgId, required: true, schema: { type: string } }
@@ -196,13 +196,15 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *             type: object
    *             required: [role]
    *             properties:
-   *               role: { type: string, enum: [owner, member] }
+   *               role: { type: string, enum: [owner, admin, member] }
    *     responses:
    *       200:
    *         description: "{ member }"
+   *       403:
+   *         description: Không có org:roles, hoặc tự đổi role của chính mình
    *   delete:
    *     tags: [Organizations]
-   *     summary: Gỡ thành viên (Owner) hoặc tự rời tổ chức; người bị gỡ mất quyền ở mọi project của tổ chức
+   *     summary: Gỡ thành viên (Owner gỡ bất kỳ ai; Admin chỉ gỡ Member) hoặc tự rời tổ chức; người bị gỡ mất quyền ở mọi project của tổ chức
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: orgId, required: true, schema: { type: string } }
@@ -210,11 +212,40 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *     responses:
    *       200:
    *         description: "{ removedProjectMemberships }"
-   *       400:
-   *         description: Không gỡ được owner cuối cùng
+   *       409:
+   *         description: Không gỡ được owner cuối cùng (LAST_OWNER)
    */
   router.patch("/:orgId/members/:memberId", controller.updateMemberRole);
   router.delete("/:orgId/members/:memberId", controller.removeMember);
+
+  /**
+   * @swagger
+   * /api/organizations/{orgId}/projects/{projectId}/manager:
+   *   put:
+   *     tags: [Organizations]
+   *     summary: Gán quản lý project (assignProjectManager, org:projects); Admin không tự gán mình (BR-ACC-02)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *       - { in: path, name: projectId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [pmUserId]
+   *             properties:
+   *               pmUserId: { type: string, description: "Thành viên đang hoạt động của tổ chức" }
+   *     responses:
+   *       200:
+   *         description: "{ member }"
+   *       403:
+   *         description: Không có org:projects, hoặc Admin tự gán mình (SELF_GRANT_FORBIDDEN)
+   *       404:
+   *         description: Project không thuộc tổ chức này
+   */
+  router.put("/:orgId/projects/:projectId/manager", controller.assignProjectManager);
 
   /**
    * @swagger

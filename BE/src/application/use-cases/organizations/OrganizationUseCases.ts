@@ -9,12 +9,21 @@ import type { IOrganizationRepository } from "../../../domain/interfaces/IOrgani
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
 import type { IUserRepository } from "../../../domain/interfaces/IUserRepository.js";
+import { MemberStatus, ProjectMemberRole, type IProjectMember } from "../../../domain/entities/ProjectMember.js";
+import { UserStatus } from "../../../domain/entities/User.js";
+import type { IssuedActivation } from "../AccountActivationUseCase.js";
 import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/errors/AppError.js";
+import {
+  OrganizationAccessPolicy,
+  SUSPENDED_MESSAGE,
+  organizationActionsOf,
+  type OrganizationAction,
+} from "../../services/OrganizationAccessPolicy.js";
 
 const NAME_MIN = 2;
 const NAME_MAX = 100;
@@ -22,8 +31,12 @@ const DESCRIPTION_MAX = 500;
 
 export interface OrganizationSummary extends IOrganization {
   myRole: OrganizationRole;
+  /** What the caller may do here (OrganizationAccessPolicy), for showing or hiding controls; the server still decides. */
+  myActions: OrganizationAction[];
   memberCount: number;
 }
+
+const LAST_OWNER_MESSAGE = "An organization needs at least one owner. Make someone else an owner first.";
 
 export interface OrganizationMemberView extends IOrganizationMember {
   name: string;
@@ -72,6 +85,16 @@ export interface OrganizationInvitationNotice {
   role: OrganizationRole;
   /** How long the invitation can be accepted (and holds its seat). */
   expiresInDays: number;
+  /**
+   * Set when the person had no account: the invitation created one in status "invited", and the e-mail must carry the
+   * link to activate it with this one-time token instead of the link to the Organizations page.
+   */
+  activationToken?: string;
+}
+
+/** Creates or renews invited accounts for people without one (AccountActivationUseCase). */
+export interface InvitedAccountIssuer {
+  issue(email: string, language?: "en" | "vi"): Promise<IssuedActivation>;
 }
 
 /** Pending project invitations; removing someone from an organization withdraws the ones sent to them for its projects. */
@@ -80,8 +103,8 @@ export interface PendingInvitationStore {
 }
 
 /**
- * Organizations, their members and who may manage them. Only members see an organization; only owners change it.
- * A System Administrator is not a member and gets no access here: platform operators do not read organization content.
+ * Organizations, their members and who may manage them. Only members see an organization; what each may change is
+ * decided by OrganizationAccessPolicy (Owner, Admin, Member). A System Administrator is not a member and gets no access here: platform operators do not read organization content.
  */
 export class OrganizationUseCases {
   constructor(
@@ -102,27 +125,30 @@ export class OrganizationUseCases {
      * a mail server that is down never undoes or delays an invitation.
      */
     private readonly announceInvitation?: (notice: OrganizationInvitationNotice) => Promise<void>,
-  ) {}
+    /**
+     * CF-05: lets an invitation reach someone without an account by creating an invited account with an activation
+     * link. Without it, an email with no account is refused (404), as before.
+     */
+    private readonly invitedAccounts?: InvitedAccountIssuer,
+  ) {
+    this.access = new OrganizationAccessPolicy(organizations);
+  }
+
+  private readonly access: OrganizationAccessPolicy;
 
   /** The caller's membership; 404 rather than 403 for non-members so organization ids cannot be probed. */
   async requireMember(organizationId: string, userId: string): Promise<IOrganizationMember> {
-    const membership = await this.organizations.findMember(organizationId, userId);
-    if (!membership || !(await this.organizations.findById(organizationId))) {
-      throw new NotFoundError("Organization not found.");
-    }
-    return membership;
+    return this.access.membership(organizationId, userId);
   }
 
+  /** 404 for non-members, 403 without the action or (except org:read) while the organization is suspended (RF-14). */
+  async requireAction(organizationId: string, userId: string, action: OrganizationAction): Promise<IOrganizationMember> {
+    return this.access.require(organizationId, userId, action);
+  }
+
+  /** Owner-only work: owners, transfer, deleting the organization (org:owner). */
   async requireOwner(organizationId: string, userId: string): Promise<IOrganizationMember> {
-    const membership = await this.requireMember(organizationId, userId);
-    if (membership.role !== OrganizationRole.OWNER) {
-      throw new ForbiddenError("Only organization owners can do this.");
-    }
-    // RF-14: a suspended organization cannot be changed until a System Administrator reactivates it.
-    if (isSuspended(await this.organizations.findById(organizationId))) {
-      throw new ForbiddenError("This organization is suspended by a System Administrator; it cannot be changed until it is reactivated.");
-    }
-    return membership;
+    return this.access.require(organizationId, userId, "org:owner");
   }
 
   async create(input: { userId: string; name: unknown; description?: unknown }): Promise<OrganizationSummary> {
@@ -130,7 +156,7 @@ export class OrganizationUseCases {
     const description = parseDescription(input.description);
     const organization = await this.organizations.create({ name, description, createdBy: input.userId });
     await this.organizations.addMember({ organizationId: organization.id, userId: input.userId, role: OrganizationRole.OWNER, status: OrganizationMemberStatus.ACTIVE });
-    return { ...organization, myRole: OrganizationRole.OWNER, memberCount: 1 };
+    return { ...organization, myRole: OrganizationRole.OWNER, myActions: [...organizationActionsOf(OrganizationRole.OWNER)], memberCount: 1 };
   }
 
   async listMine(userId: string): Promise<OrganizationSummary[]> {
@@ -140,6 +166,7 @@ export class OrganizationUseCases {
     return Promise.all(organizations.map(async org => ({
       ...org,
       myRole: roleOf.get(org.id)!,
+      myActions: await this.access.actionsOf(org.id, userId),
       memberCount: (await this.organizations.listMembers(org.id)).length,
     })));
   }
@@ -148,11 +175,12 @@ export class OrganizationUseCases {
     const membership = await this.requireMember(organizationId, userId);
     const organization = (await this.organizations.findById(organizationId))!;
     const memberCount = (await this.organizations.listMembers(organizationId)).length;
-    return { ...organization, myRole: membership.role, memberCount };
+    return { ...organization, myRole: membership.role, myActions: await this.access.actionsOf(organizationId, userId), memberCount };
   }
 
   async update(input: { organizationId: string; userId: string; name?: unknown; description?: unknown }): Promise<IOrganization> {
-    await this.requireOwner(input.organizationId, input.userId);
+    // The profile (name, description) is kept by the people who run the organization: Owners and Admins (design 04 §4).
+    await this.requireAction(input.organizationId, input.userId, "org:members");
     const patch: { name?: string; description?: string } = {};
     if (input.name !== undefined) patch.name = parseName(input.name);
     if (input.description !== undefined) patch.description = parseDescription(input.description) ?? "";
@@ -162,12 +190,12 @@ export class OrganizationUseCases {
     return updated;
   }
 
-  /** Active members; owners also see the invitations still waiting for an answer (status invited). */
+  /** Active members; those who manage members (Owners, Admins) also see invitations still waiting for an answer. */
   async listMembers(organizationId: string, userId: string): Promise<OrganizationMemberView[]> {
     const caller = await this.requireMember(organizationId, userId);
     const members = [
       ...(await this.organizations.listMembers(organizationId)),
-      ...(caller.role === OrganizationRole.OWNER ? await this.organizations.listInvited(organizationId) : []),
+      ...(organizationActionsOf(caller.role).has("org:members") ? await this.organizations.listInvited(organizationId) : []),
     ];
     return Promise.all(members.map(async m => {
       const user = await this.users.findById(m.userId);
@@ -176,18 +204,53 @@ export class OrganizationUseCases {
   }
 
   /**
-   * Invites an existing account by email (UC-28). The membership stays `invited`, with no access, until the person
-   * accepts. People without an account have to register first.
+   * Invites by email (UC-28). The membership stays `invited`, with no access, until the person accepts. Someone without
+   * an account gets an invited account and an activation link (CF-05); activating it accepts the invitation.
+   * BR-ACC-10: an Admin's invitation is always for a Member; asking for any other role is refused (403), so personnel
+   * work can never hand out a privileged role. Only an Owner invites an Admin or another Owner.
    */
   async addMember(input: { organizationId: string; userId: string; email: unknown; role?: unknown }): Promise<OrganizationMemberView> {
-    await this.requireOwner(input.organizationId, input.userId);
+    const caller = await this.requireAction(input.organizationId, input.userId, "org:members");
     if (typeof input.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
       throw new BadRequestError("A valid email address is required.", "VALIDATION_ERROR");
     }
     const role = parseRole(input.role);
-    const user = await this.users.findByEmail(input.email.trim().toLowerCase());
-    if (!user) throw new NotFoundError("No account uses this email. Ask the person to register first.");
-    let existing = await this.organizations.findMemberOrInvitation(input.organizationId, user.id);
+    if (role !== OrganizationRole.MEMBER && !organizationActionsOf(caller.role).has("org:roles")) {
+      throw new ForbiddenError("Only organization owners can invite someone as an owner or admin.");
+    }
+    if (role === OrganizationRole.OWNER && !organizationActionsOf(caller.role).has("org:owner")) {
+      throw new ForbiddenError("Only organization owners can invite another owner.");
+    }
+    const email = input.email.trim().toLowerCase();
+    const found = await this.users.findByEmail(email);
+    const needsActivation = !found || found.status === UserStatus.INVITED;
+    if (!found && !this.invitedAccounts) throw new NotFoundError("No account uses this email. Ask the person to register first.");
+    if (found) await this.clearOrRefuseExisting(input.organizationId, found.id);
+    // The invitation reserves a seat: it counts as taken until it is accepted (then occupied), declined, withdrawn or
+    // expired. An account for someone without one is created under the same seat lock, so a full organization creates none.
+    type Invitee = { id: string; name: string; email: string; language?: "en" | "vi" };
+    let invitee: Invitee | null = found;
+    let activationToken: string | undefined;
+    const insert = async () => {
+      if (needsActivation && this.invitedAccounts) {
+        const issued = await this.invitedAccounts.issue(email, found?.language);
+        invitee = issued.user;
+        activationToken = issued.token;
+      }
+      return this.organizations.addMember({
+        organizationId: input.organizationId, userId: invitee!.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
+      });
+    };
+    const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insert) : await insert();
+    const person = invitee as Invitee | null; // set before the insert, or by it
+    if (!person) throw new NotFoundError("No account uses this email. Ask the person to register first.");
+    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken);
+    return { ...member, name: person.name, email: person.email };
+  }
+
+  /** An expired invitation is cleared so the person can be invited again; a live one, or a membership, is a 409. */
+  private async clearOrRefuseExisting(organizationId: string, userId: string): Promise<void> {
+    let existing = await this.organizations.findMemberOrInvitation(organizationId, userId);
     if (existing && this.isExpired(existing)) {
       await this.organizations.removeMember(existing.id); // an expired invitation no longer holds a seat: invite again
       existing = null;
@@ -197,39 +260,40 @@ export class OrganizationUseCases {
         ? "This person has already been invited and has not answered yet."
         : "This person is already a member of the organization.");
     }
-    // The invitation reserves a seat: it counts as taken until it is accepted (then occupied), declined, withdrawn or expired.
-    const insert = () => this.organizations.addMember({
-      organizationId: input.organizationId, userId: user.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
-    });
-    const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insert) : await insert();
-    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, user, role);
-    return { ...member, name: user.name, email: user.email };
   }
 
   /** Builds the notice of a new invitation and hands it to announceInvitation; failures are logged, never thrown. */
-  private async announce(organizationId: string, inviterId: string, invitee: { id: string; email: string; language?: "en" | "vi" }, role: OrganizationRole): Promise<void> {
+  private async announce(organizationId: string, inviterId: string, invitee: { id: string; email: string; language?: "en" | "vi" }, role: OrganizationRole, activationToken?: string): Promise<void> {
     try {
       const [organization, inviter] = await Promise.all([this.organizations.findById(organizationId), this.users.findById(inviterId)]);
       await this.announceInvitation!({
         organizationId, organizationName: organization?.name ?? "", inviteeUserId: invitee.id, inviteeEmail: invitee.email,
         inviteeLanguage: invitee.language, invitedByName: inviter?.name ?? "", role,
         expiresInDays: Math.round(this.invitationTtlMs / 86_400_000),
+        ...(activationToken ? { activationToken } : {}),
       });
     } catch (error) {
       console.warn(`[organizations] invitation to ${organizationId} not announced:`, error instanceof Error ? error.message : error);
     }
   }
 
+  /**
+   * Changes a member's organization role: Owners only (org:roles), and nobody changes their own role (BR-ACC-05),
+   * so a role can never be raised by the person who holds it.
+   */
   async updateMemberRole(input: { organizationId: string; userId: string; memberId: string; role: unknown }): Promise<IOrganizationMember> {
-    await this.requireOwner(input.organizationId, input.userId);
+    await this.requireAction(input.organizationId, input.userId, "org:roles");
     if (input.role === undefined) throw new BadRequestError("Field required: role.", "VALIDATION_ERROR");
     const role = parseRole(input.role);
     const member = await this.organizations.findMemberById(input.organizationId, input.memberId);
     if (!member) throw new NotFoundError("Member not found.");
+    if (member.userId === input.userId) {
+      throw new ForbiddenError("You cannot change your own role in the organization. Ask another owner.", "SELF_GRANT_FORBIDDEN");
+    }
     if (member.role === role) return member;
     if (member.status !== OrganizationMemberStatus.INVITED && member.role === OrganizationRole.OWNER
       && (await this.organizations.countOwners(input.organizationId)) <= 1) {
-      throw new BadRequestError("An organization needs at least one owner. Make someone else an owner first.");
+      throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
     }
     const updated = await this.organizations.updateMemberRole(member.id, role);
     if (!updated) throw new NotFoundError("Member not found.");
@@ -237,7 +301,7 @@ export class OrganizationUseCases {
   }
 
   /**
-   * Owners remove members; any member may remove themselves (leave). The person loses every project membership in the
+   * Owners remove anyone, Admins remove Members only (BR-ACC-05); any member may remove themselves (leave). The person loses every project membership in the
    * organization's projects, invitations to them still waiting for an answer are withdrawn, and project access checks
    * also require organization membership (see ProjectAccessPolicy), so a session that is still open loses access at once.
    */
@@ -245,16 +309,18 @@ export class OrganizationUseCases {
     const caller = await this.requireMember(input.organizationId, input.userId);
     const member = await this.organizations.findMemberById(input.organizationId, input.memberId);
     if (!member) throw new NotFoundError("Member not found.");
-    if (member.userId !== input.userId && caller.role !== OrganizationRole.OWNER) {
-      throw new ForbiddenError("Only organization owners can remove other members.");
-    }
-    // RF-14: while suspended nobody removes anyone else; a member may still leave on their own.
-    if (member.userId !== input.userId && isSuspended(await this.organizations.findById(input.organizationId))) {
-      throw new ForbiddenError("This organization is suspended by a System Administrator; it cannot be changed until it is reactivated.");
+    if (member.userId !== input.userId) {
+      const actions = organizationActionsOf(caller.role);
+      if (!actions.has("org:members")) throw new ForbiddenError("Only organization owners and admins can remove other members.");
+      if (member.role !== OrganizationRole.MEMBER && !actions.has("org:roles")) {
+        throw new ForbiddenError("Organization admins can remove members only, not owners or other admins.");
+      }
+      // RF-14: while suspended nobody removes anyone else; a member may still leave on their own.
+      if (isSuspended(await this.organizations.findById(input.organizationId))) throw new ForbiddenError(SUSPENDED_MESSAGE);
     }
     if (member.status !== OrganizationMemberStatus.INVITED && member.role === OrganizationRole.OWNER
       && (await this.organizations.countOwners(input.organizationId)) <= 1) {
-      throw new BadRequestError("An organization needs at least one owner. Make someone else an owner first.");
+      throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
     }
     await this.organizations.removeMember(member.id);
     if (member.status === OrganizationMemberStatus.INVITED) return { removedProjectMemberships: 0, cancelledInvitations: 1 };
@@ -268,9 +334,63 @@ export class OrganizationUseCases {
     return { removedProjectMemberships, cancelledInvitations };
   }
 
+  /** The person's active membership (not an invitation), or null. */
+  async activeMembership(organizationId: string, userId: string): Promise<IOrganizationMember | null> {
+    return this.organizations.findMember(organizationId, userId);
+  }
+
+  /**
+   * assignProjectManager (BR-ACC-10, org:projects): makes an active member of the organization a manager of one of its
+   * projects. Kept apart from project membership management, which only the project's owner, an Org Owner or a
+   * manager may do. An Admin can never name themselves (BR-ACC-02: 403 SELF_GRANT_FORBIDDEN).
+   */
+  async assignProjectManager(input: { organizationId: string; userId: string; projectId: string; pmUserId: unknown }): Promise<IProjectMember> {
+    const caller = await this.requireAction(input.organizationId, input.userId, "org:projects");
+    const project = await this.projects.findById(input.projectId);
+    if (!project || project.organizationId !== input.organizationId) throw new NotFoundError("Workspace not found.");
+    const pmUserId = typeof input.pmUserId === "string" ? input.pmUserId.trim() : "";
+    if (!pmUserId) throw new BadRequestError("Field required: pmUserId.", "VALIDATION_ERROR");
+    if (pmUserId === input.userId && caller.role !== OrganizationRole.OWNER) {
+      throw new ForbiddenError("Organization admins cannot make themselves the manager of a project.", "SELF_GRANT_FORBIDDEN");
+    }
+    if (!(await this.organizations.findMember(input.organizationId, pmUserId))) {
+      throw new BadRequestError("The project manager must be an active member of the organization.", "VALIDATION_ERROR");
+    }
+    const existing = await this.projectMembers.findByProjectAndUserId(project.id, pmUserId);
+    if (existing && existing.status === MemberStatus.ACTIVE) {
+      if (existing.role === ProjectMemberRole.MAINTAINER) return existing;
+      const updated = await this.projectMembers.updateRole(existing.id, ProjectMemberRole.MAINTAINER);
+      if (!updated) throw new NotFoundError("Member not found.");
+      return updated;
+    }
+    if (existing) await this.projectMembers.delete(existing.id); // a pending invitation is replaced by the assignment
+    const user = await this.users.findById(pmUserId);
+    if (!user) throw new BadRequestError("User not found.", "VALIDATION_ERROR");
+    return this.projectMembers.addMember({
+      projectId: project.id, userId: user.id, email: user.email, name: user.name,
+      role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: input.userId,
+    });
+  }
+
   /** An invitation not answered within the invitation lifetime (same 7 days as project invitations by default). */
   private isExpired(member: IOrganizationMember): boolean {
     return member.status === OrganizationMemberStatus.INVITED && !!member.createdAt && Date.now() - new Date(member.createdAt).getTime() > this.invitationTtlMs;
+  }
+
+  /**
+   * Accepts every organization invitation still waiting for a newly activated account (CF-05). Each is checked again:
+   * only one still `invited` and not expired (so still holding its seat) becomes a membership; expired ones are removed.
+   */
+  async acceptPendingInvitations(userId: string): Promise<number> {
+    let accepted = 0;
+    for (const invitation of await this.organizations.listInvitationsOfUser(userId)) {
+      if (this.isExpired(invitation)) {
+        await this.organizations.removeMember(invitation.id);
+        continue;
+      }
+      if (await this.organizations.activateMember(invitation.id)) accepted++;
+    }
+    return accepted;
   }
 
   /** Invitations waiting for the caller's answer. */

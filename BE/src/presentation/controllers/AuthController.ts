@@ -1,3 +1,4 @@
+import type { AccountActivationUseCase } from "../../application/use-cases/AccountActivationUseCase.js";
 import type { Request, Response, NextFunction } from "express";
 import type { RegisterUseCase } from "../../application/use-cases/RegisterUseCase.js";
 import type { VerifyEmailUseCase } from "../../application/use-cases/VerifyEmailUseCase.js";
@@ -32,7 +33,17 @@ export class AuthController {
     private readonly updateProfileUC?: UpdateProfileUseCase,
     private readonly logoutAllUC?: LogoutAllDevicesUseCase,
     private readonly setPasswordUC?: SetPasswordUseCase,
+    private readonly activationUC?: AccountActivationUseCase,
   ) {}
+
+  /** CF-05: an invited person activates the account an organization invitation created for them. */
+  activate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!this.activationUC) throw new Error("Account activation is not configured.");
+      const result = await this.activationUC.activate(req.body ?? {});
+      sendSuccess(res, result, { message: result.message });
+    } catch (err) { next(err); }
+  };
 
   setPassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

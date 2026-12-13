@@ -195,7 +195,7 @@ test("S04 Organization Owner removes a member: memberships in its projects and p
   assert.deepEqual(removed.json.data, { removedProjectMemberships: 1, cancelledInvitations: 1 });
   assert.ok(audits.some((a) => a.action === "ORGANIZATION_MEMBER_REMOVE" && a.userId === "alice"));
   const owner = w.orgMembers.find((m) => m.userId === "alice");
-  assert.equal(await status("DELETE", `/organizations/acme/members/${owner.id}`, "alice"), 400, "the last owner cannot be removed");
+  assert.equal(await status("DELETE", `/organizations/acme/members/${owner.id}`, "alice"), 409, "the last owner cannot be removed (LAST_OWNER)");
 });
 
 test("S05 A removed member loses every project of the organization at once, with the same token; personal work is untouched", async (t) => {

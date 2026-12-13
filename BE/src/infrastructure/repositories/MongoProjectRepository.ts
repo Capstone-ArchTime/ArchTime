@@ -33,6 +33,7 @@ export class MongoProjectRepository implements IProjectRepository {
       history: doc.history as IProject["history"],
       userId: String(doc.userId),
       ...(doc.organizationId ? { organizationId: String(doc.organizationId) } : {}),
+      ...(doc.createdBy ? { createdBy: String(doc.createdBy) } : {}),
       ...(doc.credentialId ? { credentialId: String(doc.credentialId) } : {}),
       ...(doc.viewerAccess ? { viewerAccess: doc.viewerAccess as IProject["viewerAccess"] } : {}),
       createdAt: doc.createdAt as Date,

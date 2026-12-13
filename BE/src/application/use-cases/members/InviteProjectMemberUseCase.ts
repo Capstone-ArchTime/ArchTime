@@ -9,6 +9,7 @@ import {
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
 } from "../../../shared/errors/AppError.js";
 import { requireOrganizationMember, type OrganizationMembershipLookup } from "../../services/organizationGate.js";
@@ -66,6 +67,10 @@ export class InviteProjectMemberUseCase {
 
     // Check if the user already exists in the system
     const existingUser = await this.userRepository.findByEmail(email);
+    // BR-ACC-01: nobody adds themselves to a workspace; a grant always comes from someone else.
+    if (existingUser && req.invitedBy && existingUser.id === req.invitedBy) {
+      throw new ForbiddenError("You cannot add yourself to a workspace. Ask its owner or project manager.", "SELF_GRANT_FORBIDDEN");
+    }
     await requireOrganizationMember(project, existingUser?.id, this.organizations);
 
     const role = req.role ?? ProjectMemberRole.MEMBER;

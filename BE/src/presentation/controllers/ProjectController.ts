@@ -55,7 +55,7 @@ export class ProjectController {
       const userId = req.user?.userId;
       if (!userId) throw new UnauthorizedError();
 
-      const { name, description, repoUrl, visibility, token, organizationId, credentialId } = req.body;
+      const { name, description, repoUrl, visibility, token, organizationId, credentialId, ownerUserId, pmUserId } = req.body;
 
       const project = await this.registerProjectUseCase.execute({
         name,
@@ -66,6 +66,8 @@ export class ProjectController {
         userId,
         organizationId,
         credentialId,
+        ownerUserId,
+        pmUserId,
       });
 
       sendSuccess(res, { project }, {
