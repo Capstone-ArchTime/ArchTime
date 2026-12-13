@@ -8,7 +8,7 @@ export const ORG = defineMessages({
   details: 'Owners add members and workspaces. Members see only the workspaces they are given a role in.', newOrg: 'New organization', invitations: 'Invitations',
   invitationTo: 'Invitation to {name}', asOwner: 'As an owner', asMember: 'As a member', from: ', from {name}', acceptNote: '. You get access once you accept.', accept: 'Accept', decline: 'Decline',
   retry: 'Retry', noOrgs: 'You do not belong to an organization yet. Start one to share workspaces and credentials with your team, or ask an owner to add you by your email.',
-  suspended: 'Suspended', owner: 'Owner', member: 'Member', members: '{count} members', members_one: '1 member', create: 'Create', name: 'Name', descriptionOptional: 'Description (optional)',
+  suspended: 'Suspended', owner: 'Owner', admin: 'Admin', member: 'Member', members: '{count} members', members_one: '1 member', create: 'Create', name: 'Name', descriptionOptional: 'Description (optional)',
   namePlaceholder: 'e.g. Acme Software', descriptionPlaceholder: 'What the team works on', ownerNote: 'You become the owner. You can invite members by the email of their ArchTime account; they join once they accept.',
   // detail
   maintainer: 'Maintainer', viewer: 'Viewer', workspacesFailed: 'Could not load the workspaces.', ownerHint: 'Add a workspace to this organization from Workspaces, choosing it as the space.',
@@ -44,7 +44,7 @@ export const ORG = defineMessages({
   details: 'Chủ sở hữu thêm thành viên và không gian làm việc. Thành viên chỉ thấy các không gian làm việc họ được giao vai trò.', newOrg: 'Tổ chức mới', invitations: 'Lời mời',
   invitationTo: 'Lời mời vào {name}', asOwner: 'Với vai trò chủ sở hữu', asMember: 'Với vai trò thành viên', from: ', từ {name}', acceptNote: '. Bạn có quyền truy cập sau khi chấp nhận.', accept: 'Chấp nhận', decline: 'Từ chối',
   retry: 'Thử lại', noOrgs: 'Bạn chưa thuộc tổ chức nào. Hãy tạo một tổ chức để chia sẻ không gian làm việc và thông tin xác thực với nhóm, hoặc nhờ chủ sở hữu thêm bạn bằng email.',
-  suspended: 'Bị tạm ngưng', owner: 'Chủ sở hữu', member: 'Thành viên', members: '{count} thành viên', create: 'Tạo', name: 'Tên', descriptionOptional: 'Mô tả (không bắt buộc)',
+  suspended: 'Bị tạm ngưng', owner: 'Chủ sở hữu', admin: 'Quản trị viên', member: 'Thành viên', members: '{count} thành viên', create: 'Tạo', name: 'Tên', descriptionOptional: 'Mô tả (không bắt buộc)',
   namePlaceholder: 'vd. Acme Software', descriptionPlaceholder: 'Nhóm đang làm gì', ownerNote: 'Bạn sẽ là chủ sở hữu. Bạn có thể mời thành viên bằng email tài khoản ArchTime của họ; họ tham gia sau khi chấp nhận.',
   maintainer: 'Người bảo trì', viewer: 'Người xem', workspacesFailed: 'Không tải được các không gian làm việc.', ownerHint: 'Thêm không gian làm việc vào tổ chức này từ trang Không gian làm việc, chọn tổ chức làm nơi chứa.',
   memberHint: 'Thành viên thấy các không gian làm việc mà chủ sở hữu hoặc người bảo trì giao vai trò.', noWorkspaces: 'Chưa có không gian làm việc nào bạn mở được. {hint}', workspaces: 'Không gian làm việc',

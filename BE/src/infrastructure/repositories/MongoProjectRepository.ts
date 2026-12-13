@@ -47,6 +47,12 @@ export class MongoProjectRepository implements IProjectRepository {
     return doc ? this.toEntity(doc as Record<string, unknown>) : null;
   }
 
+  async changeOwner(id: string, organizationId: string, fromUserId: string, toUserId: string): Promise<IProject | null> {
+    if (!mongoose.isValidObjectId(id)) return null;
+    const doc = await ProjectModel.findOneAndUpdate({ _id: id, organizationId, userId: fromUserId }, { $set: { userId: toUserId } }, { new: true }).lean();
+    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+  }
+
   async moveToOrganization(id: string, ownerId: string, organizationId: string): Promise<IProject | null> {
     if (!mongoose.isValidObjectId(id)) return null;
     // One conditional write: only while the project is still personal and still the caller's.

@@ -14,6 +14,7 @@ import { InviteProjectMemberUseCase } from "../src/application/use-cases/members
 import { UpdateProjectMemberRoleUseCase } from "../src/application/use-cases/members/UpdateProjectMemberRoleUseCase.ts";
 import { ProjectAccessPolicy } from "../src/application/services/ProjectAccessPolicy.ts";
 import { organizationActionsOf } from "../src/application/services/OrganizationAccessPolicy.ts";
+import { miningOverviewMetadataView, projectMetadataView } from "../src/application/services/metadataView.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
 const fails = (status, code) => (err) => err instanceof AppError && err.statusCode === status && (!code || err.code === code);
@@ -65,6 +66,7 @@ async function world() {
     async findByOrganizationId(organizationId) { return projects.filter((p) => p.organizationId === organizationId); },
     async countByCredentialId(credentialId) { return projects.filter((p) => p.credentialId === credentialId).length; },
     async delete(id) { const i = projects.findIndex((p) => p.id === id); if (i < 0) return false; projects.splice(i, 1); return true; },
+    async changeOwner(id, organizationId, from, to) { const p = projects.find((x) => x.id === id && x.organizationId === organizationId && x.userId === from); if (!p) return null; p.userId = to; return p; },
     async moveToOrganization(id, ownerId, organizationId) { const p = projects.find((x) => x.id === id && x.userId === ownerId); if (!p) return null; p.organizationId = organizationId; return p; },
   };
   const memberRepo = {
@@ -348,4 +350,65 @@ test("RB-N11/RB-N12: a System Administrator sees only metadata, of organization 
   const open = await w.register.execute({ name: "open", repoUrl: "https://github.com/mia/open", visibility: RepoVisibility.PUBLIC, userId: "mia" });
   assert.equal(await actions(w, open.id, root), "metadata,read");
   assert.equal(ProjectStatus.PENDING, w.projects.find((p) => p.id === own.id).status);
+});
+
+// ── review E1-20261213-01 cycle 1: regressions ───────────────────────────────
+
+test("C-01: an Owner who owns projects cannot be demoted or removed until they are transferred (409 OWNS_PROJECTS)", async () => {
+  const w = await world();
+  await w.orgUC.addMember({ organizationId: w.org.id, userId: "olivia", email: "nina@acme.io", role: "owner" });
+  await w.orgUC.respondToInvitation({ organizationId: w.org.id, userId: "nina", accept: true });
+  const olivia = w.memberOf("olivia");
+  await assert.rejects(w.orgUC.updateMemberRole({ organizationId: w.org.id, userId: "nina", memberId: olivia.id, role: "admin" }), fails(409, "OWNS_PROJECTS"));
+  await assert.rejects(w.orgUC.removeMember({ organizationId: w.org.id, userId: "nina", memberId: olivia.id }), fails(409, "OWNS_PROJECTS"));
+  await assert.rejects(w.orgUC.removeMember({ organizationId: w.org.id, userId: "olivia", memberId: olivia.id }), fails(409, "OWNS_PROJECTS"), "nor leave");
+  assert.equal(w.memberOf("olivia").role, OrganizationRole.OWNER);
+
+  // Transfer: Admins cannot, the target must be an active Owner.
+  await assert.rejects(w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "adam", projectId: w.ownerProject.id, ownerUserId: "adam" }), fails(403));
+  await assert.rejects(w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "nina", projectId: w.ownerProject.id, ownerUserId: "mia" }), fails(400, "OWNER_REQUIRED"));
+  const moved = await w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "nina", projectId: w.ownerProject.id, ownerUserId: "nina" });
+  assert.deepEqual(moved, { projectId: w.ownerProject.id, previousOwnerId: "olivia", ownerUserId: "nina" });
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "nina");
+  assert.ok(!w.projectMembers.some((m) => m.projectId === w.ownerProject.id && m.userId === "olivia"), "the creator's own maintainer row went with the ownership");
+  assert.ok(w.projectMembers.some((m) => m.projectId === w.ownerProject.id && m.userId === "nina" && m.role === ProjectMemberRole.MAINTAINER));
+
+  // Now Olivia can be demoted, and keeps nothing of the project.
+  await w.orgUC.updateMemberRole({ organizationId: w.org.id, userId: "nina", memberId: olivia.id, role: "admin" });
+  assert.equal(await actions(w, w.ownerProject.id, as("olivia")), "metadata");
+});
+
+test("C-01: Project.userId gives an organization project only to an Org Owner (legacy data, demoted owners)", async () => {
+  const w = await world();
+  w.projects.find((p) => p.id === w.ownerProject.id).userId = "mia"; // as if Mia had been an owner once
+  await assert.rejects(w.policy.require(w.ownerProject.id, as("mia"), "metadata"), fails(404));
+  w.projects.find((p) => p.id === w.ownerProject.id).userId = "adam";
+  assert.equal(await actions(w, w.ownerProject.id, as("adam")), "metadata", "an Admin named as owner keeps metadata only");
+});
+
+test("C-03: owner changes run under the owners lock, so two owners leaving at once leave one owner", async () => {
+  const w = await world();
+  // A fresh organization with two owners and no projects; the lock below serializes like withOrganizationLock does.
+  let tail = Promise.resolve();
+  const lock = (_id, work) => { const run = tail.then(work); tail = run.catch(() => undefined); return run; };
+  const orgUC = new OrganizationUseCases(w.organizations, w.userRepo, { async findByOrganizationId() { return []; } }, w.memberRepo, undefined, undefined, undefined, undefined, undefined, lock);
+  const org = await orgUC.create({ userId: "ada", name: "Two owners" });
+  await orgUC.addMember({ organizationId: org.id, userId: "ada", email: "max@acme.io", role: "owner" });
+  await orgUC.respondToInvitation({ organizationId: org.id, userId: "max", accept: true });
+  const ownerRows = w.orgMembers.filter((m) => m.organizationId === org.id);
+  const results = await Promise.allSettled(ownerRows.map((m) => orgUC.removeMember({ organizationId: org.id, userId: m.userId, memberId: m.id })));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.ok(results.some((r) => r.status === "rejected" && fails(409, "LAST_OWNER")(r.reason)));
+  assert.equal(w.orgMembers.filter((m) => m.organizationId === org.id).length, 1);
+});
+
+test("C-07: metadata-only callers get an allowlisted project and mining overview", () => {
+  const project = { id: "p1", name: "core", status: "completed", repoUrl: "https://github.com/acme/core", description: "secret plans", credentialId: "c1", history: { totalCommits: 9 }, userRole: "organization-admin" };
+  const view = projectMetadataView(project);
+  assert.deepEqual(Object.keys(view).sort(), ["id", "name", "status", "userRole"]);
+  const overview = miningOverviewMetadataView({
+    project: { id: "p1", name: "core", status: "completed" }, history: { totalCommits: 9 }, mined: { count: 5, monthly: [{ month: "2026-01", commits: 5 }] }, remaining: 4,
+    activeJob: null, lastJob: { status: "completed", error: "token expired for https://x", target: "abc123", createdAt: "2026-12-01" },
+  });
+  assert.deepEqual(overview, { project: { id: "p1", name: "core", status: "completed" }, mined: { count: 5 }, remaining: 4, activeJob: null, lastJob: { status: "completed", createdAt: "2026-12-01" } });
 });

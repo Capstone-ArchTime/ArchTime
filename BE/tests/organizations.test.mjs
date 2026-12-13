@@ -293,8 +293,8 @@ test("Organization: a removed member's open session loses access to the organiza
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
-  w.projects.find((p) => p.id === project.id).userId = "dev"; // the removed person owns it: ownership does not outlive membership
-  assert.equal((await run(w.checkRole("write"), as("dev"), project.id)).error, undefined, "before: owner of the project");
+  w.projectMembers.push({ id: "pm-dev-session", projectId: project.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "owner" });
+  assert.equal((await run(w.checkRole("write"), as("dev"), project.id)).error, undefined, "before: maintainer of the project");
   await w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: dev.id });
   // Same token, no new sign-in: access is decided on every request.
   for (const action of ["metadata", "read", "write"]) {
@@ -411,7 +411,11 @@ test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and
   const asOrgOwner = await run(w.checkRole("owner"), as("owner"), p.id);
   assert.equal(asOrgOwner.error, undefined);
   assert.equal(asOrgOwner.req.projectMemberRole, ProjectMemberRole.MAINTAINER);
-  assert.equal((await run(w.checkRole("owner"), as("dev"), p.id)).error, undefined, "the project owner, still in the organization");
+  // Review C-01 (BR-ACC-09/11): Project.userId gives an organization project only to an Org Owner. A plain member
+  // recorded as its owner (legacy data, or an Owner who was demoted) gets nothing from it.
+  assert.equal((await run(w.checkRole("read"), as("dev"), p.id)).error?.statusCode, 404, "a member named as owner gets nothing from it");
+  w.projectMembers.push({ id: "pm-dev-tc03", projectId: p.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "owner" });
+  assert.equal((await run(w.checkRole("write"), as("dev"), p.id)).error, undefined, "a granted maintainer works");
   assert.equal((await run(w.checkRole("read"), as("other"), p.id)).error?.statusCode, 404, "public does not leak outside the organization");
 
   // The project's creator leaves the organization: they lose the project too.

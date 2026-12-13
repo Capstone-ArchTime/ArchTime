@@ -60,6 +60,7 @@ import { MongoOrganizationRepository } from "./infrastructure/repositories/Mongo
 import { MongoOrganizationCredentialRepository } from "./infrastructure/repositories/MongoOrganizationCredentialRepository.js";
 import { OrganizationUseCases } from "./application/use-cases/organizations/OrganizationUseCases.js";
 import { AccountActivationUseCase, type IssuedActivation } from "./application/use-cases/AccountActivationUseCase.js";
+import { withOrganizationLock } from "./infrastructure/services/OrganizationLock.js";
 import { organizationInvitationAnnouncer } from "./application/use-cases/organizations/organizationInvitationAnnouncer.js";
 import { MongoPendingInvitationStore } from "./infrastructure/repositories/MongoPendingInvitationStore.js";
 import { GetAdminOrganizationsUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
@@ -100,10 +101,12 @@ const organizationUseCases: OrganizationUseCases = new OrganizationUseCases(orga
     appUrl: env.corsOrigin.split(",")[0].trim(),
   })(notice),
   // CF-05: people without an account get an invited account and an activation link.
-  { issue: (email, language): Promise<IssuedActivation> => accountActivationUseCase.issue(email, language) });
+  { issue: (email, language): Promise<IssuedActivation> => accountActivationUseCase.issue(email, language), discard: (userId): Promise<void> => accountActivationUseCase.discard(userId) },
+  // Review C-03: owner changes are serialized per organization.
+  (organizationId, work) => withOrganizationLock(organizationId, "owners", work));
 // Activating an invited account accepts the organization invitations still waiting for it (and holding their seats).
 const accountActivationUseCase: AccountActivationUseCase = new AccountActivationUseCase(userRepository, bcryptHasher, invitationTtlMs(),
-  (userId): Promise<void> => organizationUseCases.acceptPendingInvitations(userId).then(() => undefined));
+  (userId): Promise<number> => organizationUseCases.acceptPendingInvitations(userId));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();

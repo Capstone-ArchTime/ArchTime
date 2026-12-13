@@ -55,6 +55,8 @@ export interface IUserRepository {
    * of its activation token. A concurrent creation for the same email fails on the unique index (code 11000).
    */
   createInvited(data: { name: string; email: string; language?: UserLanguage; tokenHash: string; expiresAt: Date }): Promise<IUser>;
+  /** Deletes the account only while it is still invited (never activated); false when nothing was deleted. */
+  deleteInvited(userId: string): Promise<boolean>;
   /** A new activation token for an account that is still invited; false when the account is no longer invited. */
   renewActivation(userId: string, tokenHash: string, expiresAt: Date): Promise<boolean>;
   /**

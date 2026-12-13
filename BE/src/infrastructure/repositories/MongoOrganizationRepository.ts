@@ -101,9 +101,10 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
     return docs.map(doc => this.toMember(doc as Record<string, unknown>));
   }
 
-  async activateMember(memberId: string): Promise<IOrganizationMember | null> {
+  async activateMember(memberId: string, invitedAfter?: Date): Promise<IOrganizationMember | null> {
     if (!validId(memberId)) return null;
-    const doc = await OrganizationMemberModel.findOneAndUpdate({ _id: memberId, ...INVITED }, { $set: { status: OrganizationMemberStatus.ACTIVE } }, { new: true }).lean();
+    const filter = { _id: memberId, ...INVITED, ...(invitedAfter ? { createdAt: { $gt: invitedAfter } } : {}) };
+    const doc = await OrganizationMemberModel.findOneAndUpdate(filter, { $set: { status: OrganizationMemberStatus.ACTIVE } }, { new: true }).lean();
     return doc ? this.toMember(doc as Record<string, unknown>) : null;
   }
 

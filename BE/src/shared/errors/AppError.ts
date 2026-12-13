@@ -26,6 +26,7 @@ export type ErrorCode =
   | "SELF_GRANT_FORBIDDEN" // the actor tried to give themselves a role or a project grant (BR-ACC-01/02/05, HTTP 403)
   | "OWNER_REQUIRED" // an organization project needs an active Org Owner as its owner (BR-ACC-09, HTTP 422)
   | "LAST_OWNER" // the last Org Owner cannot be demoted or removed (HTTP 409)
+  | "OWNS_PROJECTS" // an Org Owner who still owns organization projects cannot be demoted or removed: transfer them first (HTTP 409)
   // Input
   | "VALIDATION_ERROR"
   | "BAD_REQUEST"

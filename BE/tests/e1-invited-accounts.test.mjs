@@ -11,6 +11,13 @@ import { AccountActivationUseCase } from "../src/application/use-cases/AccountAc
 import { OrganizationUseCases } from "../src/application/use-cases/organizations/OrganizationUseCases.ts";
 import { organizationInvitationAnnouncer } from "../src/application/use-cases/organizations/organizationInvitationAnnouncer.ts";
 import { LoginUseCase } from "../src/application/use-cases/LoginUseCase.ts";
+import { ResendOtpUseCase } from "../src/application/use-cases/ResendOtpUseCase.ts";
+import { VerifyEmailUseCase } from "../src/application/use-cases/VerifyEmailUseCase.ts";
+import { RefreshTokenUseCase } from "../src/application/use-cases/RefreshTokenUseCase.ts";
+import { RegisterUseCase } from "../src/application/use-cases/RegisterUseCase.ts";
+import { OtpCodeService } from "../src/infrastructure/services/OtpCodeService.ts";
+import { OrganizationMemberModel } from "../src/infrastructure/database/models/OrganizationMemberModel.ts";
+import { MongoOrganizationRepository } from "../src/infrastructure/repositories/MongoOrganizationRepository.ts";
 import { hasUsablePassword } from "../src/application/use-cases/SignInMethods.ts";
 import { MongoUserRepository } from "../src/infrastructure/repositories/MongoUserRepository.ts";
 import { UserModel } from "../src/infrastructure/database/models/UserModel.ts";
@@ -46,6 +53,8 @@ function userStore() {
       Object.assign(u, { passwordHash, status: UserStatus.ACTIVE, isVerified: true, activationTokenHash: undefined, activationExpiresAt: undefined });
       return u;
     },
+    async deleteInvited(id) { const i = users.findIndex((u) => u.id === id && u.status === UserStatus.INVITED); if (i < 0) return false; users.splice(i, 1); return true; },
+    async existsByEmail(email) { return users.some((u) => u.email === email); },
     async findActivation(email) {
       const u = users.find((x) => x.email === email);
       return u ? { status: u.status, tokenHash: u.activationTokenHash ?? null, expiresAt: u.activationExpiresAt ?? null } : null;
@@ -67,18 +76,18 @@ function world({ ttlMs } = {}) {
     async findMemberOrInvitation(o, u) { return orgMembers.find((m) => m.organizationId === o && m.userId === u) ?? null; },
     async listInvited(o) { return orgMembers.filter((m) => m.organizationId === o && !live(m)); },
     async listInvitationsOfUser(u) { return orgMembers.filter((m) => m.userId === u && !live(m)); },
-    async activateMember(id) { const m = orgMembers.find((x) => x.id === id && !live(x)); if (m) m.status = "active"; return m ?? null; },
+    async activateMember(id, invitedAfter) { const m = orgMembers.find((x) => x.id === id && !live(x) && (!invitedAfter || x.createdAt > invitedAfter)); if (m) m.status = "active"; return m ?? null; },
     async listMembers(o) { return orgMembers.filter((m) => m.organizationId === o && live(m)); },
     async listMembershipsOfUser(u) { return orgMembers.filter((m) => m.userId === u && live(m)); },
     async removeMember(id) { const i = orgMembers.findIndex((m) => m.id === id); if (i < 0) return false; orgMembers.splice(i, 1); return true; },
   };
   const notices = [];
   const seatCalls = [];
-  const activation = new AccountActivationUseCase(users, quickHasher, ttlMs, (userId) => orgUC.acceptPendingInvitations(userId).then(() => undefined));
+  const activation = new AccountActivationUseCase(users, quickHasher, ttlMs, (userId) => orgUC.acceptPendingInvitations(userId));
   const orgUC = new OrganizationUseCases(organizations, users, { async findByOrganizationId() { return []; } }, {}, undefined,
     async (organizationId, insert) => { seatCalls.push(organizationId); return insert(); }, ttlMs ?? 7 * 86_400_000,
-    async (notice) => { notices.push(notice); }, { issue: (email, language) => activation.issue(email, language) });
-  return { users, orgs, orgMembers, notices, seatCalls, activation, orgUC };
+    async (notice) => { notices.push(notice); }, { issue: (email, language) => activation.issue(email, language), discard: (id) => activation.discard(id) });
+  return { users, orgs, orgMembers, organizations, notices, seatCalls, activation, orgUC };
 }
 const flush = () => new Promise((r) => setImmediate(r));
 
@@ -174,6 +183,86 @@ test("An invited account has no usable password and cannot sign in", async () =>
   await assert.rejects(login.execute({ email: "x@acme.io", password: "anything-1" }), fails(401));
 });
 
+// ── review E1-20261213-01 cycle 1: regressions ───────────────────────────────
+
+test("C-02: an invited account gets no sign-up code, cannot verify one, and cannot refresh a session", async () => {
+  const w = world();
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
+  const otps = [];
+  const otpRepo = {
+    async deleteByEmail() {}, async create(email, codeHash, expiresAt) { const o = { id: `otp${otps.length}`, email, codeHash, expiresAt, attempts: 0 }; otps.push(o); return o; },
+    async findLatestByEmail(email) { return otps.filter((o) => o.email === email).at(-1) ?? null; },
+    async takeAttempt(id) { const o = otps.find((x) => x.id === id); o.attempts++; return o; },
+  };
+  const codes = new OtpCodeService("test-secret");
+  let mailed = 0;
+  await new ResendOtpUseCase(w.users, otpRepo, { async sendOtp() { mailed++; } }, codes).execute({ email: "ivy@acme.io" });
+  assert.equal(otps.length, 0, "no code is created for an invited account");
+  assert.equal(mailed, 0);
+  // Even with a code planted for it (from before the invitation), verifying it is refused and gives no session.
+  await otpRepo.create("ivy@acme.io", codes.hash("ivy@acme.io", "123456"), new Date(Date.now() + 60_000));
+  const jwt = { generateTokens() { throw new Error("must not sign in"); } };
+  await assert.rejects(new VerifyEmailUseCase(w.users, otpRepo, jwt, codes).execute({ email: "ivy@acme.io", otp: "123456" }), fails(400));
+  const ivy = w.users.users.find((u) => u.email === "ivy@acme.io");
+  assert.equal(ivy.isVerified, false);
+  // A session that somehow exists for it is not refreshed.
+  ivy.isVerified = true;
+  const refresh = new RefreshTokenUseCase(w.users, { verifyRefreshToken: () => ({ userId: ivy.id, version: 0 }), generateAccessToken() { throw new Error("must not refresh"); } });
+  await assert.rejects(refresh.execute({ refreshToken: "x" }), fails(401));
+});
+
+test("C-08: registering an invited email answers exactly like any registered email", async () => {
+  const w = world();
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
+  const register = new RegisterUseCase(w.users, {}, quickHasher, {}, {});
+  const messages = [];
+  for (const email of ["ivy@acme.io", "olivia@acme.io"]) {
+    await assert.rejects(register.execute({ name: "X", email, password: "Long-Enough-1" }), (e) => { messages.push([e.statusCode, e.code, e.message]); return true; });
+  }
+  assert.deepEqual(messages[0], messages[1]);
+});
+
+test("C-05: a failed invitation never leaves an invited account behind, nor breaks the link the person already has", async () => {
+  const w = world();
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  // A new email whose invitation cannot be stored: the account made for it is taken back.
+  const addMember = w.organizations.addMember;
+  w.organizations.addMember = async () => { throw Object.assign(new Error("write failed"), { code: 11000 }); };
+  await assert.rejects(w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "gone@acme.io" }));
+  assert.equal(w.users.users.find((u) => u.email === "gone@acme.io"), undefined);
+  w.organizations.addMember = addMember;
+  // An account still invited by another organization: a failing second invitation keeps its first link working.
+  const other = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  await w.orgUC.addMember({ organizationId: other.id, userId: "olivia", email: "kept@acme.io" });
+  await flush();
+  const firstToken = w.notices.at(-1).activationToken;
+  w.organizations.addMember = async () => { throw new Error("write failed"); };
+  await assert.rejects(w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "kept@acme.io" }));
+  w.organizations.addMember = addMember;
+  await w.activation.activate({ email: "kept@acme.io", token: firstToken, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+});
+
+test("C-06/C-09: activation reports what it accepted; an invitation expired at that moment is not accepted", async () => {
+  const w = world();
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
+  await flush();
+  const joined = await w.activation.activate({ email: "ivy@acme.io", token: w.notices[0].activationToken, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+  assert.equal(joined.acceptedInvitations, 1);
+  assert.equal(joined.invitationsPending, false);
+
+  const late = world();
+  const org2 = await late.orgUC.create({ userId: "olivia", name: "Acme" });
+  await late.orgUC.addMember({ organizationId: org2.id, userId: "olivia", email: "late@acme.io" });
+  await flush();
+  late.orgMembers.find((m) => m.status === "invited").createdAt = new Date(Date.now() - 8 * 86_400_000); // the invitation expired, the link not yet
+  const result = await late.activation.activate({ email: "late@acme.io", token: late.notices[0].activationToken, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+  assert.equal(result.acceptedInvitations, 0, "the expired invitation (and its seat) is not taken");
+  assert.ok(!/joined/.test(result.message));
+});
+
 // ── the real repository (atomic activation needs a real MongoDB) ─────────────
 
 const uri = process.env.MONGODB_TEST_URI ?? "mongodb://127.0.0.1:27017";
@@ -215,4 +304,14 @@ test("MongoUserRepository: an invited account activates once, only with its toke
 
   const expired = await new AccountActivationUseCase(repo, quickHasher, -1).issue("mongo.late@acme.io");
   await assert.rejects(activation.activate({ email: "mongo.late@acme.io", token: expired.token, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" }), fails(410, "ACTIVATION_EXPIRED"));
+});
+
+test("MongoOrganizationRepository.activateMember refuses an invitation older than invitedAfter in the same write (C-06)", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const repo = new MongoOrganizationRepository();
+  const old = await OrganizationMemberModel.create({ organizationId: "org-c06", userId: "u-old", role: "member", status: "invited", createdAt: new Date(Date.now() - 8 * 86_400_000) });
+  const fresh = await OrganizationMemberModel.create({ organizationId: "org-c06", userId: "u-new", role: "member", status: "invited" });
+  const cutoff = new Date(Date.now() - 7 * 86_400_000);
+  assert.equal(await repo.activateMember(String(old._id), cutoff), null);
+  assert.equal((await repo.activateMember(String(fresh._id), cutoff))?.status, "active");
 });

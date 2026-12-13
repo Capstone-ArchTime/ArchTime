@@ -26,6 +26,9 @@ export class RefreshTokenUseCase {
     if (user.status === UserStatus.SUSPENDED) {
       throw new UnauthorizedError("Account has been suspended.");
     }
+    if (user.status === UserStatus.INVITED) {
+      throw new UnauthorizedError("Account is not active.");
+    }
 
     const accessToken = this.jwtService.generateAccessToken(user.id, user.role, user.tokenVersion ?? 0);
     return { accessToken };

@@ -52,6 +52,10 @@ export class LoginUseCase {
         "Account has been suspended. Please contact administrator.",
       );
     }
+    // An invited account has no password to match, but is refused here too in case one was ever set (CF-05).
+    if (user.status === UserStatus.INVITED) {
+      throw new UnauthorizedError("Invalid credentials.", "INVALID_CREDENTIALS");
+    }
 
     const tokens = this.jwtService.generateTokens(user.id, user.role, user.tokenVersion ?? 0);
     const { passwordHash: _ph, ...safeUser } = user;

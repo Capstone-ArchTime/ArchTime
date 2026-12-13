@@ -12,15 +12,15 @@ const MSG = defineMessages({
   intro: 'You were invited to an organization on ArchTime. Choose a password to activate your account.',
   invalidLink: 'This activation link is incomplete. Open the link from your invitation e-mail again.',
   mismatch: 'Passwords do not match.', failed: 'Please try again.', email: 'Email address', newPassword: 'Password', confirm: 'Confirm password',
-  wait: 'Please wait...', activate: 'Activate account', doneNotice: 'Your account is active and the invitation is accepted. Sign in with your email and new password.',
-  signIn: 'Sign in',
+  wait: 'Please wait...', activate: 'Activate account', doneNotice: 'Your account is active. Sign in with your email and new password; your invitations are on the Organizations page.',
+  signIn: 'Sign in', doneJoined: 'Your account is active and you joined the organization. Sign in with your email and new password.',
 }, {
   pageTitle: 'Kích hoạt tài khoản · ArchTime', title: 'Kích hoạt tài khoản', titleDone: 'Đã kích hoạt tài khoản',
   intro: 'Bạn được mời vào một tổ chức trên ArchTime. Hãy đặt mật khẩu để kích hoạt tài khoản.',
   invalidLink: 'Liên kết kích hoạt không đầy đủ. Hãy mở lại liên kết trong email mời.',
   mismatch: 'Mật khẩu xác nhận không khớp.', failed: 'Hãy thử lại.', email: 'Địa chỉ email', newPassword: 'Mật khẩu', confirm: 'Xác nhận mật khẩu',
-  wait: 'Vui lòng đợi...', activate: 'Kích hoạt tài khoản', doneNotice: 'Tài khoản đã kích hoạt và lời mời đã được chấp nhận. Hãy đăng nhập bằng email và mật khẩu mới.',
-  signIn: 'Đăng nhập',
+  wait: 'Vui lòng đợi...', activate: 'Kích hoạt tài khoản', doneNotice: 'Tài khoản đã kích hoạt. Hãy đăng nhập bằng email và mật khẩu mới; lời mời của bạn nằm ở trang Tổ chức.',
+  signIn: 'Đăng nhập', doneJoined: 'Tài khoản đã kích hoạt và bạn đã tham gia tổ chức. Hãy đăng nhập bằng email và mật khẩu mới.',
 });
 
 /** CF-05: someone invited to an organization without an account sets a password here, from the e-mailed link. */
@@ -33,6 +33,8 @@ export default function ActivateAccount() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // What the server says it did (review C-09): it tells whether the invitation was really accepted.
+  const [joined, setJoined] = useState(false);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   const m = useMessages(MSG);
@@ -50,7 +52,8 @@ export default function ActivateAccount() {
     setBusy(true);
     const controller = new AbortController(); active.current = controller;
     try {
-      await authRequest('activate', { email, token, password, confirmPassword }, controller.signal);
+      const response = await authRequest('activate', { email, token, password, confirmPassword }, controller.signal);
+      setJoined((response.acceptedInvitations ?? 0) > 0);
       setDone(true); setPassword(''); setConfirmPassword('');
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : m('failed'));
@@ -62,7 +65,7 @@ export default function ActivateAccount() {
     <section className="w-full max-w-md space-y-6">
       <Logo />
       <h1 className="text-2xl font-bold">{done ? m('titleDone') : m('title')}</h1>
-      {done && <p role="status" className="text-[var(--at-link)]">{m('doneNotice')}</p>}
+      {done && <p role="status" className="text-[var(--at-link)]">{joined ? m('doneJoined') : m('doneNotice')}</p>}
       {!done && !linkValid && <p role="alert" className="text-[var(--at-danger)]">{m('invalidLink')}</p>}
       {error && <p role="alert" className="text-[var(--at-danger)]">{error}</p>}
       {!done && linkValid && <form onSubmit={submit} noValidate className="space-y-4">

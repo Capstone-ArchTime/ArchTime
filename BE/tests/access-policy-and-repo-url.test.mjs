@@ -63,7 +63,8 @@ test("Policy: personal project roles", async () => {
 
 test("Policy: organization projects", async () => {
   assert.equal(await actionsOf("p-org", user("alice")), "admin,metadata,owner,propose,read,write", "organization owner acts as maintainer and may delete");
-  assert.equal(await actionsOf("p-org", user("carol")), "admin,metadata,owner,propose,read,write", "project owner, still in the organization");
+  // Review C-01: Project.userId counts for an organization project only while that person is an Org Owner.
+  assert.equal(await actionsOf("p-org", user("carol")), "", "a plain member recorded as owner gets nothing from it");
   assert.equal(await actionsOf("p-org", user("dan")), "metadata,propose,read", "project member who is in the organization");
   assert.equal(await actionsOf("p-org", user("zed")), "", "public does not leak outside the organization");
   assert.equal(await actionsOf("p-org", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "metadata", "admin sees metadata, never content");

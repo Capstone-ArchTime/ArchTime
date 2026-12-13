@@ -38,12 +38,24 @@ test('the last owner can be neither demoted nor removed, and cannot leave', () =
   assert.deepEqual(memberActions(members, m, { userId: 'me', role: 'owner' }), { changeRole: true, remove: true, leave: false });
 });
 
-test('a member can only leave; an owner with a co-owner can step down or leave', () => {
+test('a member can only leave; an owner with a co-owner can leave but not change their own role (BR-ACC-05)', () => {
   const a = member('a', 'owner', 'me'), b = member('b', 'owner'), c = member('c', 'member', 'c-user');
   const members = [a, b, c];
   assert.deepEqual(memberActions(members, c, { userId: 'c-user', role: 'member' }), { changeRole: false, remove: false, leave: true });
   assert.deepEqual(memberActions(members, b, { userId: 'c-user', role: 'member' }), { changeRole: false, remove: false, leave: false });
-  assert.deepEqual(memberActions(members, a, { userId: 'me', role: 'owner' }), { changeRole: true, remove: false, leave: true });
+  assert.deepEqual(memberActions(members, a, { userId: 'me', role: 'owner' }), { changeRole: false, remove: false, leave: true });
+  assert.deepEqual(memberActions(members, b, { userId: 'me', role: 'owner' }), { changeRole: true, remove: true, leave: false });
+});
+
+test('an admin removes members only and changes no role', () => {
+  const o = member('o', 'owner'), ad = member('ad', 'admin', 'me'), ad2 = member('ad2', 'admin'), mm = member('mm', 'member');
+  const members = [o, ad, ad2, mm];
+  assert.deepEqual(memberActions(members, mm, { userId: 'me', role: 'admin' }), { changeRole: false, remove: true, leave: false });
+  assert.deepEqual(memberActions(members, ad2, { userId: 'me', role: 'admin' }), { changeRole: false, remove: false, leave: false });
+  assert.deepEqual(memberActions(members, o, { userId: 'me', role: 'admin' }), {
+    changeRole: false, remove: false, leave: false, reason: 'An organization needs at least one owner. Make someone else an owner first.',
+  });
+  assert.deepEqual(memberActions(members, ad, { userId: 'me', role: 'admin' }), { changeRole: false, remove: false, leave: true });
 });
 
 test('new workspaces go to the personal space or an organization the account owns', () => {

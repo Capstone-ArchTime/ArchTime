@@ -26,7 +26,7 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
   const [adding, setAdding] = useState(false);
   const [form] = Form.useForm<{ email: string; role: OrganizationRole }>();
   const m = useMessages(ORG);
-  const ROLE_OPTIONS = [{ value: 'member', label: m('member') }, { value: 'owner', label: m('owner') }];
+  const ROLE_OPTIONS = [{ value: 'member', label: m('member') }, { value: 'admin', label: m('admin') }, { value: 'owner', label: m('owner') }];
   // RF-14: while suspended the server refuses every change by owners except leaving, so only Leave is offered.
   const suspended = !!organization.suspension;
   const owner = organization.myRole === 'owner' && !suspended;
@@ -126,7 +126,7 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
                     <Select size="small" value={member.role} options={ROLE_OPTIONS} className="w-28" disabled={busy === member.id} aria-label={m('roleOf', { name: member.name })}
                       onChange={(role: OrganizationRole) => changeRole(member, role)} />
                   ) : (
-                    <Tooltip title={can.reason}><Tag color={member.role === 'owner' ? 'blue' : undefined}>{member.role === 'owner' ? m('owner') : m('member')}</Tag></Tooltip>
+                    <Tooltip title={can.reason}><Tag color={member.role === 'owner' ? 'blue' : member.role === 'admin' ? 'geekblue' : undefined}>{m(member.role)}</Tag></Tooltip>
                   )}
                   {can.remove && (
                     <Popconfirm title={m(member.status === 'invited' ? 'withdrawTitle' : 'removeTitle', { name: member.name })}

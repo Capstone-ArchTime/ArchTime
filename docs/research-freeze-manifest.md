@@ -5,7 +5,7 @@
 
 Phương pháp nghiên cứu đóng băng: `ARCHTIME_METHOD=v1`, tag `eval-frozen-v1` → commit `0c5e1f822e02bacaaa30404883f5cdb80e745a01`.
 File trong repo được băm **tại tag** (không phải working tree). Thư mục ngoài repo được băm từ đĩa, đường dẫn tính từ thư mục Capstone;
-hash tổng hợp = SHA-256 của danh sách đã sắp xếp `đường-dẫn NUL sha256 LF`; bỏ qua `.git`, `node_modules` và file rác của hệ điều hành.
+hash tổng hợp = SHA-256 của danh sách `đường-dẫn NUL sha256 LF`, sắp xếp theo mã UTF-16 (không theo locale); bỏ qua `.git`, `node_modules` và file rác của hệ điều hành.
 Thư mục lớn chỉ ghi hash tổng hợp (không liệt kê tên file, để không đưa nội dung ngoài repo vào repo).
 
 ## 1. File trong repository tại tag

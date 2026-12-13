@@ -25,6 +25,10 @@ export function createAuthenticateMiddleware(jwtService: JwtTokenService) {
       if (user.status === UserStatus.SUSPENDED) {
         throw new UnauthorizedError("Account has been suspended.");
       }
+      // Only an active account holds a session: an invited one must be activated first (CF-05).
+      if (user.status === UserStatus.INVITED) {
+        throw new UnauthorizedError("Account is not active.");
+      }
       if (!user.isVerified) {
         throw new UnauthorizedError("Email not verified.");
       }

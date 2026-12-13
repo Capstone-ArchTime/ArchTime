@@ -37,6 +37,7 @@ export interface OrganizationSummary extends IOrganization {
 }
 
 const LAST_OWNER_MESSAGE = "An organization needs at least one owner. Make someone else an owner first.";
+const OWNS_PROJECTS_MESSAGE = "This owner still owns projects of the organization. Transfer them to another owner first.";
 
 export interface OrganizationMemberView extends IOrganizationMember {
   name: string;
@@ -95,6 +96,8 @@ export interface OrganizationInvitationNotice {
 /** Creates or renews invited accounts for people without one (AccountActivationUseCase). */
 export interface InvitedAccountIssuer {
   issue(email: string, language?: "en" | "vi"): Promise<IssuedActivation>;
+  /** Deletes an account that is still invited (one created for an invitation that could not be stored). */
+  discard(userId: string): Promise<void>;
 }
 
 /** Pending project invitations; removing someone from an organization withdraws the ones sent to them for its projects. */
@@ -130,6 +133,11 @@ export class OrganizationUseCases {
      * link. Without it, an email with no account is refused (404), as before.
      */
     private readonly invitedAccounts?: InvitedAccountIssuer,
+    /**
+     * Serializes owner changes per organization (review C-03), so "at least one owner" and "owns no project" are checked
+     * and written while nobody else changes the owners. Without it the work runs directly (tests, single process).
+     */
+    private readonly lockOwners: <T>(organizationId: string, work: () => Promise<T>) => Promise<T> = (_id, work) => work(),
   ) {
     this.access = new OrganizationAccessPolicy(organizations);
   }
@@ -232,14 +240,41 @@ export class OrganizationUseCases {
     let invitee: Invitee | null = found;
     let activationToken: string | undefined;
     const insert = async () => {
-      if (needsActivation && this.invitedAccounts) {
-        const issued = await this.invitedAccounts.issue(email, found?.language);
-        invitee = issued.user;
-        activationToken = issued.token;
+      // Checked again under the seat lock: a second invitation for the same person may have been stored meanwhile (C-05).
+      if (found) await this.clearOrRefuseExisting(input.organizationId, found.id);
+      let account: Invitee | null = found;
+      let token: string | undefined;
+      let created = false;
+      if (!found && this.invitedAccounts) {
+        const issued = await this.invitedAccounts.issue(email);
+        account = issued.user;
+        token = issued.token;
+        created = true;
       }
-      return this.organizations.addMember({
-        organizationId: input.organizationId, userId: invitee!.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
-      });
+      if (!account) throw new NotFoundError("No account uses this email. Ask the person to register first.");
+      let stored: IOrganizationMember;
+      try {
+        stored = await this.organizations.addMember({
+          organizationId: input.organizationId, userId: account.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
+        });
+      } catch (error) {
+        // No account without an invitation: the one just created for it is taken back.
+        if (created) await this.invitedAccounts!.discard(account.id).catch(() => undefined);
+        throw error;
+      }
+      // An account that is still invited gets a new link only once its new invitation is stored, so a failed
+      // invitation never invalidates the link the person already has.
+      if (found && needsActivation && this.invitedAccounts) {
+        try {
+          token = (await this.invitedAccounts.issue(email, found.language)).token;
+        } catch (error) {
+          await this.organizations.removeMember(stored.id).catch(() => undefined);
+          throw error;
+        }
+      }
+      invitee = account;
+      activationToken = token;
+      return stored;
     };
     const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insert) : await insert();
     const person = invitee as Invitee | null; // set before the insert, or by it
@@ -291,13 +326,23 @@ export class OrganizationUseCases {
       throw new ForbiddenError("You cannot change your own role in the organization. Ask another owner.", "SELF_GRANT_FORBIDDEN");
     }
     if (member.role === role) return member;
-    if (member.status !== OrganizationMemberStatus.INVITED && member.role === OrganizationRole.OWNER
-      && (await this.organizations.countOwners(input.organizationId)) <= 1) {
-      throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
-    }
-    const updated = await this.organizations.updateMemberRole(member.id, role);
-    if (!updated) throw new NotFoundError("Member not found.");
-    return updated;
+    return this.lockOwners(input.organizationId, async () => {
+      // Read again under the lock: another request may have changed this member or the other owners meanwhile.
+      const current = await this.organizations.findMemberById(input.organizationId, input.memberId);
+      if (!current) throw new NotFoundError("Member not found.");
+      if (current.role === role) return current;
+      await this.assertOwnerMayGo(input.organizationId, current);
+      const updated = await this.organizations.updateMemberRole(current.id, role);
+      if (!updated) throw new NotFoundError("Member not found.");
+      return updated;
+    });
+  }
+
+  /** 409 when removing or demoting this member would leave no owner (LAST_OWNER) or orphan their projects (OWNS_PROJECTS). */
+  private async assertOwnerMayGo(organizationId: string, member: IOrganizationMember): Promise<void> {
+    if (member.status === OrganizationMemberStatus.INVITED || member.role !== OrganizationRole.OWNER) return;
+    if ((await this.organizations.countOwners(organizationId)) <= 1) throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
+    if ((await this.ownedProjects(organizationId, member.userId)).length) throw new ConflictError(OWNS_PROJECTS_MESSAGE, "OWNS_PROJECTS");
   }
 
   /**
@@ -318,11 +363,16 @@ export class OrganizationUseCases {
       // RF-14: while suspended nobody removes anyone else; a member may still leave on their own.
       if (isSuspended(await this.organizations.findById(input.organizationId))) throw new ForbiddenError(SUSPENDED_MESSAGE);
     }
-    if (member.status !== OrganizationMemberStatus.INVITED && member.role === OrganizationRole.OWNER
-      && (await this.organizations.countOwners(input.organizationId)) <= 1) {
-      throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
+    if (member.role === OrganizationRole.OWNER) {
+      await this.lockOwners(input.organizationId, async () => {
+        const current = await this.organizations.findMemberById(input.organizationId, input.memberId);
+        if (!current) throw new NotFoundError("Member not found.");
+        await this.assertOwnerMayGo(input.organizationId, current);
+        await this.organizations.removeMember(current.id);
+      });
+    } else {
+      await this.organizations.removeMember(member.id);
     }
-    await this.organizations.removeMember(member.id);
     if (member.status === OrganizationMemberStatus.INVITED) return { removedProjectMemberships: 0, cancelledInvitations: 1 };
     const projectIds = (await this.projects.findByOrganizationId(input.organizationId)).map(p => p.id);
     const removedProjectMemberships = await this.projectMembers.deleteByUserInProjects(member.userId, projectIds);
@@ -332,6 +382,51 @@ export class OrganizationUseCases {
       if (email) cancelledInvitations = await this.invitations.cancelPending(projectIds, email.trim().toLowerCase());
     }
     return { removedProjectMemberships, cancelledInvitations };
+  }
+
+  private async ownedProjects(organizationId: string, userId: string) {
+    return (await this.projects.findByOrganizationId(organizationId)).filter(p => p.userId === userId);
+  }
+
+  /**
+   * Gives an organization project to another active Org Owner (org:owner, BR-ACC-11): the way out before an Owner who
+   * owns projects can be demoted or removed. The previous owner's own maintainer membership, recorded when they
+   * created the project (no inviter), goes with the ownership; the new owner becomes a maintainer, as a creator does.
+   */
+  async transferProjectOwnership(input: { organizationId: string; userId: string; projectId: string; ownerUserId: unknown }): Promise<{ projectId: string; previousOwnerId: string; ownerUserId: string }> {
+    await this.requireAction(input.organizationId, input.userId, "org:owner");
+    // Under the owners lock: the new owner cannot be demoted halfway through.
+    return this.lockOwners(input.organizationId, () => this.transferUnlocked(input));
+  }
+
+  private async transferUnlocked(input: { organizationId: string; userId: string; projectId: string; ownerUserId: unknown }): Promise<{ projectId: string; previousOwnerId: string; ownerUserId: string }> {
+    const project = await this.projects.findById(input.projectId);
+    if (!project || project.organizationId !== input.organizationId) throw new NotFoundError("Workspace not found.");
+    const ownerUserId = typeof input.ownerUserId === "string" ? input.ownerUserId.trim() : "";
+    if (!ownerUserId) throw new BadRequestError("Field required: ownerUserId.", "VALIDATION_ERROR");
+    const target = await this.organizations.findMember(input.organizationId, ownerUserId);
+    if (target?.role !== OrganizationRole.OWNER) {
+      throw new BadRequestError("The new owner must be an active owner of the organization.", "OWNER_REQUIRED");
+    }
+    const previousOwnerId = project.userId;
+    if (previousOwnerId === ownerUserId) return { projectId: project.id, previousOwnerId, ownerUserId };
+    if (!this.projects.changeOwner || !(await this.projects.changeOwner(project.id, input.organizationId, previousOwnerId, ownerUserId))) {
+      throw new ConflictError("The project changed while it was being transferred. Reload and try again.", "CONFLICT");
+    }
+    const previous = await this.projectMembers.findByProjectAndUserId(project.id, previousOwnerId);
+    if (previous && !previous.invitedBy && previous.role === ProjectMemberRole.MAINTAINER) await this.projectMembers.delete(previous.id);
+    const existing = await this.projectMembers.findByProjectAndUserId(project.id, ownerUserId);
+    if (!existing) {
+      const user = await this.users.findById(ownerUserId);
+      if (user) {
+        await this.projectMembers.addMember({
+          projectId: project.id, userId: user.id, email: user.email, name: user.name, role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE,
+        });
+      }
+    } else if (existing.role !== ProjectMemberRole.MAINTAINER || existing.status !== MemberStatus.ACTIVE) {
+      await this.projectMembers.updateRole(existing.id, ProjectMemberRole.MAINTAINER);
+    }
+    return { projectId: project.id, previousOwnerId, ownerUserId };
   }
 
   /** The person's active membership (not an invitation), or null. */
@@ -372,6 +467,11 @@ export class OrganizationUseCases {
     });
   }
 
+  /** Invitations created before this moment have expired (and no longer hold a seat). */
+  private invitedAfter(): Date {
+    return new Date(Date.now() - this.invitationTtlMs);
+  }
+
   /** An invitation not answered within the invitation lifetime (same 7 days as project invitations by default). */
   private isExpired(member: IOrganizationMember): boolean {
     return member.status === OrganizationMemberStatus.INVITED && !!member.createdAt && Date.now() - new Date(member.createdAt).getTime() > this.invitationTtlMs;
@@ -388,7 +488,7 @@ export class OrganizationUseCases {
         await this.organizations.removeMember(invitation.id);
         continue;
       }
-      if (await this.organizations.activateMember(invitation.id)) accepted++;
+      if (await this.organizations.activateMember(invitation.id, this.invitedAfter())) accepted++;
     }
     return accepted;
   }
@@ -419,7 +519,7 @@ export class OrganizationUseCases {
       await this.organizations.removeMember(invitation.id);
       return null;
     }
-    if (!(await this.organizations.activateMember(invitation.id))) throw new NotFoundError("Invitation not found.");
+    if (!(await this.organizations.activateMember(invitation.id, this.invitedAfter()))) throw new NotFoundError("This invitation has expired or was withdrawn. Ask an owner to invite you again.");
     return this.get(input.organizationId, input.userId);
   }
 }

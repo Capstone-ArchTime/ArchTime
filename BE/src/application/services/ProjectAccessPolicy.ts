@@ -98,7 +98,9 @@ export class ProjectAccessPolicy {
       organizationAdmin = orgMember.role === OrganizationRole.ADMIN;
     }
 
-    if (project.userId === user.userId) return { role: "owner", actions: EVERYTHING, memberRole: "owner" };
+    // Organization projects: Project.userId counts only while that person is an Org Owner (handled above). Someone
+    // demoted from Owner, or removed and invited back, gets nothing from having owned it (BR-ACC-09/11, review C-01).
+    if (!project.organizationId && project.userId === user.userId) return { role: "owner", actions: EVERYTHING, memberRole: "owner" };
 
     const member = await this.members.findByProjectAndUserId(project.id, user.userId);
     if (member && member.status === MemberStatus.ACTIVE) {

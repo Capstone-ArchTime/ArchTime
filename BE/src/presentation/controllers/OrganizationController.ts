@@ -131,6 +131,16 @@ export class OrganizationController {
     } catch (err) { next(err); }
   };
 
+  transferProjectOwnership = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.organizations.transferProjectOwnership({
+        organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, ownerUserId: req.body?.ownerUserId,
+      });
+      await this.audit(req, AuditAction.PROJECT_OWNER_TRANSFER, "project", req.params.projectId, { organizationId: req.params.orgId, ...result });
+      sendSuccess(res, result, { message: "Project ownership transferred." });
+    } catch (err) { next(err); }
+  };
+
   assignProjectManager = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const member = await this.organizations.assignProjectManager({

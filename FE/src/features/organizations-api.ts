@@ -5,7 +5,9 @@ import { hx } from './helper-messages.ts';
 // Server: BE/src/presentation/routes/organization.routes.ts. The server checks every rule below again; the checks here
 // only spare a round trip and decide which buttons to show.
 
-export type OrganizationRole = 'owner' | 'member';
+export type OrganizationRole = 'owner' | 'admin' | 'member';
+/** Unknown values (a newer server) count as member. */
+const roleOf = (value: unknown): OrganizationRole => (value === 'owner' || value === 'admin' ? value : 'member');
 export type CredentialProvider = 'github' | 'gitlab' | 'bitbucket' | 'other';
 
 /** `suspension`: set while a System Administrator has suspended the organization (RF-14); its workspaces are closed. */
@@ -42,12 +44,12 @@ function pick<T>(body: Envelope<Record<string, unknown>> | undefined, key: strin
 }
 
 const toOrganization = (o: any): Organization => ({
-  id: str(o.id), name: str(o.name), description: str(o.description), myRole: o.myRole === 'owner' ? 'owner' : 'member',
+  id: str(o.id), name: str(o.name), description: str(o.description), myRole: roleOf(o.myRole),
   memberCount: Number(o.memberCount) || 0, createdAt: date(o.createdAt),
   suspension: o.suspension && typeof o.suspension === 'object' ? { at: date(o.suspension.at), reason: str(o.suspension.reason) } : null,
 });
 const toMember = (m: any): OrganizationMember => ({
-  id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: m.role === 'owner' ? 'owner' : 'member',
+  id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: roleOf(m.role),
   status: m.status === 'invited' ? 'invited' : 'active', createdAt: date(m.createdAt),
 });
 const toCredential = (c: any): Credential => ({
@@ -131,7 +133,7 @@ export async function getAiCost(orgId: string, period: { from?: string; to?: str
 export async function listMyInvitations(signal?: AbortSignal): Promise<OrganizationInvitation[]> {
   const list = pick<unknown[]>(await apiRequest('/organizations/invitations', { signal }), 'invitations', 'list of invitations');
   return (Array.isArray(list) ? list : []).map((i: any) => ({
-    organizationId: str(i.organizationId), organizationName: str(i.organizationName), role: i.role === 'owner' ? 'owner' : 'member',
+    organizationId: str(i.organizationId), organizationName: str(i.organizationName), role: roleOf(i.role),
     invitedBy: typeof i.invitedBy === 'string' && i.invitedBy ? i.invitedBy : null, invitedAt: date(i.invitedAt),
   }));
 }
@@ -197,8 +199,9 @@ export function memberActions(members: OrganizationMember[], member: Organizatio
   const last = isLastOwner(members, member);
   const reason = last ? hx('lastOwner') : undefined;
   return {
-    changeRole: me.role === 'owner' && !last,
-    remove: me.role === 'owner' && !self && !last,
+    // Only owners change roles, and nobody their own (BR-ACC-05); admins remove members only.
+    changeRole: me.role === 'owner' && !self && !last,
+    remove: !self && !last && (me.role === 'owner' || (me.role === 'admin' && member.role === 'member')),
     leave: self && !last,
     ...(reason ? { reason } : {}),
   };

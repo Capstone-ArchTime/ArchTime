@@ -1,3 +1,4 @@
+import { miningOverviewMetadataView, projectMetadataView } from "../../application/services/metadataView.js";
 import type { Request, Response, NextFunction } from "express";
 import type { RegisterProjectUseCase } from "../../application/use-cases/projects/RegisterProjectUseCase.js";
 import type { GetAllProjectsUseCase } from "../../application/use-cases/projects/GetAllProjectsUseCase.js";
@@ -126,7 +127,8 @@ export class ProjectController {
           req.user?.role,
           req.projectAccess,
         );
-        sendSuccess(res, { project });
+        // Metadata only (an Organization Admin without a project role, a System Administrator): no repository details.
+        sendSuccess(res, { project: req.projectAccess && !req.projectAccess.actions.has("read") ? projectMetadataView(project) : project });
       } else {
         // Fallback to repository
         const project = req.project;
@@ -304,7 +306,8 @@ export class ProjectController {
         return;
       }
       const overview = await this.miningWorkflowUseCase.overview(req.params.id, userId);
-      res.status(200).json({ success: true, data: overview });
+      const metadataOnly = req.projectAccess && !req.projectAccess.actions.has("read");
+      res.status(200).json({ success: true, data: metadataOnly ? miningOverviewMetadataView(overview) : overview });
     } catch (error: any) {
       next(error);
     }

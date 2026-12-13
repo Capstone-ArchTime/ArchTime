@@ -71,7 +71,7 @@ export const overviewTiles = (role: Role): OverviewTile[] => tilePages.filter(([
 export const plural = (n: number, one: string, many: string): string => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
 /** "1 you own", and up to `max` organizations to show, owned ones first, then by name. */
-export function organizationOverview<T extends { name: string; myRole: 'owner' | 'member' }>(orgs: T[], max = 3) {
+export function organizationOverview<T extends { name: string; myRole: 'owner' | 'admin' | 'member' }>(orgs: T[], max = 3) {
   const owned = orgs.filter(o => o.myRole === 'owner').length;
   const shown = [...orgs].sort((a, b) => Number(b.myRole === 'owner') - Number(a.myRole === 'owner') || a.name.localeCompare(b.name)).slice(0, max);
   return { count: orgs.length, ownedText: translate('profile.youOwn', { n: owned }), shown, more: Math.max(0, orgs.length - shown.length) };

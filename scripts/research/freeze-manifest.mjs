@@ -8,7 +8,11 @@
 // the repository (dataset, labels, result backups, the paper) are hashed from disk: each one gets an aggregate SHA-256
 // over the sorted list "relative-path NUL sha256 LF" of its files; small folders also list every file. Version-control
 // folders (.git) and OS clutter are skipped, so a fetch or a thumbnail cache does not change a hash.
-// --check recomputes everything and exits 1 when the result differs from the manifest on disk (the date line excepted).
+// --check recomputes everything and exits 1 when the result differs from the manifest on disk (the date line excepted)
+// or when a required folder is missing. Without --check a missing required folder also stops the script (exit 1):
+// a manifest is never written without an artifact it must cover (review C-13).
+// Every list is sorted by UTF-16 code units (plain < comparison), never by locale, so the hashes are the same on every
+// machine (review C-11).
 // Reads files only; never writes outside --out.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -63,6 +67,9 @@ const EXTERNAL = [
   { path: "Document/Paper", what: "Paper (bản ngoài repo, RI-04)" },
 ];
 
+/** Locale-independent order: compares UTF-16 code units, the same on every machine and in every language setting. */
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 const SKIP_NAMES = new Set([".git", ".DS_Store", "Thumbs.db", "desktop.ini", "node_modules"]);
 const LIST_LIMIT = 60;
 
@@ -83,7 +90,7 @@ function walk(dir, base = dir, files = []) {
     if (entry.isDirectory()) walk(full, base, files);
     else if (entry.isFile()) files.push(path.relative(base, full).split(path.sep).join("/"));
   }
-  return files.sort();
+  return files.sort(byCodeUnit);
 }
 
 async function hashFolder(dir) {
@@ -106,11 +113,14 @@ function repoFiles() {
     const [meta, file] = line.split("\t");
     const blob = meta.split(" ")[2];
     return { file, blob, sha: sha256(git("cat-file", "blob", blob)) };
-  }).sort((a, b) => a.file.localeCompare(b.file));
+  }).sort((a, b) => byCodeUnit(a.file, b.file));
   return { commit, rows, aggregate: sha256(rows.map((r) => `${r.file}\0${r.sha}\n`).join("")) };
 }
 
 const human = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GiB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MiB` : `${(n / 1024).toFixed(1)} KiB`);
+
+/** Required folders that were not found; every folder in EXTERNAL is required. */
+const missing = [];
 
 async function build() {
   const frozen = repoFiles();
@@ -122,7 +132,7 @@ async function build() {
     "",
     `Phương pháp nghiên cứu đóng băng: \`ARCHTIME_METHOD=v1\`, tag \`${tag}\` → commit \`${frozen.commit}\`.`,
     "File trong repo được băm **tại tag** (không phải working tree). Thư mục ngoài repo được băm từ đĩa, đường dẫn tính từ thư mục Capstone;",
-    "hash tổng hợp = SHA-256 của danh sách đã sắp xếp `đường-dẫn NUL sha256 LF`; bỏ qua `.git`, `node_modules` và file rác của hệ điều hành.",
+    "hash tổng hợp = SHA-256 của danh sách `đường-dẫn NUL sha256 LF`, sắp xếp theo mã UTF-16 (không theo locale); bỏ qua `.git`, `node_modules` và file rác của hệ điều hành.",
     "Thư mục lớn chỉ ghi hash tổng hợp (không liệt kê tên file, để không đưa nội dung ngoài repo vào repo).",
     "",
     "## 1. File trong repository tại tag",
@@ -142,6 +152,7 @@ async function build() {
   for (const ext of EXTERNAL) {
     const dir = path.join(capstone, ext.path);
     if (!existsSync(dir)) {
+      missing.push(ext.path);
       lines.push(`| \`${ext.path}\` | ${ext.what} | — | — | **không tìm thấy** |`);
       continue;
     }
@@ -160,6 +171,10 @@ async function build() {
 }
 
 const content = await build();
+if (missing.length) {
+  console.error(`Required research folders not found: ${missing.join(", ")}. No manifest is written or confirmed without them.`);
+  process.exit(1);
+}
 if (check) {
   const strip = (s) => s.replace(/^> Ngày tạo: .*$/m, "");
   if (!existsSync(out) || strip(readFileSync(out, "utf8")) !== strip(content)) {

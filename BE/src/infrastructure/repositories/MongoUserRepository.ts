@@ -228,6 +228,10 @@ export class MongoUserRepository implements IUserRepository {
     });
     return this.toEntity(doc.toObject() as unknown as Record<string, unknown>);
   }
+  async deleteInvited(userId: string): Promise<boolean> {
+    const result = await UserModel.deleteOne({ _id: userId, status: UserStatus.INVITED });
+    return result.deletedCount === 1;
+  }
   async renewActivation(userId: string, tokenHash: string, expiresAt: Date): Promise<boolean> {
     const result = await UserModel.updateOne({ _id: userId, status: UserStatus.INVITED },
       { $set: { activationTokenHash: tokenHash, activationExpiresAt: expiresAt } });

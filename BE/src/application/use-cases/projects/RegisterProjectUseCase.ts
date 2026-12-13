@@ -117,18 +117,17 @@ export class RegisterProjectUseCase {
     // The owner is recorded as an active maintainer in project_members. The creator is the owner unless an Organization
     // Admin registered the project, and that Admin is deliberately not added (BR-ACC-09): creating a project grants no
     // access to its content.
+    // The project and its maintainers are one unit (BR-ACC-09): if a maintainer cannot be recorded, the project is taken
+    // back, so no project is left without a manager (review C-04). Only "already a member" (duplicate key) is harmless.
     if (this.memberRepository && this.userRepository) {
-      try {
-        await this.addMaintainer(project.id, ownerId);
-      } catch {
-        // Safe to ignore if member already exists
-      }
-      if (managerId && managerId !== ownerId) {
+      for (const maintainerId of managerId && managerId !== ownerId ? [ownerId, managerId] : [ownerId]) {
         try {
-          await this.addMaintainer(project.id, managerId);
+          await this.addMaintainer(project.id, maintainerId);
         } catch (error) {
-          // The project and its first manager are one unit (BR-ACC-09): without the manager the project is taken back.
-          await this.projectRepository.delete(project.id).catch(() => undefined);
+          if ((error as { code?: number })?.code === 11000) continue;
+          await this.projectRepository.delete(project.id).catch(cleanup => {
+            console.error(`[projects] could not take back project ${project.id} after a failed maintainer write:`, cleanup instanceof Error ? cleanup.message : cleanup);
+          });
           throw error;
         }
       }

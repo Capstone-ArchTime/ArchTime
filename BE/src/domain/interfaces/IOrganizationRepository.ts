@@ -21,7 +21,11 @@ export interface IOrganizationRepository {
   findMemberOrInvitation(organizationId: string, userId: string): Promise<IOrganizationMember | null>;
   listInvited(organizationId: string): Promise<IOrganizationMember[]>;
   listInvitationsOfUser(userId: string): Promise<IOrganizationMember[]>;
-  activateMember(memberId: string): Promise<IOrganizationMember | null>;
+  /**
+   * Turns an invitation into a membership in one conditional write. With `invitedAfter`, only an invitation created after
+   * that moment (not expired, so still holding its seat) is activated (review C-06).
+   */
+  activateMember(memberId: string, invitedAfter?: Date): Promise<IOrganizationMember | null>;
   findMemberById(organizationId: string, memberId: string): Promise<IOrganizationMember | null>;
   listMembers(organizationId: string): Promise<IOrganizationMember[]>;
   listMembershipsOfUser(userId: string): Promise<IOrganizationMember[]>;

@@ -34,7 +34,8 @@ export class AccountActivationUseCase {
     /** How long an activation link works; the same as the invitation it came with. */
     private readonly ttlMs: number = 7 * 86_400_000,
     /** Runs after activation, for example to accept the organization invitations waiting for the account. */
-    private readonly onActivated?: (userId: string) => Promise<void>,
+    /** Returns how many organization invitations were really accepted (review C-09). */
+    private readonly onActivated?: (userId: string) => Promise<number>,
   ) {}
 
   /**
@@ -53,12 +54,23 @@ export class AccountActivationUseCase {
       }
       return { user: existing, token };
     }
-    const user = await this.users.createInvited({ name: normalized.split("@")[0], email: normalized, language, tokenHash, expiresAt });
-    return { user, token };
+    try {
+      const user = await this.users.createInvited({ name: normalized.split("@")[0], email: normalized, language, tokenHash, expiresAt });
+      return { user, token };
+    } catch (error) {
+      // Another invitation created the account at the same moment (unique email).
+      if ((error as { code?: number })?.code === 11000) throw new ConflictError("This person is being invited right now. Try again in a moment.", "CONFLICT");
+      throw error;
+    }
+  }
+
+  /** Deletes an account that is still invited; an activated account is never touched. */
+  async discard(userId: string): Promise<void> {
+    await this.users.deleteInvited(userId);
   }
 
   /** Activates the account: 400 for a wrong link, 410 ACTIVATION_EXPIRED for one older than 7 days. */
-  async activate(input: { email?: unknown; token?: unknown; password?: unknown; confirmPassword?: unknown }): Promise<{ message: string; email: string }> {
+  async activate(input: { email?: unknown; token?: unknown; password?: unknown; confirmPassword?: unknown }): Promise<{ message: string; email: string; acceptedInvitations: number; invitationsPending: boolean }> {
     const email = normalizeEmail(input.email);
     if (typeof input.token !== "string" || !TOKEN_PATTERN.test(input.token)) throw new BadRequestError(INVALID, "TOKEN_INVALID");
     if (typeof input.password !== "string") throw new BadRequestError("Field required: password.", "VALIDATION_ERROR");
@@ -74,11 +86,24 @@ export class AccountActivationUseCase {
       }
       throw new BadRequestError(INVALID, "TOKEN_INVALID");
     }
+    let acceptedInvitations = 0;
+    let invitationsPending = false;
     if (this.onActivated) {
-      await this.onActivated(user.id).catch(error => {
-        console.warn(`[activation] follow-up for ${user.id} failed:`, error instanceof Error ? error.message : error);
-      });
+      try {
+        acceptedInvitations = await this.onActivated(user.id);
+      } catch (error) {
+        // The account is active either way; the person can still accept from the Organizations page.
+        invitationsPending = true;
+        console.warn(`[activation] accepting invitations for ${user.id} failed:`, error instanceof Error ? error.message : error);
+      }
     }
-    return { message: "Your account is active. Sign in with your email and the password you chose.", email: user.email };
+    return {
+      message: acceptedInvitations > 0
+        ? "Your account is active and you joined the organization. Sign in with your email and the password you chose."
+        : "Your account is active. Sign in with your email and the password you chose.",
+      email: user.email,
+      acceptedInvitations,
+      invitationsPending,
+    };
   }
 }

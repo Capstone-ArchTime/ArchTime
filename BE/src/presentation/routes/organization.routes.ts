@@ -249,6 +249,35 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
 
   /**
    * @swagger
+   * /api/organizations/{orgId}/projects/{projectId}/owner:
+   *   put:
+   *     tags: [Organizations]
+   *     summary: Chuyển quyền sở hữu project cho một Org Owner khác (chỉ Owner, org:owner; BR-ACC-11). Cần làm trước khi hạ hoặc gỡ một Owner đang sở hữu project (409 OWNS_PROJECTS)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *       - { in: path, name: projectId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [ownerUserId]
+   *             properties:
+   *               ownerUserId: { type: string, description: "Một Org Owner đang hoạt động" }
+   *     responses:
+   *       200:
+   *         description: "{ projectId, previousOwnerId, ownerUserId }"
+   *       400:
+   *         description: Người nhận không phải Org Owner đang hoạt động (OWNER_REQUIRED)
+   *       403:
+   *         description: Không có org:owner
+   */
+  router.put("/:orgId/projects/:projectId/owner", controller.transferProjectOwnership);
+
+  /**
+   * @swagger
    * /api/organizations/{orgId}/credentials:
    *   get:
    *     tags: [Organizations]
