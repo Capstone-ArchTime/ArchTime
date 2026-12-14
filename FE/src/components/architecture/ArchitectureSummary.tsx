@@ -117,6 +117,7 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--at-muted)]">{m('whatIs')}</h2>
       <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
+        { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
         { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
         { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
       ]} />

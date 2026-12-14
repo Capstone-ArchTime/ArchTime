@@ -9,7 +9,7 @@ export interface ViewerState {
   project?: string;
   snapshot?: string;
   /** Folder view (FACT) or suggested components (INFERENCE); absent = the default for the snapshot. */
-  source?: 'folder' | 'components';
+  source?: 'model' | 'folder' | 'components';
   focus?: string;
   reach?: ReachDirection;
   route?: [string, string];
@@ -31,7 +31,7 @@ export function parseHash(hash: string, known?: Partial<KnownIds>): ViewerState 
     const snapshot = params.get('snapshot');
     if (snapshot && SERVER_ID.test(snapshot)) state.snapshot = snapshot;
     const source = params.get('source');
-    if (source === 'folder' || source === 'components') state.source = source;
+    if (source === 'model' || source === 'folder' || source === 'components') state.source = source;
   }
   const comp = (v: string | null) => (v && (!known?.components || known.components.has(v)) ? v : undefined);
   const focus = comp(params.get('focus'));

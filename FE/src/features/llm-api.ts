@@ -32,7 +32,7 @@ export interface RunQuality {
 }
 export interface LlmRun {
   id: string; project: { id: string; name?: string }; snapshotId?: string; modelId: string | null; modelKey: string; provider: string; model: string;
-  purpose: 'user' | 'benchmark'; mode: 'refine' | 'name-only' | 'chat'; filesSent: number; status: 'accepted' | 'fallback' | 'failed' | 'cancelled';
+  purpose: 'user' | 'benchmark'; mode: 'refine' | 'name-only' | 'chat' | 'identify'; filesSent: number; status: 'accepted' | 'fallback' | 'failed' | 'cancelled';
   errorKind?: string; fallbackReason?: string; conversationId?: string; usage: Usage; latencyMs: number; wallMs: number; cost: { amount: number; currency: string };
   /** Null for a mentor chat run: only drawing an architecture is scored. */
   quality: RunQuality | null; attempts: { n: number; ok: boolean; issueCodes: string[]; inputTokens: number; outputTokens: number; latencyMs: number; errorKind?: string }[];

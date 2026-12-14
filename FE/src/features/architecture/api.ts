@@ -4,6 +4,8 @@ import { parseLineage } from './evolution';
 import type { LineagePayload } from './evolution';
 import { parseOverview } from './overview';
 import type { ArchitectureOverview } from './overview';
+import { parseAiReading } from './ai-reading';
+import type { AiReading } from './ai-reading';
 
 export interface SnapshotSummary { id: string; hash: string; title: string; date: string }
 export interface RefineReceipt {
@@ -108,4 +110,22 @@ export async function getArchitectureOverview(projectId: string, snapshotId?: st
   const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
   const body = await apiRequest<{ data?: unknown }>(`${base(projectId)}/architecture/overview${query}`, { signal });
   return parseOverview(body?.data);
+}
+
+/** The stored AI reading of a snapshot's architectural pattern, or null when nobody has asked yet. */
+export async function getAiReading(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<AiReading | null> {
+  const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
+  const body = await apiRequest<{ data?: { reading?: unknown } }>(`${base(projectId)}/architecture/ai-reading${query}`, { signal });
+  return parseAiReading(body?.data?.reading);
+}
+
+/** Asks a model on the server's own network to read the pattern; a local model can take a few minutes, hence the long wait. */
+export async function runAiReading(projectId: string, input: { snapshotId?: string; modelId?: string; language: 'en' | 'vi' }, signal?: AbortSignal): Promise<AiReading> {
+  const body = await apiRequest<{ data?: { reading?: unknown } }>(`${base(projectId)}/architecture/ai-reading`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ ...(input.snapshotId ? { snapshotId: input.snapshotId } : {}), ...(input.modelId ? { modelId: input.modelId } : {}), language: input.language }),
+  }, 240_000);
+  const reading = parseAiReading(body?.data?.reading);
+  if (!reading) throw new Error('The server returned an invalid AI reading.');
+  return reading;
 }

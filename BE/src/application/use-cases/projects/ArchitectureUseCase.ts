@@ -6,6 +6,7 @@ import { LlmRunService } from "../../../infrastructure/services/LlmRunService.js
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { BadRequestError, ForbiddenError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "./loadOwnedProject.js";
+import { ArchitectureAiReadingService } from "../../../infrastructure/services/ArchitectureAiReadingService.js";
 import { ArchitectureReviewService } from "../../../infrastructure/services/ArchitectureReviewService.js";
 import { ReferenceBodyError, parseReferenceBody } from "../../../domain/evaluation/referenceExport.js";
 
@@ -55,6 +56,27 @@ export class ArchitectureUseCase {
     // Fails here, before queueing, when the model is unknown, turned off, hidden from users or nothing is configured.
     await LlmModelRegistry.resolve(modelId, { forUser: true });
     return MiningService.startAbstractJob(projectId, userId, snapshotId, modelId);
+  }
+
+  /** The stored AI reading of a snapshot's architectural pattern, or null (read access). */
+  public async aiReading(projectId: string, userId: string, snapshotId?: unknown) {
+    await loadProject(projectId);
+    return ArchitectureAiReadingService.get(projectId, snapshotIdOf(snapshotId));
+  }
+
+  /**
+   * Asks a model on this server's own network which architectural pattern the snapshot follows, checks the answer against
+   * the code and stores it (write access, checked by the route). A product hint, never a research result.
+   */
+  public async readWithAi(projectId: string, userId: string, body: unknown) {
+    await loadProject(projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    const modelId = modelIdOf(input.modelId);
+    if (modelId) {
+      const settings = await SystemSettingsModel.findOne().lean();
+      if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
+    }
+    return ArchitectureAiReadingService.read(projectId, userId, { snapshotId: snapshotIdOf(input.snapshotId), modelId, language: input.language === "vi" ? "vi" : "en" });
   }
 
   /** The architecture the project's people say it has, used to score views (adjusted Rand index). */

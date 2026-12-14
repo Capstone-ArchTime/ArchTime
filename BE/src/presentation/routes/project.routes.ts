@@ -981,6 +981,43 @@ export function createProjectRouter(
 
   /**
    * @swagger
+   * /api/projects/{id}/architecture/ai-reading:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Nhận định của AI về mô hình kiến trúc của một snapshot (đã lưu); null nếu chưa ai chạy. Chỉ là gợi ý sản phẩm, không phải kết quả nghiên cứu
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định snapshot mới nhất" }
+   *     responses:
+   *       200: { description: "{ reading: { snapshotId, language, model, systems, attempts, usage, latencyMs, createdAt } | null }" }
+   *   post:
+   *     tags: [Projects]
+   *     summary: Nhờ AI nhận diện mô hình kiến trúc (chỉ model nội bộ; gửi đường dẫn thư mục và số lượng import, không gửi mã nguồn). Câu trả lời được kiểm chứng với code rồi lưu theo snapshot
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               snapshotId: { type: string }
+   *               modelId: { type: string, description: "Bỏ trống = model mặc định" }
+   *               language: { type: string, enum: [en, vi] }
+   *     responses:
+   *       200: { description: "{ reading }" }
+   *       400: { description: "Model gửi dữ liệu ra ngoài mạng, không có model, hoặc model không trả lời được" }
+   *       409: { description: "AI đang đọc snapshot này" }
+   */
+  router.get("/:id/architecture/ai-reading", checkRole("read"), projectController.getArchitectureAiReading);
+  router.post("/:id/architecture/ai-reading", checkRole("write"), projectController.readArchitectureWithAi);
+
+  /**
+   * @swagger
    * /api/projects/{id}/architecture/runs:
    *   get:
    *     tags: [Projects]

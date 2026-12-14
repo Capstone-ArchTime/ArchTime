@@ -425,7 +425,7 @@ test("the admin usage totals keep every run in the ledger and can take chat out 
   assert.deepEqual(group.runs, { $sum: 1 });
   assert.deepEqual(group.chatRuns, { $sum: { $cond: [{ $eq: ["$mode", "chat"] }, 1, 0] } });
   assert.deepEqual(group.chatAccepted, { $sum: { $cond: [{ $and: [{ $eq: ["$mode", "chat"] }, { $eq: ["$status", "accepted"] }] }, 1, 0] } });
-  assert.deepEqual(group.drawAvgLatencyMs, { $avg: { $cond: [{ $ne: ["$mode", "chat"] }, "$latencyMs", null] } });
+  assert.deepEqual(group.drawAvgLatencyMs, { $avg: { $cond: [{ $in: ["$mode", ["refine", "name-only"]] }, "$latencyMs", null] } });
   assert.deepEqual(group.avgLatencyMs, { $avg: "$latencyMs" });
   assert.equal(report.totals.chatRuns, 0);
   assert.equal(report.totals.chatAccepted, 0);
@@ -437,5 +437,5 @@ test("a question to AI Insights cannot be rated: there is no drawing to judge", 
   t.mock.method(LlmRunModel, "findOneAndUpdate", f => { filter = f; return query(null); });
   const RUN = "64b7f0c2a1b2c3d4e5f60718";
   await assert.rejects(LlmRunService.setFeedback(RUN, "user-1", 1), error => error instanceof AppError && error.statusCode === 404);
-  assert.deepEqual(filter, { _id: RUN, userId: "user-1", mode: { $ne: "chat" } });
+  assert.deepEqual(filter, { _id: RUN, userId: "user-1", mode: { $in: ["refine", "name-only"] } });
 });

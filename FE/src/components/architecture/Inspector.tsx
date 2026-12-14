@@ -6,6 +6,7 @@ import type { Scene } from '@/features/architecture/scene';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { Highlight } from '@/features/architecture/highlight';
+import SourcePath from './SourcePath';
 import { impactNote, commitsTouchingComponent, componentDelta, deltaText, evidenceLink, shortDate, shortHash } from '@/features/evidence-bridge';
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
@@ -117,12 +118,6 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
   return <section aria-label={m('changedIn')}><h3 className={heading}>{m('changedIn')}</h3>{body}</section>;
 }
 
-/** A path, linked to the Git host when the link is known. */
-function SourcePath({ path, line, link, title }: { path: string; line?: number; link?: (path: string, line?: number) => string | null; title: string }) {
-  const href = link?.(path, line);
-  const text = `${path}${line ? `:${line}` : ''}`;
-  return href ? <a href={href} target="_blank" rel="noopener noreferrer" title={title} className="text-[var(--at-link)] hover:underline">{text}</a> : <>{text}</>;
-}
 
 export default function Inspector({ view, scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
   view: ArchitectureView; scene: Scene; theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;

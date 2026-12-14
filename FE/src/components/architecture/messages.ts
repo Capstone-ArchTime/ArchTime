@@ -17,7 +17,7 @@ export const ARCH = defineMessages({
   noSnapshots: 'No snapshots yet. Mine the repository first.', noSnapshotMatch: 'No snapshot matches “{query}”.',
   // Issues
   issuesTip: '{label}: {breakdown}. Click to read them.', issuesNone: 'Nothing wrong was found. Click for the details.', consistent: '✓ Consistent with the import graph: {verified}', openList: '{label}. Open the list',
-  setReference: 'Set reference architecture', reviewReference: 'Review reference', regenerate: 'Regenerate components', whatToDo: 'What to do: ', showInDiagram: 'Show in diagram',
+  setReference: 'Set reference architecture', reviewReference: 'Review reference', regenerate: 'Regenerate components', whatToDo: 'What to do: ', meaning: 'What it means: ', codeEvidence: 'Where in the code ({n})', moreRefs: '…and {n} more in the code', howToFix: 'How to fix', lessDetail: 'Less', moreIssues: 'Show {n} more', fewerIssues: 'Show fewer', showInDiagram: 'Show in diagram',
   issues: 'Issues', issuesWhole: 'Issues for the whole map', problems: 'Problems', suggestions: 'Suggestions',
   // Canvas
   minimapLabel: 'Minimap: click or drag to move around the diagram', diagramLabel: 'Architecture diagram. Scroll to pan, Ctrl and scroll to zoom.',
@@ -51,7 +51,7 @@ export const ARCH = defineMessages({
   layers: 'Lớp', snapshots: 'Ảnh chụp', searchLayers: 'Tìm lớp', searchSnapshots: 'Tìm ảnh chụp', searchSnapshotsPlaceholder: 'Tìm theo mã hash hoặc tiêu đề', latest: 'mới nhất',
   noSnapshots: 'Chưa có ảnh chụp nào. Hãy chạy mining repository trước.', noSnapshotMatch: 'Không có ảnh chụp nào khớp “{query}”.',
   issuesTip: '{label}: {breakdown}. Bấm để xem.', issuesNone: 'Không phát hiện vấn đề nào. Bấm để xem chi tiết.', consistent: '✓ Khớp với đồ thị import: {verified}', openList: '{label}. Mở danh sách',
-  setReference: 'Đặt kiến trúc tham chiếu', reviewReference: 'Xem lại tham chiếu', regenerate: 'Tạo lại các thành phần', whatToDo: 'Nên làm gì: ', showInDiagram: 'Hiện trên sơ đồ',
+  setReference: 'Đặt kiến trúc tham chiếu', reviewReference: 'Xem lại tham chiếu', regenerate: 'Tạo lại các thành phần', whatToDo: 'Nên làm gì: ', meaning: 'Nghĩa là gì: ', codeEvidence: 'Ở đâu trong mã ({n})', moreRefs: '…và {n} chỗ khác trong mã', howToFix: 'Cách xử lý', lessDetail: 'Thu gọn', moreIssues: 'Xem thêm {n} vấn đề', fewerIssues: 'Thu gọn danh sách', showInDiagram: 'Hiện trên sơ đồ',
   issues: 'Vấn đề', issuesWhole: 'Vấn đề của toàn bản đồ', problems: 'Vấn đề', suggestions: 'Gợi ý',
   minimapLabel: 'Bản đồ thu nhỏ: bấm hoặc kéo để di chuyển quanh sơ đồ', diagramLabel: 'Sơ đồ kiến trúc. Cuộn để di chuyển, giữ Ctrl và cuộn để thu phóng.',
   recommended: 'Đề xuất', default: 'Mặc định', external: 'Bên ngoài', local: 'Cục bộ', score: 'Điểm {value}', fewRuns: ' (ít lượt chạy)', success: '{pct} thành công', noRuns: 'Chưa có lượt chạy · ',

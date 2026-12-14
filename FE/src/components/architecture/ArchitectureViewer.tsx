@@ -49,7 +49,7 @@ interface Pin { at: string; id: string; title: string; nodes: Set<string>; edges
  * `base` carries that choice so it is kept in the URL together with the viewer state. Panel rules (which are open at
  * which width, full screen, what is remembered) live in features/architecture/panels.ts.
  */
-export default function ArchitectureViewer({ view, base, hash, commit, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor, sourceLink }: {
+export default function ArchitectureViewer({ view, base, hash, commit, lead, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor, sourceLink }: {
   view: ArchitectureView;
   base: ViewerState;
   hash: string;
@@ -59,6 +59,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   marks?: Record<string, EvolutionMark>;
   /** The names a component had in earlier snapshots, shown when it is selected. */
   historyFor?: (componentId: string) => HistoryEntry[];
+  /** Shown right under the issues while nothing is selected (what changed since the previous snapshot). */
+  lead?: ReactNode;
   overview?: ReactNode;
   /** A file at the shown commit on the Git host, when the host is known (navigation.ts sourceUrl). */
   sourceLink?: (path: string, line?: number) => string | null;
@@ -366,7 +368,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
         {hasSelection && <button type="button" onClick={clearSelection} className="flex items-center gap-1.5 text-xs text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
           <ArrowLeft size={12} aria-hidden /> {summary.count ? t('overviewIssuesN', { n: summary.count }) : t('overviewIssues')}
         </button>}
-        {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} />}
+        {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} view={view} sourceLink={sourceLink} />}
+        {!hasSelection && lead}
         <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={selectionLight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
           commits={projectId && snapshotId ? { projectId, state: commitImpacts, onRetry: commitImpacts.retry } : undefined} />
         {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono text-[11px] font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>

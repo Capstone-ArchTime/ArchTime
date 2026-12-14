@@ -8,7 +8,8 @@ export type Layer =
   | 'ui-page' | 'ui-component' | 'ui-state' | 'shared' | 'config' | 'other';
 export type Style = 'clean' | 'layered' | 'hexagonal' | 'mvc' | 'frontend-components' | 'modular-monolith';
 export type Level = 'strong' | 'moderate' | 'weak' | 'none';
-export type ViewSource = 'folder' | 'components';
+/** `model`: the layers drawn in the shape of their pattern (model-view.ts). */
+export type ViewSource = 'model' | 'folder' | 'components';
 
 export interface Criterion { id: string; required: boolean; met: boolean; evidence: { count?: number; total?: number; ratio?: number; examples?: string[] } }
 export interface StyleResult { style: Style; level: Level; criteria: Criterion[] }
@@ -98,8 +99,10 @@ export function shownStyles(scope: ScopeResult): { confirmed: StyleResult[]; pos
  * Which view opens first (design 07 §4, US-ARC-01): the Folder view (FACT) when there are no components yet or when too
  * few files have dependencies to trust a grouping; else the suggested components. A choice in the URL always wins.
  */
-export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean }): ViewSource {
+export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean; model?: boolean }): ViewSource {
   if (input.chosen) return input.chosen;
+  // A recognised pattern, drawn as itself, is the easiest first picture; the two diagrams stay one click away.
+  if (input.model) return 'model';
   if (!input.hasComponents || input.experimental) return 'folder';
   if (input.coverage !== null && input.coverage < input.threshold) return 'folder';
   return 'components';

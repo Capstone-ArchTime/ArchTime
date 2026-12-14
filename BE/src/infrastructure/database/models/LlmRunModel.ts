@@ -21,7 +21,8 @@ export interface ILlmRun {
   purpose: "user" | "benchmark";
   /** Groups runs started together by one benchmark. */
   benchmarkId?: string;
-  mode: "refine" | "name-only" | "chat";
+  /** "identify": one AI reading of which architectural pattern a snapshot follows (no quality score). */
+  mode: "refine" | "name-only" | "chat" | "identify";
   /** The saved conversation a chat run belongs to; the run holds no question or answer text, only the accounting. */
   conversationId?: string;
   filesSent: number;
@@ -58,7 +59,7 @@ const LlmRunSchema = new Schema<ILlmRun>(
     model: { type: String, required: true },
     purpose: { type: String, enum: ["user", "benchmark"], default: "user" },
     benchmarkId: { type: String },
-    mode: { type: String, enum: ["refine", "name-only", "chat"], required: true },
+    mode: { type: String, enum: ["refine", "name-only", "chat", "identify"], required: true },
     conversationId: { type: String },
     filesSent: { type: Number, default: 0 },
     status: { type: String, enum: ["accepted", "fallback", "failed", "cancelled"], required: true },

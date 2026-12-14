@@ -399,6 +399,20 @@ export class ProjectController {
     }
   };
 
+  public getArchitectureAiReading = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      sendSuccess(res, { reading: await this.architectureUseCase.aiReading(req.params.id, userId, req.query.snapshotId) });
+    } catch (error) { next(error); }
+  };
+
+  public readArchitectureWithAi = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      sendSuccess(res, { reading: await this.architectureUseCase.readWithAi(req.params.id, userId, req.body) });
+    } catch (error) { next(error); }
+  };
+
   public getArchitectureReference = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user?.userId;

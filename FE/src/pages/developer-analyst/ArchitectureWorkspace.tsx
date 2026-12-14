@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Alert, Button, Dropdown, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -15,6 +16,10 @@ import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
 import { defaultSource, isExperimental } from '@/features/architecture/overview';
+import { hasModel } from '@/features/architecture/model-view';
+import ModelView from '@/components/architecture/ModelView';
+import type { AiReadingContext } from '@/components/architecture/ModelView';
+import { localModelFor } from '@/features/architecture/ai-reading';
 import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
@@ -35,7 +40,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
-  evolution: 'Evolution', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  evolution: 'Evolution', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
@@ -52,7 +57,7 @@ const MSG = defineMessages({
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
-  evolution: 'Tiến hoá', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  evolution: 'Tiến hoá', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
@@ -71,11 +76,20 @@ const MSG = defineMessages({
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
 const sectionTitle = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
 
+/** A section that starts folded to its title: detail for whoever wants it, out of the way of the issues and the evolution. */
+function Folded({ title, children }: { title: string; children: ReactNode }) {
+  return <details className="group text-xs">
+    <summary className={`flex cursor-pointer select-none list-none items-center gap-1 hover:text-[var(--at-text-strong)] [&::-webkit-details-marker]:hidden ${sectionTitle}`}>
+      <ChevronRight size={12} aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{title}
+    </summary>
+    <div className="mt-2 space-y-2">{children}</div>
+  </details>;
+}
+
 function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
   const failed = receipt.attempts.filter(a => !a.ok).length;
   const m = useMessages(MSG);
-  return <section className="space-y-2 text-xs">
-    <h3 className={sectionTitle}>{m('aiRefinement')}</h3>
+  return <Folded title={m('aiRefinement')}>
     <RunUsage key={receipt.runId ?? receipt.model} receipt={receipt} />
     {receipt.accepted
       ? <p className="text-[var(--at-muted)]">{m('accepted', { count: failed + 1 })}{receipt.mode === 'name-only' ? (receipt.narrowed ? m('namesOnlyNarrowed', { narrowed: receipt.narrowed }) : m('namesOnly')) : receipt.movedRatio !== undefined ? m('moved', { pct: Math.round(receipt.movedRatio * 100) }) : ''}.</p>
@@ -84,18 +98,20 @@ function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
         <p>{m('noAnswer')}</p>
         <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n}>{a.issues.slice(0, 2).map(i => i.code).join(', ') || 'ok'}</li>)}</ol>
       </div>}
-  </section>;
+  </Folded>;
 }
 
 /** What changed in the components since the previous snapshot that has them; the names focus the component on the map. */
 function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocus: (componentId: string) => void }) {
   const { previous, items } = evolution;
   const m = useMessages(MSG);
+  const [all, setAll] = useState(false);
+  const listed = all ? items : items.slice(0, 4);
   return <section className="space-y-2 text-xs" aria-label={m('evolution')}>
     <h3 className={sectionTitle}>{m('evolution')}</h3>
     {!previous && <p className="text-[var(--at-muted)]">{m('firstSnapshot')}</p>}
     {previous && <p className="text-[var(--at-muted)]">{m.rich('since', { hash: <code key="h">{previous.hash.slice(0, 7)}</code> })}{previous.date ? ` (${formatDate(previous.date)})` : ''}{items.length ? '' : m('noChange')}</p>}
-    {items.length > 0 && <ul className="space-y-1">{items.map((item, i) => {
+    {items.length > 0 && <ul className="space-y-1">{listed.map((item, i) => {
       const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];
       return <li key={i} className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono text-[11px] font-bold" style={mark ? { borderColor: mark.color, color: mark.color } : undefined}>{mark?.label ?? m('gone')}</span>
@@ -104,7 +120,8 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
           : <span className="text-[var(--at-muted)]">{item.text}</span>}
       </li>;
     })}</ul>}
-    {previous && <p className="text-xs leading-snug text-[var(--at-muted)]">{m('matchedFiles')}</p>}
+    {items.length > 4 && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
+      {all ? m('fewerChanges') : m('moreChanges', { n: items.length - 4 })}</button>}
   </section>;
 }
 
@@ -177,14 +194,22 @@ export default function ArchitectureWorkspace() {
     chosen: parsed.source, hasComponents,
     coverage: archOverview?.identification.coverage.ratio ?? null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
     experimental: isExperimental(archOverview?.suitability),
+    model: !!archOverview && hasModel(archOverview.identification.scopes),
   });
+  const showModel = !!projectId && source === 'model' && !!archOverview;
+  // The AI reading only uses a model on the server's own network (PO decision): the chosen one when local, else another local one.
+  const aiContext: AiReadingContext | undefined = projectId && archOverview ? {
+    projectId, snapshotId: archOverview.snapshot.id, canRun: canMaintain,
+    model: localModelFor(arch.models, arch.models?.allowUserModelChoice ? arch.modelChoice : undefined,
+      payload?.llm ? { enabled: payload.llm.enabled, external: payload.llm.external, name: payload.llm.displayName ?? payload.llm.model } : null),
+  } : undefined;
   const folderView = archOverview?.folder.view ?? null;
   const showFolder = !!projectId && source === 'folder' && !!folderView;
   const chosenSource = parsed.source;
   const base: ViewerState = useMemo(() => (projectId
     ? { project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), ...(chosenSource ? { source: chosenSource } : {}) }
     : { view: sample?.id }), [projectId, snapshotParam, chosenSource, sample?.id]);
-  const view = sample?.view ?? (showFolder ? folderView : hasComponents ? payload!.view : null);
+  const view = sample?.view ?? (showModel ? null : showFolder ? folderView : hasComponents ? payload!.view : null);
   const chooseSource = (next: ViewSource) => { if (projectId) commit({ project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), source: next }, true); };
   const openSnapshot = (id?: string) => { if (projectId) commit({ project: projectId, ...(id ? { snapshot: id } : {}), ...(chosenSource ? { source: chosenSource } : {}) }, true); };
   const busy = !!arch.refining || arch.generating;
@@ -198,7 +223,7 @@ export default function ArchitectureWorkspace() {
   // The issues are about the suggested components; the Folder view is the repository as it is.
   const issueContext = useMemo(() => (showFolder
     ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
-    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain }), [showFolder, payload, canMaintain]);
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
     if (action === 'regenerate') { if (!busy) void arch.generate(); } else openReference.current?.();
@@ -243,6 +268,9 @@ export default function ArchitectureWorkspace() {
 
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
+  // What changed since the previous snapshot comes right after the issues; the provenance and the folded detail follow.
+  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && evolution
+    ? <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} /> : null;
   const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <>
     <section className="space-y-1.5 text-xs">
       <h3 className={sectionTitle}>{w('architecture')}</h3>
@@ -256,9 +284,8 @@ export default function ArchitectureWorkspace() {
           : w('madeCluster')}</p>
       </details>
     </section>
-    {evolution && <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} />}
-    {payload.quality && <section className="space-y-2"><h3 className={sectionTitle}>{w('quality')}</h3>
-      <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></section>}
+    {payload.quality && <Folded title={w('quality')}>
+      <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
   </> : sample ? <details className="text-xs text-[var(--at-muted)]">
     <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
@@ -307,27 +334,28 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
-      {projectId && archOverview && !focusMode && <ArchitectureSummary overview={archOverview} source={showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents}
+      {projectId && archOverview && !focusMode && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
 
       <main className="relative min-h-0 flex-1">
-        {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview}
+        {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
+        {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
           projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt} sourceLink={sample ? undefined : sourceLink}
           marks={showFolder ? undefined : evolution?.marks} historyFor={id => (showFolder ? [] : historyOf(lineageData, viewedSnapshot, id))}
           {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
 
         {/* No drawing for this snapshot (yet): keep the snapshot list, like a design file's pages, so another can be opened. */}
-        {projectId && !view && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
+        {projectId && !view && !showModel && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
           <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => openSnapshot(id)} />
         </aside>}
-        {projectId && !view && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
-        {projectId && !view && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
+        {projectId && !view && !showModel && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
+        {projectId && !view && !showModel && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
           <Alert type="error" showIcon title={w('loadFailed')} description={arch.current.message}
             action={<div className="flex gap-2"><Button onClick={arch.reload}>{w('retry')}</Button>{canMaintain && <Button onClick={() => setMining(true)}>{w('mine')}</Button>}</div>} />
         </div>}
         {/* Centred in the space left of the snapshot list, which sits over the left of the canvas on wide screens. */}
-        {projectId && payload?.status === 'missing' && !view && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
+        {projectId && payload?.status === 'missing' && !view && !showModel && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
           <section aria-labelledby="no-components-title" className="w-full max-w-md rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Workflow size={22} aria-hidden="true" /></span>
             <h2 id="no-components-title" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{w('noComponents')}</h2>
