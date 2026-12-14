@@ -341,6 +341,20 @@ export class ProjectController {
     }
   };
 
+  public getArchitectureOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        res.status(401).json({ success: false, message: "Unauthorized" });
+        return;
+      }
+      const data = await this.architectureUseCase.overview(req.params.id, userId, req.query.snapshotId, req.query.depth);
+      res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      next(error);
+    }
+  };
+
   public getArchitecture = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user?.userId;

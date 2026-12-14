@@ -5,7 +5,7 @@
 export type Provenance = 'FACT' | 'INFERENCE' | 'UNKNOWN';
 export type ComponentRole = 'controller' | 'service' | 'repository' | 'entity' | 'gateway' | 'config' | 'util' | 'external' | 'other';
 export type DependencyKind = 'imports' | 'injects' | 'extends' | 'implements' | 'calls';
-export type ViewGenerator = 'cluster+llm' | 'cluster-only' | 'manual' | 'fixture';
+export type ViewGenerator = 'cluster+llm' | 'cluster-only' | 'manual' | 'fixture' | 'folder';
 
 export const COMPONENT_ROLES: readonly ComponentRole[] = ['controller', 'service', 'repository', 'entity', 'gateway', 'config', 'util', 'external', 'other'];
 export const DEPENDENCY_KINDS: readonly DependencyKind[] = ['imports', 'injects', 'extends', 'implements', 'calls'];

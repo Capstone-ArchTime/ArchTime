@@ -26,6 +26,12 @@ export class ArchitectureUseCase {
     return ArchitectureService.get(projectId, snapshotIdOf(snapshotId));
   }
 
+  /** Styles with their evidence, layers, and the Folder view of a snapshot (read access; works before any grouping). */
+  public async overview(projectId: string, userId: string, snapshotId?: unknown, depth?: unknown) {
+    await loadProject(projectId);
+    return ArchitectureService.overview(projectId, snapshotIdOf(snapshotId), depth);
+  }
+
   public async generate(projectId: string, userId: string, body: unknown) {
     await loadProject(projectId);
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;

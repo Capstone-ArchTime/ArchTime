@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, Pickaxe, RefreshCw, Sparkles, Workflow } from '
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import ArchitectureSummary from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import LayersPanel from '@/components/architecture/LayersPanel';
 import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
@@ -12,7 +13,9 @@ import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
-import { getLineage } from '@/features/architecture/api';
+import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
+import { defaultSource } from '@/features/architecture/overview';
+import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
 import type { Evolution, LineagePayload } from '@/features/architecture/evolution';
@@ -147,14 +150,41 @@ export default function ArchitectureWorkspace() {
   }, [projectId, mappingVersion]);
   const lineageData = lineage && lineage.projectId === projectId ? lineage.data : null;
 
+  // What architecture this is, and the Folder view (FACT), for the snapshot shown (council feedback CF-02/CF-03).
+  const [overviewLoad, setOverviewLoad] = useState<{ key: string; data: ArchitectureOverview | null } | null>(null);
+  const overviewKey = projectId ? `${projectId}:${snapshotParam ?? 'latest'}` : '';
+  useEffect(() => {
+    if (!projectId) return;
+    const controller = new AbortController();
+    const key = `${projectId}:${snapshotParam ?? 'latest'}`;
+    getArchitectureOverview(projectId, snapshotParam, controller.signal)
+      .then(data => setOverviewLoad({ key, data }))
+      .catch(() => { if (!controller.signal.aborted) setOverviewLoad({ key, data: null }); /* the components view still works without it */ });
+    return () => controller.abort();
+  }, [projectId, snapshotParam, mappingVersion]);
+  const archOverview = overviewLoad && overviewLoad.key === overviewKey ? overviewLoad.data : null;
+
   const project = projects.find(p => p.id === projectId);
   const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
   const pageTitle = w('pageTitle', { title });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
-  const base: ViewerState = useMemo(() => (projectId ? { project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}) } : { view: sample?.id }), [projectId, snapshotParam, sample?.id]);
   const payload = arch.payload;
-  const view = sample?.view ?? (payload?.status === 'ready' ? payload.view : null);
+  const hasComponents = payload?.status === 'ready' && !!payload.view;
+  // The Folder view opens first when there are no components or too few dependencies to trust them (design 07 §4).
+  const source: ViewSource = defaultSource({
+    chosen: parsed.source, hasComponents,
+    coverage: archOverview?.identification.coverage.ratio ?? null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
+  });
+  const folderView = archOverview?.folder.view ?? null;
+  const showFolder = !!projectId && source === 'folder' && !!folderView;
+  const chosenSource = parsed.source;
+  const base: ViewerState = useMemo(() => (projectId
+    ? { project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), ...(chosenSource ? { source: chosenSource } : {}) }
+    : { view: sample?.id }), [projectId, snapshotParam, chosenSource, sample?.id]);
+  const view = sample?.view ?? (showFolder ? folderView : hasComponents ? payload!.view : null);
+  const chooseSource = (next: ViewSource) => { if (projectId) commit({ project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), source: next }, true); };
+  const openSnapshot = (id?: string) => { if (projectId) commit({ project: projectId, ...(id ? { snapshot: id } : {}), ...(chosenSource ? { source: chosenSource } : {}) }, true); };
   const busy = !!arch.refining || arch.generating;
   const viewedSnapshot = snapshotParam ?? payload?.snapshot?.id;
   const evolution = useMemo(() => (payload?.status === 'ready' ? evolutionAt(lineageData, viewedSnapshot) : null), [payload?.status, lineageData, viewedSnapshot]);
@@ -163,7 +193,10 @@ export default function ArchitectureWorkspace() {
   const focusMode = fullScreen.focus && !!view;
 
   // What the Issues list is built from, besides the view itself.
-  const issueContext = useMemo(() => ({ quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain }), [payload, canMaintain]);
+  // The issues are about the suggested components; the Folder view is the repository as it is.
+  const issueContext = useMemo(() => (showFolder
+    ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain }), [showFolder, payload, canMaintain]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
     if (action === 'regenerate') { if (!busy) void arch.generate(); } else openReference.current?.();
@@ -204,7 +237,7 @@ export default function ArchitectureWorkspace() {
 
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
-  const overview = payload?.status === 'ready' && payload.view && projectId ? <>
+  const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <>
     <section className="space-y-1.5 text-xs">
       <h3 className={sectionTitle}>{w('architecture')}</h3>
       {mapKind && <p><Tooltip title={MAP_KIND[mapKind].description}><Tag color={MAP_KIND[mapKind].color}>{MAP_KIND[mapKind].label}</Tag></Tooltip>
@@ -241,7 +274,7 @@ export default function ArchitectureWorkspace() {
         </Dropdown>
         {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="hidden w-44 shrink-0 md:inline-flex" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
-          onChange={(id?: string) => commit({ project: projectId, ...(id ? { snapshot: id } : {}) }, true)} />}
+          onChange={(id?: string) => openSnapshot(id)} />}
 
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
@@ -268,24 +301,27 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
+      {projectId && archOverview && !focusMode && <ArchitectureSummary overview={archOverview} source={showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents}
+        onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
+
       <main className="relative min-h-0 flex-1">
-        {view && <ArchitectureViewer view={view} base={base} hash={hash} commit={commit} overview={overview}
+        {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
-          projectId={projectId} mappingVersion={payload?.mapping?.createdAt}
-          marks={evolution?.marks} historyFor={id => historyOf(lineageData, viewedSnapshot, id)}
-          {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => commit({ project: projectId, snapshot: id }, true) } : {})} />}
+          projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt}
+          marks={showFolder ? undefined : evolution?.marks} historyFor={id => (showFolder ? [] : historyOf(lineageData, viewedSnapshot, id))}
+          {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
 
         {/* No drawing for this snapshot (yet): keep the snapshot list, like a design file's pages, so another can be opened. */}
         {projectId && !view && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
-          <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => commit({ project: projectId, snapshot: id }, true)} />
+          <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => openSnapshot(id)} />
         </aside>}
-        {projectId && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
-        {projectId && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
+        {projectId && !view && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
+        {projectId && !view && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
           <Alert type="error" showIcon title={w('loadFailed')} description={arch.current.message}
             action={<div className="flex gap-2"><Button onClick={arch.reload}>{w('retry')}</Button>{canMaintain && <Button onClick={() => setMining(true)}>{w('mine')}</Button>}</div>} />
         </div>}
         {/* Centred in the space left of the snapshot list, which sits over the left of the canvas on wide screens. */}
-        {projectId && payload?.status === 'missing' && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
+        {projectId && payload?.status === 'missing' && !view && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
           <section aria-labelledby="no-components-title" className="w-full max-w-md rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Workflow size={22} aria-hidden="true" /></span>
             <h2 id="no-components-title" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{w('noComponents')}</h2>

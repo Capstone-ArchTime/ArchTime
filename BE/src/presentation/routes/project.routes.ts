@@ -923,6 +923,26 @@ export function createProjectRouter(
    *       401:
    *         $ref: '#/components/responses/Unauthorized'
    */
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/overview:
+   *   get:
+   *     summary: Tổng quan kiến trúc của snapshot (kiểu kiến trúc kèm bằng chứng, các lớp, Folder view)
+   *     description: |
+   *       Trả lời "đây là kiến trúc gì": các kiểu kiến trúc (Clean, Layered, Hexagonal, MVC, Modular monolith, Front end
+   *       theo component) với mức Strong/Moderate/Weak/None suy ra từ checklist tiêu chí, độ phủ phụ thuộc, các lớp và số
+   *       phụ thuộc giữa chúng, cùng Folder view (FACT) dựng từ cây thư mục. Dùng được cả khi chưa nhóm component.
+   *       Đây là gợi ý của sản phẩm, không phải kết quả nghiên cứu; không thay đổi phương pháp đã đóng băng.
+   *     tags: [Architecture]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }
+   *       - { in: query, name: depth, schema: { type: integer, minimum: 1, maximum: 6 }, description: "Độ sâu thư mục của Folder view; mặc định tự chọn 5–20 thư mục" }
+   *     responses:
+   *       200: { description: Tổng quan kiến trúc }
+   *       404: { description: Không có project hoặc snapshot }
+   */
+  router.get("/:id/architecture/overview", checkRole("read"), projectController.getArchitectureOverview);
   router.get("/:id/architecture", checkRole("read"), projectController.getArchitecture);
   router.post("/:id/architecture", checkRole("write"), projectController.generateArchitecture);
 

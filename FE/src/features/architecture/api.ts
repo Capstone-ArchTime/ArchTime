@@ -2,6 +2,8 @@ import { apiRequest } from '@/api/client';
 import type { ArchitectureView, ValidationResult } from './types';
 import { parseLineage } from './evolution';
 import type { LineagePayload } from './evolution';
+import { parseOverview } from './overview';
+import type { ArchitectureOverview } from './overview';
 
 export interface SnapshotSummary { id: string; hash: string; title: string; date: string }
 export interface RefineReceipt {
@@ -99,4 +101,11 @@ export async function saveReference(projectId: string, components: ReferenceComp
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ components }),
   });
   return body?.data?.components ?? components;
+}
+
+/** Styles with their evidence, layers, and the Folder view of a snapshot (the latest when none is given). */
+export async function getArchitectureOverview(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<ArchitectureOverview> {
+  const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
+  const body = await apiRequest<{ data?: unknown }>(`${base(projectId)}/architecture/overview${query}`, { signal });
+  return parseOverview(body?.data);
 }
