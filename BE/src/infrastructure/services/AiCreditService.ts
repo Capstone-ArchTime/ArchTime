@@ -145,9 +145,10 @@ export class AiCreditService {
   static async usage(space: SpaceRef): Promise<{ workspaces: number; members: number }> {
     if (!connected()) return { workspaces: 0, members: 0 };
     if (space.kind === "personal") return { workspaces: await ProjectModel.countDocuments({ userId: space.userId, ...personalFilter }), members: 0 };
-    // Occupied = active members; reserved = invitations still within their lifetime. Expired invitations hold no seat.
+    // Occupied = active members; reserved = invitations still within their lifetime. Expired invitations and suspended
+    // members (BR-ORG-06) hold no seat.
     const since = new Date(Date.now() - invitationTtlMs());
-    const members = await OrganizationMemberModel.countDocuments({ organizationId: space.organizationId, $or: [{ status: { $ne: "invited" } }, { status: "invited", createdAt: { $gt: since } }] });
+    const members = await OrganizationMemberModel.countDocuments({ organizationId: space.organizationId, $or: [{ status: { $nin: ["invited", "suspended"] } }, { status: "invited", createdAt: { $gt: since } }] });
     return { workspaces: await ProjectModel.countDocuments({ organizationId: space.organizationId }), members };
   }
 

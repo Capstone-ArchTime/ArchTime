@@ -1,5 +1,6 @@
 ﻿import { Router } from "express";
 import type { OrganizationController } from "../controllers/OrganizationController.js";
+import type { OrgUnitController } from "../controllers/OrgUnitController.js";
 import type { JwtTokenService } from "../../infrastructure/services/JwtTokenService.js";
 import { createAuthenticateMiddleware } from "../middlewares/authenticate.js";
 
@@ -7,7 +8,7 @@ import { createAuthenticateMiddleware } from "../middlewares/authenticate.js";
  * Organizations (T28). Access is checked in the use cases: members see an organization, owners change it. A
  * non-member gets 404 so organization ids cannot be probed. System Administrators have no access to organization content.
  */
-export function createOrganizationRouter(controller: OrganizationController, jwtTokenService: JwtTokenService): Router {
+export function createOrganizationRouter(controller: OrganizationController, jwtTokenService: JwtTokenService, units?: OrgUnitController): Router {
   const router = Router();
   router.use(createAuthenticateMiddleware(jwtTokenService));
 
@@ -220,6 +221,59 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
 
   /**
    * @swagger
+   * /api/organizations/{orgId}/members/{memberId}/suspend:
+   *   post:
+   *     tags: [Organizations]
+   *     summary: Tạm ngưng thành viên (BR-ORG-06, org:members). Mất quyền vào mọi project của tổ chức ngay, không chiếm seat, dữ liệu giữ nguyên. Admin chỉ tạm ngưng Member; không tự tạm ngưng mình; không tạm ngưng Owner cuối cùng (409 LAST_OWNER) hay Owner còn sở hữu project (409 OWNS_PROJECTS)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *       - { in: path, name: memberId, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ member } với status suspended"
+   *       403:
+   *         description: Không có org:members, Admin tác động Owner/Admin, hoặc tự tạm ngưng mình (SELF_GRANT_FORBIDDEN)
+   *       409:
+   *         description: Thành viên không ở trạng thái active (CONFLICT), LAST_OWNER, OWNS_PROJECTS
+   * /api/organizations/{orgId}/members/{memberId}/reactivate:
+   *   post:
+   *     tags: [Organizations]
+   *     summary: Kích hoạt lại thành viên đã tạm ngưng (cần seat trống)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *       - { in: path, name: memberId, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ member } với status active"
+   *       402:
+   *         description: Tổ chức đã hết seat
+   *       409:
+   *         description: Thành viên không bị tạm ngưng (CONFLICT)
+   */
+  router.post("/:orgId/members/:memberId/suspend", controller.setMemberSuspended(true));
+  router.post("/:orgId/members/:memberId/reactivate", controller.setMemberSuspended(false));
+
+  /**
+   * @swagger
+   * /api/organizations/{orgId}/projects:
+   *   get:
+   *     tags: [Organizations]
+   *     summary: Các project của tổ chức kèm chủ sở hữu và quản lý (org:projects, Owner và Admin). Chỉ metadata, không có nội dung project
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ projects: [{ id, name, status, createdAt, owner: { userId, name }, managers: [{ userId, name }] }] }"
+   *       403:
+   *         description: Không có org:projects
+   */
+  router.get("/:orgId/projects", controller.listProjects);
+
+  /**
+   * @swagger
    * /api/organizations/{orgId}/projects/{projectId}/manager:
    *   put:
    *     tags: [Organizations]
@@ -351,6 +405,141 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    */
   router.put("/:orgId/credentials/:credentialId", controller.rotateCredential);
   router.delete("/:orgId/credentials/:credentialId", controller.deleteCredential);
+
+  if (units) {
+    /**
+     * @swagger
+     * /api/organizations/{orgId}/units:
+     *   get:
+     *     tags: [Organizations]
+     *     summary: Phòng ban, team và thành viên của chúng (mọi thành viên tổ chức, org:read). Đơn vị không cấp quyền project (Q-13)
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *     responses:
+     *       200: { description: "{ units, memberships }" }
+     *       404: { description: Không phải thành viên }
+     *   post:
+     *     tags: [Organizations]
+     *     summary: Tạo phòng ban hoặc team (org:units). Tên duy nhất trong cùng đơn vị cha (BR-OU-01); team chỉ nằm trong phòng ban
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [type, name]
+     *             properties:
+     *               type: { type: string, enum: [department, team] }
+     *               name: { type: string, maxLength: 80 }
+     *               parentId: { type: string, nullable: true }
+     *               description: { type: string, maxLength: 500 }
+     *     responses:
+     *       201: { description: Đã tạo }
+     *       403: { description: Không có org:units }
+     *       409: { description: Trùng tên trong cùng đơn vị cha }
+     */
+    router.get("/:orgId/units", units.list);
+    router.post("/:orgId/units", units.create);
+    /**
+     * @swagger
+     * /api/organizations/{orgId}/units/{unitId}:
+     *   patch:
+     *     tags: [Organizations]
+     *     summary: Đổi tên, mô tả hoặc chuyển đơn vị sang đơn vị cha khác (BR-OU-05; không đổi quyền project)
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: unitId, required: true, schema: { type: string } }
+     *     responses:
+     *       200: { description: Đã cập nhật }
+     *       400: { description: Đặt đơn vị vào chính nó hoặc vào một team }
+     *   delete:
+     *     tags: [Organizations]
+     *     summary: Giải thể đơn vị; đơn vị con chuyển lên đơn vị cha (BR-OU-02), membership kết thúc (xoá mềm)
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: unitId, required: true, schema: { type: string } }
+     *     responses:
+     *       200: { description: "{ movedUnits, removedMemberships }" }
+     */
+    router.patch("/:orgId/units/:unitId", units.update);
+    router.delete("/:orgId/units/:unitId", units.remove);
+    /**
+     * @swagger
+     * /api/organizations/{orgId}/units/{unitId}/members:
+     *   post:
+     *     tags: [Organizations]
+     *     summary: Thêm thành viên đang hoạt động vào đơn vị; phòng ban đầu tiên của một người là phòng ban chính (isPrimary)
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: unitId, required: true, schema: { type: string } }
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [userId]
+     *             properties:
+     *               userId: { type: string }
+     *               isPrimary: { type: boolean }
+     *               roleInUnit: { type: string, enum: [member, lead] }
+     *     responses:
+     *       201: { description: Đã thêm }
+     *       409: { description: Đã ở trong đơn vị }
+     */
+    router.post("/:orgId/units/:unitId/members", units.addMember);
+    /**
+     * @swagger
+     * /api/organizations/{orgId}/unit-memberships/{membershipId}:
+     *   patch:
+     *     tags: [Organizations]
+     *     summary: Đặt phòng ban chính hoặc vai trò hiển thị (member/lead) trong đơn vị
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: membershipId, required: true, schema: { type: string } }
+     *     responses:
+     *       200: { description: Đã cập nhật }
+     *   delete:
+     *     tags: [Organizations]
+     *     summary: Gỡ khỏi đơn vị
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: membershipId, required: true, schema: { type: string } }
+     *     responses:
+     *       200: { description: Đã gỡ }
+     * /api/organizations/{orgId}/unit-memberships/{membershipId}/transfer:
+     *   post:
+     *     tags: [Organizations]
+     *     summary: Chuyển nhân viên sang đơn vị khác trong một thao tác (BR-OU-04)
+     *     security: [{ BearerAuth: [] }]
+     *     parameters:
+     *       - { in: path, name: orgId, required: true, schema: { type: string } }
+     *       - { in: path, name: membershipId, required: true, schema: { type: string } }
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [toUnitId]
+     *             properties:
+     *               toUnitId: { type: string }
+     *     responses:
+     *       200: { description: Đã chuyển }
+     */
+    router.patch("/:orgId/unit-memberships/:membershipId", units.updateMember);
+    router.delete("/:orgId/unit-memberships/:membershipId", units.removeMember);
+    router.post("/:orgId/unit-memberships/:membershipId/transfer", units.transfer);
+  }
 
   return router;
 }

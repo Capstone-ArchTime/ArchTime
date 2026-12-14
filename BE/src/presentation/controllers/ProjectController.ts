@@ -13,6 +13,8 @@ import { ArchitectureUseCase } from "../../application/use-cases/projects/Archit
 import type { GetEvidencesUseCase } from "../../application/use-cases/projects/GetEvidencesUseCase.js";
 import type { ViewerAccessUseCase } from "../../application/use-cases/projects/ViewerAccessUseCase.js";
 import { BadRequestError, NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { AuditAction } from "../../domain/entities/AuditLog.js";
+import { AuditService } from "../../infrastructure/services/AuditService.js";
 import { sendSuccess, parsePaginationParams, buildPaginationMeta } from "../../shared/utils/apiResponse.js";
 
 export class ProjectController {
@@ -408,6 +410,42 @@ export class ProjectController {
     } catch (error: any) {
       next(error);
     }
+  };
+
+  /** CF-07: GET /:id/architecture/versions. */
+  public getArchitectureVersions = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, { versions: await this.architectureUseCase.versions(req.params.id) });
+    } catch (error) { next(error); }
+  };
+
+  /** CF-07: PUT /:id/architecture/versions/:snapshotId { milestone?, confirmed?, note? } (maintainers). */
+  public setArchitectureVersion = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      const version = await this.architectureUseCase.setVersion(req.params.id, userId, req.params.snapshotId, req.body);
+      await AuditService.log({ action: AuditAction.ARCHITECTURE_VERSION_UPDATE, userId, targetType: "project", targetId: req.params.id,
+        details: { snapshotId: version.snapshotId, kind: version.kind, confirmed: version.confirmed }, ipAddress: req.ip, userAgent: req.get("user-agent") });
+      sendSuccess(res, { version });
+    } catch (error) { next(error); }
+  };
+
+  /** CF-07: GET /:id/architecture/change-reviews?before=&after=. */
+  public getChangeReviews = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, { reviews: await this.architectureUseCase.changeReviews(req.params.id, req.query) });
+    } catch (error) { next(error); }
+  };
+
+  /** CF-07: PUT /:id/architecture/change-reviews { before, after, changeKey, status, note? } (maintainers). */
+  public reviewChange = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      const review = await this.architectureUseCase.reviewChange(req.params.id, userId, req.body);
+      await AuditService.log({ action: AuditAction.ARCHITECTURE_CHANGE_REVIEW, userId, targetType: "project", targetId: req.params.id,
+        details: { changeKey: review.changeKey, status: review.status, before: req.body?.before, after: req.body?.after }, ipAddress: req.ip, userAgent: req.get("user-agent") });
+      sendSuccess(res, { review });
+    } catch (error) { next(error); }
   };
 
   public getArchitectureMatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

@@ -151,6 +151,26 @@ export class OrganizationController {
     } catch (err) { next(err); }
   };
 
+  /** BR-ORG-06: suspend (POST …/suspend) or reactivate (POST …/reactivate) a member; owners and admins (org:members). */
+  setMemberSuspended = (suspend: boolean) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await this.organizations.setMemberSuspended({
+        organizationId: req.params.orgId, userId: req.user!.userId, memberId: req.params.memberId, suspend,
+      });
+      await this.audit(req, suspend ? AuditAction.ORGANIZATION_MEMBER_SUSPEND : AuditAction.ORGANIZATION_MEMBER_REACTIVATE,
+        "organization", req.params.orgId, { memberId: member.id, memberUserId: member.userId });
+      sendSuccess(res, { member }, { message: suspend ? "Member suspended." : "Member reactivated." });
+    } catch (err) { next(err); }
+  };
+
+  /** The organization's projects with owner and managers (org:projects); metadata only. */
+  listProjects = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const projects = await this.organizations.listProjects(req.params.orgId, req.user!.userId);
+      sendSuccess(res, { projects });
+    } catch (err) { next(err); }
+  };
+
   removeMember = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const result = await this.organizations.removeMember({ organizationId: req.params.orgId, userId: req.user!.userId, memberId: req.params.memberId });

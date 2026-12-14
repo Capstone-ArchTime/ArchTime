@@ -38,6 +38,11 @@ export const isSuspended = (org: Pick<IOrganization, "suspension"> | null | unde
 export enum OrganizationMemberStatus {
   INVITED = "invited",
   ACTIVE = "active",
+  /**
+   * BR-ORG-06: kept in the organization with its data and history, but with no access to any of its projects and
+   * holding no seat. Reactivating needs a free seat. Never counts as a member for access checks or owner counts.
+   */
+  SUSPENDED = "suspended",
 }
 
 export interface IOrganizationMember {

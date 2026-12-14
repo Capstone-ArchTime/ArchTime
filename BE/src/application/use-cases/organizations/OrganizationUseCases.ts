@@ -44,6 +44,17 @@ export interface OrganizationMemberView extends IOrganizationMember {
   email: string;
 }
 
+/** A project of the organization as Owners and Admins manage it: who owns it and who manages it, nothing inside it. */
+export interface OrganizationProjectView {
+  id: string;
+  name: string;
+  status: string;
+  createdAt: Date;
+  owner: { userId: string; name: string };
+  /** Active maintainers other than the owner. */
+  managers: { userId: string; name: string }[];
+}
+
 export interface OrganizationInvitationView {
   organizationId: string;
   organizationName: string;
@@ -51,6 +62,10 @@ export interface OrganizationInvitationView {
   invitedBy: string | null;
   invitedAt: Date;
 }
+
+/** Active, including memberships written before statuses existed (no status at all). */
+const isActiveMember = (member: Pick<IOrganizationMember, "status">): boolean =>
+  member.status !== OrganizationMemberStatus.INVITED && member.status !== OrganizationMemberStatus.SUSPENDED;
 
 function parseName(value: unknown): string {
   if (typeof value !== "string" || value.trim().length < NAME_MIN || value.trim().length > NAME_MAX) {
@@ -138,6 +153,14 @@ export class OrganizationUseCases {
      * and written while nobody else changes the owners. Without it the work runs directly (tests, single process).
      */
     private readonly lockOwners: <T>(organizationId: string, work: () => Promise<T>) => Promise<T> = (_id, work) => work(),
+    /**
+     * Serializes invitations to one email across organizations (A5): two organizations inviting the same new address
+     * at the same moment create one invited account, and an account created for one is never discarded while the other
+     * is storing its invitation. Taken inside the seat lock. Without it the work runs directly.
+     */
+    private readonly lockInvitee: <T>(email: string, work: () => Promise<T>) => Promise<T> = (_email, work) => work(),
+    /** BR-ORG-07: a person leaving the organization leaves its departments and teams (OrgUnitUseCases.memberLeft). */
+    private readonly leaveUnits?: (organizationId: string, userId: string) => Promise<number>,
   ) {
     this.access = new OrganizationAccessPolicy(organizations);
   }
@@ -203,7 +226,9 @@ export class OrganizationUseCases {
     const caller = await this.requireMember(organizationId, userId);
     const members = [
       ...(await this.organizations.listMembers(organizationId)),
-      ...(organizationActionsOf(caller.role).has("org:members") ? await this.organizations.listInvited(organizationId) : []),
+      ...(organizationActionsOf(caller.role).has("org:members")
+        ? [...await this.organizations.listInvited(organizationId), ...await this.organizations.listSuspended(organizationId)]
+        : []),
     ];
     return Promise.all(members.map(async m => {
       const user = await this.users.findById(m.userId);
@@ -281,7 +306,8 @@ export class OrganizationUseCases {
       activationToken = token;
       return stored;
     };
-    const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insert) : await insert();
+    const insertForEmail = () => this.lockInvitee(email, insert);
+    const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insertForEmail) : await insertForEmail();
     const person = invitee as Invitee | null; // set before the insert, or by it
     if (!person) throw new NotFoundError("No account uses this email. Ask the person to register first.");
     if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken);
@@ -298,7 +324,9 @@ export class OrganizationUseCases {
     if (existing) {
       throw new ConflictError(existing.status === OrganizationMemberStatus.INVITED
         ? "This person has already been invited and has not answered yet."
-        : "This person is already a member of the organization.");
+        : existing.status === OrganizationMemberStatus.SUSPENDED
+          ? "This person is a suspended member of the organization. Reactivate them instead."
+          : "This person is already a member of the organization.");
     }
   }
 
@@ -345,9 +373,75 @@ export class OrganizationUseCases {
     });
   }
 
+  /**
+   * Suspends a member (BR-ORG-06) or reactivates one. A suspended member keeps their data and project roles but loses
+   * access to every project of the organization at once (ProjectAccessPolicy needs an active membership) and frees
+   * their seat; reactivating takes a free seat again. Owners suspend anyone but themselves; Admins suspend Members only
+   * (BR-ORG-03). The last Owner, or an Owner who still owns projects, cannot be suspended (BR-ORG-01, OWNS_PROJECTS).
+   */
+  async setMemberSuspended(input: { organizationId: string; userId: string; memberId: string; suspend: boolean }): Promise<IOrganizationMember> {
+    await this.authorizeSuspension(input);
+    const work = () => this.lockOwners(input.organizationId, async () => {
+      // Checked again under the lock, where the caller, this member and the owners can no longer change (as for removal).
+      const member = await this.authorizeSuspension(input);
+      if (input.suspend) {
+        if (!isActiveMember(member)) throw new ConflictError("Only an active member can be suspended.", "CONFLICT");
+        await this.assertOwnerMayGo(input.organizationId, member);
+      } else if (member.status !== OrganizationMemberStatus.SUSPENDED) {
+        throw new ConflictError("This member is not suspended.", "CONFLICT");
+      }
+      const [from, to] = input.suspend
+        ? [OrganizationMemberStatus.ACTIVE, OrganizationMemberStatus.SUSPENDED]
+        : [OrganizationMemberStatus.SUSPENDED, OrganizationMemberStatus.ACTIVE];
+      const changed = await this.organizations.setMemberStatus(member.id, from, to);
+      if (!changed) throw new ConflictError("This member changed meanwhile. Reload and try again.", "CONFLICT");
+      return changed;
+    });
+    // Reactivating takes a seat again, so it runs under the seat lock and is refused when the organization is full.
+    return !input.suspend && this.reserveSeat ? this.reserveSeat(input.organizationId, work) : work();
+  }
+
+  /** The member to suspend or reactivate, after checking the caller may do it now (BR-ORG-03, RF-14). */
+  private async authorizeSuspension(input: { organizationId: string; userId: string; memberId: string }): Promise<IOrganizationMember> {
+    const caller = await this.requireAction(input.organizationId, input.userId, "org:members");
+    const member = await this.organizations.findMemberById(input.organizationId, input.memberId);
+    if (!member || member.status === OrganizationMemberStatus.INVITED) throw new NotFoundError("Member not found.");
+    if (member.userId === input.userId) throw new ForbiddenError("You cannot suspend or reactivate yourself.", "SELF_GRANT_FORBIDDEN");
+    if (member.role !== OrganizationRole.MEMBER && !organizationActionsOf(caller.role).has("org:roles")) {
+      throw new ForbiddenError("Organization admins can suspend members only, not owners or other admins.");
+    }
+    return member;
+  }
+
+  /**
+   * The organization's projects with their owner and managers, for Owners and Admins (org:projects) to assign managers
+   * and transfer ownership. Metadata only: never what is inside a project (design 04 §3.1).
+   */
+  async listProjects(organizationId: string, userId: string): Promise<OrganizationProjectView[]> {
+    await this.requireAction(organizationId, userId, "org:projects");
+    const projects = await this.projects.findByOrganizationId(organizationId);
+    const names = new Map<string, string>();
+    const nameOf = async (id: string) => {
+      if (!names.has(id)) names.set(id, (await this.users.findById(id))?.name ?? "(deleted account)");
+      return names.get(id)!;
+    };
+    const views: OrganizationProjectView[] = [];
+    for (const project of projects) {
+      const managers = (await this.projectMembers.findByProjectId(project.id))
+        .filter(m => m.userId && m.role === ProjectMemberRole.MAINTAINER && m.status === MemberStatus.ACTIVE && m.userId !== project.userId);
+      views.push({
+        id: project.id, name: project.name, status: project.status, createdAt: project.createdAt,
+        owner: { userId: project.userId, name: await nameOf(project.userId) },
+        managers: await Promise.all(managers.map(async m => ({ userId: m.userId!, name: await nameOf(m.userId!) }))),
+      });
+    }
+    return views.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** 409 when removing or demoting this member would leave no owner (LAST_OWNER) or orphan their projects (OWNS_PROJECTS). */
   private async assertOwnerMayGo(organizationId: string, member: IOrganizationMember): Promise<void> {
-    if (member.status === OrganizationMemberStatus.INVITED || member.role !== OrganizationRole.OWNER) return;
+    // Only an active owner counts: an invited or suspended one is not among the owners the organization keeps.
+    if (!isActiveMember(member) || member.role !== OrganizationRole.OWNER) return;
     if ((await this.organizations.countOwners(organizationId)) <= 1) throw new ConflictError(LAST_OWNER_MESSAGE, "LAST_OWNER");
     if ((await this.ownedProjects(organizationId, member.userId)).length) throw new ConflictError(OWNS_PROJECTS_MESSAGE, "OWNS_PROJECTS");
   }
@@ -357,7 +451,7 @@ export class OrganizationUseCases {
    * organization's projects, invitations to them still waiting for an answer are withdrawn, and project access checks
    * also require organization membership (see ProjectAccessPolicy), so a session that is still open loses access at once.
    */
-  async removeMember(input: { organizationId: string; userId: string; memberId: string }): Promise<{ removedProjectMemberships: number; cancelledInvitations: number }> {
+  async removeMember(input: { organizationId: string; userId: string; memberId: string }): Promise<{ removedProjectMemberships: number; cancelledInvitations: number; removedUnitMemberships: number }> {
     // Checked once before waiting for the lock (a quick refusal) and again under it, where the caller's role, the
     // member's role and the owners can no longer change (R-04, C-03): every removal is serialized with role changes.
     await this.authorizeRemoval(input);
@@ -367,7 +461,7 @@ export class OrganizationUseCases {
       await this.organizations.removeMember(current.id);
       return current;
     });
-    if (member.status === OrganizationMemberStatus.INVITED) return { removedProjectMemberships: 0, cancelledInvitations: 1 };
+    if (member.status === OrganizationMemberStatus.INVITED) return { removedProjectMemberships: 0, cancelledInvitations: 1, removedUnitMemberships: 0 };
     const projectIds = (await this.projects.findByOrganizationId(input.organizationId)).map(p => p.id);
     const removedProjectMemberships = await this.projectMembers.deleteByUserInProjects(member.userId, projectIds);
     let cancelledInvitations = 0;
@@ -375,7 +469,8 @@ export class OrganizationUseCases {
       const email = (await this.users.findById(member.userId))?.email;
       if (email) cancelledInvitations = await this.invitations.cancelPending(projectIds, email.trim().toLowerCase());
     }
-    return { removedProjectMemberships, cancelledInvitations };
+    const removedUnitMemberships = this.leaveUnits ? await this.leaveUnits(input.organizationId, member.userId) : 0;
+    return { removedProjectMemberships, cancelledInvitations, removedUnitMemberships };
   }
 
   /** The member to remove, after checking the caller may remove them now (BR-ACC-05, RF-14). */

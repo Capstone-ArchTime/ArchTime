@@ -38,17 +38,23 @@ function world() {
     async findByIds(ids) { return orgs.filter((o) => ids.includes(o.id)); },
     async update(id, patch) { const o = orgs.find((x) => x.id === id); if (!o) return null; Object.assign(o, patch); return o; },
     async addMember(d) { const m = { id: nextId("om"), ...d }; orgMembers.push(m); return m; },
-    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited") ?? null; },
+    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited" && m.status !== "suspended") ?? null; },
     async findMemberOrInvitation(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId) ?? null; },
     async listInvited(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "invited"); },
+    async listSuspended(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "suspended"); },
+    async setMemberStatus(id, from, to) {
+      const m = orgMembers.find((x) => x.id === id && (from === "active" ? x.status !== "invited" && x.status !== "suspended" : x.status === from));
+      if (m) m.status = to;
+      return m ?? null;
+    },
     async listInvitationsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status === "invited"); },
     async activateMember(id) { const m = orgMembers.find((x) => x.id === id && x.status === "invited"); if (m) m.status = "active"; return m ?? null; },
     async findMemberById(organizationId, id) { return orgMembers.find((m) => m.organizationId === organizationId && m.id === id) ?? null; },
-    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited"); },
-    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited"); },
+    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited" && m.status !== "suspended"); },
+    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited" && m.status !== "suspended"); },
     async updateMemberRole(id, role) { const m = orgMembers.find((x) => x.id === id); if (m) m.role = role; return m ?? null; },
     async removeMember(id) { const i = orgMembers.findIndex((m) => m.id === id); if (i < 0) return false; orgMembers.splice(i, 1); return true; },
-    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited").length; },
+    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited" && m.status !== "suspended").length; },
   };
   const credentialRepo = {
     async create(d) {
@@ -106,7 +112,10 @@ function world() {
   };
   memberRepo.findByProjectAndEmail = async (projectId, email) => projectMembers.find((m) => m.projectId === projectId && m.email === email) ?? null;
 
-  const orgUC = new OrganizationUseCases(organizations, userRepo, projectRepo, memberRepo, invitationStore);
+  const leftUnits = [];
+  const orgUC = new OrganizationUseCases(organizations, userRepo, projectRepo, memberRepo, invitationStore,
+    undefined, undefined, undefined, undefined, undefined, undefined,
+    async (organizationId, userId) => { leftUnits.push([organizationId, userId]); return 2; });
   const credUC = new OrganizationCredentialUseCases(orgUC, credentialRepo, projectRepo);
   const register = new RegisterProjectUseCase(projectRepo, memberRepo, userRepo, {
     requireProjectCreator: (o, u) => orgUC.requireAction(o, u, "org:projects"),
@@ -114,7 +123,7 @@ function world() {
     requireCredential: (o, c) => credUC.requireCredential(o, c),
   });
   const checkRole = createProjectRoleMiddleware(projectRepo, memberRepo, organizations);
-  return { orgs, orgMembers, credentials, projects, projectMembers, pendingInvitations, organizations, projectRepo, memberRepo, userRepo, orgUC, credUC, register, checkRole };
+  return { orgs, orgMembers, credentials, projects, projectMembers, pendingInvitations, organizations, projectRepo, memberRepo, userRepo, orgUC, credUC, register, checkRole, leftUnits };
 }
 
 async function run(middleware, user, projectId) {
@@ -211,6 +220,8 @@ test("FE-11-TC02 (F-10): Organization: removing a member also removes them from 
 
   const result = await w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: dev.id });
   assert.equal(result.removedProjectMemberships, 1);
+  assert.equal(result.removedUnitMemberships, 2, "BR-ORG-07: they also leave the organization's departments and teams");
+  assert.deepEqual(w.leftUnits, [[org.id, "dev"]]);
   assert.ok(w.projectMembers.some((m) => m.id === "pm-dev-2"), "memberships outside the organization are kept");
   const { error } = await run(w.checkRole("read"), as("dev"), project.id);
   assert.equal(error?.statusCode, 404, "N-05: the organization's project is now foreign to them");

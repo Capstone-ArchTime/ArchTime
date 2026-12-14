@@ -36,6 +36,10 @@ export function viewerAccessOf(project: Pick<IProject, "viewerAccess">): IProjec
   return { ...DEFAULT_VIEWER_ACCESS, ...(project.viewerAccess ?? {}) };
 }
 
+/** CF-04 (design 06 §6): what ArchTime can show for the repository and why; set by every scan. */
+export type { RepositorySuitability } from "../mining/suitability.js";
+import type { RepositorySuitability } from "../mining/suitability.js";
+
 export interface IProject {
   id: string;
   name: string;
@@ -46,6 +50,7 @@ export interface IProject {
   token?: string;
   status: ProjectStatus;
   history?: IRepoHistory;
+  suitability?: RepositorySuitability;
   userId: string;
   /**
    * Who registered the project, kept for the audit trail (BR-ACC-09). Differs from userId when an Organization Admin

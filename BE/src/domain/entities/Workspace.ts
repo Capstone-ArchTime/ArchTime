@@ -8,6 +8,9 @@ export interface IWorkspaceComponent {
    * One prefix belongs to one component; the longest matching prefix decides. Not part of the confirmed content.
    */
   pathPrefixes?: string[];
+  /** Where the box is drawn on the component diagram (CF-10). Layout only: not part of the confirmed content. */
+  x?: number;
+  y?: number;
 }
 
 export interface IWorkspaceDependency {

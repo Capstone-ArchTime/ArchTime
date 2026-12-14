@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ProjectModel } from "./infrastructure/database/models/ProjectModel.js";
 import { BillingUseCases, type PaymentGateway } from "./application/use-cases/billing/BillingUseCases.js";
 import type { Gateway } from "./domain/billing/billing.js";
@@ -57,6 +58,9 @@ import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.
 
 // ── Organizations ──
 import { MongoOrganizationRepository } from "./infrastructure/repositories/MongoOrganizationRepository.js";
+import { MongoOrgUnitRepository } from "./infrastructure/repositories/MongoOrgUnitRepository.js";
+import { OrgUnitUseCases } from "./application/use-cases/organizations/OrgUnitUseCases.js";
+import { OrgUnitController } from "./presentation/controllers/OrgUnitController.js";
 import { MongoOrganizationCredentialRepository } from "./infrastructure/repositories/MongoOrganizationCredentialRepository.js";
 import { OrganizationUseCases } from "./application/use-cases/organizations/OrganizationUseCases.js";
 import { AccountActivationUseCase, type IssuedActivation } from "./application/use-cases/AccountActivationUseCase.js";
@@ -103,7 +107,17 @@ const organizationUseCases: OrganizationUseCases = new OrganizationUseCases(orga
   // CF-05: people without an account get an invited account and an activation link.
   { issue: (email, language): Promise<IssuedActivation> => accountActivationUseCase.issue(email, language), discard: (userId): Promise<void> => accountActivationUseCase.discard(userId) },
   // Review C-03: owner changes are serialized per organization.
-  (organizationId, work) => withOrganizationLock(organizationId, "owners", work));
+  (organizationId, work) => withOrganizationLock(organizationId, "owners", work),
+  // A5: invitations to one email are serialized across organizations; the lock key holds a hash, never the address.
+  (email, work) => withOrganizationLock(createHash("sha256").update(email).digest("hex"), "invitee", work),
+  // BR-ORG-07: leaving the organization ends its department and team memberships (orgUnitUseCases is created below).
+  (organizationId, userId) => orgUnitUseCases.memberLeft(organizationId, userId));
+// A4: departments and teams. Grouping only: no project access comes from a unit (Q-13).
+const orgUnitUseCases: OrgUnitUseCases = new OrgUnitUseCases(new MongoOrgUnitRepository(),
+  (organizationId, userId, action) => organizationUseCases.requireAction(organizationId, userId, action),
+  (organizationId, userId) => organizationRepository.findMember(organizationId, userId),
+  async userId => (await userRepository.findById(userId))?.name ?? null);
+export const orgUnitController = new OrgUnitController(orgUnitUseCases);
 // Activating an invited account accepts the organization invitations still waiting for it (and holding their seats).
 const accountActivationUseCase: AccountActivationUseCase = new AccountActivationUseCase(userRepository, bcryptHasher, invitationTtlMs(),
   (userId): Promise<{ accepted: number; failed: number }> => organizationUseCases.acceptPendingInvitations(userId));

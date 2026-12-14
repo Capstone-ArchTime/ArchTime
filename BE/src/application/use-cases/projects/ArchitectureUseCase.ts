@@ -6,6 +6,7 @@ import { LlmRunService } from "../../../infrastructure/services/LlmRunService.js
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { BadRequestError, ForbiddenError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "./loadOwnedProject.js";
+import { ArchitectureReviewService } from "../../../infrastructure/services/ArchitectureReviewService.js";
 import { ReferenceBodyError, parseReferenceBody } from "../../../domain/evaluation/referenceExport.js";
 
 function snapshotIdOf(value: unknown): string | undefined {
@@ -78,6 +79,32 @@ export class ArchitectureUseCase {
   }
 
   /** Which component of one snapshot became which of another. Query: { baseId, targetId }. */
+  /** CF-07: releases and marked milestones, with the managers' confirmations (read access). */
+  public async versions(projectId: string) {
+    await loadProject(projectId);
+    return ArchitectureReviewService.versions(projectId);
+  }
+
+  /** CF-07: a manager marks a milestone or confirms a version (maintainers only, checked by the route). */
+  public async setVersion(projectId: string, userId: string, snapshotId: unknown, body: unknown) {
+    await loadProject(projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return ArchitectureReviewService.setVersion(projectId, { snapshotId, milestone: input.milestone, confirmed: input.confirmed, note: input.note }, userId);
+  }
+
+  /** CF-07: the managers' decisions on the changes between two snapshots (read access). */
+  public async changeReviews(projectId: string, query: { before?: unknown; after?: unknown }) {
+    await loadProject(projectId);
+    return ArchitectureReviewService.reviews(projectId, query.before, query.after);
+  }
+
+  /** CF-07: a manager confirms or rejects one detected change (maintainers only, checked by the route). */
+  public async reviewChange(projectId: string, userId: string, body: unknown) {
+    await loadProject(projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return ArchitectureReviewService.review(projectId, { before: input.before, after: input.after, changeKey: input.changeKey, status: input.status, note: input.note }, userId);
+  }
+
   public async match(projectId: string, userId: string, query: { baseId?: unknown; targetId?: unknown }) {
     await loadProject(projectId);
     const baseId = snapshotIdOf(query.baseId), targetId = snapshotIdOf(query.targetId);

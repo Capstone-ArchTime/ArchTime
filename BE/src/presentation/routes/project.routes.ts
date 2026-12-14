@@ -1050,6 +1050,68 @@ export function createProjectRouter(
    *     responses: { 200: { description: "{ snapshots, lineages, byComponent, steps }" } }
    */
   router.get("/:id/architecture/match", checkRole("read"), projectController.getArchitectureMatch);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/versions:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Dòng thời gian Architecture Version (CF-07, thiết kế 09 §1) gồm các release (snapshot có tag) và các mốc PM đánh dấu, cũ trước mới sau, kèm trạng thái PM xác nhận
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+   *     responses: { 200: { description: "{ versions: [{ snapshotId, hash, date, label, kind: release|milestone, confirmed, confirmedBy, confirmedAt, note }] }" } }
+   * /api/projects/{id}/architecture/versions/{snapshotId}:
+   *   put:
+   *     tags: [Projects]
+   *     summary: PM đánh dấu một commit đã mine là mốc (milestone) và/hoặc xác nhận một version (chỉ maintainer)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: snapshotId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema: { type: object, properties: { milestone: { type: boolean }, confirmed: { type: boolean }, note: { type: string, maxLength: 500 } } }
+   *     responses:
+   *       200: { description: "{ version }" }
+   *       400: { description: Xác nhận một commit chưa là mốc, hoặc dữ liệu sai }
+   *       404: { description: Snapshot không thuộc workspace này }
+   * /api/projects/{id}/architecture/change-reviews:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Quyết định của PM (confirmed/rejected) cho các thay đổi phát hiện giữa hai snapshot; thay đổi chưa có quyết định là "detected"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: before, required: true, schema: { type: string } }
+   *       - { in: query, name: after, required: true, schema: { type: string } }
+   *     responses: { 200: { description: "{ reviews: [{ changeKey, status, note, reviewedBy, reviewedAt }] }" } }
+   *   put:
+   *     tags: [Projects]
+   *     summary: PM xác nhận hoặc bác bỏ một thay đổi đã phát hiện (status detected để bỏ quyết định). Có audit log
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [before, after, changeKey, status]
+   *             properties:
+   *               before: { type: string }
+   *               after: { type: string }
+   *               changeKey: { type: string, example: "split:c1>c4,c5" }
+   *               status: { type: string, enum: [detected, confirmed, rejected] }
+   *               note: { type: string, maxLength: 500 }
+   *     responses:
+   *       200: { description: "{ review }" }
+   *       400: { description: Dữ liệu sai }
+   */
+  router.get("/:id/architecture/versions", checkRole("read"), projectController.getArchitectureVersions);
+  router.put("/:id/architecture/versions/:snapshotId", checkRole("admin"), projectController.setArchitectureVersion);
+  router.get("/:id/architecture/change-reviews", checkRole("read"), projectController.getChangeReviews);
+  router.put("/:id/architecture/change-reviews", checkRole("admin"), projectController.reviewChange);
   router.get("/:id/architecture/lineage", checkRole("read"), projectController.getArchitectureLineage);
 
   /**

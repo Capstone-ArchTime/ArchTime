@@ -38,7 +38,8 @@ async function world() {
   const projects = [];
   const projectMembers = [];
   const credentials = [];
-  const live = (m) => m.status !== "invited";
+  const live = (m) => m.status !== "invited" && m.status !== "suspended";
+  const invited = (m) => m.status === "invited";
 
   const organizations = {
     async create(d) { const o = { id: nextId("org"), ...d, createdAt: new Date(), updatedAt: new Date() }; orgs.push(o); return o; },
@@ -48,9 +49,15 @@ async function world() {
     async addMember(d) { const m = { id: nextId("om"), createdAt: new Date(), ...d }; orgMembers.push(m); return m; },
     async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && live(m)) ?? null; },
     async findMemberOrInvitation(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId) ?? null; },
-    async listInvited(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && !live(m)); },
-    async listInvitationsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && !live(m)); },
-    async activateMember(id) { const m = orgMembers.find((x) => x.id === id && !live(x)); if (m) m.status = "active"; return m ?? null; },
+    async listInvited(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && invited(m)); },
+    async listSuspended(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "suspended"); },
+    async setMemberStatus(id, from, to) {
+      const m = orgMembers.find((x) => x.id === id && (from === "active" ? x.status !== "invited" && x.status !== "suspended" : x.status === from));
+      if (m) m.status = to;
+      return m ?? null;
+    },
+    async listInvitationsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && invited(m)); },
+    async activateMember(id) { const m = orgMembers.find((x) => x.id === id && invited(x)); if (m) m.status = "active"; return m ?? null; },
     async findMemberById(organizationId, id) { return orgMembers.find((m) => m.organizationId === organizationId && m.id === id) ?? null; },
     async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && live(m)); },
     async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && live(m)); },
@@ -601,4 +608,119 @@ test("C-04: a duplicate maintainer row that is still an invitation does not coun
   const before = w.projects.length;
   await assert.rejects(newOrgProject(w, "olivia"), /duplicate/);
   assert.equal(w.projects.length, before, "no project left without an active maintainer");
+});
+
+// ── A3: suspending members (BR-ORG-01/03/06) ─────────────────────────────────
+
+test("BR-ORG-06: a suspended member loses access to the organization's projects at once and gets it back when reactivated", async () => {
+  const w = await world();
+  const project = await newOrgProject(w, "olivia");
+  await w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "olivia", projectId: project.id, pmUserId: "mia" });
+  assert.ok((await actions(w, project.id, as("mia"))).includes("write"));
+  const mia = w.memberOf("mia");
+  const suspended = await w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "adam", memberId: mia.id, suspend: true });
+  assert.equal(suspended.status, "suspended");
+  await assert.rejects(w.policy.require(project.id, as("mia"), "read"), fails(404), "no access while suspended");
+  assert.ok(w.projectMembers.some((m) => m.projectId === project.id && m.userId === "mia"), "her project role is kept");
+  assert.ok((await w.orgUC.listMembers(w.org.id, "adam")).some((m) => m.userId === "mia" && m.status === "suspended"), "managers see suspended members");
+  assert.ok(!(await w.orgUC.listMembers(w.org.id, "max")).some((m) => m.userId === "mia"), "a Member does not");
+  await assert.rejects(w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "adam", memberId: mia.id, suspend: true }), fails(409, "CONFLICT"));
+  await assert.rejects(w.orgUC.addMember({ organizationId: w.org.id, userId: "olivia", email: "mia@acme.io" }), fails(409), "she cannot be invited again");
+  await assert.rejects(w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "olivia", projectId: project.id, pmUserId: "mia" }), fails(400), "nor named a manager");
+
+  await w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "adam", memberId: mia.id, suspend: false });
+  assert.ok((await actions(w, project.id, as("mia"))).includes("write"));
+  await assert.rejects(w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "adam", memberId: mia.id, suspend: false }), fails(409, "CONFLICT"));
+});
+
+test("BR-ORG-03: an Admin suspends Members only, nobody suspends themselves, a Member suspends nobody", async () => {
+  const w = await world();
+  const run = (userId, target, suspend = true) => w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId, memberId: w.memberOf(target).id, suspend });
+  await assert.rejects(run("adam", "ada"), fails(403), "not another Admin");
+  await assert.rejects(run("adam", "olivia"), fails(403), "not an Owner");
+  await assert.rejects(run("adam", "adam"), fails(403, "SELF_GRANT_FORBIDDEN"));
+  await assert.rejects(run("olivia", "olivia"), fails(403, "SELF_GRANT_FORBIDDEN"));
+  await assert.rejects(run("mia", "max"), fails(403));
+  await run("olivia", "ada");
+  assert.equal(w.memberOf("ada").status, "suspended", "an Owner suspends an Admin");
+  await assert.rejects(run("adam", "ada", false), fails(403), "and only an Owner reactivates one");
+  const invitation = await w.orgUC.addMember({ organizationId: w.org.id, userId: "olivia", email: "nina@acme.io" });
+  await assert.rejects(w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "olivia", memberId: invitation.id, suspend: true }), fails(404), "an invitation is withdrawn, not suspended");
+});
+
+test("BR-ORG-01: the last Owner, or an Owner who still owns projects, cannot be suspended; a suspended Owner can be removed", async () => {
+  const w = await world();
+  await w.orgUC.addMember({ organizationId: w.org.id, userId: "olivia", email: "nina@acme.io", role: "owner" });
+  await w.orgUC.respondToInvitation({ organizationId: w.org.id, userId: "nina", accept: true });
+  const olivia = w.memberOf("olivia");
+  await assert.rejects(w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "nina", memberId: olivia.id, suspend: true }), fails(409, "OWNS_PROJECTS"));
+  await w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "nina", projectId: w.ownerProject.id, ownerUserId: "nina" });
+  await w.orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "nina", memberId: olivia.id, suspend: true });
+  // Nina is now the only active owner: she cannot be suspended, and Olivia, suspended, no longer counts as one.
+  const solo = await world();
+  const lone = solo.memberOf("olivia");
+  await solo.orgUC.addMember({ organizationId: solo.org.id, userId: "olivia", email: "nina@acme.io", role: "owner" });
+  await solo.orgUC.respondToInvitation({ organizationId: solo.org.id, userId: "nina", accept: true });
+  await solo.orgUC.transferProjectOwnership({ organizationId: solo.org.id, userId: "olivia", projectId: solo.ownerProject.id, ownerUserId: "nina" });
+  await solo.orgUC.setMemberSuspended({ organizationId: solo.org.id, userId: "nina", memberId: lone.id, suspend: true });
+  await assert.rejects(solo.orgUC.updateMemberRole({ organizationId: solo.org.id, userId: "nina", memberId: solo.memberOf("nina").id, role: "admin" }), fails(403, "SELF_GRANT_FORBIDDEN"));
+  await assert.rejects(solo.orgUC.removeMember({ organizationId: solo.org.id, userId: "nina", memberId: solo.memberOf("nina").id }), fails(409, "LAST_OWNER"), "the only active owner cannot leave");
+  await solo.orgUC.removeMember({ organizationId: solo.org.id, userId: "nina", memberId: lone.id });
+  assert.equal(solo.memberOf("olivia"), undefined, "a suspended owner is removed without counting as the last one");
+});
+
+test("Reactivating takes a seat under the seat lock, and is refused when the organization is full", async () => {
+  const w = await world();
+  let full = false;
+  const seats = [];
+  const reserveSeat = async (organizationId, insert) => {
+    seats.push(organizationId);
+    if (full) throw new AppError(402, "SEATS_FULL", "No free seat.");
+    return insert();
+  };
+  const orgUC = new OrganizationUseCases(w.organizations, w.userRepo, w.projectRepo, w.memberRepo, undefined, reserveSeat);
+  const max = w.memberOf("max");
+  await orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "olivia", memberId: max.id, suspend: true });
+  assert.deepEqual(seats, [], "suspending frees a seat and needs none");
+  full = true;
+  await assert.rejects(orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "olivia", memberId: max.id, suspend: false }), fails(402));
+  assert.equal(w.memberOf("max").status, "suspended");
+  full = false;
+  await orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "olivia", memberId: max.id, suspend: false });
+  assert.deepEqual(seats, [w.org.id, w.org.id]);
+  assert.equal(w.memberOf("max").status, "active");
+});
+
+test("A3: suspensions run under the owners lock and check the caller again there", async () => {
+  const w = await world();
+  let tail = Promise.resolve();
+  const lock = (_id, work) => { const run = tail.then(work); tail = run.catch(() => undefined); return run; };
+  const orgUC = new OrganizationUseCases(w.organizations, w.userRepo, w.projectRepo, w.memberRepo, undefined, undefined, undefined, undefined, undefined, lock);
+  // Adam is demoted while his suspension waits for the lock: it is refused.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  tail = tail.then(() => gate);
+  const pending = orgUC.setMemberSuspended({ organizationId: w.org.id, userId: "adam", memberId: w.memberOf("max").id, suspend: true });
+  await new Promise((r) => setImmediate(r));
+  w.memberOf("adam").role = "member";
+  release();
+  await assert.rejects(pending, fails(403));
+  assert.equal(w.memberOf("max").status ?? "active", "active");
+});
+
+// ── A1: the organization's projects for Owners and Admins ────────────────────
+
+test("A1: Owners and Admins list the organization's projects with owner and managers; Members cannot; nothing inside a project", async () => {
+  const w = await world();
+  const project = await newOrgProject(w, "adam", { ownerUserId: "olivia" });
+  await w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "adam", projectId: project.id, pmUserId: "mia" });
+  const list = await w.orgUC.listProjects(w.org.id, "adam");
+  const row = list.find((p) => p.id === project.id);
+  assert.deepEqual(row.owner, { userId: "olivia", name: "Olivia Owner" });
+  assert.deepEqual(row.managers, [{ userId: "mia", name: "Mia Member" }]);
+  assert.deepEqual(Object.keys(row).sort(), ["createdAt", "id", "managers", "name", "owner", "status"]);
+  assert.ok(list.some((p) => p.id === w.ownerProject.id && p.managers.length === 0), "the owner is not listed among the managers");
+  assert.equal((await w.orgUC.listProjects(w.org.id, "olivia")).length, list.length);
+  await assert.rejects(w.orgUC.listProjects(w.org.id, "mia"), fails(403));
+  await assert.rejects(w.orgUC.listProjects(w.org.id, "zed"), fails(404));
 });

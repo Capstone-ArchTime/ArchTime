@@ -63,11 +63,12 @@ function userStore() {
   };
 }
 
-function world({ ttlMs, serialSeats = false } = {}) {
+function world({ ttlMs, serialSeats = false, serialEmails = false } = {}) {
   const users = userStore();
   const orgs = [];
   const orgMembers = [];
-  const live = (m) => m.status !== "invited";
+  const live = (m) => m.status !== "invited" && m.status !== "suspended";
+  const invited = (m) => m.status === "invited";
   const organizations = {
     async create(d) { const o = { id: nextId("org"), ...d }; orgs.push(o); return o; },
     async findById(id) { return orgs.find((o) => o.id === id) ?? null; },
@@ -75,9 +76,15 @@ function world({ ttlMs, serialSeats = false } = {}) {
     async addMember(d) { const m = { id: nextId("om"), createdAt: new Date(), ...d }; orgMembers.push(m); return m; },
     async findMember(o, u) { return orgMembers.find((m) => m.organizationId === o && m.userId === u && live(m)) ?? null; },
     async findMemberOrInvitation(o, u) { return orgMembers.find((m) => m.organizationId === o && m.userId === u) ?? null; },
-    async listInvited(o) { return orgMembers.filter((m) => m.organizationId === o && !live(m)); },
-    async listInvitationsOfUser(u) { return orgMembers.filter((m) => m.userId === u && !live(m)); },
-    async activateMember(id, invitedAfter) { const m = orgMembers.find((x) => x.id === id && !live(x) && (!invitedAfter || x.createdAt > invitedAfter)); if (m) m.status = "active"; return m ?? null; },
+    async listInvited(o) { return orgMembers.filter((m) => m.organizationId === o && invited(m)); },
+    async listSuspended(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "suspended"); },
+    async setMemberStatus(id, from, to) {
+      const m = orgMembers.find((x) => x.id === id && (from === "active" ? x.status !== "invited" && x.status !== "suspended" : x.status === from));
+      if (m) m.status = to;
+      return m ?? null;
+    },
+    async listInvitationsOfUser(u) { return orgMembers.filter((m) => m.userId === u && invited(m)); },
+    async activateMember(id, invitedAfter) { const m = orgMembers.find((x) => x.id === id && invited(x) && (!invitedAfter || x.createdAt > invitedAfter)); if (m) m.status = "active"; return m ?? null; },
     async listMembers(o) { return orgMembers.filter((m) => m.organizationId === o && live(m)); },
     async listMembershipsOfUser(u) { return orgMembers.filter((m) => m.userId === u && live(m)); },
     async removeMember(id) { const i = orgMembers.findIndex((m) => m.id === id); if (i < 0) return false; orgMembers.splice(i, 1); return true; },
@@ -85,6 +92,8 @@ function world({ ttlMs, serialSeats = false } = {}) {
   const notices = [];
   const seatCalls = [];
   let seatTail = Promise.resolve();
+  const emailLocks = [];
+  let emailTail = Promise.resolve();
   const activation = new AccountActivationUseCase(users, quickHasher, ttlMs, (userId) => orgUC.acceptPendingInvitations(userId));
   const orgUC = new OrganizationUseCases(organizations, users, { async findByOrganizationId() { return []; } }, {}, undefined,
     async (organizationId, insert) => {
@@ -94,8 +103,16 @@ function world({ ttlMs, serialSeats = false } = {}) {
       seatTail = run.catch(() => undefined);
       return run;
     }, ttlMs ?? 7 * 86_400_000,
-    async (notice) => { notices.push(notice); }, { issue: (email, language) => activation.issue(email, language), discard: (id) => activation.discard(id) });
-  return { users, orgs, orgMembers, organizations, notices, seatCalls, activation, orgUC };
+    async (notice) => { notices.push(notice); }, { issue: (email, language) => activation.issue(email, language), discard: (id) => activation.discard(id) },
+    undefined,
+    async (email, work) => {
+      emailLocks.push(email);
+      if (!serialEmails) return work();
+      const run = emailTail.then(work); // one invitation per email at a time, like withOrganizationLock(…, "invitee")
+      emailTail = run.catch(() => undefined);
+      return run;
+    });
+  return { users, orgs, orgMembers, organizations, notices, seatCalls, emailLocks, activation, orgUC };
 }
 const flush = () => new Promise((r) => setImmediate(r));
 
@@ -324,6 +341,26 @@ test("MongoOrganizationRepository.activateMember refuses an invitation older tha
   assert.equal((await repo.activateMember(String(fresh._id), cutoff))?.status, "active");
 });
 
+test("MongoOrganizationRepository: a suspended member gives no access and changes status only from the expected one (BR-ORG-06)", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const repo = new MongoOrganizationRepository();
+  const owner = await OrganizationMemberModel.create({ organizationId: "org-s", userId: "u-owner", role: "owner", status: "active" });
+  // A membership written before statuses existed has none at all: it is active and can be suspended.
+  const legacy = await OrganizationMemberModel.collection.insertOne({ organizationId: "org-s", userId: "u-legacy", role: "member", createdAt: new Date(), updatedAt: new Date() });
+  const legacyId = String(legacy.insertedId);
+  const suspended = await repo.setMemberStatus(legacyId, "active", "suspended");
+  assert.equal(suspended?.status, "suspended");
+  assert.equal(await repo.setMemberStatus(legacyId, "active", "suspended"), null, "only from the expected status");
+  assert.equal(await repo.findMember("org-s", "u-legacy"), null, "no access while suspended");
+  assert.deepEqual((await repo.listMembers("org-s")).map((m) => m.userId), ["u-owner"]);
+  assert.deepEqual((await repo.listSuspended("org-s")).map((m) => m.userId), ["u-legacy"]);
+  assert.equal((await repo.findMemberOrInvitation("org-s", "u-legacy"))?.status, "suspended");
+  await repo.setMemberStatus(String(owner._id), "active", "suspended");
+  assert.equal(await repo.countOwners("org-s"), 0, "a suspended owner is not counted");
+  assert.equal((await repo.setMemberStatus(legacyId, "suspended", "active"))?.status, "active");
+  assert.ok(await repo.findMember("org-s", "u-legacy"));
+});
+
 test("R-03: two invitations to the same new email at once leave one account, one invitation and a working link", async () => {
   const w = world({ serialSeats: true });
   const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
@@ -400,4 +437,25 @@ test("R-03: an invitation that fails never deletes an account another organizati
   const account = w.users.users.find((u) => u.email === "shared@acme.io");
   assert.ok(account, "the account Beta's invitation uses is kept");
   assert.ok(w.orgMembers.some((m) => m.organizationId === b.id && m.userId === account.id));
+});
+
+test("A5: two organizations inviting the same new email at once create one account; each keeps its invitation", async () => {
+  const w = world({ serialEmails: true });
+  const acme = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const globex = await w.orgUC.create({ userId: "olivia", name: "Globex" });
+  const results = await Promise.allSettled([
+    w.orgUC.addMember({ organizationId: acme.id, userId: "olivia", email: "Shared@Acme.io" }),
+    w.orgUC.addMember({ organizationId: globex.id, userId: "olivia", email: "shared@acme.io" }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "fulfilled"]);
+  const accounts = w.users.users.filter((u) => u.email === "shared@acme.io");
+  assert.equal(accounts.length, 1, "one invited account");
+  const invitations = w.orgMembers.filter((m) => m.userId === accounts[0].id && m.status === "invited");
+  assert.deepEqual(invitations.map((m) => m.organizationId).sort(), [acme.id, globex.id].sort());
+  assert.deepEqual(w.emailLocks, ["shared@acme.io", "shared@acme.io"], "both took the lock of the normalized email");
+  await flush();
+  // The newest link activates the account, and activation accepts both invitations.
+  const token = w.notices.filter((n) => n.inviteeEmail === "shared@acme.io").at(-1).activationToken;
+  await w.activation.activate({ email: "shared@acme.io", token, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+  assert.equal(w.orgMembers.filter((m) => m.userId === accounts[0].id && m.status === "active").length, 2);
 });

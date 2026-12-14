@@ -66,3 +66,21 @@ test('The chosen view is kept in the shareable URL', () => {
   assert.equal(serializeHash({ project: 'p1', snapshot: 's1', source: 'components' }), '#project=p1&snapshot=s1&source=components');
   assert.equal(parseHash('#project=p1&source=bogus').source, undefined);
 });
+
+// ── CF-04: repository suitability ──
+import { isExperimental, parseSuitability, defaultSource as pickSource } from '../src/features/architecture/overview.ts';
+
+test('suitability is read defensively and limited repositories open on the Folder view', () => {
+  assert.equal(parseSuitability(null), null);
+  assert.equal(parseSuitability({ level: 'great' }), null, 'an unknown level is ignored');
+  const s = parseSuitability({ level: 'limited', scanLevel: 'supported', reasons: [{ code: 'no-tags', text: 'x' }, { bad: 1 }], primaryLanguage: 'Java', tsJsShare: 0.2, sourceFiles: 90, languages: [{ language: 'Java', files: 80 }], tags: 0, monorepo: false, frameworks: ['React', 3], checkedAt: '2026-12-14T00:00:00Z' });
+  assert.deepEqual(s.reasons, [{ code: 'no-tags', text: 'x' }]);
+  assert.deepEqual(s.frameworks, ['React']);
+  assert.equal(s.scanLevel, 'supported');
+  assert.equal(isExperimental(s), true);
+  assert.equal(isExperimental(parseSuitability({ level: 'partial' })), false);
+  assert.equal(isExperimental(null), false);
+  assert.equal(pickSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: true }), 'folder');
+  assert.equal(pickSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: false }), 'components');
+  assert.equal(pickSource({ chosen: 'components', hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: true }), 'components', 'a choice in the URL wins');
+});

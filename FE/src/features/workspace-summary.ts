@@ -1,6 +1,7 @@
 import { apiRequest } from '@/api/client';
 import { ACTIVE_STATUSES } from './mining-api';
 import { parseMiningJobs, type MiningJob } from './mining-jobs';
+import { parseSuitability, type Suitability } from './architecture/overview';
 
 // What the analyst pages show about the signed-in account's workspaces, read from GET /projects and GET /projects/jobs.
 // Server: BE/src/application/use-cases/projects/GetAllProjectsUseCase.ts; status rules in BE MiningService.settleProjectStatus.
@@ -16,6 +17,10 @@ export type Workspace = {
   personalPublic: boolean;
   /** In its owner's personal space, not an organization's: the owner can move it into an organization (RF-11). */
   personal: boolean;
+  /** The organization it belongs to; '' in a personal space. */
+  organizationId: string;
+  /** CF-04: what ArchTime can show for the repository, from the last scan; null before one recorded it. */
+  suitability: Suitability | null;
 };
 
 const STATUSES: WorkspaceStatus[] = ['PENDING', 'ANALYZING', 'PARTIAL', 'COMPLETED', 'FAILED'];
@@ -36,6 +41,8 @@ export function parseWorkspace(raw: unknown): Workspace | null {
     canMaintain: p.isMaintainer === true,
     personalPublic: !p.organizationId && text(p.visibility) === 'public',
     personal: !p.organizationId,
+    organizationId: text(p.organizationId),
+    suitability: parseSuitability(p.suitability),
   };
 }
 

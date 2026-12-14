@@ -22,11 +22,50 @@ export interface ScopeResult {
   styles: StyleResult[];
   primary: Style | null;
 }
+/** CF-04 (design 06 §6): what ArchTime can show for the repository; `level` is refined by the snapshot's coverage. */
+export type SuitabilityLevel = 'supported' | 'partial' | 'limited' | 'unsupported';
+export interface Suitability {
+  level: SuitabilityLevel;
+  scanLevel: SuitabilityLevel;
+  reasons: { code: string; text: string }[];
+  primaryLanguage: string | null;
+  tsJsShare: number;
+  sourceFiles: number;
+  languages: { language: string; files: number }[];
+  tags: number;
+  monorepo: boolean;
+  frameworks: string[];
+  checkedAt: string;
+}
 export interface ArchitectureOverview {
   snapshot: { id: string; hash: string; title: string; date: string };
   identification: { coverage: { connected: number; files: number; ratio: number }; scopes: ScopeResult[]; thresholds: { weakBelowCoverage: number; strongCoverage: number } };
   folder: { depth: number; view: ArchitectureView | null; validation: ValidationResult | null };
+  /** Null before a scan recorded it (or from an older server). */
+  suitability: Suitability | null;
 }
+
+const SUITABILITY: SuitabilityLevel[] = ['supported', 'partial', 'limited', 'unsupported'];
+
+/** The suitability in a server answer, or null when it is missing or not understood. */
+export function parseSuitability(value: unknown): Suitability | null {
+  const s = value as Partial<Suitability> | null | undefined;
+  if (!s || !SUITABILITY.includes(s.level as SuitabilityLevel)) return null;
+  return {
+    level: s.level as SuitabilityLevel,
+    scanLevel: SUITABILITY.includes(s.scanLevel as SuitabilityLevel) ? s.scanLevel as SuitabilityLevel : s.level as SuitabilityLevel,
+    reasons: Array.isArray(s.reasons) ? s.reasons.filter(r => r && typeof r.code === 'string' && typeof r.text === 'string') : [],
+    primaryLanguage: typeof s.primaryLanguage === 'string' ? s.primaryLanguage : null,
+    tsJsShare: Number(s.tsJsShare) || 0, sourceFiles: Number(s.sourceFiles) || 0,
+    languages: Array.isArray(s.languages) ? s.languages.filter(l => l && typeof l.language === 'string').map(l => ({ language: l.language, files: Number(l.files) || 0 })) : [],
+    tags: Number(s.tags) || 0, monorepo: s.monorepo === true,
+    frameworks: Array.isArray(s.frameworks) ? s.frameworks.filter((f): f is string => typeof f === 'string') : [],
+    checkedAt: typeof s.checkedAt === 'string' ? s.checkedAt : '',
+  };
+}
+
+/** Components are labelled experimental and the Folder view opens first for limited repositories (design 06 §6.2). */
+export const isExperimental = (s: Pick<Suitability, 'level'> | null | undefined) => s?.level === 'limited' || s?.level === 'unsupported';
 
 const LEVELS: Level[] = ['none', 'weak', 'moderate', 'strong'];
 const STYLES: Style[] = ['clean', 'layered', 'hexagonal', 'mvc', 'frontend-components', 'modular-monolith'];
@@ -41,6 +80,7 @@ export function parseOverview(data: unknown): ArchitectureOverview {
     if (!Array.isArray(scope.styles) || !Array.isArray(scope.layers) || !Array.isArray(scope.layerEdges)) throw new Error('The server returned an invalid architecture overview.');
     scope.styles = scope.styles.filter(s => STYLES.includes(s.style) && LEVELS.includes(s.level));
   }
+  d.suitability = parseSuitability(d.suitability);
   return d as ArchitectureOverview;
 }
 
@@ -58,9 +98,9 @@ export function shownStyles(scope: ScopeResult): { confirmed: StyleResult[]; pos
  * Which view opens first (design 07 §4, US-ARC-01): the Folder view (FACT) when there are no components yet or when too
  * few files have dependencies to trust a grouping; else the suggested components. A choice in the URL always wins.
  */
-export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number }): ViewSource {
+export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean }): ViewSource {
   if (input.chosen) return input.chosen;
-  if (!input.hasComponents) return 'folder';
+  if (!input.hasComponents || input.experimental) return 'folder';
   if (input.coverage !== null && input.coverage < input.threshold) return 'folder';
   return 'components';
 }

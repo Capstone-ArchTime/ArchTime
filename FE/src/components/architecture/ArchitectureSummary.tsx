@@ -6,6 +6,8 @@ import { layerFlow, shownStyles } from '@/features/architecture/overview';
 import { formatDate } from '@/i18n/format';
 import { useMessages } from '@/i18n/define';
 import { ARCH_MSG } from './architecture-messages';
+import SuitabilityBadge from './SuitabilityBadge';
+import { isExperimental } from '@/features/architecture/overview';
 
 // The strip above the diagram that answers, before anything else, "what am I looking at, and what architecture is
 // this?" (council feedback CF-02/CF-03; design 07 §2 metadata header). Everything it says comes from the server's
@@ -115,9 +117,11 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
       ]} />
       <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>
       <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>
+      {overview.suitability && <SuitabilityBadge suitability={overview.suitability} />}
       {onGroup && <Tooltip title={m('groupTip')}><Button size="small" loading={onGroup.busy} disabled={onGroup.busy} onClick={onGroup.run}>{m('group')}</Button></Tooltip>}
       <Button size="small" type="text" className="ml-auto" aria-expanded={open} aria-label={open ? m('hide') : m('show')} icon={open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setOpen(v => !v)} />
     </div>
+    {open && isExperimental(overview.suitability) && <p className="mt-1.5 text-xs text-amber-600">{m('suitExperimental')}</p>}
     {open && <div className="mt-2 flex flex-col gap-4 lg:flex-row">
       {scopes.length
         ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} />)

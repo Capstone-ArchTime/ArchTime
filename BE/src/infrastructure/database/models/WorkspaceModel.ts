@@ -12,6 +12,9 @@ const ComponentSchema = new Schema(
     kind: { type: String, default: "Service" },
     description: { type: String, default: "" },
     pathPrefixes: { type: [String], default: [] },
+    // Diagram layout (CF-10): where the box was dragged; absent means the default grid.
+    x: { type: Number, required: false },
+    y: { type: Number, required: false },
   },
   { _id: false },
 );

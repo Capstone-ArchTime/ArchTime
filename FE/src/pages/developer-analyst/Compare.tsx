@@ -13,7 +13,8 @@ import {
   FolderKanban
 } from 'lucide-react';
 
-import { App, Segmented, Select } from 'antd';
+import { App, Button, Segmented, Select, Tag, Tooltip } from 'antd';
+import { getArchitectureVersions, setArchitectureVersion, withMilestones, type ArchitectureVersion } from '@/features/change-review';
 import ArchitectureChangeSummary from '@/components/compare/ArchitectureChangeSummary';
 import { getArchitectureOverview } from '@/features/architecture/api';
 import type { ArchitectureOverview } from '@/features/architecture/overview';
@@ -52,6 +53,9 @@ const MSG = defineMessages({
   releaseHint: 'Comparing two releases: what changed in the architecture first, then in the components; files are the detail.',
   fileDetails: 'File and folder detail', fileDetailsHint: 'Which folders, files and imports changed between the two versions.',
   openArchitecture: 'Open this version\u2019s architecture to group its components', componentsTitle: 'Components',
+  versionsTitle: 'Architecture versions', versionsHint: '● confirmed by a project manager · ○ detected (a tag or a marked commit)',
+  confirmVersion: 'Confirm this version', unconfirmVersion: 'Take the confirmation back', markMilestone: 'Mark the After commit as a milestone',
+  unmarkMilestone: 'Unmark the After milestone', versionFailed: 'Could not update the version.', milestone: 'milestone',
 }, {
   loadFailed: 'Không tải được các không gian làm việc của bạn.', pickBoth: 'Hãy chọn một không gian làm việc và hai phiên bản để so sánh.', compareFailed: 'Không so sánh được hai phiên bản.',
   chooseTwo: 'Hãy chọn hai phiên bản khác nhau để đối chiếu thành phần.', matchFailed: 'Không đối chiếu được thành phần.', pressCompare: 'Chọn hai phiên bản rồi bấm So sánh.',
@@ -75,7 +79,13 @@ const MSG = defineMessages({
   releaseHint: 'So sánh hai release: thay đổi kiến trúc trước, rồi đến thành phần; chi tiết theo tệp nằm ở cuối.',
   fileDetails: 'Chi tiết theo tệp và thư mục', fileDetailsHint: 'Thư mục, tệp và import nào đã thay đổi giữa hai phiên bản.',
   openArchitecture: 'Mở kiến trúc của phiên bản này để gom thành phần', componentsTitle: 'Thành phần',
+  versionsTitle: 'Các phiên bản kiến trúc', versionsHint: '● đã được quản lý dự án xác nhận · ○ phát hiện (tag hoặc commit được đánh dấu)',
+  confirmVersion: 'Xác nhận phiên bản này', unconfirmVersion: 'Bỏ xác nhận', markMilestone: 'Đánh dấu commit Sau là milestone',
+  unmarkMilestone: 'Bỏ đánh dấu milestone của commit Sau', versionFailed: 'Không cập nhật được phiên bản.', milestone: 'milestone',
 });
+
+/** A marked commit without a tag shows as a release in the pickers under this name. */
+const milestoneLabel = (hash: string) => `\u25C6 ${hash.slice(0, 7)}`;
 
 const Compare: React.FC = () => {
   const { message } = App.useApp();
@@ -87,7 +97,10 @@ const Compare: React.FC = () => {
   const snapshotsLoaded = snapshotsFor === selectedProjectId;
   // Bumped when a mining job ends, so the revision pickers list the newly mined commits.
   const [reloadKey, setReloadKey] = useState(0);
-  const [snapshots, setSnapshots] = useState<any[]>([]);
+  const [rawSnapshots, setRawSnapshots] = useState<any[]>([]);
+  // CF-07: releases and the commits a project manager marked as milestones; marked commits join the releases in the pickers.
+  const [versions, setVersions] = useState<ArchitectureVersion[]>([]);
+  const snapshots = useMemo(() => withMilestones(rawSnapshots, versions, milestoneLabel), [rawSnapshots, versions]);
   const [baseId, setBaseId] = useState<string>('');
   const [targetId, setTargetId] = useState<string>('');
   const [compareData, setCompareData] = useState<any>(null);
@@ -118,10 +131,16 @@ const Compare: React.FC = () => {
       try {
         // The pickers need names, dates and titles only; the graphs of the two chosen revisions come with the comparison.
         // Without summary=1 a workspace of 1,000 snapshots sent ~36 MB and took ~3.8 s (N-02, docs/report-5-test-plan-and-results.md).
-        const data = await apiRequest<{ data?: { snapshots?: any[] } }>(`/projects/${selectedProjectId}/snapshots?summary=1`);
+        const [data, marked] = await Promise.all([
+          apiRequest<{ data?: { snapshots?: any[] } }>(`/projects/${selectedProjectId}/snapshots?summary=1`),
+          // Versions are an extra: without them Compare still works on tags alone.
+          getArchitectureVersions(selectedProjectId).catch(() => [] as ArchitectureVersion[]),
+        ]);
         {
-          const sList = newestFirst(data.data?.snapshots || []);
-          setSnapshots(sList);
+          const raw = newestFirst(data.data?.snapshots || []);
+          setRawSnapshots(raw);
+          setVersions(marked);
+          const sList = withMilestones(raw, marked, milestoneLabel);
           const opening = compareModeFor(sList);
           setMode(opening);
           setReleasesAvailable(opening === 'release');
@@ -216,6 +235,22 @@ const Compare: React.FC = () => {
   const baseSnapshot = getBaseSnapshot();
   const targetSnapshot = getTargetSnapshot();
   const selectedWorkspace = projectsList?.find(p => p.id === selectedProjectId) ?? null;
+  const canManage = !!selectedWorkspace?.canMaintain;
+  const [savingVersion, setSavingVersion] = useState(false);
+  const targetMark = versions.find(v => v.snapshotId === targetId) ?? null;
+  // A tagged commit is a release already; only an untagged commit can be marked as a milestone.
+  const targetIsRelease = (rawSnapshots.find(s => s.id === targetId)?.tags ?? []).some((t: string) => typeof t === 'string' && t.trim());
+  const updateVersion = async (snapshotId: string, patch: { milestone?: boolean; confirmed?: boolean }) => {
+    setSavingVersion(true);
+    try {
+      await setArchitectureVersion(selectedProjectId, snapshotId, patch);
+      setVersions(await getArchitectureVersions(selectedProjectId));
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : m('versionFailed'));
+    } finally {
+      setSavingVersion(false);
+    }
+  };
 
   // Both revisions grouped by folder and laid out together, so a folder sits in the same place on both sides.
   const graph = useMemo(() => (compareData ? buildCompareGraph(compareData.baseSnapshot, compareData.targetSnapshot) : null), [compareData]);
@@ -295,6 +330,25 @@ const Compare: React.FC = () => {
           ]} />
           <span className="text-xs text-[var(--at-muted)]">{releasesAvailable ? (mode === 'release' ? m('releaseHint') : '') : m('noReleases')}</span>
         </div>}
+        {snapshotsLoaded && (versions.length > 0 || canManage) && snapshots.length >= 2 && <section aria-label={m('versionsTitle')} className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-[var(--at-text)]">{m('versionsTitle')}</span>
+            <span className="text-xs text-[var(--at-muted)]">{m('versionsHint')}</span>
+            {canManage && targetId && !targetIsRelease && (
+              <Button size="small" loading={savingVersion} onClick={() => updateVersion(targetId, { milestone: !targetMark })}>
+                {targetMark ? m('unmarkMilestone') : m('markMilestone')}
+              </Button>
+            )}
+          </div>
+          {versions.length > 0 && <ol className="flex flex-wrap items-center gap-1">
+            {versions.map(v => {
+              const text = `${v.confirmed ? '●' : '○'} ${v.kind === 'milestone' ? `${m('milestone')} ${v.hash.slice(0, 7)}` : v.label}`;
+              const tag = <Tag color={v.confirmed ? 'green' : undefined} className={canManage ? 'cursor-pointer' : undefined}
+                onClick={canManage && !savingVersion ? () => updateVersion(v.snapshotId, { confirmed: !v.confirmed }) : undefined}>{text}</Tag>;
+              return <li key={v.snapshotId}>{canManage ? <Tooltip title={v.confirmed ? m('unconfirmVersion') : m('confirmVersion')}>{tag}</Tooltip> : tag}</li>;
+            })}
+          </ol>}
+        </section>}
         {/* REVISION SELECTORS */}
         <div className="flex flex-col md:flex-row items-stretch gap-4 shrink-0">
           
@@ -374,7 +428,7 @@ const Compare: React.FC = () => {
         {arch && <ArchitectureChangeSummary before={arch.before} after={arch.after} loading={arch.loading} error={arch.error} />}
         {match && (
           <section aria-label={m('componentsTitle')} className="space-y-2">
-            <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} />
+            <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} canReview={canManage} />
             {match.error && selectedProjectId && <p className="text-xs"><Link className="text-[var(--at-link)] hover:underline" to={`/workspace/${encodeURIComponent(selectedProjectId)}#project=${encodeURIComponent(selectedProjectId)}&snapshot=${encodeURIComponent(match.targetId)}`}>{m('openArchitecture')}</Link></p>}
           </section>
         )}

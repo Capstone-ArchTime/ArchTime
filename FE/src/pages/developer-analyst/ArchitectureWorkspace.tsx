@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Dropdown, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
 import { ArrowLeft, ChevronDown, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
@@ -14,7 +14,7 @@ import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
-import { defaultSource } from '@/features/architecture/overview';
+import { defaultSource, isExperimental } from '@/features/architecture/overview';
 import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
@@ -28,6 +28,7 @@ import { useHash, useProjectArchitecture } from '@/features/architecture/useProj
 import { getProjects } from '@/features/project-data';
 import type { ProjectSummary } from '@/features/project-data';
 import { getWorkspace } from '@/features/workspace-summary';
+import { sourceUrl } from '@/features/architecture/navigation';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -124,12 +125,12 @@ export default function ArchitectureWorkspace() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are maintainer work; the server refuses them to members who only read. Hidden until known.
-  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean } | null>(null);
+  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
-    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain })).catch(() => { /* stays read-only; the page reports its own load errors */ });
+    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain, repoUrl: w.repoUrl })).catch(() => { /* stays read-only; the page reports its own load errors */ });
     return () => controller.abort();
   }, [projectId]);
 
@@ -175,6 +176,7 @@ export default function ArchitectureWorkspace() {
   const source: ViewSource = defaultSource({
     chosen: parsed.source, hasComponents,
     coverage: archOverview?.identification.coverage.ratio ?? null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
+    experimental: isExperimental(archOverview?.suitability),
   });
   const folderView = archOverview?.folder.view ?? null;
   const showFolder = !!projectId && source === 'folder' && !!folderView;
@@ -203,6 +205,10 @@ export default function ArchitectureWorkspace() {
   };
   // Exports are named after the workspace and snapshot, not after the view's title (which is the commit title).
   const snapshot = payload?.snapshot;
+  // Files link to the Git host at the shown commit (design 07 §3), for GitHub, GitLab and Bitbucket repositories.
+  const repoUrl = maintains && maintains.projectId === projectId ? maintains.repoUrl : '';
+  const shownHash = snapshot?.hash ?? '';
+  const sourceLink = useCallback((path: string, line?: number) => (repoUrl && shownHash ? sourceUrl(repoUrl, shownHash, path, line) : null), [repoUrl, shownHash]);
   const exportInfo = useMemo<ExportMeta>(() => (sample ? { workspace: title, sample: true } : { workspace: title, hash: snapshot?.hash, date: snapshot?.date, commitTitle: snapshot?.title }), [sample, title, snapshot]);
 
   // Back to where the person came from; a link opened directly goes to the workspace's details (or all architectures).
@@ -307,7 +313,7 @@ export default function ArchitectureWorkspace() {
       <main className="relative min-h-0 flex-1">
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
-          projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt}
+          projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt} sourceLink={sample ? undefined : sourceLink}
           marks={showFolder ? undefined : evolution?.marks} historyFor={id => (showFolder ? [] : historyOf(lineageData, viewedSnapshot, id))}
           {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
 

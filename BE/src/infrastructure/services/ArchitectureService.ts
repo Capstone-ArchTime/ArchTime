@@ -16,6 +16,8 @@ import type { RefineReceipt } from "../../domain/architecture/llm/types.js";
 import { validateView } from "../../domain/architecture/validate.js";
 import { folderDepthFor, folderMapping, identifyArchitecture } from "../../domain/architecture/identify.js";
 import type { ArchitectureIdentification } from "../../domain/architecture/identify.js";
+import { refineWithCoverage, type RepositorySuitability } from "../../domain/mining/suitability.js";
+import { ProjectModel } from "../database/models/ProjectModel.js";
 import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/architecture/matching.js";
 import type { ComponentMatching, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
@@ -53,6 +55,11 @@ export interface ArchitectureOverviewPayload {
   snapshot: { id: string; hash: string; title: string; date: Date };
   identification: ArchitectureIdentification;
   folder: { depth: number; view: ReturnType<typeof buildView> | null; validation: ReturnType<typeof validateView> | null };
+  /**
+   * CF-04: what ArchTime can show for this repository, from the last scan, with its level refined by this snapshot's
+   * dependency coverage (design 06 §6.2); null before the first scan that recorded it.
+   */
+  suitability: (RepositorySuitability & { scanLevel: RepositorySuitability["level"] }) | null;
 }
 
 type QualityContext = { reference: ReferenceComponent[] | null; previous: { snapshotId: string; components: { id: string; memberIds: string[] }[] } | null };
@@ -219,9 +226,15 @@ export class ArchitectureService {
     const view = mapping.length
       ? buildView({ projectId: String(snapshot.projectId), snapshotId: String(snapshot._id), title: `${snapshot.title?.split("\n")[0] ?? "Snapshot"} (${snapshot.hash})`, generator: "folder" }, graph, mapping)
       : null;
+    const identification = identifyArchitecture({ files, edges });
+    const project = await ProjectModel.findById(projectId).select("suitability").lean<{ suitability?: RepositorySuitability }>();
+    const scanned = project?.suitability ?? null;
     return {
       snapshot: this.summary(snapshot),
-      identification: identifyArchitecture({ files, edges }),
+      identification,
+      suitability: scanned
+        ? { ...scanned, scanLevel: scanned.level, level: refineWithCoverage(scanned.level, files.length ? identification.coverage.ratio : null) }
+        : null,
       // Folders are the repository's own structure, so the 8-15 component range of a grouping does not apply.
       folder: { depth, view, validation: view ? validateView(view, { minComponents: 1, maxComponents: Math.max(1, view.components.length) }) : null },
     };

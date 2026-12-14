@@ -16,7 +16,8 @@ const roleName = (role: ComponentRole) => translateOr(`archRole.${role}`, ROLE_L
 export type SceneMode = 'components' | 'classes';
 export interface SceneNode {
   id: string;
-  kind: 'component' | 'class' | 'neighbour';
+  /** `folder`: classes folded into their folder inside a large component (navigation.ts). */
+  kind: 'component' | 'class' | 'neighbour' | 'folder';
   title: string;
   subtitle: string;
   role?: ComponentRole;

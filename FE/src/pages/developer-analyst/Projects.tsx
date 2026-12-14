@@ -26,13 +26,15 @@ import TransferProjectModal from '@/components/TransferProjectModal';
 import DeleteWorkspaceModal from '@/components/DeleteWorkspaceModal';
 import { Link } from 'react-router-dom';
 import { byRecent, getWorkspaces, hasMinedHistory, nextStep, STATUS_LABELS, type Workspace } from '@/features/workspace-summary';
-import { buildRegistration, listCredentials, listOrganizations, suspensionNotice, workspaceSpaces } from '@/features/organizations-api';
-import type { Credential, Organization } from '@/features/organizations-api';
+import { buildRegistration, can, listCredentials, listMembers, listOrganizations, suspensionNotice, workspaceSpaces } from '@/features/organizations-api';
+import type { Credential, Organization, OrganizationMember } from '@/features/organizations-api';
 import { translateOr, useT } from '@/i18n';
+import { useAuth } from '@/auth/auth-context';
 import { formatNumber } from '@/i18n/format';
 
 const Projects: React.FC = () => {
   const t = useT();
+  const { user } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const closeModal = useCallback(() => setIsModalOpen(false), []);
   const [miningProject, setMiningProject] = useState<{ id: string; name: string } | null>(null);
@@ -52,6 +54,12 @@ const Projects: React.FC = () => {
   const [credentials, setCredentials] = useState<Credential[] | null>(null);
   const [access, setAccess] = useState<'token' | 'credential'>('credential');
   const [credentialId, setCredentialId] = useState('');
+  // BR-ACC-09: an organization workspace is owned by an Org Owner (the caller when they are one; an Admin chooses one)
+  // and may get a first manager. '' = the caller as owner / no manager yet.
+  const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
+  const [ownerUserId, setOwnerUserId] = useState('');
+  const [pmUserId, setPmUserId] = useState('');
+  const chosenOrg = organizations?.find(o => o.id === organizationId);
   // Without credentials to choose from, an organization workspace clones with a personal token like a personal one.
   const effectiveAccess = organizationId && credentials?.length ? access : 'token';
 
@@ -75,7 +83,19 @@ const Projects: React.FC = () => {
     return () => { active = false; };
   }, [organizationId]);
 
-  const chooseSpace = (id: string) => { setOrganizationId(id); setCredentials(null); setCredentialId(''); };
+  useEffect(() => {
+    // The list is emptied when another space is chosen (chooseSpace), not here.
+    if (!organizationId) return;
+    let active = true;
+    listMembers(organizationId).then(list => { if (active) setOrgMembers(list.filter(x => x.status === 'active')); }).catch(() => { if (active) setOrgMembers([]); });
+    return () => { active = false; };
+  }, [organizationId]);
+
+  const chooseSpace = (id: string) => { setOrganizationId(id); setOrgMembers([]); setCredentials(null); setCredentialId(''); setOwnerUserId(''); setPmUserId(''); };
+  const me = user?.id ?? '';
+  const ownerChoices = orgMembers.filter(x => x.role === 'owner');
+  // An Admin never names themselves manager (BR-ACC-02); the owner is a maintainer already.
+  const managerChoices = orgMembers.filter(x => x.userId !== (ownerUserId || me) && !(chosenOrg?.myRole !== 'owner' && x.userId === me));
 
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -106,7 +126,7 @@ const Projects: React.FC = () => {
   const handleConnect = async () => {
     const built = buildRegistration({
       name: projectName, description: projectDescription, repoUrl, visibility: visibility === 'private' ? 'private' : 'public',
-      organizationId, access: effectiveAccess, token, credentialId,
+      organizationId, access: effectiveAccess, token, credentialId, ownerUserId, pmUserId, myRole: chosenOrg?.myRole,
     });
     if ('problem' in built) {
       message.error(built.problem);
@@ -123,12 +143,16 @@ const Projects: React.FC = () => {
       {
         const projectId = data.data.project.id;
 
-        // Only read the commit history here; the user chooses what to mine (a date range or everything).
-        // A failed scan is not fatal: Manage mining offers it again.
-        await apiRequest(`/projects/${projectId}/scan`, { method: 'POST' }).catch(() => undefined);
-
-        message.success(t('ws.registered'));
-        setMiningProject({ id: projectId, name: data.data.project.name ?? projectName });
+        if (ownerUserId && ownerUserId !== user?.id) {
+          // Created for another owner (BR-ACC-09): the creator gets no access from it, so the owner starts the mining.
+          message.success(t('ws.registeredFor', { name: orgMembers.find(x => x.userId === ownerUserId)?.name ?? '' }));
+        } else {
+          // Only read the commit history here; the user chooses what to mine (a date range or everything).
+          // A failed scan is not fatal: Manage mining offers it again.
+          await apiRequest(`/projects/${projectId}/scan`, { method: 'POST' }).catch(() => undefined);
+          message.success(t('ws.registered'));
+          setMiningProject({ id: projectId, name: data.data.project.name ?? projectName });
+        }
         fetchProjects();
         closeModal();
         setVisibility('public');
@@ -395,9 +419,35 @@ const Projects: React.FC = () => {
                     {organizationId
                       ? t('ws.create.spaceOrg')
                       : t('ws.create.spacePersonal')}
-                    {organizations && organizations.some(o => o.myRole === 'member') && t('ws.create.onlyOwners')}
+                    {organizations && organizations.some(o => !o.suspension && !can(o, 'org:projects')) && t('ws.create.onlyOwners')}
                   </p>
                 </div>
+
+                {organizationId && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label htmlFor="project-owner" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                        style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.owner')}</label>
+                      <select id="project-owner" value={ownerUserId} onChange={(e) => { setOwnerUserId(e.target.value); setPmUserId(''); }}
+                        className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
+                        {chosenOrg?.myRole === 'owner'
+                          ? <option value="" className="bg-[var(--at-panel-2)]">{t('ws.create.ownerMe')}</option>
+                          : <option value="" disabled className="bg-[var(--at-panel-2)]">{t('ws.create.chooseOwner')}</option>}
+                        {ownerChoices.filter(x => x.userId !== me).map(x => <option key={x.userId} value={x.userId} className="bg-[var(--at-panel-2)]">{x.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="project-manager" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                        style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.manager')} <span className="text-[var(--at-muted)]">{t('common.optional')}</span></label>
+                      <select id="project-manager" value={pmUserId} onChange={(e) => setPmUserId(e.target.value)}
+                        className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
+                        <option value="" className="bg-[var(--at-panel-2)]">{t('ws.create.noManager')}</option>
+                        {managerChoices.map(x => <option key={x.userId} value={x.userId} className="bg-[var(--at-panel-2)]">{x.name}</option>)}
+                      </select>
+                    </div>
+                    <p className="sm:col-span-2 text-[10px] text-[var(--at-muted)]">{t(chosenOrg?.myRole === 'owner' ? 'ws.create.ownerHintOwner' : 'ws.create.ownerHintAdmin')}</p>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"

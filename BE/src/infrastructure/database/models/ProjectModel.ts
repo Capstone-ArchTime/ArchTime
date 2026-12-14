@@ -41,6 +41,8 @@ const ProjectSchema = new Schema<IProjectDocument>(
         { _id: false },
       ),
     },
+    /** CF-04: what ArchTime can show for this repository, read at scan time (domain/mining/suitability.ts). */
+    suitability: { type: Schema.Types.Mixed },
     userId: { type: String, required: true, ref: "User" },
     createdBy: { type: String, ref: "User" },
     organizationId: { type: String, ref: "Organization", index: true },

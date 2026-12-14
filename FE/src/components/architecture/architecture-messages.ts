@@ -4,6 +4,15 @@ import { defineMessages } from '@/i18n/define';
 // layers and the criteria of each style, in both languages.
 export const ARCH_MSG = defineMessages({
   whatIs: 'What is this architecture?', show: 'Show the summary', hide: 'Hide the summary',
+  // CF-04: repository suitability
+  suit_supported: 'Fully supported', suit_partial: 'Partly supported', suit_limited: 'Limited · experimental', suit_unsupported: 'Not supported',
+  suitTitle: 'What ArchTime can show for this repository', suitLanguage: 'Main language: {language} ({share}% TypeScript/JavaScript, {files} source files)',
+  suitFrameworks: 'Frameworks: {list}', suitTags: 'Tagged commits: {count}', suitMonorepo: 'Monorepo', suitLowered: 'Lowered from "{scan}" because few files of this snapshot have dependencies.',
+  suitExperimental: 'Suggested components are experimental for this repository: start from the Folder view.',
+  'r_ts-js': 'TypeScript/JavaScript: dependencies are parsed from the source (the evaluated extractor).',
+  'r_regex-language': '{language} is the main language: its dependencies are read with patterns, not parsed, and this has not been evaluated.',
+  r_large: 'Many source files: mine by tag (milestones) rather than every commit.', r_monorepo: 'A monorepo: the folder view shows one group per package; components may span packages.',
+  'r_no-tags': 'No tags: Compare works commit by commit instead of release by release.', 'r_no-source': 'No source file ArchTime can read was found.',
   folderView: 'Folder view', folderTag: 'FACT', folderHint: 'Each box is a folder of the repository, exactly as it is. Arrows are imports found between the folders.',
   componentsView: 'Suggested components', componentsTag: 'INFERENCE', componentsHint: 'Files grouped by how they depend on each other, then named. A suggestion to review, not the official design.',
   noComponents: 'Not grouped yet', source: 'Snapshot {hash} · {date}', coverage: '{pct}% of files have a dependency found',
@@ -52,6 +61,14 @@ export const ARCH_MSG = defineMessages({
   'c_modules-public-api': 'Every module has an index file ({count}/{total})',
 }, {
   whatIs: 'Đây là kiến trúc gì?', show: 'Hiện phần tóm tắt', hide: 'Ẩn phần tóm tắt',
+  suit_supported: 'Hỗ trợ đầy đủ', suit_partial: 'Hỗ trợ một phần', suit_limited: 'Hạn chế · thử nghiệm', suit_unsupported: 'Không hỗ trợ',
+  suitTitle: 'ArchTime hiển thị được gì cho repository này', suitLanguage: 'Ngôn ngữ chính: {language} ({share}% TypeScript/JavaScript, {files} tệp nguồn)',
+  suitFrameworks: 'Framework: {list}', suitTags: 'Số commit có tag: {count}', suitMonorepo: 'Monorepo', suitLowered: 'Hạ từ "{scan}" vì ít tệp của ảnh chụp này có phụ thuộc.',
+  suitExperimental: 'Thành phần đề xuất chỉ là thử nghiệm với repository này: hãy bắt đầu từ view theo thư mục.',
+  'r_ts-js': 'TypeScript/JavaScript: phụ thuộc được phân tích cú pháp từ mã nguồn (bộ trích xuất đã được đánh giá).',
+  'r_regex-language': '{language} là ngôn ngữ chính: phụ thuộc được đọc bằng mẫu (regex), không phân tích cú pháp, và chưa được đánh giá.',
+  r_large: 'Nhiều tệp nguồn: nên mine theo tag (mốc phát hành) thay vì mọi commit.', r_monorepo: 'Monorepo: view theo thư mục hiển thị mỗi package một nhóm; thành phần có thể trải qua nhiều package.',
+  'r_no-tags': 'Không có tag: So sánh theo từng commit thay vì theo release.', 'r_no-source': 'Không tìm thấy tệp nguồn nào ArchTime đọc được.',
   folderView: 'Theo thư mục', folderTag: 'SỰ THẬT', folderHint: 'Mỗi khối là một thư mục của repository, đúng như hiện có. Mũi tên là các import tìm thấy giữa các thư mục.',
   componentsView: 'Thành phần đề xuất', componentsTag: 'SUY LUẬN', componentsHint: 'Các tệp được gom theo cách chúng phụ thuộc nhau rồi đặt tên. Là gợi ý cần xem lại, không phải thiết kế chính thức.',
   noComponents: 'Chưa gom nhóm', source: 'Ảnh chụp {hash} · {date}', coverage: '{pct}% tệp tìm thấy phụ thuộc',

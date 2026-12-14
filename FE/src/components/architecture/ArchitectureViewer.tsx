@@ -13,7 +13,8 @@ import type { ExportFormat } from './export';
 import { validateView } from '@/features/architecture/validate';
 import { layoutGraph } from '@/features/architecture/layout';
 import { validateLayout } from '@/features/architecture/layout-validate';
-import { classScene, componentScene, ROLE_LABEL } from '@/features/architecture/scene';
+import { componentScene, ROLE_LABEL } from '@/features/architecture/scene';
+import { CLASS_NODE_LIMIT, FOLDER_PREFIX, detailScene, searchOptions } from '@/features/architecture/navigation';
 import { computeHighlight } from '@/features/architecture/highlight';
 import type { Highlight } from '@/features/architecture/highlight';
 import { exportCaption, exportFileBase } from '@/features/architecture/export-file';
@@ -47,7 +48,7 @@ interface Pin { at: string; id: string; title: string; nodes: Set<string>; edges
  * `base` carries that choice so it is kept in the URL together with the viewer state. Panel rules (which are open at
  * which width, full screen, what is remembered) live in features/architecture/panels.ts.
  */
-export default function ArchitectureViewer({ view, base, hash, commit, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor }: {
+export default function ArchitectureViewer({ view, base, hash, commit, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor, sourceLink }: {
   view: ArchitectureView;
   base: ViewerState;
   hash: string;
@@ -58,6 +59,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   /** The names a component had in earlier snapshots, shown when it is selected. */
   historyFor?: (componentId: string) => HistoryEntry[];
   overview?: ReactNode;
+  /** A file at the shown commit on the Git host, when the host is known (navigation.ts sourceUrl). */
+  sourceLink?: (path: string, line?: number) => string | null;
   snapshots?: SnapshotSummary[];
   snapshotId?: string;
   onSnapshot?: (id: string) => void;
@@ -116,7 +119,10 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
 
   // Ids in the URL are checked against what is actually on screen: first against the components, then against the class view if one is open.
   const detailId = parseHash(hash, { components: new Set(view.components.map(c => c.id)) }).detail;
-  const scene = useMemo(() => (detailId ? classScene(view, detailId) : componentScene(view)), [view, detailId]);
+  // Inside a component of more than CLASS_NODE_LIMIT files the files are folded into folders; one folder opens at a time.
+  const [openedFolder, setOpenedFolder] = useState<{ detail: string; folder: string } | null>(null);
+  const folder = openedFolder && openedFolder.detail === detailId ? openedFolder.folder : null;
+  const scene = useMemo(() => (detailId ? detailScene(view, detailId, folder) : { ...componentScene(view), folded: false }), [view, detailId, folder]);
   const state = useMemo<ViewerState>(() => {
     const known = { components: new Set([...scene.nodes.map(n => n.id), ...(detailId ? [detailId] : [])]), edges: new Set(scene.edges.map(e => e.id)) };
     return { ...parseHash(hash, known), ...base };
@@ -157,7 +163,10 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
     viewport.current?.reveal([id]);
   };
   const selectEdge = (id: string) => go({ edge: id, ...(state.lens ? { lens: state.lens } : {}) });
-  const openDetail = (id: string) => { if (scene.mode === 'components') commit({ ...base, detail: id }, true); };
+  const openDetail = (id: string) => {
+    if (scene.mode === 'components') commit({ ...base, detail: id }, true);
+    else if (detailId && id.startsWith(FOLDER_PREFIX)) { setOpenedFolder({ detail: detailId, folder: id.slice(FOLDER_PREFIX.length) }); go({}); }
+  };
   const closeDetail = useCallback(() => commit({ ...base }, true), [commit, base]);
 
   /** "Show in diagram": the existing focus and edge selections for one component or edge, a pinned highlight for several. */
@@ -215,7 +224,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
     finally { setExporting(false); }
   }
 
-  const options = scene.nodes.map(n => ({ value: n.id, label: n.title }));
+  const options = useMemo(() => searchOptions(scene, view), [scene, view]);
   const markKinds = [...new Set(Object.values(marks ?? {}).map(m => m.kind))];
   const history = scene.mode === 'components' && state.focus && historyFor ? historyFor(state.focus) : [];
   const roleOptions = COMPONENT_ROLES.filter(r => view.components.some(c => c.role === r)).map(r => ({ value: r, label: translateOr(`archRole.${r}`, ROLE_LABEL[r]) }));
@@ -245,6 +254,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
         <div data-overlay className={`absolute left-3 top-3 z-10 flex flex-wrap items-start gap-2 ${rightButton ? 'max-w-[calc(100%-9.5rem)]' : 'max-w-[calc(100%-1.5rem)]'}`}>
           {overlay && !left && <Button size="small" icon={<Layers size={14} />} onClick={() => setSide('left', true)}>{t('layers')}</Button>}
           {detailId && <Button size="small" icon={<ArrowLeft size={14} />} onClick={closeDetail}>{t('allComponents')}{detailName ? t('inside', { name: detailName }) : ''}</Button>}
+          {folder && <Button size="small" icon={<ArrowLeft size={14} />} onClick={() => { setOpenedFolder(null); go({}); }}>{t('allFolders')}</Button>}
+          {scene.folded && !folder && <span className={`${panel} px-2.5 py-1.5 text-xs text-[var(--at-muted)]`}>{t('folded', { n: CLASS_NODE_LIMIT })}</span>}
           <IssuesChip summary={summary} verified={verified} onClick={openIssues} />
           <div className={`${panel} text-xs`}>
             <button type="button" className="flex items-center gap-1.5 px-2.5 py-1.5 text-[var(--at-text)] hover:text-[var(--at-text-strong)]" aria-expanded={legend} onClick={() => setLegend(v => !v)}>
@@ -310,7 +321,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
           <ArrowLeft size={12} aria-hidden /> {summary.count ? t('overviewIssuesN', { n: summary.count }) : t('overviewIssues')}
         </button>}
         {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} />}
-        <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={highlight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail}
+        <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={highlight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
           commits={projectId && snapshotId ? { projectId, state: commitImpacts, onRetry: commitImpacts.retry } : undefined} />
         {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono text-[11px] font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>
           {EVOLUTION_MARK[marks[state.focus].kind].help}{marks[state.focus].from.length ? `: ${marks[state.focus].from.join(', ')}` : ''}.</p>}

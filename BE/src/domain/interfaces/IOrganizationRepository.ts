@@ -15,11 +15,21 @@ export interface IOrganizationRepository {
   update(id: string, patch: { name?: string; description?: string }): Promise<IOrganization | null>;
 
   addMember(data: { organizationId: string; userId: string; role: OrganizationRole; addedBy?: string; status?: OrganizationMemberStatus }): Promise<IOrganizationMember>;
-  /** Active members only: an invitation gives no access. The same holds for listMembers, listMembershipsOfUser, countOwners. */
+  /**
+   * Active members only: an invitation or a suspension gives no access. The same holds for listMembers,
+   * listMembershipsOfUser, countOwners.
+   */
   findMember(organizationId: string, userId: string): Promise<IOrganizationMember | null>;
   /** An active membership or a pending invitation. */
   findMemberOrInvitation(organizationId: string, userId: string): Promise<IOrganizationMember | null>;
   listInvited(organizationId: string): Promise<IOrganizationMember[]>;
+  /** Suspended members (BR-ORG-06): no access, no seat. */
+  listSuspended(organizationId: string): Promise<IOrganizationMember[]>;
+  /**
+   * Moves a membership from one status to another in one conditional write (suspend: active → suspended, reactivate:
+   * suspended → active); null when it is no longer in the `from` status.
+   */
+  setMemberStatus(memberId: string, from: OrganizationMemberStatus, to: OrganizationMemberStatus): Promise<IOrganizationMember | null>;
   listInvitationsOfUser(userId: string): Promise<IOrganizationMember[]>;
   /**
    * Turns an invitation into a membership in one conditional write. With `invitedAfter`, only an invitation created after

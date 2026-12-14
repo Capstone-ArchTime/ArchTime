@@ -31,6 +31,7 @@ export class MongoProjectRepository implements IProjectRepository {
       // The repository token is deliberately left out: entities reach API responses. Mining reads it with resolveToken.
       status: doc.status as ProjectStatus,
       history: doc.history as IProject["history"],
+      ...(doc.suitability ? { suitability: doc.suitability as IProject["suitability"] } : {}),
       userId: String(doc.userId),
       ...(doc.organizationId ? { organizationId: String(doc.organizationId) } : {}),
       ...(doc.createdBy ? { createdBy: String(doc.createdBy) } : {}),
