@@ -76,6 +76,14 @@ async function world() {
     async findByProjectId(projectId) { return projectMembers.filter((m) => m.projectId === projectId); },
     async findByUserId(userId) { return projectMembers.filter((m) => m.userId === userId); },
     async updateRole(id, role) { const m = projectMembers.find((x) => x.id === id); if (m) m.role = role; return m ?? null; },
+    async setOwnershipGrant(id, state) {
+      const m = projectMembers.find((x) => x.id === id);
+      if (!m) return null;
+      m.role = state.role;
+      if (state.ownershipGrant) m.ownershipGrant = true; else delete m.ownershipGrant;
+      if (state.roleBeforeOwnership) m.roleBeforeOwnership = state.roleBeforeOwnership; else delete m.roleBeforeOwnership;
+      return m;
+    },
     async delete(id) { const i = projectMembers.findIndex((m) => m.id === id); if (i < 0) return false; projectMembers.splice(i, 1); return true; },
     async deleteByUserInProjects(userId, projectIds) {
       const before = projectMembers.length;
@@ -406,9 +414,116 @@ test("C-07: metadata-only callers get an allowlisted project and mining overview
   const project = { id: "p1", name: "core", status: "completed", repoUrl: "https://github.com/acme/core", description: "secret plans", credentialId: "c1", history: { totalCommits: 9 }, userRole: "organization-admin" };
   const view = projectMetadataView(project);
   assert.deepEqual(Object.keys(view).sort(), ["id", "name", "status", "userRole"]);
+  const owned = projectMetadataView({ ...project, userId: "olivia", createdBy: "adam", membersCount: 7 });
+  assert.equal(owned.userId, "olivia", "the owner stays visible (Product Owner decision on C-07)");
+  assert.equal(owned.createdBy, "adam");
+  assert.ok(!("membersCount" in owned), "the member count does not");
   const overview = miningOverviewMetadataView({
     project: { id: "p1", name: "core", status: "completed" }, history: { totalCommits: 9 }, mined: { count: 5, monthly: [{ month: "2026-01", commits: 5 }] }, remaining: 4,
     activeJob: null, lastJob: { status: "completed", error: "token expired for https://x", target: "abc123", createdAt: "2026-12-01" },
   });
   assert.deepEqual(overview, { project: { id: "p1", name: "core", status: "completed" }, mined: { count: 5 }, remaining: 4, activeJob: null, lastJob: { status: "completed", createdAt: "2026-12-01" } });
+});
+
+// ── review cycle 2 (R-01..R-04, C-03) ────────────────────────────────────────
+
+const nina = async (w) => {
+  await w.orgUC.addMember({ organizationId: w.org.id, userId: "olivia", email: "nina@acme.io", role: "owner" });
+  await w.orgUC.respondToInvitation({ organizationId: w.org.id, userId: "nina", accept: true });
+};
+const rowOf = (w, userId) => w.projectMembers.find((m) => m.projectId === w.ownerProject.id && m.userId === userId);
+const transfer = (w, by, to, uc = w.orgUC) => uc.transferProjectOwnership({ organizationId: w.org.id, userId: by, projectId: w.ownerProject.id, ownerUserId: to });
+
+test("R-01: ownership moving A→B→A gives B back exactly the role B had before, and keeps an invited maintainer", async () => {
+  const w = await world();
+  await nina(w);
+  assert.equal(rowOf(w, "olivia").ownershipGrant, true, "the creator's maintainer row is recorded as an ownership grant");
+  await w.memberRepo.addMember({ projectId: w.ownerProject.id, userId: "nina", email: "nina@acme.io", name: "Nina New", role: ProjectMemberRole.MEMBER, status: MemberStatus.ACTIVE, invitedBy: "olivia" });
+  await transfer(w, "olivia", "nina");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER);
+  assert.equal(rowOf(w, "olivia"), undefined);
+  await transfer(w, "nina", "olivia");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MEMBER, "B is a developer again, not a maintainer");
+  assert.equal(rowOf(w, "nina").ownershipGrant, undefined);
+  assert.equal(rowOf(w, "olivia").role, ProjectMemberRole.MAINTAINER);
+
+  // Someone invited as maintainer in their own right keeps it when ownership leaves them.
+  rowOf(w, "nina").role = ProjectMemberRole.MAINTAINER;
+  await transfer(w, "olivia", "nina");
+  await transfer(w, "nina", "olivia");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER);
+});
+
+test("R-01: an explicit manager assignment survives ownership moving away", async () => {
+  const w = await world();
+  await nina(w);
+  await transfer(w, "olivia", "nina");
+  await w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "olivia", projectId: w.ownerProject.id, pmUserId: "nina" });
+  await transfer(w, "olivia", "olivia");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER, "Nina stays the manager she was assigned to be");
+});
+
+test("R-02: a transfer whose maintainer write fails changes nothing, and a retry completes it", async () => {
+  const w = await world();
+  await nina(w);
+  const add = w.memberRepo.addMember;
+  w.memberRepo.addMember = async () => { throw new Error("write failed"); };
+  await assert.rejects(transfer(w, "olivia", "nina"), /write failed/);
+  w.memberRepo.addMember = add;
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "olivia", "the owner did not change");
+  assert.equal(rowOf(w, "olivia").role, ProjectMemberRole.MAINTAINER, "the project kept its maintainer");
+  await transfer(w, "olivia", "nina");
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "nina");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER);
+  assert.equal(rowOf(w, "olivia"), undefined);
+});
+
+test("R-02: asking again for the current owner repairs what an interrupted transfer left behind", async () => {
+  const w = await world();
+  await nina(w);
+  w.projects.find((p) => p.id === w.ownerProject.id).userId = "nina"; // the owner changed, the memberships did not
+  const repaired = await transfer(w, "olivia", "nina");
+  assert.deepEqual(repaired, { projectId: w.ownerProject.id, previousOwnerId: "nina", ownerUserId: "nina" });
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER, "the owner is a maintainer");
+  assert.equal(rowOf(w, "olivia"), undefined, "the stale ownership grant is gone");
+});
+
+test("R-02: a transfer losing the race to another one takes back the grant it made", async () => {
+  const w = await world();
+  await nina(w);
+  w.projectRepo.changeOwner = async () => null;
+  await assert.rejects(transfer(w, "olivia", "nina"), fails(409, "CONFLICT"));
+  assert.equal(rowOf(w, "nina"), undefined);
+  assert.equal(rowOf(w, "olivia").role, ProjectMemberRole.MAINTAINER);
+});
+
+test("R-04/C-03: the caller is checked again under the owners lock, and every removal takes it", async () => {
+  const w = await world();
+  await nina(w);
+  let before = async () => {};
+  let locked = 0;
+  const lock = async (_id, work) => { locked++; await before(); return work(); };
+  const uc = new OrganizationUseCases(w.organizations, w.userRepo, w.projectRepo, w.memberRepo, undefined, undefined, undefined, undefined, undefined, lock);
+
+  // Nina is demoted while her request waits for the lock: she now acts as an Admin.
+  before = async () => { w.memberOf("nina").role = OrganizationRole.ADMIN; };
+  await assert.rejects(uc.updateMemberRole({ organizationId: w.org.id, userId: "nina", memberId: w.memberOf("mia").id, role: "admin" }), fails(403));
+  assert.equal(w.memberOf("mia").role, OrganizationRole.MEMBER);
+  w.memberOf("nina").role = OrganizationRole.OWNER;
+  await assert.rejects(transfer(w, "nina", "nina", uc), fails(403));
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "olivia");
+
+  // Adam (Admin) removing a Member: the removal runs under the lock, and Adam demoted meanwhile is refused.
+  w.memberOf("nina").role = OrganizationRole.OWNER;
+  before = async () => { w.memberOf("adam").role = OrganizationRole.MEMBER; };
+  const count = locked;
+  await assert.rejects(uc.removeMember({ organizationId: w.org.id, userId: "adam", memberId: w.memberOf("mia").id }), fails(403));
+  assert.ok(locked > count, "a Member's removal took the owners lock");
+  assert.ok(w.memberOf("mia"), "Mia is still a member");
+
+  // A Member promoted while it waited is protected as an Owner would be.
+  w.memberOf("adam").role = OrganizationRole.ADMIN;
+  before = async () => { w.memberOf("max").role = OrganizationRole.OWNER; };
+  await assert.rejects(uc.removeMember({ organizationId: w.org.id, userId: "adam", memberId: w.memberOf("max").id }), fails(403));
+  assert.ok(w.memberOf("max"));
 });

@@ -37,7 +37,8 @@ function WorkspacesTab({ organization }: { organization: Organization }) {
 
   if (error) return <Alert type="error" showIcon title={error} />;
   if (!list) return <Skeleton active paragraph={{ rows: 2 }} />;
-  const hint = organization.myRole === 'owner'
+  // Owners and Admins add workspaces to the organization (org:projects); Members only see the ones they are given.
+  const hint = organization.myRole === 'owner' || organization.myRole === 'admin'
     ? m('ownerHint')
     : m('memberHint');
   if (!list.length) return <div className={featurePanel}><Empty description={m('noWorkspaces', { hint })} /></div>;
@@ -127,7 +128,7 @@ export default function OrganizationDetail() {
         description={`${m('suspendedBy')}${organization.suspension.at ? m('suspendedOn', { date: formatDateTime(organization.suspension.at) }) : ''}${organization.suspension.reason ? m('reason', { reason: organization.suspension.reason }) : ''}${m('suspendedTail')}`} />}
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--at-muted)]">
         <Building2 size={16} className="text-[var(--at-link)]" />
-        <Tag color={organization.myRole === 'owner' ? 'blue' : undefined}>{organization.myRole === 'owner' ? m('youOwner') : m('youMember')}</Tag>
+        <Tag color={organization.myRole === 'owner' ? 'blue' : organization.myRole === 'admin' ? 'cyan' : undefined}>{m(organization.myRole === 'owner' ? 'youOwner' : organization.myRole === 'admin' ? 'youAdmin' : 'youMember')}</Tag>
         <span>{m('members', { count: organization.memberCount })}</span>
       </div>
 

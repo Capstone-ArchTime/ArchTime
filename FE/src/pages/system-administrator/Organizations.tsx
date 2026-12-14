@@ -21,7 +21,7 @@ const MSG = defineMessages({
   loadOneFailed: 'Could not load this organization.', organization: 'Organization', metadata: 'Metadata only',
   metadataBody: 'System Administrators see who belongs to an organization and how its workspaces are doing, never their repositories, code, evidence, maps or decisions.',
   status: 'Status', description: 'Description', created: 'Created', createdBy: '{date} by {by}', size: 'Size', sizeValue: '{members}, {workspaces}', membersTitle: 'Members', name: 'Name', deleted: 'Deleted account',
-  email: 'Email', role: 'Role', owner: 'Owner', member: 'Member', joined: 'Joined', workspacesTitle: 'Workspaces', noWorkspaces: 'No workspaces yet', mining: 'Mining', visibility: 'Visibility', commits: 'Commits',
+  email: 'Email', role: 'Role', owner: 'Owner', admin: 'Admin', member: 'Member', joined: 'Joined', workspacesTitle: 'Workspaces', noWorkspaces: 'No workspaces yet', mining: 'Mining', visibility: 'Visibility', commits: 'Commits',
   loadFailed: 'Could not load organizations.', title: 'Organizations', intro: 'Every organization on the platform, its owner and its size.', refresh: 'Refresh', search: 'Search organizations',
   searchPlaceholder: 'Organization name', noMatch: 'No organization matches this name', none: 'No organizations yet', owners: 'Owners', noOwner: 'No owner', details: 'Details',
 }, {
@@ -34,7 +34,7 @@ const MSG = defineMessages({
   loadOneFailed: 'Không tải được tổ chức này.', organization: 'Tổ chức', metadata: 'Chỉ siêu dữ liệu',
   metadataBody: 'Quản trị viên hệ thống thấy ai thuộc tổ chức và tình trạng các không gian làm việc, không bao giờ thấy repository, mã, bằng chứng, bản đồ hay quyết định.',
   status: 'Trạng thái', description: 'Mô tả', created: 'Tạo', createdBy: '{date} bởi {by}', size: 'Quy mô', sizeValue: '{members}, {workspaces}', membersTitle: 'Thành viên', name: 'Tên', deleted: 'Tài khoản đã xoá',
-  email: 'Email', role: 'Vai trò', owner: 'Chủ sở hữu', member: 'Thành viên', joined: 'Tham gia', workspacesTitle: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc nào', mining: 'Mining', visibility: 'Hiển thị', commits: 'Commit',
+  email: 'Email', role: 'Vai trò', owner: 'Chủ sở hữu', admin: 'Quản trị viên', member: 'Thành viên', joined: 'Tham gia', workspacesTitle: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc nào', mining: 'Mining', visibility: 'Hiển thị', commits: 'Commit',
   loadFailed: 'Không tải được các tổ chức.', title: 'Tổ chức', intro: 'Mọi tổ chức trên nền tảng, chủ sở hữu và quy mô.', refresh: 'Làm mới', search: 'Tìm tổ chức',
   searchPlaceholder: 'Tên tổ chức', noMatch: 'Không có tổ chức nào khớp tên này', none: 'Chưa có tổ chức nào', owners: 'Chủ sở hữu', noOwner: 'Không có chủ', details: 'Chi tiết',
 });
@@ -131,7 +131,7 @@ function OrganizationDrawer({ id, onClose, onChanged }: { id: string | null; onC
         <Table rowKey="userId" size="small" pagination={false} dataSource={detail.members} columns={[
           { title: m('name'), render: (_, x) => x.name ?? m('deleted') },
           { title: m('email'), dataIndex: 'email' },
-          { title: m('role'), dataIndex: 'role', render: (role: string) => <Tag color={role === 'owner' ? 'blue' : 'default'}>{role === 'owner' ? m('owner') : m('member')}</Tag> },
+          { title: m('role'), dataIndex: 'role', render: (role: string) => <Tag color={role === 'owner' ? 'blue' : role === 'admin' ? 'cyan' : 'default'}>{m(role === 'owner' ? 'owner' : role === 'admin' ? 'admin' : 'member')}</Tag> },
           { title: m('joined'), dataIndex: 'joinedAt', render: day },
         ]} />
       </section>

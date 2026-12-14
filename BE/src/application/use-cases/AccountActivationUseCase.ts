@@ -20,6 +20,8 @@ export interface IssuedActivation {
   user: Pick<IUser, "id" | "name" | "email" | "language">;
   /** The one-time token for the e-mailed link; only its hash is stored. */
   token: string;
+  /** True only when this call created the account; a renewal of an existing invited account is false. */
+  created: boolean;
 }
 
 /**
@@ -34,8 +36,8 @@ export class AccountActivationUseCase {
     /** How long an activation link works; the same as the invitation it came with. */
     private readonly ttlMs: number = 7 * 86_400_000,
     /** Runs after activation, for example to accept the organization invitations waiting for the account. */
-    /** Returns how many organization invitations were really accepted (review C-09). */
-    private readonly onActivated?: (userId: string) => Promise<number>,
+    /** Returns how many organization invitations were really accepted, and how many failed (review C-09). */
+    private readonly onActivated?: (userId: string) => Promise<{ accepted: number; failed: number }>,
   ) {}
 
   /**
@@ -52,11 +54,11 @@ export class AccountActivationUseCase {
       if (existing.status !== UserStatus.INVITED || !(await this.users.renewActivation(existing.id, tokenHash, expiresAt))) {
         throw new ConflictError("An account already uses this email.", "ALREADY_EXISTS");
       }
-      return { user: existing, token };
+      return { user: existing, token, created: false };
     }
     try {
       const user = await this.users.createInvited({ name: normalized.split("@")[0], email: normalized, language, tokenHash, expiresAt });
-      return { user, token };
+      return { user, token, created: true };
     } catch (error) {
       // Another invitation created the account at the same moment (unique email).
       if ((error as { code?: number })?.code === 11000) throw new ConflictError("This person is being invited right now. Try again in a moment.", "CONFLICT");
@@ -90,7 +92,9 @@ export class AccountActivationUseCase {
     let invitationsPending = false;
     if (this.onActivated) {
       try {
-        acceptedInvitations = await this.onActivated(user.id);
+        const result = await this.onActivated(user.id);
+        acceptedInvitations = result.accepted;
+        invitationsPending = result.failed > 0;
       } catch (error) {
         // The account is active either way; the person can still accept from the Organizations page.
         invitationsPending = true;

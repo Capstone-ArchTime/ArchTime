@@ -1,11 +1,12 @@
 /**
  * What someone with only the `metadata` action of a project may see (design 04 §2.1: name, status, mining progress), for
  * an Organization Admin without a project role or a System Administrator (review C-07). Allowlists, so a field added to a
- * project or a job later stays hidden until it is added here on purpose.
+ * project or a job later stays hidden until it is added here on purpose. The owner stays visible (so a System
+ * Administrator knows whom to contact); the member count does not (Product Owner decision on C-07).
  */
 const PROJECT_FIELDS = [
   "id", "name", "status", "visibility", "organizationId", "userId", "createdBy", "createdAt", "updatedAt",
-  "userRole", "isOwner", "isMaintainer", "membersCount",
+  "userRole", "isOwner", "isMaintainer",
 ] as const;
 const JOB_FIELDS = ["id", "_id", "status", "progress", "processedCommits", "totalCommits", "createdAt", "startedAt", "finishedAt", "completedAt", "updatedAt"] as const;
 

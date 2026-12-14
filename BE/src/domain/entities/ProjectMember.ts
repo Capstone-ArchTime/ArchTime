@@ -17,6 +17,10 @@ export interface IProjectMember {
   role: ProjectMemberRole;
   status: MemberStatus;
   invitedBy?: string;
+  /** Set when this membership exists because the person owns the project (creator or transfer target), not by invitation. */
+  ownershipGrant?: boolean;
+  /** The role the person had before ownership raised it to maintainer; restored when ownership moves away. */
+  roleBeforeOwnership?: ProjectMemberRole;
   createdAt: Date;
   updatedAt: Date;
 }

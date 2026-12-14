@@ -16,6 +16,8 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
       role: doc.role as ProjectMemberRole,
       status: doc.status as IProjectMember["status"],
       invitedBy: doc.invitedBy as string | undefined,
+      ...(doc.ownershipGrant === true ? { ownershipGrant: true } : {}),
+      ...(doc.roleBeforeOwnership ? { roleBeforeOwnership: doc.roleBeforeOwnership as ProjectMemberRole } : {}),
       createdAt: doc.createdAt as Date,
       updatedAt: doc.updatedAt as Date,
     };
@@ -101,6 +103,24 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
     const doc = await ProjectMemberModel.findByIdAndUpdate(
       id,
       { role },
+      { new: true },
+    ).lean();
+    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+  }
+
+  async setOwnershipGrant(
+    id: string,
+    state: { role: ProjectMemberRole; ownershipGrant: boolean; roleBeforeOwnership?: ProjectMemberRole },
+  ): Promise<IProjectMember | null> {
+    const set: Record<string, unknown> = { role: state.role };
+    const unset: Record<string, 1> = {};
+    if (state.ownershipGrant) set.ownershipGrant = true;
+    else unset.ownershipGrant = 1;
+    if (state.roleBeforeOwnership) set.roleBeforeOwnership = state.roleBeforeOwnership;
+    else unset.roleBeforeOwnership = 1;
+    const doc = await ProjectMemberModel.findByIdAndUpdate(
+      id,
+      { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
       { new: true },
     ).lean();
     return doc ? this.toEntity(doc as Record<string, unknown>) : null;

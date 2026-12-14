@@ -19,6 +19,7 @@ import { OtpCodeService } from "../src/infrastructure/services/OtpCodeService.ts
 import { OrganizationMemberModel } from "../src/infrastructure/database/models/OrganizationMemberModel.ts";
 import { MongoOrganizationRepository } from "../src/infrastructure/repositories/MongoOrganizationRepository.ts";
 import { hasUsablePassword } from "../src/application/use-cases/SignInMethods.ts";
+import { MongoProjectMemberRepository } from "../src/infrastructure/repositories/MongoProjectMemberRepository.ts";
 import { MongoUserRepository } from "../src/infrastructure/repositories/MongoUserRepository.ts";
 import { UserModel } from "../src/infrastructure/database/models/UserModel.ts";
 import { BcryptHasher } from "../src/infrastructure/services/BcryptHasher.ts";
@@ -62,7 +63,7 @@ function userStore() {
   };
 }
 
-function world({ ttlMs } = {}) {
+function world({ ttlMs, serialSeats = false } = {}) {
   const users = userStore();
   const orgs = [];
   const orgMembers = [];
@@ -83,9 +84,16 @@ function world({ ttlMs } = {}) {
   };
   const notices = [];
   const seatCalls = [];
+  let seatTail = Promise.resolve();
   const activation = new AccountActivationUseCase(users, quickHasher, ttlMs, (userId) => orgUC.acceptPendingInvitations(userId));
   const orgUC = new OrganizationUseCases(organizations, users, { async findByOrganizationId() { return []; } }, {}, undefined,
-    async (organizationId, insert) => { seatCalls.push(organizationId); return insert(); }, ttlMs ?? 7 * 86_400_000,
+    async (organizationId, insert) => {
+      seatCalls.push(organizationId);
+      if (!serialSeats) return insert();
+      const run = seatTail.then(insert); // one insert at a time, like the seat lease of AiCreditService.reserveSeat
+      seatTail = run.catch(() => undefined);
+      return run;
+    }, ttlMs ?? 7 * 86_400_000,
     async (notice) => { notices.push(notice); }, { issue: (email, language) => activation.issue(email, language), discard: (id) => activation.discard(id) });
   return { users, orgs, orgMembers, organizations, notices, seatCalls, activation, orgUC };
 }
@@ -314,4 +322,65 @@ test("MongoOrganizationRepository.activateMember refuses an invitation older tha
   const cutoff = new Date(Date.now() - 7 * 86_400_000);
   assert.equal(await repo.activateMember(String(old._id), cutoff), null);
   assert.equal((await repo.activateMember(String(fresh._id), cutoff))?.status, "active");
+});
+
+test("R-03: two invitations to the same new email at once leave one account, one invitation and a working link", async () => {
+  const w = world({ serialSeats: true });
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const results = await Promise.allSettled([
+    w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "twice@acme.io" }),
+    w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "twice@acme.io" }),
+  ]);
+  await flush();
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.ok(results.some((r) => r.status === "rejected" && fails(409)(r.reason)), "the second is refused as already invited");
+  const accounts = w.users.users.filter((u) => u.email === "twice@acme.io");
+  assert.equal(accounts.length, 1, "the account the first invitation created was not deleted");
+  const invitations = w.orgMembers.filter((m) => m.organizationId === org.id && m.status === "invited");
+  assert.equal(invitations.length, 1);
+  assert.equal(invitations[0].userId, accounts[0].id, "no invitation without its account");
+  assert.equal(w.notices.length, 1);
+  const done = await w.activation.activate({ email: "twice@acme.io", token: w.notices[0].activationToken, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+  assert.equal(done.acceptedInvitations, 1, "the link e-mailed by the first invitation still works");
+});
+
+test("R-03: issue() reports created only for an account it created, never for a renewal", async () => {
+  const w = world();
+  const first = await w.activation.issue("renew@acme.io");
+  const second = await w.activation.issue("renew@acme.io");
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  assert.equal(first.user.id, second.user.id);
+});
+
+test("C-09: an invitation that fails on activation does not hide the ones already accepted", async () => {
+  const w = world();
+  const a = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const b = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  await w.orgUC.addMember({ organizationId: a.id, userId: "olivia", email: "two@acme.io" });
+  await w.orgUC.addMember({ organizationId: b.id, userId: "olivia", email: "two@acme.io" });
+  await flush();
+  const activate = w.organizations.activateMember;
+  let calls = 0;
+  w.organizations.activateMember = async (...args) => { if (++calls === 2) throw new Error("write failed"); return activate(...args); };
+  const token = w.notices.at(-1).activationToken;
+  const result = await w.activation.activate({ email: "two@acme.io", token, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
+  assert.equal(result.acceptedInvitations, 1);
+  assert.equal(result.invitationsPending, true, "the person is told one invitation still waits");
+});
+
+test("MongoProjectMemberRepository.setOwnershipGrant records and clears the ownership marker with the role (R-01)", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const repo = new MongoProjectMemberRepository();
+  const projectId = `p-${randomUUID()}`;
+  const row = await repo.addMember({ projectId, userId: "u1", email: "u1@acme.io", name: "U One", role: "developer-analyst", status: "active", invitedBy: "o1" });
+  const granted = await repo.setOwnershipGrant(row.id, { role: "project-maintainer", ownershipGrant: true, roleBeforeOwnership: "developer-analyst" });
+  assert.equal(granted.role, "project-maintainer");
+  assert.equal(granted.ownershipGrant, true);
+  assert.equal(granted.roleBeforeOwnership, "developer-analyst");
+  const back = await repo.setOwnershipGrant(row.id, { role: "developer-analyst", ownershipGrant: false });
+  assert.equal(back.role, "developer-analyst");
+  assert.equal(back.ownershipGrant, undefined);
+  assert.equal(back.roleBeforeOwnership, undefined);
+  assert.equal((await repo.findByProjectAndUserId(projectId, "u1")).invitedBy, "o1");
 });

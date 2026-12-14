@@ -106,7 +106,7 @@ const organizationUseCases: OrganizationUseCases = new OrganizationUseCases(orga
   (organizationId, work) => withOrganizationLock(organizationId, "owners", work));
 // Activating an invited account accepts the organization invitations still waiting for it (and holding their seats).
 const accountActivationUseCase: AccountActivationUseCase = new AccountActivationUseCase(userRepository, bcryptHasher, invitationTtlMs(),
-  (userId): Promise<number> => organizationUseCases.acceptPendingInvitations(userId));
+  (userId): Promise<{ accepted: number; failed: number }> => organizationUseCases.acceptPendingInvitations(userId));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();
