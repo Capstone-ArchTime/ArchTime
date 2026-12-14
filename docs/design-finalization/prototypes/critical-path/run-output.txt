@@ -1,0 +1,50 @@
+# node --test test-cpm.mjs  (v24.18.0, Windows 11, 2026-12-13T08:49Z) - revision 2.1
+# synthetic: 10000 tasks, 29970 edges, duration 161, 1 critical path(s), 75.5 ms
+# demo-sized: 200 tasks, avg 0.61 ms per full recompute
+# deep chain: 10000 tasks, duration 10000, path length 10000, 45.5 ms
+# 90% inactive: 1000 live, 9000 inactive, 26.3 ms
+✔ R01 reference case: critical path T1 -> T2 -> T4 -> T5, 9 days (2.7197ms)
+✔ R02 T2 delayed by 2 days: 11 days, delay propagates to T4, T5, T6 (0.6248ms)
+✔ R03 circular dependency is rejected with the cycle (1.2572ms)
+✔ R04 multiple critical paths are all listed (0.2142ms)
+✔ R05 disconnected components and independent tasks (0.2113ms)
+✔ R06 partial progress uses remaining duration (0.2331ms)
+✔ R07 invalid, missing durations and invalid status (0.4938ms)
+✔ R08 task deletion removes its edges and recalculates (0.1971ms)
+✔ R09 dependency change: adding T6 -> T5 keeps 9 days, T6 float 1 (0.2039ms)
+✔ R10 personal views come from the one project schedule (0.5655ms)
+✔ Q12-1 cancelled intermediate task: A(5) -> B(cancelled) -> C(2) gives two independent tasks, 5 days (0.214ms)
+✔ Q12-2 cancelled root task: its successor starts at day 0 (0.1315ms)
+✔ Q12-3 cancelled terminal task: the project ends with its predecessor (0.0915ms)
+✔ Q12-4 completed tasks leave the active graph and never constrain live tasks (0.2476ms)
+✔ Q12-5 reopened task restores its stored edges; impact preview before cancel and reopen (0.3138ms)
+✔ Q12-6 stored graph stays acyclic across statuses: a cycle through a cancelled task is refused (0.127ms)
+✔ V01 missing endpoints are refused (0.1369ms)
+✔ V02 self and duplicate dependencies are refused (0.1566ms)
+✔ V03 cross-project dependencies are refused (0.1272ms)
+✔ G01 diamond graph: equal branches give two critical paths, unequal give one (0.1743ms)
+✔ G02 zero-duration milestones at the start and the end are on the critical path (0.1476ms)
+✔ G03 empty graph and graph with no live task (0.0997ms)
+✔ G04 critical path enumeration is capped and flagged (0.3385ms)
+✔ C01 naive concurrent edges A->B and B->A both pass their own check and produce a cycle (0.1977ms)
+✔ C02 graphRevision compare-and-set: the second of two interleaved edges is re-validated and refused (0.8411ms)
+✔ C03 unrelated concurrent edits: the loser retries server-side and both apply (0.2732ms)
+✔ C04 per-task expectedVersion conflict is reported to the client (not retried) (0.1681ms)
+✔ C05 a schedule computed from an older graphRevision never overwrites a newer one (0.2939ms)
+✔ C06 cancel, reopen and delete through the store keep stored edges consistent (0.3348ms)
+✔ P01 large synthetic graph: 10,000 tasks / ~30,000 edges computes quickly (84.0138ms)
+✔ P02 demo-sized graph: 200 tasks recomputes under 10 ms on average (61.2232ms)
+✔ R11 diffSchedules reports a start-only change (ES moves, EF and float do not) (0.2131ms)
+✔ R12 parallel zero-duration milestones only: duration 0, every task critical (0.1274ms)
+✔ R13 reopening a done task whose predecessor is still live: predecessor constrains it again (0.1774ms)
+✔ V04 null, NaN, Infinity and very large estimates (0.4431ms)
+✔ P03 deep chain of 10,000 tasks: one critical path of full length, no stack overflow (46.7589ms)
+✔ P04 10,000 tasks with 90 % done/cancelled: inactive edges counted in one pass (46.129ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 350.145

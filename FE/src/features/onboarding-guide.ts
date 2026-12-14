@@ -1,4 +1,6 @@
 import { apiRequest } from '@/api/client';
+import { newStep } from './onboarding-view.ts';
+import type { PathDraft } from './onboarding-view.ts';
 
 // Facts for a newcomer, computed by the server without an AI: the order to read the components in and where the code
 // changed most before the snapshot (GET /projects/:id/onboarding/guide).
@@ -74,4 +76,43 @@ export function guideRows(guide: OnboardingGuide): GuideRow[] {
 /** The files that changed most, for the "be careful here" list: only files changed by at least `min` commits. */
 export function busiestFiles(guide: OnboardingGuide, limit = 5, min = 2): GuideFile[] {
   return (guide.hotspots?.files ?? []).filter(f => f.commits >= min).slice(0, limit);
+}
+
+// ---------- a first draft of a learning path (mentors) ----------
+
+export interface PathDraftStep { kind: 'component' | 'adr'; title: string; body: string; componentId?: string; adrId?: string }
+export interface ServerPathDraft {
+  title: string;
+  description: string;
+  steps: PathDraftStep[];
+  skippedComponents: string[];
+  droppedSteps: number;
+  unmappedFiles: number;
+  snapshot: { id: string; hash: string; version: string; date: string };
+  hotspotsUnavailable?: 'no-clone' | 'git-failed';
+}
+
+export async function getPathDraft(projectId: string, language: 'en' | 'vi', signal?: AbortSignal): Promise<ServerPathDraft> {
+  const body = await apiRequest<{ data?: { draft?: ServerPathDraft } }>(
+    `/projects/${encodeURIComponent(projectId)}/onboarding/guide/draft?language=${language}`, { signal });
+  const draft = body?.data?.draft;
+  if (!draft || !Array.isArray(draft.steps)) throw new Error('The server returned an invalid draft.');
+  return draft;
+}
+
+/**
+ * The editor's path with the server's draft in it: its steps replace the current ones, its title and description fill
+ * only empty fields, and the path stays a draft (only the mentor sees it) until the mentor publishes it.
+ */
+export function applyPathDraft(current: PathDraft, draft: ServerPathDraft, keyOf: () => string): PathDraft {
+  return {
+    ...current,
+    title: current.title.trim() ? current.title : draft.title,
+    description: current.description.trim() ? current.description : draft.description,
+    status: 'draft',
+    steps: draft.steps.map(step => ({
+      ...newStep(step.kind, keyOf()),
+      title: step.title, body: step.body, componentId: step.componentId ?? '', adrId: step.adrId ?? '',
+    })),
+  };
 }

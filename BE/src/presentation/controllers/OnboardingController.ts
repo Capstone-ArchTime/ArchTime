@@ -39,6 +39,11 @@ export class OnboardingController {
 
   // ── Mentors: the project's paths ──
 
+  public pathDraft = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { draft: await this.guide.draft(projectId, { language: req.query.language }) });
+  });
+
   public list = this.handle(async (req, res) => {
     const { projectId } = this.scope(req);
     sendSuccess(res, { paths: await this.mentors.list(projectId) });

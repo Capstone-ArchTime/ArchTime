@@ -39,3 +39,23 @@ test('the busiest files leave out files changed only once', () => {
   assert.deepEqual(busiestFiles(guide).map(f => f.file), ['src/api/a.ts', 'src/svc/s.ts']);
   assert.deepEqual(busiestFiles(guide, 1).map(f => f.file), ['src/api/a.ts']);
 });
+
+const { applyPathDraft } = await import('../src/features/onboarding-guide.ts');
+const serverDraft = {
+  title: 'Getting started in acme-api', description: 'A first path.', skippedComponents: [], droppedSteps: 0, unmappedFiles: 0,
+  snapshot: { id: 's', hash: 'abc', version: 'v1', date: '' },
+  steps: [{ kind: 'component', componentId: 'dom', title: 'Read Domain', body: '4 files.' }, { kind: 'adr', adrId: 'adr-1', title: 'Decision: pure domain', body: '' }],
+};
+
+test('a draft replaces the steps, fills only empty title and description, and keeps the path a draft', () => {
+  let n = 0;
+  const key = () => `k${++n}`;
+  const filled = applyPathDraft({ title: '', description: ' ', status: 'published', steps: [{ key: 'old' }] }, serverDraft, key);
+  assert.equal(filled.title, 'Getting started in acme-api');
+  assert.equal(filled.description, 'A first path.');
+  assert.equal(filled.status, 'draft');
+  assert.deepEqual(filled.steps.map(s => [s.key, s.kind, s.componentId, s.adrId, s.title]), [['k1', 'component', 'dom', '', 'Read Domain'], ['k2', 'adr', '', 'adr-1', 'Decision: pure domain']]);
+  assert.equal(filled.steps[0].question.options.length >= 2, true, 'the rest of a step is the editor\'s blank step');
+  const kept = applyPathDraft({ title: 'My path', description: 'Mine', status: 'draft', steps: [] }, serverDraft, key);
+  assert.deepEqual([kept.title, kept.description], ['My path', 'Mine']);
+});

@@ -4,7 +4,15 @@ import { OnboardingGuideService, type OnboardingGuide } from "../../../infrastru
 
 /** Reading order and hotspots for a newcomer (read access, checked by the route). Facts only: no AI is asked. */
 export class OnboardingGuideUseCase {
-  constructor(private readonly load: typeof OnboardingGuideService.get = (...args) => OnboardingGuideService.get(...args)) {}
+  constructor(
+    private readonly load: typeof OnboardingGuideService.get = (...args) => OnboardingGuideService.get(...args),
+    private readonly drafter: typeof OnboardingGuideService.draft = (...args) => OnboardingGuideService.draft(...args),
+  ) {}
+
+  /** A first draft of a learning path for a mentor to edit (write access, checked by the route); nothing is saved. */
+  draft(projectId: string, query: { language?: unknown }) {
+    return this.drafter(projectId, query.language === "vi" ? "vi" : "en");
+  }
 
   async get(projectId: string, query: { snapshotId?: unknown; days?: unknown }): Promise<OnboardingGuide> {
     const { snapshotId, days } = query;

@@ -104,6 +104,30 @@ export function createOnboardingRouter(
    */
   router.get("/:id/onboarding/guide", ...read, controller.guideFacts);
 
+  /**
+   * @openapi
+   * /api/projects/{id}/onboarding/guide/draft:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: Bản nháp lộ trình học viết từ mã nguồn và lịch sử Git (không dùng AI, không lưu)
+   *     description: >
+   *       Mỗi component của sơ đồ (có path prefix) nhận các tệp của snapshot mới nhất nằm dưới prefix của nó; các bước theo
+   *       thứ tự đọc, mỗi bước nêu số tệp, thành phần nó dựa trên, mức thay đổi trong 90 ngày, và các quyết định đã chấp
+   *       nhận về nó. Mentor sửa rồi mới lưu; API này không tạo lộ trình.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: language, schema: { type: string, enum: [en, vi] } }
+   *     responses:
+   *       200:
+   *         description: "{ draft: { title, description, steps: [{ kind, title, body, componentId?, adrId? }], skippedComponents, droppedSteps, unmappedFiles, snapshot, hotspotsUnavailable? } }"
+   *       404:
+   *         description: Workspace chưa có snapshot
+   *       409:
+   *         description: Sơ đồ chưa có component nào có path prefix
+   */
+  router.get("/:id/onboarding/guide/draft", ...write, controller.pathDraft);
+
   router.get("/:id/onboarding-paths", ...write, controller.list);
   router.post("/:id/onboarding-paths", ...write, controller.create);
 

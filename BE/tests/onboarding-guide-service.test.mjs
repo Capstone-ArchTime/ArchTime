@@ -17,6 +17,8 @@ const { OnboardingGuideService } = await import('../src/infrastructure/services/
 const { OnboardingGuideUseCase } = await import('../src/application/use-cases/onboarding/OnboardingGuideUseCase.ts');
 const { SnapshotModel } = await import('../src/infrastructure/database/models/SnapshotModel.ts');
 const { ArchitectureMappingModel } = await import('../src/infrastructure/database/models/ArchitectureMappingModel.ts');
+const { WorkspaceModel } = await import('../src/infrastructure/database/models/WorkspaceModel.ts');
+const { ProjectModel } = await import('../src/infrastructure/database/models/ProjectModel.ts');
 
 const PROJECT = '6b0000000000000000000001', NO_CLONE = '6b0000000000000000000002', SNAP = '6b00000000000000000000aa';
 const repo = path.join(tmp, 'mining-cache', PROJECT);
@@ -48,6 +50,10 @@ const q = value => ({ sort: () => q(value), lean: async () => value, then: (r, j
 let mapping = null;
 SnapshotModel.findOne = filter => q([PROJECT, NO_CLONE].includes(filter.projectId) && (!filter._id || filter._id === SNAP) ? { ...snapshot, projectId: filter.projectId } : null);
 ArchitectureMappingModel.findOne = () => q(mapping);
+let workspace = null;
+const sel = value => ({ select: () => q(value) });
+WorkspaceModel.findOne = () => sel(workspace);
+ProjectModel.findById = () => sel({ name: 'acme-api' });
 
 test('with a mapping: the reading order follows the imports, and the hotspots count the window before the snapshot', async () => {
   mapping = { components: [
@@ -84,4 +90,33 @@ test('the use case checks the snapshot id and the window', async () => {
   await useCase.get(PROJECT, { snapshotId: SNAP, days: '60' });
   await useCase.get(PROJECT, {});
   assert.deepEqual(calls, [[PROJECT, SNAP, { days: 60 }], [PROJECT, undefined, {}]]);
+});
+
+test('a path draft runs over the diagram components, by their path prefixes, and saves nothing', async () => {
+  workspace = { diagram: { components: [
+    { id: 'web', name: 'Web API', pathPrefixes: ['src/api'] },
+    { id: 'core', name: 'Core', pathPrefixes: ['src/svc', 'src/dom'] },
+    { id: 'ui', name: 'UI', pathPrefixes: ['web'] },
+  ] }, decisions: [{ id: 'adr-1', title: 'Thin controllers', status: 'Accepted', componentIds: ['web'] }] };
+  const draft = await OnboardingGuideService.draft(PROJECT, 'vi');
+  assert.equal(draft.title, 'Làm quen với acme-api');
+  assert.deepEqual(draft.steps.map(s => s.componentId ?? s.adrId), ['core', 'web', 'adr-1']);
+  assert.match(draft.steps[1].body, /Nó dựa trên Core/);
+  assert.match(draft.steps[1].body, /5 commit trong 90 ngày/, "the January commit is inside 90 days");
+  assert.deepEqual(draft.skippedComponents, ['UI']);
+  assert.equal(draft.unmappedFiles, 0);
+
+  workspace = { diagram: { components: [{ id: 'x', name: 'X', pathPrefixes: [] }] }, decisions: [] };
+  await assert.rejects(OnboardingGuideService.draft(PROJECT, 'en'), /no component with a path prefix/);
+  workspace = null;
+  await assert.rejects(OnboardingGuideService.draft(PROJECT, 'en'), /no component with a path prefix/);
+});
+
+test('the draft use case passes the language, English unless Vietnamese is asked for', async () => {
+  const calls = [];
+  const useCase = new OnboardingGuideUseCase(undefined, async (...args) => { calls.push(args); return {}; });
+  await useCase.draft(PROJECT, { language: 'vi' });
+  await useCase.draft(PROJECT, { language: 'fr' });
+  await useCase.draft(PROJECT, {});
+  assert.deepEqual(calls, [[PROJECT, 'vi'], [PROJECT, 'en'], [PROJECT, 'en']]);
 });
