@@ -19,7 +19,7 @@ import { defaultSource, isExperimental } from '@/features/architecture/overview'
 import { hasModel } from '@/features/architecture/model-view';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
-import { localModelFor } from '@/features/architecture/ai-reading';
+import { aiReadingModelFor } from '@/features/architecture/ai-reading';
 import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
@@ -197,11 +197,11 @@ export default function ArchitectureWorkspace() {
     model: !!archOverview && hasModel(archOverview.identification.scopes),
   });
   const showModel = !!projectId && source === 'model' && !!archOverview;
-  // The AI reading only uses a model on the server's own network (PO decision): the chosen one when local, else another local one.
+  // The AI reading prefers a model on the server's own network; an external one only gets folder paths and import counts.
   const aiContext: AiReadingContext | undefined = projectId && archOverview ? {
     projectId, snapshotId: archOverview.snapshot.id, canRun: canMaintain,
-    model: localModelFor(arch.models, arch.models?.allowUserModelChoice ? arch.modelChoice : undefined,
-      payload?.llm ? { enabled: payload.llm.enabled, external: payload.llm.external, name: payload.llm.displayName ?? payload.llm.model } : null),
+    model: aiReadingModelFor(arch.models, arch.models?.allowUserModelChoice ? arch.modelChoice : undefined,
+      payload?.llm ? { enabled: payload.llm.enabled, external: payload.llm.external, name: payload.llm.displayName ?? payload.llm.model, host: payload.llm.host } : null),
   } : undefined;
   const folderView = archOverview?.folder.view ?? null;
   const showFolder = !!projectId && source === 'folder' && !!folderView;

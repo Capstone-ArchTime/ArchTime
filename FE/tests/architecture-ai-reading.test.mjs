@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { aiScopeModel, localModelFor, parseAiReading } from '../src/features/architecture/ai-reading.ts';
+import { aiScopeModel, aiReadingModelFor, parseAiReading } from '../src/features/architecture/ai-reading.ts';
 import { resultLabel, runKindNote } from '../src/features/llm-run-view.ts';
 const { default: ModelView, AiReadingSystem } = await import('../src/components/architecture/ModelView.tsx');
 
@@ -35,16 +35,18 @@ test('a reading is parsed and systems the client cannot describe are dropped', (
   assert.equal(parseAiReading({ systems: [] }), null, 'no model, no reading');
 });
 
-test('only a local model is used: the chosen one, else another local one, else the local server default', () => {
+test('a local model is preferred; without one the chosen external model is used and marked external', () => {
   const models = { defaultModelId: 'ext', allowUserModelChoice: true, models: [
-    { id: 'ext', displayName: 'Cloud', external: true }, { id: 'loc', displayName: 'Ollama', external: false },
+    { id: 'ext', displayName: 'Cloud', external: true, host: 'api.example.com' }, { id: 'loc', displayName: 'Ollama', external: false, host: 'gpu.local' },
   ] };
-  assert.deepEqual(localModelFor(models, undefined, null), { id: 'loc', name: 'Ollama' });
-  assert.deepEqual(localModelFor(models, 'loc', null), { id: 'loc', name: 'Ollama' });
-  assert.equal(localModelFor({ ...models, allowUserModelChoice: false }, undefined, null), null, 'the user may not switch to the local one');
-  assert.deepEqual(localModelFor({ ...models, defaultModelId: 'loc' }, undefined, null), { name: 'Ollama' }, 'the default needs no id');
-  assert.deepEqual(localModelFor(null, undefined, { enabled: true, external: false, name: 'env-model' }), { name: 'env-model' });
-  assert.equal(localModelFor(null, undefined, { enabled: true, external: true, name: 'cloud' }), null);
+  assert.deepEqual(aiReadingModelFor(models, undefined, null), { id: 'loc', name: 'Ollama', external: false, host: 'gpu.local' });
+  assert.deepEqual(aiReadingModelFor(models, 'loc', null), { id: 'loc', name: 'Ollama', external: false, host: 'gpu.local' });
+  assert.deepEqual(aiReadingModelFor({ ...models, allowUserModelChoice: false }, undefined, null),
+    { name: 'Cloud', external: true, host: 'api.example.com' }, 'the user may not switch: the external default is used');
+  assert.deepEqual(aiReadingModelFor({ ...models, defaultModelId: 'loc' }, undefined, null), { name: 'Ollama', external: false, host: 'gpu.local' }, 'the default needs no id');
+  assert.deepEqual(aiReadingModelFor(null, undefined, { enabled: true, external: false, name: 'env-model' }), { name: 'env-model', external: false });
+  assert.deepEqual(aiReadingModelFor(null, undefined, { enabled: true, external: true, name: 'cloud', host: 'api.example.com' }), { name: 'cloud', external: true, host: 'api.example.com' });
+  assert.equal(aiReadingModelFor(null, undefined, { enabled: false, external: false, name: 'off' }), null);
 });
 
 test('a microservice reading is drawn as rows of boxes, with the import between services called out', () => {

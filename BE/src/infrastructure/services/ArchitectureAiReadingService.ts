@@ -45,10 +45,9 @@ export class ArchitectureAiReadingService {
     // FE-17: a space with no AI credit left gets no reading, as with a refinement.
     await AiCreditService.assertAvailable(projectId);
     const model = await LlmModelRegistry.resolveForProject(projectId, input.modelId, { forUser: true });
+    // Any model the organization allows may read (PO decision 14/12/2026): the prompt holds folder paths and import counts
+    // only (see identifyAi.ts), which is the "metadata" level every model has. The client asks before using an external one.
     const { info } = model.client;
-    if (info.external) {
-      throw new BadRequestError(`The model "${model.capability.displayName ?? info.model}" sends prompts outside this network; reading the architecture with AI only uses a model on this server's own network.`);
-    }
     const snapshot = await this.snapshot(projectId, input.snapshotId);
     const graph: SnapshotGraph = { nodes: (snapshot.nodes ?? []) as SnapshotGraph["nodes"], edges: (snapshot.edges ?? []) as SnapshotGraph["edges"] };
     if (graph.nodes.length > MAX_FILES) throw new BadRequestError(`This snapshot has ${graph.nodes.length} files; reading it with AI is limited to ${MAX_FILES}`);
