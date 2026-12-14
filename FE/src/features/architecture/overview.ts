@@ -77,3 +77,47 @@ export function layerFlow(scope: ScopeResult, limit = 6): { layers: ScopeResult[
   const edges = scope.layerEdges.filter(e => known.has(e.from) && known.has(e.to) && e.from !== 'other' && e.to !== 'other').slice(0, limit);
   return { layers, edges };
 }
+
+export interface StyleSide { style: Style; level: Level }
+export interface ScopeChange {
+  scope: string;
+  name: string;
+  before: StyleSide | null;
+  after: StyleSide | null;
+  /** The main style or its level differs between the two versions. */
+  styleChanged: boolean;
+  files: [number, number];
+  /** Layers whose file count changed, outside first. */
+  layers: { layer: Layer; before: number; after: number }[];
+}
+
+const mainStyle = (scope: ScopeResult | undefined): StyleSide | null => {
+  if (!scope) return null;
+  const { confirmed } = shownStyles(scope);
+  return confirmed[0] ? { style: confirmed[0].style, level: confirmed[0].level } : null;
+};
+
+/**
+ * How the architecture changed between two versions, part by part (back end, front end): the main style and its level
+ * before and after, and how many files each layer holds. A part present on one side only is listed with zeros on the other.
+ */
+export function compareOverviews(before: ArchitectureOverview, after: ArchitectureOverview): ScopeChange[] {
+  const scopes = new Map<string, { b?: ScopeResult; a?: ScopeResult }>();
+  for (const s of before.identification.scopes) scopes.set(s.scope, { ...scopes.get(s.scope), b: s });
+  for (const s of after.identification.scopes) scopes.set(s.scope, { ...scopes.get(s.scope), a: s });
+  return [...scopes].sort(([x], [y]) => x.localeCompare(y)).map(([scope, { b, a }]) => {
+    const bs = mainStyle(b), as = mainStyle(a);
+    const counts = new Map<Layer, { before: number; after: number }>();
+    for (const l of b?.layers ?? []) counts.set(l.layer, { before: l.files, after: 0 });
+    for (const l of a?.layers ?? []) counts.set(l.layer, { before: counts.get(l.layer)?.before ?? 0, after: l.files });
+    const layers = [...counts].filter(([, c]) => c.before !== c.after).map(([layer, c]) => ({ layer, ...c }))
+      .sort((x, y) => ORDER.indexOf(x.layer) - ORDER.indexOf(y.layer));
+    return {
+      scope, name: (a ?? b)!.name,
+      before: bs, after: as,
+      styleChanged: bs?.style !== as?.style || bs?.level !== as?.level,
+      files: [b?.files ?? 0, a?.files ?? 0],
+      layers,
+    };
+  });
+}

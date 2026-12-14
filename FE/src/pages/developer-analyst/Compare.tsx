@@ -13,13 +13,17 @@ import {
   FolderKanban
 } from 'lucide-react';
 
-import { App, Select } from 'antd';
+import { App, Segmented, Select } from 'antd';
+import ArchitectureChangeSummary from '@/components/compare/ArchitectureChangeSummary';
+import { getArchitectureOverview } from '@/features/architecture/api';
+import type { ArchitectureOverview } from '@/features/architecture/overview';
 import ComponentMatchPanel from '@/components/compare/ComponentMatchPanel';
 import CompareDiagram, { GROUP_HEIGHT, GROUP_WIDTH } from '@/components/compare/CompareDiagram';
 import CompareFilesDrawer from '@/components/compare/CompareFilesDrawer';
 import { OTHER, buildCompareGraph, layoutCompareGraph, compareFiles } from '@/features/compare-graph';
 import { getComponentMatch } from '@/features/component-matching';
-import { defaultPair, isNewer, newestFirst, targetAfter } from '@/features/compare-revisions';
+import { compareModeFor, defaultPairFor, isNewer, newestFirst, releaseTag, revisionsFor, targetAfter } from '@/features/compare-revisions';
+import type { CompareMode } from '@/features/compare-revisions';
 import type { ComponentMatchResult } from '@/features/component-matching';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -43,6 +47,11 @@ const MSG = defineMessages({
   moduleRemoved: 'Module Removed', moduleRemovedBody: 'Module was removed or refactored out of the architecture. Check if functionality was merged into other components.', minusComponent: '-1 Component',
   depAdded: 'Dependency Added', depAddedBody: 'New dependency relationship established. This may indicate coupling or integration between components.',
   depRemoved: 'Dependency Removed', depRemovedBody: 'Dependency was removed. This may indicate decoupling or refactoring of module relationships.', report: 'GENERATE REPORT',
+  byRelease: 'Releases (tags)', byCommit: 'Any commit', compareBy: 'Compare by',
+  noReleases: 'Fewer than two tagged releases have been mined, so any two commits can be compared. Mine by tags (milestones) to compare releases.',
+  releaseHint: 'Comparing two releases: what changed in the architecture first, then in the components; files are the detail.',
+  fileDetails: 'File and folder detail', fileDetailsHint: 'Which folders, files and imports changed between the two versions.',
+  openArchitecture: 'Open this version\u2019s architecture to group its components', componentsTitle: 'Components',
 }, {
   loadFailed: 'Không tải được các không gian làm việc của bạn.', pickBoth: 'Hãy chọn một không gian làm việc và hai phiên bản để so sánh.', compareFailed: 'Không so sánh được hai phiên bản.',
   chooseTwo: 'Hãy chọn hai phiên bản khác nhau để đối chiếu thành phần.', matchFailed: 'Không đối chiếu được thành phần.', pressCompare: 'Chọn hai phiên bản rồi bấm So sánh.',
@@ -61,6 +70,11 @@ const MSG = defineMessages({
   moduleRemoved: 'Xoá module', moduleRemovedBody: 'Module đã bị xoá hoặc tách khỏi kiến trúc. Hãy kiểm tra xem chức năng có được gộp vào thành phần khác không.', minusComponent: '-1 thành phần',
   depAdded: 'Thêm phụ thuộc', depAddedBody: 'Có quan hệ phụ thuộc mới. Điều này có thể cho thấy sự gắn kết hoặc tích hợp giữa các thành phần.',
   depRemoved: 'Xoá phụ thuộc', depRemovedBody: 'Phụ thuộc đã bị xoá. Điều này có thể cho thấy việc tách rời hoặc tái cấu trúc quan hệ giữa các module.', report: 'TẠO BÁO CÁO',
+  byRelease: 'Theo release (tag)', byCommit: 'Theo commit bất kỳ', compareBy: 'So sánh theo',
+  noReleases: 'Mới mine được dưới hai release có tag, nên đang so sánh giữa hai commit bất kỳ. Hãy mine theo tag (milestone) để so sánh theo release.',
+  releaseHint: 'So sánh hai release: thay đổi kiến trúc trước, rồi đến thành phần; chi tiết theo tệp nằm ở cuối.',
+  fileDetails: 'Chi tiết theo tệp và thư mục', fileDetailsHint: 'Thư mục, tệp và import nào đã thay đổi giữa hai phiên bản.',
+  openArchitecture: 'Mở kiến trúc của phiên bản này để gom thành phần', componentsTitle: 'Thành phần',
 });
 
 const Compare: React.FC = () => {
@@ -79,6 +93,12 @@ const Compare: React.FC = () => {
   const [compareData, setCompareData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [match, setMatch] = useState<{ result: ComponentMatchResult | null; error: string | null; loading: boolean; baseId: string; targetId: string } | null>(null);
+  // Releases when at least two tagged commits were mined (CF-07), else any commit.
+  const [mode, setMode] = useState<CompareMode>('commit');
+  const [releasesAvailable, setReleasesAvailable] = useState(false);
+  const [arch, setArch] = useState<{ key: string; before: ArchitectureOverview | null; after: ArchitectureOverview | null; loading: boolean; error: string | null } | null>(null);
+  // The opening pair is compared at once, so the page answers before anyone presses a button.
+  const [autoRun, setAutoRun] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,9 +122,16 @@ const Compare: React.FC = () => {
         {
           const sList = newestFirst(data.data?.snapshots || []);
           setSnapshots(sList);
-          const pair = defaultPair(sList);
+          const opening = compareModeFor(sList);
+          setMode(opening);
+          setReleasesAvailable(opening === 'release');
+          const pair = defaultPairFor(sList, opening);
           setBaseId(pair.baseId);
           setTargetId(pair.targetId);
+          setCompareData(null);
+          setMatch(null);
+          setArch(null);
+          if (pair.baseId && pair.targetId && pair.baseId !== pair.targetId) setAutoRun(n => n + 1);
         }
       } catch (e) {
         console.error(e);
@@ -122,6 +149,7 @@ const Compare: React.FC = () => {
     }
     setLoading(true);
     loadMatch(selectedProjectId, baseId, targetId);
+    loadArchitecture(selectedProjectId, baseId, targetId);
     try {
       const data = await apiRequest<{ data?: unknown }>(`/projects/${selectedProjectId}/snapshots/compare?baseId=${encodeURIComponent(baseId)}&targetId=${encodeURIComponent(targetId)}`);
       setCompareData(data.data);
@@ -144,16 +172,44 @@ const Compare: React.FC = () => {
       .catch(err => setMatch(cur => (cur && cur.baseId === base && cur.targetId === target ? { ...cur, error: err instanceof Error ? err.message : m('matchFailed'), loading: false } : cur)));
   };
 
-  const revisionOptions = useMemo(() => snapshots.map(s => ({
-    value: s.id as string,
-    label: `${s.version || s.hash.substring(0, 7)} · ${formatDate(s.date, {}, m.language)}${s.title ? ` · ${s.title}` : ''}`,
-  })), [snapshots, m.language]);
+  // The architecture of both versions, for the first answer: how the style and the layers changed.
+  const loadArchitecture = (projectId: string, base: string, target: string) => {
+    const key = `${projectId}:${base}:${target}`;
+    setArch({ key, before: null, after: null, loading: true, error: null });
+    Promise.all([getArchitectureOverview(projectId, base), getArchitectureOverview(projectId, target)])
+      .then(([before, after]) => setArch(cur => (cur?.key === key ? { key, before, after, loading: false, error: null } : cur)))
+      .catch(err => setArch(cur => (cur?.key === key ? { ...cur, loading: false, error: err instanceof Error ? err.message : m('compareFailed') } : cur)));
+  };
+
+  useEffect(() => {
+    if (autoRun) void handleCompare();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per opening pair, not on every edit of the pickers
+  }, [autoRun]);
+
+  const listed = useMemo(() => revisionsFor(snapshots, mode), [snapshots, mode]);
+  const chooseMode = (next: CompareMode) => {
+    setMode(next);
+    const pair = defaultPairFor(snapshots, next);
+    setBaseId(pair.baseId);
+    setTargetId(pair.targetId);
+    setCompareData(null);
+    setMatch(null);
+    setArch(null);
+    if (pair.baseId && pair.targetId && pair.baseId !== pair.targetId) setAutoRun(n => n + 1);
+  };
+  const revisionOptions = useMemo(() => listed.map(s => {
+    const tag = releaseTag(s);
+    return {
+      value: s.id as string,
+      label: `${tag ?? s.version ?? s.hash.substring(0, 7)} · ${formatDate(s.date, {}, m.language)}${s.title ? ` · ${s.title}` : ''}`,
+    };
+  }), [listed, m.language]);
   // Before is always the older revision: the newest cannot be Before, and After lists only what came after Before.
   const baseOptions = useMemo(() => revisionOptions.map((o, i) => ({ ...o, disabled: i === 0 && revisionOptions.length > 1 })), [revisionOptions]);
-  const targetOptions = useMemo(() => revisionOptions.map(o => ({ ...o, disabled: !!baseId && !isNewer(snapshots, o.value, baseId) })), [revisionOptions, snapshots, baseId]);
+  const targetOptions = useMemo(() => revisionOptions.map(o => ({ ...o, disabled: !!baseId && !isNewer(listed, o.value, baseId) })), [revisionOptions, listed, baseId]);
   const chooseBase = (value: string) => {
     setBaseId(value);
-    setTargetId(current => targetAfter(snapshots, value, current));
+    setTargetId(current => targetAfter(listed, value, current));
   };
   const getBaseSnapshot = () => snapshots.find(s => s.id === baseId);
   const getTargetSnapshot = () => snapshots.find(s => s.id === targetId);
@@ -231,6 +287,14 @@ const Compare: React.FC = () => {
             {m.rich(snapshots.length === 0 ? 'noCommits' : 'oneCommit', { link: <Link key="l" to="/projects" className="text-[var(--at-link)] hover:underline">{m('workspaces')}</Link> })}
           </p>
         )}
+        {snapshotsLoaded && snapshots.length >= 2 && <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-[var(--at-muted)]">{m('compareBy')}</span>
+          <Segmented value={mode} onChange={value => chooseMode(value as CompareMode)} options={[
+            { value: 'release', label: m('byRelease'), disabled: !releasesAvailable },
+            { value: 'commit', label: m('byCommit') },
+          ]} />
+          <span className="text-xs text-[var(--at-muted)]">{releasesAvailable ? (mode === 'release' ? m('releaseHint') : '') : m('noReleases')}</span>
+        </div>}
         {/* REVISION SELECTORS */}
         <div className="flex flex-col md:flex-row items-stretch gap-4 shrink-0">
           
@@ -306,6 +370,20 @@ const Compare: React.FC = () => {
           
         </div>
 
+        {/* 1. ARCHITECTURE, 2. COMPONENTS (CF-07): what changed in the architecture comes first. */}
+        {arch && <ArchitectureChangeSummary before={arch.before} after={arch.after} loading={arch.loading} error={arch.error} />}
+        {match && (
+          <section aria-label={m('componentsTitle')} className="space-y-2">
+            <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} />
+            {match.error && selectedProjectId && <p className="text-xs"><Link className="text-[var(--at-link)] hover:underline" to={`/workspace/${encodeURIComponent(selectedProjectId)}#project=${encodeURIComponent(selectedProjectId)}&snapshot=${encodeURIComponent(match.targetId)}`}>{m('openArchitecture')}</Link></p>}
+          </section>
+        )}
+
+        {/* 3. FILE DETAIL: a drill-down, closed until asked for. */}
+        <details className="group/files space-y-6 border border-[var(--at-line)] bg-[var(--at-panel)] p-4 open:pb-6">
+          <summary className="cursor-pointer select-none text-sm font-bold uppercase tracking-wide text-[var(--at-text)]">
+            {m('fileDetails')} <span className="ml-2 text-xs font-normal normal-case tracking-normal text-[var(--at-muted)]">{m('fileDetailsHint')}</span>
+          </summary>
         {/* SUMMARY METRICS */}
         {compareData && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
@@ -349,10 +427,6 @@ const Compare: React.FC = () => {
               </div>
             </div>
           </div>
-        )}
-
-        {match && (
-          <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} />
         )}
 
         {/* SIDE-BY-SIDE GRAPH CONTAINER */}
@@ -506,6 +580,8 @@ const Compare: React.FC = () => {
             </div>
           </div>
         )}
+
+        </details>
 
         {/* BOTTOM CTA */}
         <div className="shrink-0 flex items-center justify-end gap-4 py-8">
