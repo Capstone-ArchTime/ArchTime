@@ -136,7 +136,7 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.button !== 0 || (event.target as Element).closest('[data-node],[data-edge],[data-overlay]')) return;
+    if (event.button !== 0 || (event.target as Element).closest('[data-node],[data-edge],[data-overlay],[data-tier]')) return;
     drag.current = { x: event.clientX, y: event.clientY, tx: t.tx, ty: t.ty };
     setDragging(true);
     (event.currentTarget as Element).setPointerCapture(event.pointerId);

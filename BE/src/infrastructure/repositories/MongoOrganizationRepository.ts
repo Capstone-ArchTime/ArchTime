@@ -11,9 +11,12 @@ import { OrganizationModel } from "../database/models/OrganizationModel.js";
 import { OrganizationMemberModel } from "../database/models/OrganizationMemberModel.js";
 
 const validId = (id: string) => mongoose.isValidObjectId(id);
-/** Memberships written before invitations existed have no status and are active. */
-const ACTIVE = { status: { $ne: OrganizationMemberStatus.INVITED } };
+/** Memberships written before invitations existed have no status and are active; invited and suspended ones give no access. */
+const ACTIVE = { status: { $nin: [OrganizationMemberStatus.INVITED, OrganizationMemberStatus.SUSPENDED] } };
 const INVITED = { status: OrganizationMemberStatus.INVITED };
+const SUSPENDED = { status: OrganizationMemberStatus.SUSPENDED };
+const statusOf = (value: unknown): OrganizationMemberStatus =>
+  value === OrganizationMemberStatus.INVITED || value === OrganizationMemberStatus.SUSPENDED ? value : OrganizationMemberStatus.ACTIVE;
 
 export class MongoOrganizationRepository implements IOrganizationRepository {
   private toOrganization(doc: Record<string, unknown>): IOrganization {
@@ -45,7 +48,7 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
       organizationId: String(doc.organizationId),
       userId: String(doc.userId),
       role: doc.role as OrganizationRole,
-      status: doc.status === OrganizationMemberStatus.INVITED ? OrganizationMemberStatus.INVITED : OrganizationMemberStatus.ACTIVE,
+      status: statusOf(doc.status),
       addedBy: doc.addedBy ? String(doc.addedBy) : undefined,
       createdAt: doc.createdAt as Date,
       updatedAt: doc.updatedAt as Date,
@@ -96,14 +99,28 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
     return docs.map(doc => this.toMember(doc as Record<string, unknown>));
   }
 
+  async listSuspended(organizationId: string): Promise<IOrganizationMember[]> {
+    const docs = await OrganizationMemberModel.find({ organizationId, ...SUSPENDED }).sort({ createdAt: 1 }).lean();
+    return docs.map(doc => this.toMember(doc as Record<string, unknown>));
+  }
+
+  async setMemberStatus(memberId: string, from: OrganizationMemberStatus, to: OrganizationMemberStatus): Promise<IOrganizationMember | null> {
+    if (!validId(memberId)) return null;
+    // An active membership may have no status at all (written before invitations existed).
+    const current = from === OrganizationMemberStatus.ACTIVE ? ACTIVE : { status: from };
+    const doc = await OrganizationMemberModel.findOneAndUpdate({ _id: memberId, ...current }, { $set: { status: to } }, { new: true }).lean();
+    return doc ? this.toMember(doc as Record<string, unknown>) : null;
+  }
+
   async listInvitationsOfUser(userId: string): Promise<IOrganizationMember[]> {
     const docs = await OrganizationMemberModel.find({ userId, ...INVITED }).sort({ createdAt: -1 }).lean();
     return docs.map(doc => this.toMember(doc as Record<string, unknown>));
   }
 
-  async activateMember(memberId: string): Promise<IOrganizationMember | null> {
+  async activateMember(memberId: string, invitedAfter?: Date): Promise<IOrganizationMember | null> {
     if (!validId(memberId)) return null;
-    const doc = await OrganizationMemberModel.findOneAndUpdate({ _id: memberId, ...INVITED }, { $set: { status: OrganizationMemberStatus.ACTIVE } }, { new: true }).lean();
+    const filter = { _id: memberId, ...INVITED, ...(invitedAfter ? { createdAt: { $gt: invitedAfter } } : {}) };
+    const doc = await OrganizationMemberModel.findOneAndUpdate(filter, { $set: { status: OrganizationMemberStatus.ACTIVE } }, { new: true }).lean();
     return doc ? this.toMember(doc as Record<string, unknown>) : null;
   }
 

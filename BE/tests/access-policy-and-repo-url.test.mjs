@@ -57,12 +57,14 @@ test("Policy: personal project roles", async () => {
   assert.equal(await actionsOf("p-personal", user("eve")), "", "an invitation not yet accepted gives nothing");
   assert.equal(await actionsOf("p-personal", user("zed")), "", "stranger");
   assert.equal(await actionsOf("p-public", user("zed")), "metadata,read", "viewer of a public personal project");
-  assert.equal(await actionsOf("p-personal", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "admin,metadata,propose,read,write", "admin on a personal project: everything but delete");
+  // Q-03 (CONFIRMED BY PRODUCT OWNER): a System Administrator sees only the metadata of someone else's personal project.
+  assert.equal(await actionsOf("p-personal", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "metadata", "admin on someone else's personal project: metadata only");
 });
 
 test("Policy: organization projects", async () => {
   assert.equal(await actionsOf("p-org", user("alice")), "admin,metadata,owner,propose,read,write", "organization owner acts as maintainer and may delete");
-  assert.equal(await actionsOf("p-org", user("carol")), "admin,metadata,owner,propose,read,write", "project owner, still in the organization");
+  // Review C-01: Project.userId counts for an organization project only while that person is an Org Owner.
+  assert.equal(await actionsOf("p-org", user("carol")), "", "a plain member recorded as owner gets nothing from it");
   assert.equal(await actionsOf("p-org", user("dan")), "metadata,propose,read", "project member who is in the organization");
   assert.equal(await actionsOf("p-org", user("zed")), "", "public does not leak outside the organization");
   assert.equal(await actionsOf("p-org", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "metadata", "admin sees metadata, never content");

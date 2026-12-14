@@ -97,6 +97,9 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
 
 export interface RecordChatRunInput {
   projectId: string;
+  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern. */
+  mode?: "chat" | "identify";
+  snapshotId?: string;
   userId: string;
   /** The saved conversation the question went into; absent when the question failed before one existed. */
   conversationId?: string | null;
@@ -126,9 +129,9 @@ export function buildChatRun(input: RecordChatRunInput): Omit<ILlmRun, "createdA
   const errorKind = !accepted && input.errorKind ? { errorKind: input.errorKind } : {};
   const { info } = input.model.client;
   return {
-    projectId: input.projectId, userId: input.userId, ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+    projectId: input.projectId, userId: input.userId, ...(input.conversationId ? { conversationId: input.conversationId } : {}), ...(input.snapshotId ? { snapshotId: input.snapshotId } : {}),
     modelId: input.model.modelId, modelKey: input.model.modelKey, provider: info.provider, model: info.model,
-    purpose: "user", mode: "chat", filesSent: 0, status: input.status, ...errorKind,
+    purpose: "user", mode: input.mode ?? "chat", filesSent: 0, status: input.status, ...errorKind,
     attempts: [{ n: 1, ok: accepted, issueCodes: [], inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, latencyMs: input.latencyMs, ...errorKind }],
     usage, latencyMs: input.latencyMs, wallMs: input.wallMs,
     cost: costOf(usage, input.model.pricing),
@@ -261,7 +264,7 @@ export class LlmRunService {
   static async setFeedback(runId: string, userId: string, rating: 0 | 1) {
     if (!mongoose.isValidObjectId(runId)) throw new NotFoundError("Run not found");
     // A rating is a verdict on a drawn architecture; a question to AI Insights has nothing to rate and no quality to change.
-    const run = await LlmRunModel.findOneAndUpdate({ _id: runId, userId, mode: { $ne: "chat" } }, { $set: { feedback: { rating, at: new Date() } } }, { new: true }).lean();
+    const run = await LlmRunModel.findOneAndUpdate({ _id: runId, userId, mode: { $in: ["refine", "name-only"] } }, { $set: { feedback: { rating, at: new Date() } } }, { new: true }).lean();
     if (!run) throw new NotFoundError("Run not found");
     return present(run);
   }
@@ -282,7 +285,7 @@ export class LlmRunService {
       // drawing an architecture is: these let a reader take them out. $avg skips the nulls.
       chatRuns: { $sum: { $cond: [{ $eq: ["$mode", "chat"] }, 1, 0] } },
       chatAccepted: { $sum: { $cond: [{ $and: [{ $eq: ["$mode", "chat"] }, { $eq: ["$status", "accepted"] }] }, 1, 0] } },
-      drawAvgLatencyMs: { $avg: { $cond: [{ $ne: ["$mode", "chat"] }, "$latencyMs", null] } },
+      drawAvgLatencyMs: { $avg: { $cond: [{ $in: ["$mode", ["refine", "name-only"]] }, "$latencyMs", null] } },
     };
     const key = query.groupBy === "model" ? { modelKey: "$modelKey", modelId: "$modelId", model: "$model", provider: "$provider" }
       : query.groupBy === "user" ? "$userId"
@@ -368,6 +371,6 @@ function present(r: any) {
   return {
     id: String(r._id), project, snapshotId: r.snapshotId, jobId: r.jobId, modelId: r.modelId ?? null, modelKey: r.modelKey, provider: r.provider, model: r.model,
     purpose: r.purpose, mode: r.mode, conversationId: r.conversationId, filesSent: r.filesSent, status: r.status, errorKind: r.errorKind, fallbackReason: r.fallbackReason,
-    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
+    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" || r.mode === "identify" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
   };
 }

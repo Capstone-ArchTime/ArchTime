@@ -24,6 +24,7 @@ import {
   agentController,
   transferProjectUseCase,
   organizationController,
+  orgUnitController,
   onboardingController,
   rateLimiter,
   taskUseCases,
@@ -99,7 +100,7 @@ app.get(
   memberController.getTeamMembers,
 );
 app.use("/api/llm", createLlmRouter(llmController, jwtTokenService));
-app.use("/api/organizations", createOrganizationRouter(organizationController, jwtTokenService));
+app.use("/api/organizations", createOrganizationRouter(organizationController, jwtTokenService, orgUnitController));
 app.use("/api/billing", createBillingRouter(billingController, jwtTokenService));
 app.use("/api/admin/billing", createAdminBillingRouter(billingController, jwtTokenService));
 app.use("/api/admin", createAdminRouter(adminControllersConfig, jwtTokenService));

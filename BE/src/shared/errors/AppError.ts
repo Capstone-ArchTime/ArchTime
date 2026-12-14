@@ -13,6 +13,7 @@ export type ErrorCode =
   | "OTP_LOCKED" // too many wrong guesses on one emailed code: a new code must be requested (HTTP 429)
   | "RESET_TOKEN_INVALID"
   | "RESET_TOKEN_EXPIRED"
+  | "ACTIVATION_EXPIRED" // the activation link of an invited account is older than 7 days: ask for a new invitation (HTTP 410)
   // Resource
   | "NOT_FOUND"
   | "ALREADY_EXISTS"
@@ -22,6 +23,10 @@ export type ErrorCode =
   // Permission
   | "UNAUTHORIZED"
   | "FORBIDDEN"
+  | "SELF_GRANT_FORBIDDEN" // the actor tried to give themselves a role or a project grant (BR-ACC-01/02/05, HTTP 403)
+  | "OWNER_REQUIRED" // an organization project needs an active Org Owner as its owner (BR-ACC-09, HTTP 422)
+  | "LAST_OWNER" // the last Org Owner cannot be demoted or removed (HTTP 409)
+  | "OWNS_PROJECTS" // an Org Owner who still owns organization projects cannot be demoted or removed: transfer them first (HTTP 409)
   // Input
   | "VALIDATION_ERROR"
   | "BAD_REQUEST"
@@ -82,6 +87,22 @@ export class ForbiddenError extends AppError {
 export class NotFoundError extends AppError {
   constructor(message = "Not found", code: ErrorCode = "NOT_FOUND") {
     super(404, code, message);
+  }
+}
+
+// ── 410 ───────────────────────────────────────────────────────────────────────
+/** What the request points at existed but is no longer usable (an expired activation link). */
+export class GoneError extends AppError {
+  constructor(message = "Gone", code: ErrorCode = "NOT_FOUND") {
+    super(410, code, message);
+  }
+}
+
+// ── 422 ───────────────────────────────────────────────────────────────────────
+/** The request is well formed but a business precondition is missing (for example an owner to give a project to). */
+export class UnprocessableEntityError extends AppError {
+  constructor(message = "Unprocessable entity", code: ErrorCode = "VALIDATION_ERROR") {
+    super(422, code, message);
   }
 }
 

@@ -28,6 +28,11 @@ export interface IProjectRepository {
    * of that owner. Everything else of the project is keyed by its id and moves with it.
    */
   moveToOrganization(id: string, ownerId: string, organizationId: string): Promise<IProject | null>;
+  /**
+   * Gives an organization project to another owner (BR-ACC-11), in one conditional write: only while it still belongs
+   * to the organization and to `fromUserId`. Null when it does not (any more).
+   */
+  changeOwner(id: string, organizationId: string, fromUserId: string, toUserId: string): Promise<IProject | null>;
   findByIds(ids: string[]): Promise<IProject[]>;
   countByCredentialId(credentialId: string): Promise<number>;
   updateViewerAccess(id: string, access: IProjectViewerAccess): Promise<IProject | null>;

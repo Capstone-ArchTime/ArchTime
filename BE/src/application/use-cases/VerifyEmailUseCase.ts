@@ -1,3 +1,4 @@
+import { UserStatus } from "../../domain/entities/User.js";
 import type { IUser } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
@@ -52,6 +53,10 @@ export class VerifyEmailUseCase {
     const user = await this.userRepo.findByEmail(email);
     if (!user) {
       throw new BadRequestError("User not found.");
+    }
+    // An invited account becomes usable only through its activation link (CF-05), never through a sign-up code.
+    if (user.status === UserStatus.INVITED) {
+      throw new BadRequestError("No OTP found for this email. Please request a new one.");
     }
 
     await this.userRepo.setVerified(user.id);

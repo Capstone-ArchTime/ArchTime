@@ -63,6 +63,11 @@ export const AUTH_LIMITS = {
     /** Per address and IP. */
     email: { limit: 10, windowSeconds: FIFTEEN_MINUTES },
   },
+  /** Activating an invited account: a 256-bit token, and a bcrypt hash per request, as for a password reset. */
+  activate: {
+    ip: { limit: 30, windowSeconds: FIFTEEN_MINUTES },
+    email: { limit: 10, windowSeconds: FIFTEEN_MINUTES },
+  },
 } as const;
 
 // What a request is counted by. The e-mail is only ever read from the body as text: whether such an account exists
@@ -80,7 +85,7 @@ const by = (name: string, limits: { limit: number; windowSeconds: number }, key:
   ({ name, ...limits, key, ...extra });
 
 /** One middleware per route. The cheap per-IP check always comes first. */
-export function createAuthRateLimits(limiter: IRateLimiter): Record<"register" | "resendOtp" | "forgotPassword" | "verifyEmail" | "login" | "resetPassword", RequestHandler> {
+export function createAuthRateLimits(limiter: IRateLimiter): Record<"register" | "resendOtp" | "forgotPassword" | "verifyEmail" | "login" | "resetPassword" | "activate", RequestHandler> {
   const L = AUTH_LIMITS;
   return {
     register: createRateLimit(limiter, [by("register:ip", L.register.ip, ip), by("register:email", L.register.email, emailAndIp)]),
@@ -107,6 +112,10 @@ export function createAuthRateLimits(limiter: IRateLimiter): Record<"register" |
     resetPassword: createRateLimit(limiter, [
       by("reset-password:ip", L.resetPassword.ip, ip),
       by("reset-password:email", L.resetPassword.email, emailAndIp),
+    ]),
+    activate: createRateLimit(limiter, [
+      by("activate:ip", L.activate.ip, ip),
+      by("activate:email", L.activate.email, emailAndIp),
     ]),
   };
 }

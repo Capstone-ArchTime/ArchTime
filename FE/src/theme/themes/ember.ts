@@ -51,7 +51,8 @@ export const emberTheme: ThemeDefinition = {
     'shadow-card': 'inset 0 1px 0 rgb(255 255 255 / 0.035), 0 10px 24px -14px rgb(0 0 0 / 0.7)',
     'shadow-nested': 'inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4)',
     'nested-border-style': 'solid',
-    'shadow-action': 'inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 16px -6px rgb(232 105 78 / 0.5)',
+    // A plain drop shadow: a coloured glow round buttons on a dark floor reads as decoration, not depth.
+    'shadow-action': 'inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 10px -4px rgb(0 0 0 / 0.6)',
     'shadow-overlay': 'inset 0 1px 0 rgb(255 255 255 / 0.05), 0 0 0 1px rgb(0 0 0 / 0.5), 0 30px 70px -20px rgb(0 0 0 / 0.85)',
     'chrome-blur': 'blur(10px)',
     'illustration-filter': 'none', 'film-blend': 'screen', 'film-filter': 'saturate(0.8)', 'film-opacity': '0.35',
@@ -68,11 +69,13 @@ export const emberTheme: ThemeDefinition = {
   antd: {
     base: '#0b0c0e', container: '#141518', elevated: '#1a1b1f', border: '#383b42', borderSecondary: '#26282d',
     textSecondary: '#c8c5bf', textTertiary: '#a9a6a0', fontFamily: SANS, radius: 8,
-    fillActive: '#a83b24', primaryShadow: '0 6px 16px -6px rgba(232, 105, 78, 0.5)',
+    fillActive: '#a83b24', primaryShadow: '0 4px 10px -4px rgba(0, 0, 0, 0.6)',
     defaultBg: '#1a1b1f', defaultBorder: '#383b42',
     defaultHoverText: '#ffffff', defaultHoverBorder: '#e8694e', defaultHoverBg: '#24262b', defaultActiveBorder: '#f07a5f',
     tabSelected: '#f6ab98', tabHover: '#fcd2c6', tabInk: '#e8694e',
     extra: {
+      // antd's derived placeholder grey is 2.3:1 on the input background; this one is 5:1.
+      token: { colorTextPlaceholder: '#8f8c86' },
       components: {
         Modal: { contentBg: '#1a1b1f', headerBg: '#1a1b1f', footerBg: '#1a1b1f' },
         Segmented: { itemSelectedBg: '#4c2219', itemSelectedColor: '#f6ab98', trackBg: '#141518' },

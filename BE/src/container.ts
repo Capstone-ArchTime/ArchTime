@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ProjectModel } from "./infrastructure/database/models/ProjectModel.js";
 import { BillingUseCases, type PaymentGateway } from "./application/use-cases/billing/BillingUseCases.js";
 import type { Gateway } from "./domain/billing/billing.js";
@@ -57,8 +58,13 @@ import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.
 
 // ── Organizations ──
 import { MongoOrganizationRepository } from "./infrastructure/repositories/MongoOrganizationRepository.js";
+import { MongoOrgUnitRepository } from "./infrastructure/repositories/MongoOrgUnitRepository.js";
+import { OrgUnitUseCases } from "./application/use-cases/organizations/OrgUnitUseCases.js";
+import { OrgUnitController } from "./presentation/controllers/OrgUnitController.js";
 import { MongoOrganizationCredentialRepository } from "./infrastructure/repositories/MongoOrganizationCredentialRepository.js";
 import { OrganizationUseCases } from "./application/use-cases/organizations/OrganizationUseCases.js";
+import { AccountActivationUseCase, type IssuedActivation } from "./application/use-cases/AccountActivationUseCase.js";
+import { withOrganizationLock } from "./infrastructure/services/OrganizationLock.js";
 import { organizationInvitationAnnouncer } from "./application/use-cases/organizations/organizationInvitationAnnouncer.js";
 import { MongoPendingInvitationStore } from "./infrastructure/repositories/MongoPendingInvitationStore.js";
 import { GetAdminOrganizationsUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
@@ -90,14 +96,31 @@ export const projectAccessPolicy = new ProjectAccessPolicy(projectRepository, me
 const bcryptHasher = new BcryptHasher();
 
 // ── Organizations ──
-const organizationUseCases = new OrganizationUseCases(organizationRepository, userRepository, projectRepository, memberRepository, new MongoPendingInvitationStore(),
+const organizationUseCases: OrganizationUseCases = new OrganizationUseCases(organizationRepository, userRepository, projectRepository, memberRepository, new MongoPendingInvitationStore(),
   (organizationId, insert) => AiCreditService.reserveSeat(organizationId, insert), invitationTtlMs(),
   // UC-28: the invited person gets a bell notification and an e-mail (both created further down; used per request).
   notice => organizationInvitationAnnouncer({
     notify: list => notificationUseCases.notify(list),
     email: emailService,
     appUrl: env.corsOrigin.split(",")[0].trim(),
-  })(notice));
+  })(notice),
+  // CF-05: people without an account get an invited account and an activation link.
+  { issue: (email, language): Promise<IssuedActivation> => accountActivationUseCase.issue(email, language), discard: (userId): Promise<void> => accountActivationUseCase.discard(userId) },
+  // Review C-03: owner changes are serialized per organization.
+  (organizationId, work) => withOrganizationLock(organizationId, "owners", work),
+  // A5: invitations to one email are serialized across organizations; the lock key holds a hash, never the address.
+  (email, work) => withOrganizationLock(createHash("sha256").update(email).digest("hex"), "invitee", work),
+  // BR-ORG-07: leaving the organization ends its department and team memberships (orgUnitUseCases is created below).
+  (organizationId, userId) => orgUnitUseCases.memberLeft(organizationId, userId));
+// A4: departments and teams. Grouping only: no project access comes from a unit (Q-13).
+const orgUnitUseCases: OrgUnitUseCases = new OrgUnitUseCases(new MongoOrgUnitRepository(),
+  (organizationId, userId, action) => organizationUseCases.requireAction(organizationId, userId, action),
+  (organizationId, userId) => organizationRepository.findMember(organizationId, userId),
+  async userId => (await userRepository.findById(userId))?.name ?? null);
+export const orgUnitController = new OrgUnitController(orgUnitUseCases);
+// Activating an invited account accepts the organization invitations still waiting for it (and holding their seats).
+const accountActivationUseCase: AccountActivationUseCase = new AccountActivationUseCase(userRepository, bcryptHasher, invitationTtlMs(),
+  (userId): Promise<{ accepted: number; failed: number }> => organizationUseCases.acceptPendingInvitations(userId));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();
@@ -147,7 +170,7 @@ export const billingUseCases = new BillingUseCases({
     const users = await Promise.all(ids.map(id => userRepository.findById(id)));
     return users.filter((u): u is NonNullable<typeof u> => !!u).map(u => ({ email: u.email, name: u.name }));
   },
-  requireOrganizationOwner: async (organizationId, userId) => { await organizationUseCases.requireOwner(organizationId, userId); },
+  requireOrganizationOwner: async (organizationId, userId) => { await organizationUseCases.requireAction(organizationId, userId, "org:billing"); },
   isOrganizationMember: async (organizationId, userId) => !!(await organizationRepository.findMember(organizationId, userId)),
   organizationName: async organizationId => (await organizationRepository.findById(organizationId))?.name ?? null,
   userContact: async userId => { const u = await userRepository.findById(userId); return u ? { email: u.email, name: u.name } : null; },
@@ -215,7 +238,8 @@ const registerProjectUseCase = new RegisterProjectUseCase(
   memberRepository,
   userRepository,
   {
-    requireOwner: (organizationId, userId) => organizationUseCases.requireOwner(organizationId, userId),
+    requireProjectCreator: (organizationId, userId) => organizationUseCases.requireAction(organizationId, userId, "org:projects"),
+    activeMembership: (organizationId, userId) => organizationRepository.findMember(organizationId, userId),
     requireCredential: (organizationId, credentialId) => organizationCredentialUseCases.requireCredential(organizationId, credentialId),
   },
   userId => AiCreditService.assertCanAddWorkspace(userId),
@@ -276,6 +300,7 @@ export const authController = new AuthController(
   new UpdateProfileUseCase(userRepository),
   new LogoutAllDevicesUseCase(userRepository),
   new SetPasswordUseCase(userRepository, bcryptHasher),
+  accountActivationUseCase,
 );
 
 export const projectController = new ProjectController(

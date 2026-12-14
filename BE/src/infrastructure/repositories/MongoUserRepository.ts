@@ -4,7 +4,8 @@ import type {
   UserFilter,
 } from "../../domain/interfaces/IUserRepository.js";
 import type { PaginatedResult } from "../../shared/utils/apiResponse.js";
-import { GITHUB_ONLY_PASSWORD_PREFIX } from "../../application/use-cases/SignInMethods.js";
+import { randomBytes } from "node:crypto";
+import { GITHUB_ONLY_PASSWORD_PREFIX, INVITED_PASSWORD_PREFIX } from "../../application/use-cases/SignInMethods.js";
 import { UserModel } from "../database/models/UserModel.js";
 
 export class MongoUserRepository implements IUserRepository {
@@ -216,5 +217,36 @@ export class MongoUserRepository implements IUserRepository {
       $or: [{ passwordHash: null }, { passwordHash: "" }, { passwordHash: { $regex: `^${GITHUB_ONLY_PASSWORD_PREFIX}` } }],
     }, { $set: { passwordHash }, $unset: { resetTokenHash: 1, resetExpiresAt: 1 } });
     return result.modifiedCount === 1;
+  }
+
+  async createInvited(data: { name: string; email: string; language?: UserLanguage; tokenHash: string; expiresAt: Date }): Promise<IUser> {
+    const doc = await UserModel.create({
+      name: data.name, email: data.email, language: data.language ?? "en", role: UserRole.USER,
+      status: UserStatus.INVITED, isVerified: false,
+      passwordHash: `${INVITED_PASSWORD_PREFIX}${randomBytes(32).toString("hex")}`,
+      activationTokenHash: data.tokenHash, activationExpiresAt: data.expiresAt,
+    });
+    return this.toEntity(doc.toObject() as unknown as Record<string, unknown>);
+  }
+  async deleteInvited(userId: string): Promise<boolean> {
+    const result = await UserModel.deleteOne({ _id: userId, status: UserStatus.INVITED });
+    return result.deletedCount === 1;
+  }
+  async renewActivation(userId: string, tokenHash: string, expiresAt: Date): Promise<boolean> {
+    const result = await UserModel.updateOne({ _id: userId, status: UserStatus.INVITED },
+      { $set: { activationTokenHash: tokenHash, activationExpiresAt: expiresAt } });
+    return result.matchedCount === 1;
+  }
+  async activateInvited(email: string, tokenHash: string, passwordHash: string, now: Date): Promise<IUser | null> {
+    const doc = await UserModel.findOneAndUpdate(
+      { email, status: UserStatus.INVITED, activationTokenHash: tokenHash, activationExpiresAt: { $gt: now } },
+      { $set: { passwordHash, status: UserStatus.ACTIVE, isVerified: true }, $unset: { activationTokenHash: 1, activationExpiresAt: 1 } },
+      { new: true },
+    ).lean();
+    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+  }
+  async findActivation(email: string): Promise<{ status: UserStatus; tokenHash: string | null; expiresAt: Date | null } | null> {
+    const doc = await UserModel.findOne({ email }).select("+activationTokenHash +activationExpiresAt status").lean<{ status: UserStatus; activationTokenHash?: string; activationExpiresAt?: Date }>();
+    return doc ? { status: doc.status, tokenHash: doc.activationTokenHash ?? null, expiresAt: doc.activationExpiresAt ?? null } : null;
   }
 }

@@ -27,6 +27,8 @@ export class RegisterUseCase {
   }): Promise<{ message: string; email: string; expiresAt: string }> {
     const language = normalizeLanguage(input.language);
     const email = normalizeEmail(input.email);
+    // An invited account answers like any registered email (review C-08): the reply must not tell who has an invitation.
+    // Its owner activates it with the link in the invitation e-mail.
     const exists = await this.userRepo.existsByEmail(email);
     if (exists) {
       throw new ConflictError("Email is already registered");

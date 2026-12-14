@@ -5,12 +5,14 @@ import { ArrowLeft, Building2, Pencil } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError, apiRequest } from '@/api/client';
 import { useAuth } from '@/auth/auth-context';
-import { DESCRIPTION_MAX, NAME_MAX, checkDescription, checkOrganizationName, getOrganization, updateOrganization } from '@/features/organizations-api';
+import { DESCRIPTION_MAX, NAME_MAX, can, checkDescription, checkOrganizationName, getOrganization, updateOrganization } from '@/features/organizations-api';
 import type { Organization } from '@/features/organizations-api';
 import MembersTab from './MembersTab';
 import CredentialsTab from './CredentialsTab';
 import AiCostTab from './AiCostTab';
 import OnboardingProgressTab from './OnboardingProgressTab';
+import UnitsTab from './UnitsTab';
+import ProjectsTab from './ProjectsTab';
 import BillingPanel from '../billing/BillingPanel';
 import { BILL } from '../billing/messages';
 import { formatDateTime } from '@/i18n/format';
@@ -37,7 +39,8 @@ function WorkspacesTab({ organization }: { organization: Organization }) {
 
   if (error) return <Alert type="error" showIcon title={error} />;
   if (!list) return <Skeleton active paragraph={{ rows: 2 }} />;
-  const hint = organization.myRole === 'owner'
+  // Owners and Admins add workspaces to the organization (org:projects); Members only see the ones they are given.
+  const hint = organization.myRole === 'owner' || organization.myRole === 'admin'
     ? m('ownerHint')
     : m('memberHint');
   if (!list.length) return <div className={featurePanel}><Empty description={m('noWorkspaces', { hint })} /></div>;
@@ -109,17 +112,18 @@ export default function OrganizationDetail() {
     );
   }
 
-  // While suspended, the server refuses every change by its owners (RF-14), so the page does not offer them.
-  const owner = organization.myRole === 'owner' && !organization.suspension;
+  // What the account may do here comes from the server (myActions); while the organization is suspended (RF-14) it is
+  // org:read only, so the page offers no change. Admins keep the profile, credentials and reports (design 04 §2.2).
+  const editor = can(organization, 'org:members');
   return (
     <FeaturePage
       title={organization.name}
-      description={organization.description || (owner ? m('noDescription') : m('belongTo'))}
+      description={organization.description || (editor ? m('noDescription') : m('belongTo'))}
       demo={false}
       actions={
         <div className="flex flex-wrap items-center gap-3">
           {back}
-          {owner && <Button icon={<Pencil size={14} />} onClick={() => { form.setFieldsValue({ name: organization.name, description: organization.description }); setEditing(true); }}>{m('edit')}</Button>}
+          {editor && <Button icon={<Pencil size={14} />} onClick={() => { form.setFieldsValue({ name: organization.name, description: organization.description }); setEditing(true); }}>{m('edit')}</Button>}
         </div>
       }
     >
@@ -127,7 +131,7 @@ export default function OrganizationDetail() {
         description={`${m('suspendedBy')}${organization.suspension.at ? m('suspendedOn', { date: formatDateTime(organization.suspension.at) }) : ''}${organization.suspension.reason ? m('reason', { reason: organization.suspension.reason }) : ''}${m('suspendedTail')}`} />}
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--at-muted)]">
         <Building2 size={16} className="text-[var(--at-link)]" />
-        <Tag color={organization.myRole === 'owner' ? 'blue' : undefined}>{organization.myRole === 'owner' ? m('youOwner') : m('youMember')}</Tag>
+        <Tag color={organization.myRole === 'owner' ? 'blue' : organization.myRole === 'admin' ? 'cyan' : undefined}>{m(organization.myRole === 'owner' ? 'youOwner' : organization.myRole === 'admin' ? 'youAdmin' : 'youMember')}</Tag>
         <span>{m('members', { count: organization.memberCount })}</span>
       </div>
 
@@ -140,9 +144,11 @@ export default function OrganizationDetail() {
               onLeft={() => navigate('/organizations', { replace: true })} />,
           },
           { key: 'workspaces', label: m('workspaces'), children: <WorkspacesTab organization={organization} /> },
-          ...(owner ? [{ key: 'credentials', label: m('credentials'), children: <CredentialsTab organization={organization} /> }] : []),
-          ...(owner ? [{ key: 'ai-cost', label: m('aiCost'), children: <AiCostTab organization={organization} /> }] : []),
-          ...(owner ? [{ key: 'onboarding', label: b('progressTab'), children: <OnboardingProgressTab organization={organization} /> }] : []),
+          { key: 'units', label: m('unitsTab'), children: <UnitsTab organization={organization} /> },
+          ...(can(organization, 'org:projects') ? [{ key: 'projects', label: m('projectsTab'), children: <ProjectsTab organization={organization} userId={user.id} /> }] : []),
+          ...(can(organization, 'org:credentials') ? [{ key: 'credentials', label: m('credentials'), children: <CredentialsTab organization={organization} /> }] : []),
+          ...(can(organization, 'org:reports') ? [{ key: 'ai-cost', label: m('aiCost'), children: <AiCostTab organization={organization} /> }] : []),
+          ...(can(organization, 'org:reports') ? [{ key: 'onboarding', label: b('progressTab'), children: <OnboardingProgressTab organization={organization} /> }] : []),
           { key: 'plan', label: b('planTab'), children: <BillingPanel space={{ kind: 'organization', organizationId: organization.id }} /> },
         ]}
       />

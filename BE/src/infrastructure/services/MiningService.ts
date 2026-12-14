@@ -1,3 +1,4 @@
+import { assessSuitability } from '../../domain/mining/suitability.js';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import fs from 'fs';
 import path from 'path';
@@ -373,6 +374,7 @@ export class MiningService {
       await this.markVanishedCommits(String(project._id), git);
       const tags = await this.listTags(git);
       await this.labelMilestones(String(project._id), tags);
+      await this.assessRepository(String(project._id), git, tags.size);
 
       if (job.kind === JobKind.SCAN) {
         await set({ stage: 'Checking dependency counts', progress: 90 });
@@ -534,6 +536,23 @@ export class MiningService {
     fs.mkdirSync(dir, { recursive: true });
     await remote(dir).clone(remoteUrl, '.', ['--no-checkout']);
     return simpleGit(dir);
+  }
+
+  /**
+   * CF-04: records what ArchTime can show for the repository (files at HEAD, tags, root manifest). Only reads the tree;
+   * a failure here never fails the job, the workspace just has no suitability yet.
+   */
+  private static async assessRepository(projectId: string, git: SimpleGit, tags: number): Promise<void> {
+    try {
+      const files = (await git.raw(['ls-tree', '-r', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
+      let packageJson: Record<string, unknown> | null = null;
+      if (files.includes('package.json')) {
+        try { packageJson = JSON.parse(await git.raw(['show', 'HEAD:package.json'])); } catch { packageJson = null; }
+      }
+      await ProjectModel.updateOne({ _id: projectId }, { $set: { suitability: assessSuitability({ files, tags, packageJson }) } });
+    } catch (error) {
+      console.warn('[mining] could not assess the repository', error instanceof Error ? error.message : error);
+    }
   }
 
   /** Tags of the repository by commit; an unreadable tag list means no milestones, not a failed job. */

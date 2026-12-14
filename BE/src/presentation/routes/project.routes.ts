@@ -923,6 +923,26 @@ export function createProjectRouter(
    *       401:
    *         $ref: '#/components/responses/Unauthorized'
    */
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/overview:
+   *   get:
+   *     summary: Tổng quan kiến trúc của snapshot (kiểu kiến trúc kèm bằng chứng, các lớp, Folder view)
+   *     description: |
+   *       Trả lời "đây là kiến trúc gì": các kiểu kiến trúc (Clean, Layered, Hexagonal, MVC, Modular monolith, Front end
+   *       theo component) với mức Strong/Moderate/Weak/None suy ra từ checklist tiêu chí, độ phủ phụ thuộc, các lớp và số
+   *       phụ thuộc giữa chúng, cùng Folder view (FACT) dựng từ cây thư mục. Dùng được cả khi chưa nhóm component.
+   *       Đây là gợi ý của sản phẩm, không phải kết quả nghiên cứu; không thay đổi phương pháp đã đóng băng.
+   *     tags: [Architecture]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }
+   *       - { in: query, name: depth, schema: { type: integer, minimum: 1, maximum: 6 }, description: "Độ sâu thư mục của Folder view; mặc định tự chọn 5–20 thư mục" }
+   *     responses:
+   *       200: { description: Tổng quan kiến trúc }
+   *       404: { description: Không có project hoặc snapshot }
+   */
+  router.get("/:id/architecture/overview", checkRole("read"), projectController.getArchitectureOverview);
   router.get("/:id/architecture", checkRole("read"), projectController.getArchitecture);
   router.post("/:id/architecture", checkRole("write"), projectController.generateArchitecture);
 
@@ -958,6 +978,43 @@ export function createProjectRouter(
    *         description: Admin đã tắt quyền chọn model
    */
   router.post("/:id/architecture/refine", checkRole("write"), projectController.refineArchitecture);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/ai-reading:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Nhận định của AI về mô hình kiến trúc của một snapshot (đã lưu); null nếu chưa ai chạy. Chỉ là gợi ý sản phẩm, không phải kết quả nghiên cứu
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định snapshot mới nhất" }
+   *     responses:
+   *       200: { description: "{ reading: { snapshotId, language, model, systems, attempts, usage, latencyMs, createdAt } | null }" }
+   *   post:
+   *     tags: [Projects]
+   *     summary: Nhờ AI nhận diện mô hình kiến trúc (chỉ model nội bộ; gửi đường dẫn thư mục và số lượng import, không gửi mã nguồn). Câu trả lời được kiểm chứng với code rồi lưu theo snapshot
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               snapshotId: { type: string }
+   *               modelId: { type: string, description: "Bỏ trống = model mặc định" }
+   *               language: { type: string, enum: [en, vi] }
+   *     responses:
+   *       200: { description: "{ reading }" }
+   *       400: { description: "Model gửi dữ liệu ra ngoài mạng, không có model, hoặc model không trả lời được" }
+   *       409: { description: "AI đang đọc snapshot này" }
+   */
+  router.get("/:id/architecture/ai-reading", checkRole("read"), projectController.getArchitectureAiReading);
+  router.post("/:id/architecture/ai-reading", checkRole("write"), projectController.readArchitectureWithAi);
 
   /**
    * @swagger
@@ -1030,6 +1087,68 @@ export function createProjectRouter(
    *     responses: { 200: { description: "{ snapshots, lineages, byComponent, steps }" } }
    */
   router.get("/:id/architecture/match", checkRole("read"), projectController.getArchitectureMatch);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/versions:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Dòng thời gian Architecture Version (CF-07, thiết kế 09 §1) gồm các release (snapshot có tag) và các mốc PM đánh dấu, cũ trước mới sau, kèm trạng thái PM xác nhận
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+   *     responses: { 200: { description: "{ versions: [{ snapshotId, hash, date, label, kind: release|milestone, confirmed, confirmedBy, confirmedAt, note }] }" } }
+   * /api/projects/{id}/architecture/versions/{snapshotId}:
+   *   put:
+   *     tags: [Projects]
+   *     summary: PM đánh dấu một commit đã mine là mốc (milestone) và/hoặc xác nhận một version (chỉ maintainer)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: snapshotId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema: { type: object, properties: { milestone: { type: boolean }, confirmed: { type: boolean }, note: { type: string, maxLength: 500 } } }
+   *     responses:
+   *       200: { description: "{ version }" }
+   *       400: { description: Xác nhận một commit chưa là mốc, hoặc dữ liệu sai }
+   *       404: { description: Snapshot không thuộc workspace này }
+   * /api/projects/{id}/architecture/change-reviews:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Quyết định của PM (confirmed/rejected) cho các thay đổi phát hiện giữa hai snapshot; thay đổi chưa có quyết định là "detected"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: before, required: true, schema: { type: string } }
+   *       - { in: query, name: after, required: true, schema: { type: string } }
+   *     responses: { 200: { description: "{ reviews: [{ changeKey, status, note, reviewedBy, reviewedAt }] }" } }
+   *   put:
+   *     tags: [Projects]
+   *     summary: PM xác nhận hoặc bác bỏ một thay đổi đã phát hiện (status detected để bỏ quyết định). Có audit log
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [before, after, changeKey, status]
+   *             properties:
+   *               before: { type: string }
+   *               after: { type: string }
+   *               changeKey: { type: string, example: "split:c1>c4,c5" }
+   *               status: { type: string, enum: [detected, confirmed, rejected] }
+   *               note: { type: string, maxLength: 500 }
+   *     responses:
+   *       200: { description: "{ review }" }
+   *       400: { description: Dữ liệu sai }
+   */
+  router.get("/:id/architecture/versions", checkRole("read"), projectController.getArchitectureVersions);
+  router.put("/:id/architecture/versions/:snapshotId", checkRole("admin"), projectController.setArchitectureVersion);
+  router.get("/:id/architecture/change-reviews", checkRole("read"), projectController.getChangeReviews);
+  router.put("/:id/architecture/change-reviews", checkRole("admin"), projectController.reviewChange);
   router.get("/:id/architecture/lineage", checkRole("read"), projectController.getArchitectureLineage);
 
   /**

@@ -36,6 +36,10 @@ export function viewerAccessOf(project: Pick<IProject, "viewerAccess">): IProjec
   return { ...DEFAULT_VIEWER_ACCESS, ...(project.viewerAccess ?? {}) };
 }
 
+/** CF-04 (design 06 §6): what ArchTime can show for the repository and why; set by every scan. */
+export type { RepositorySuitability } from "../mining/suitability.js";
+import type { RepositorySuitability } from "../mining/suitability.js";
+
 export interface IProject {
   id: string;
   name: string;
@@ -46,7 +50,14 @@ export interface IProject {
   token?: string;
   status: ProjectStatus;
   history?: IRepoHistory;
+  suitability?: RepositorySuitability;
   userId: string;
+  /**
+   * Who registered the project, kept for the audit trail (BR-ACC-09). Differs from userId when an Organization Admin
+   * creates an organization project: the project is then owned by an Org Owner and its creator gets no access from it.
+   * Absent on projects registered before this field existed.
+   */
+  createdBy?: string;
   /** Set when the project belongs to an organization rather than to its owner's personal space. */
   organizationId?: string;
   /** Organization credential used to clone the repository, instead of a personal token. */

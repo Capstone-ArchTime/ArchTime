@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   addMember, buildRegistration, checkCredentialName, checkEmail, checkOrganizationName, checkToken, createCredential, isLastOwner,
   answerInvitation, listCredentials, listMyInvitations, listOrganizations, memberActions, removeMember, workspaceSpaces,
+  assignProjectManager, can, listOrganizationProjects, managerCandidates, ownerCandidates, reactivateMember, suspendMember, suspensionAction,
+  transferProjectOwnership,
 } from '../src/features/organizations-api.ts';
 import { mockGlobal } from './mock-global.mjs';
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
@@ -38,12 +40,24 @@ test('the last owner can be neither demoted nor removed, and cannot leave', () =
   assert.deepEqual(memberActions(members, m, { userId: 'me', role: 'owner' }), { changeRole: true, remove: true, leave: false });
 });
 
-test('a member can only leave; an owner with a co-owner can step down or leave', () => {
+test('a member can only leave; an owner with a co-owner can leave but not change their own role (BR-ACC-05)', () => {
   const a = member('a', 'owner', 'me'), b = member('b', 'owner'), c = member('c', 'member', 'c-user');
   const members = [a, b, c];
   assert.deepEqual(memberActions(members, c, { userId: 'c-user', role: 'member' }), { changeRole: false, remove: false, leave: true });
   assert.deepEqual(memberActions(members, b, { userId: 'c-user', role: 'member' }), { changeRole: false, remove: false, leave: false });
-  assert.deepEqual(memberActions(members, a, { userId: 'me', role: 'owner' }), { changeRole: true, remove: false, leave: true });
+  assert.deepEqual(memberActions(members, a, { userId: 'me', role: 'owner' }), { changeRole: false, remove: false, leave: true });
+  assert.deepEqual(memberActions(members, b, { userId: 'me', role: 'owner' }), { changeRole: true, remove: true, leave: false });
+});
+
+test('an admin removes members only and changes no role', () => {
+  const o = member('o', 'owner'), ad = member('ad', 'admin', 'me'), ad2 = member('ad2', 'admin'), mm = member('mm', 'member');
+  const members = [o, ad, ad2, mm];
+  assert.deepEqual(memberActions(members, mm, { userId: 'me', role: 'admin' }), { changeRole: false, remove: true, leave: false });
+  assert.deepEqual(memberActions(members, ad2, { userId: 'me', role: 'admin' }), { changeRole: false, remove: false, leave: false });
+  assert.deepEqual(memberActions(members, o, { userId: 'me', role: 'admin' }), {
+    changeRole: false, remove: false, leave: false, reason: 'An organization needs at least one owner. Make someone else an owner first.',
+  });
+  assert.deepEqual(memberActions(members, ad, { userId: 'me', role: 'admin' }), { changeRole: false, remove: false, leave: true });
 });
 
 test('new workspaces go to the personal space or an organization the account owns', () => {
@@ -139,4 +153,91 @@ test('a suspended organization is read as such, explained once, and offered no n
   assert.equal(suspensionNotice(orgs.filter(o => o.id === 'b')), null);
   assert.match(suspensionNotice([{ ...orgs[0], name: 'Zeta' }, orgs[0]]), /^Acme and Zeta are suspended/);
   assert.deepEqual(spaces(orgs).map(s => s.label), ['Personal space', 'Beta'], 'no new workspace in a suspended organization');
+});
+
+// ── A1/A2/A3: workspaces of an organization, owners chosen at creation, suspensions ──
+
+test('myActions come from the server, or from the role for an older server, and only org:read while suspended', async t => {
+  signedIn(t);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: { organizations: [
+    { id: 'a', name: 'A', myRole: 'admin', myActions: ['org:read', 'org:projects', 'bogus'] },
+    { id: 'b', name: 'B', myRole: 'admin' },
+    { id: 'c', name: 'C', myRole: 'owner', myActions: ['org:read', 'org:owner'], suspension: { at: null, reason: 'x' } },
+  ] } }));
+  const [a, b, c] = await listOrganizations();
+  assert.deepEqual(a.myActions, ['org:read', 'org:projects'], 'unknown actions are dropped');
+  assert.ok(can(b, 'org:members') && can(b, 'org:projects') && !can(b, 'org:roles') && !can(b, 'org:owner'));
+  assert.deepEqual(c.myActions, ['org:read']);
+  assert.deepEqual(workspaceSpaces([a, b, c]).map(x => x.value), ['', 'a', 'b'], 'Admins add workspaces too; a suspended organization takes none');
+});
+
+test('suspensionAction: Owners act on anyone but themselves and the last owner, Admins on Members only', () => {
+  const owner = { ...member('o', 'owner', 'me'), status: 'active' };
+  const other = { ...member('o2', 'owner'), status: 'active' };
+  const admin = { ...member('a', 'admin', 'adm'), status: 'active' };
+  const mem = { ...member('m', 'member'), status: 'active' };
+  const off = { ...member('s', 'member'), status: 'suspended' };
+  const inv = { ...member('i', 'member'), status: 'invited' };
+  const all = [owner, other, admin, mem, off, inv];
+  assert.equal(suspensionAction(all, owner, { userId: 'me', role: 'owner' }), null, 'not yourself');
+  assert.equal(suspensionAction(all, other, { userId: 'me', role: 'owner' }), 'suspend');
+  assert.equal(suspensionAction([owner, admin], owner, { userId: 'adm', role: 'admin' }), null);
+  assert.equal(suspensionAction(all, admin, { userId: 'me', role: 'owner' }), 'suspend');
+  assert.equal(suspensionAction(all, mem, { userId: 'adm', role: 'admin' }), 'suspend');
+  assert.equal(suspensionAction(all, other, { userId: 'adm', role: 'admin' }), null, 'an Admin never acts on an Owner');
+  assert.equal(suspensionAction(all, off, { userId: 'adm', role: 'admin' }), 'reactivate');
+  assert.equal(suspensionAction(all, inv, { userId: 'me', role: 'owner' }), null, 'an invitation is withdrawn instead');
+  assert.equal(suspensionAction(all, mem, { userId: 'x', role: 'member' }), null);
+  const suspendedOwner = { ...member('o3', 'owner'), status: 'suspended' };
+  assert.equal(isLastOwner([owner, suspendedOwner], owner), true, 'a suspended owner does not count');
+  assert.equal(suspensionAction([owner, other], other, { userId: 'me', role: 'owner' }), 'suspend');
+  assert.equal(suspensionAction([{ ...owner, userId: 'zz' }, { ...other, userId: 'me' }], { ...owner, userId: 'zz' }, { userId: 'me', role: 'owner' }), 'suspend');
+});
+
+test('managerCandidates and ownerCandidates: never the owner, current managers, invited or suspended people; an Admin never names themselves', () => {
+  const people = [
+    { ...member('o', 'owner', 'o'), status: 'active' }, { ...member('o2', 'owner', 'o2'), status: 'active' },
+    { ...member('adm', 'admin', 'adm'), status: 'active' }, { ...member('m', 'member', 'm'), status: 'active' },
+    { ...member('pm', 'member', 'pm'), status: 'active' }, { ...member('s', 'member', 's'), status: 'suspended' },
+    { ...member('i', 'owner', 'i'), status: 'invited' },
+  ];
+  const project = { id: 'p', name: 'P', status: '', createdAt: null, owner: { userId: 'o', name: 'o' }, managers: [{ userId: 'pm', name: 'pm' }] };
+  assert.deepEqual(managerCandidates(people, project, { userId: 'adm', role: 'admin' }).map(x => x.userId), ['o2', 'm']);
+  assert.deepEqual(managerCandidates(people, project, { userId: 'o2', role: 'owner' }).map(x => x.userId), ['o2', 'adm', 'm']);
+  assert.deepEqual(ownerCandidates(people, project).map(x => x.userId), ['o2']);
+});
+
+test('buildRegistration: an Admin must choose an owner for an organization workspace; owner and manager are sent', () => {
+  const base = { name: 'Shop', description: '', repoUrl: 'https://github.com/a/b', visibility: 'public', organizationId: 'o1', access: 'token', token: '', credentialId: '' };
+  assert.match(buildRegistration({ ...base, myRole: 'admin' }).problem, /Choose an owner/);
+  assert.deepEqual(buildRegistration({ ...base, myRole: 'admin', ownerUserId: 'own', pmUserId: 'pm' }).body,
+    { name: 'Shop', description: '', repoUrl: 'https://github.com/a/b', visibility: 'public', organizationId: 'o1', ownerUserId: 'own', pmUserId: 'pm' });
+  assert.equal(buildRegistration({ ...base, myRole: 'owner' }).body.ownerUserId, undefined, 'an Owner owns it by default');
+  assert.equal(buildRegistration({ ...base, organizationId: '', ownerUserId: 'own', pmUserId: 'pm', myRole: 'admin' }).body.ownerUserId, undefined, 'a personal workspace ignores them');
+});
+
+test('workspace and suspension calls use their routes and read their envelopes', async t => {
+  signedIn(t);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(`${options.method ?? 'GET'} ${new URL(url).pathname}${options.body ? ' ' + options.body : ''}`);
+    if (url.endsWith('/projects')) return Response.json({ success: true, data: { projects: [{ id: 'p1', name: 'Core', status: 'COMPLETED', owner: { userId: 'o', name: 'Olivia' }, managers: [{ userId: 'm', name: 'Mia' }] }] } });
+    if (url.endsWith('/suspend')) return Response.json({ success: true, data: { member: { id: 'm1', userId: 'u', name: 'Lan', role: 'member', status: 'suspended' } } });
+    if (url.endsWith('/reactivate')) return Response.json({ success: true, data: { member: { id: 'm1', userId: 'u', name: 'Lan', role: 'member', status: 'active' } } });
+    return Response.json({ success: true, data: {} });
+  });
+  const [p] = await listOrganizationProjects('o1');
+  assert.deepEqual(p.owner, { userId: 'o', name: 'Olivia' });
+  assert.deepEqual(p.managers, [{ userId: 'm', name: 'Mia' }]);
+  assert.equal((await suspendMember('o1', 'm1')).status, 'suspended');
+  assert.equal((await reactivateMember('o1', 'm1')).status, 'active');
+  await assignProjectManager('o1', 'p1', 'm');
+  await transferProjectOwnership('o1', 'p1', 'o2');
+  assert.deepEqual(calls.map(c => c.replace(/^(\w+) \/api/, '$1 ')), [
+    'GET /organizations/o1/projects',
+    'POST /organizations/o1/members/m1/suspend',
+    'POST /organizations/o1/members/m1/reactivate',
+    'PUT /organizations/o1/projects/p1/manager {"pmUserId":"m"}',
+    'PUT /organizations/o1/projects/p1/owner {"ownerUserId":"o2"}',
+  ]);
 });

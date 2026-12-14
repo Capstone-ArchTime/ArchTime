@@ -45,6 +45,10 @@ export class InviteProjectMemberTokenUseCase {
 
     // Check if already a member
     const existingUser = await this.userRepository.findByEmail(email);
+    // BR-ACC-01: nobody invites themselves; a grant always comes from someone else.
+    if (existingUser && existingUser.id === input.invitedBy) {
+      throw new ForbiddenError("You cannot invite yourself to a workspace. Ask its owner or project manager.", "SELF_GRANT_FORBIDDEN");
+    }
     await requireOrganizationMember(project, existingUser?.id, this.organizations);
     if (existingUser) {
       const isMember = await this.memberRepository.findByProjectAndUserId(input.projectId, existingUser.id);

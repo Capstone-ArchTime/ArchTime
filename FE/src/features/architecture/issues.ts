@@ -1,7 +1,7 @@
 import { cycles } from './queries.ts';
 import { ROLE_LABEL } from './scene.ts';
 import type { RefineReceipt, ViewQuality } from './api.ts';
-import type { ArchitectureView, ValidationIssue } from './types.ts';
+import type { ArchitectureView, Evidence, ValidationIssue } from './types.ts';
 import { message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
 import { ISSUE_TEXT } from './issue-messages.ts';
@@ -36,6 +36,8 @@ export interface Issue {
   /** Component ids to highlight. */
   components: string[];
   edges: string[];
+  /** The arrows whose code the card lists, when not all of `edges` (a loop lists only the arrows to cut). */
+  evidenceEdges?: string[];
   action?: IssueAction;
 }
 
@@ -51,6 +53,8 @@ export interface IssueInput {
   receipt?: Pick<RefineReceipt, 'accepted' | 'fallbackReason' | 'notes'> | null;
   /** The person may regenerate the components and edit the reference architecture. */
   canEdit?: boolean;
+  /** The components were grouped by ArchTime (not the folder view), so a loop may come from the grouping. */
+  inferred?: boolean;
 }
 
 /** Where a measure turns into a finding. Scores are 0..1, higher is better. */
@@ -97,14 +101,21 @@ export function issuesFor(input: IssueInput): Issue[] {
   const loops = (quality ? quality.acyclicity.cycles : cycles(view.edges)).map(g => g.filter(id => byId.has(id))).filter(g => g.length > 1);
   for (const group of loops) {
     const inside = view.edges.filter(e => group.includes(e.source) && group.includes(e.target));
-    const weakest = [...inside].sort((a, b) => a.weight - b.weight || a.id.localeCompare(b.id))[0];
     const names = group.map(name);
+    // A loop of two is one loop; more components form a tangle, and no single arrow is "the" weak link. What ends
+    // every loop is a set of arrows, the lightest first; that set is what the card names and shows the code of.
+    const cut = loopCut(inside);
+    const cutWeight = cut.reduce((n, e) => n + e.weight, 0);
+    const deps = (n: number) => plural(n, 'dependency', 'dependencies');
+    const how = cut.length === 1
+      ? t('cycleCutOne', { from: name(cut[0].source), to: name(cut[0].target), weight: cut[0].weight, deps: deps(cut[0].weight) })
+      : cut.length > 1 ? t('cycleCut', { count: cut.length, weight: cutWeight, deps: deps(cutWeight), list: nameList(cut.map(e => `${name(e.source)} → ${name(e.target)} (${e.weight})`), 4) }) : '';
     add({
       id: `cycle:${[...group].sort().join('+')}`, type: 'cycle', severity: 'high',
       title: t('cycleTitle', { names: nameList(names) }),
-      explanation: t('cycleExplanation', { names: nameList(names) }),
-      suggestion: t('cycleSuggestion') + (weakest ? t('cycleWeakest', { from: name(weakest.source), to: name(weakest.target), weight: weakest.weight, deps: plural(weakest.weight, 'dependency', 'dependencies') }) : ''),
-      components: group, edges: inside.map(e => e.id),
+      explanation: (group.length > 2 ? t('cycleTangle', { names: nameList(names), n: group.length }) : t('cycleExplanation', { names: nameList(names) })) + (input.inferred ? t('cycleInferred') : ''),
+      suggestion: t('cycleSuggestion') + how,
+      components: group, edges: inside.map(e => e.id), evidenceEdges: cut.map(e => e.id),
     }, group.length);
   }
 
@@ -289,4 +300,56 @@ export function planShow(issue: Pick<Issue, 'components' | 'edges'>): ShowPlan {
   if (edges.length === 1 && components.length <= 2) return { kind: 'edge', id: edges[0] };
   if (components.length === 1 && !edges.length) return { kind: 'focus', id: components[0] };
   return { kind: 'set', nodes: components, edges };
+}
+
+export interface EdgeEvidence {
+  id: string;
+  /** Component names at both ends of the arrow. */
+  from: string;
+  to: string;
+  /** How many code-level dependencies make up the arrow. */
+  total: number;
+  /** The first few of them, in a stable order (path, then line). */
+  samples: Evidence[];
+}
+
+/**
+ * The code behind an issue: for each arrow it names, the imports or calls that make it up, so a card can show where to
+ * look instead of only saying that something is wrong. Arrows the view does not have are skipped.
+ */
+export function issueEvidence(issue: Pick<Issue, 'edges' | 'evidenceEdges'>, view: Pick<ArchitectureView, 'components' | 'edges'>, perEdge = 3): EdgeEvidence[] {
+  const name = new Map(view.components.map(c => [c.id, c.name]));
+  const byId = new Map(view.edges.map(e => [e.id, e]));
+  const out: EdgeEvidence[] = [];
+  for (const id of issue.evidenceEdges ?? issue.edges) {
+    const edge = byId.get(id);
+    if (!edge) continue;
+    const sorted = [...edge.evidence].sort((a, b) => a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0));
+    out.push({ id, from: name.get(edge.source) ?? edge.source, to: name.get(edge.target) ?? edge.target, total: edge.evidence.length, samples: sorted.slice(0, perEdge) });
+  }
+  return out;
+}
+
+/**
+ * Arrows whose removal ends every loop among the given ones: the lightest arrow still on a loop is cut until none is
+ * left, then each cut arrow, heaviest first, is put back if that makes no new loop. The result is small (no arrow in it
+ * can be kept) and leans on the arrows with the fewest dependencies, which are the cheapest to change. Lightest first.
+ */
+export function loopCut<E extends { id: string; source: string; target: string; weight: number }>(edges: readonly E[]): E[] {
+  const light = (a: E, b: E) => a.weight - b.weight || a.id.localeCompare(b.id);
+  let kept = [...edges];
+  const cut: E[] = [];
+  for (;;) {
+    const groups = cycles(kept);
+    if (!groups.length) break;
+    const groupOf = new Map<string, number>();
+    groups.forEach((g, i) => g.forEach(id => groupOf.set(id, i)));
+    const onLoop = kept.filter(e => groupOf.has(e.source) && groupOf.get(e.source) === groupOf.get(e.target)).sort(light);
+    cut.push(onLoop[0]);
+    kept = kept.filter(e => e !== onLoop[0]);
+  }
+  for (const e of [...cut].sort((a, b) => light(b, a))) {
+    if (!cycles([...kept, e]).length) { kept.push(e); cut.splice(cut.indexOf(e), 1); }
+  }
+  return cut.sort(light);
 }

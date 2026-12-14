@@ -518,6 +518,36 @@ export function createAuthRouter(
    */
   router.post("/forgot-password", limit.forgotPassword, authController.forgotPassword);
   router.post("/reset-password", limit.resetPassword, authController.resetPassword);
+
+  /**
+   * @swagger
+   * /api/auth/activate:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Kích hoạt tài khoản được mời vào tổ chức khi chưa có tài khoản (CF-05); tự chấp nhận lời mời còn hạn
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [email, token, password, confirmPassword]
+   *             properties:
+   *               email: { type: string, format: email }
+   *               token: { type: string, minLength: 64, maxLength: 64 }
+   *               password: { type: string, minLength: 8, maxLength: 72 }
+   *               confirmPassword: { type: string }
+   *     responses:
+   *       200:
+   *         description: Tài khoản đã kích hoạt; đăng nhập bằng email và mật khẩu vừa đặt
+   *       400:
+   *         description: Liên kết không hợp lệ (TOKEN_INVALID) hoặc dữ liệu không hợp lệ
+   *       410:
+   *         description: Liên kết đã quá 7 ngày (ACTIVATION_EXPIRED); cần được mời lại
+   *       429:
+   *         description: Giới hạn số lần thử
+   */
+  router.post("/activate", limit.activate, authController.activate);
   router.post("/change-password", authenticate, authController.changePassword);
 
   /**

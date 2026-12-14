@@ -5,9 +5,9 @@ import { getLanguage, localizeServerMessage, translate } from '../i18n/index.ts'
 
 export { AuthRequestError } from './rate-limit.ts';
 
-export type AuthResponse = { accessToken?: string; refreshToken?: string; message?: string; /** register and resend-otp: when the emailed code expires (ISO time) */ expiresAt?: string };
+export type AuthResponse = { /** activate: organization invitations accepted with it */ acceptedInvitations?: number; accessToken?: string; refreshToken?: string; message?: string; /** register and resend-otp: when the emailed code expires (ISO time) */ expiresAt?: string };
 
-export async function authRequest(endpoint: 'login' | 'register' | 'verify-email' | 'resend-otp' | 'forgot-password' | 'reset-password', body: Record<string, string>, signal?: AbortSignal): Promise<AuthResponse> {
+export async function authRequest(endpoint: 'login' | 'register' | 'verify-email' | 'resend-otp' | 'forgot-password' | 'reset-password' | 'activate', body: Record<string, string>, signal?: AbortSignal): Promise<AuthResponse> {
   const timeout = AbortSignal.timeout(15_000);
   try {
     // A new account starts in the language the person signed up in; its e-mails use it too.

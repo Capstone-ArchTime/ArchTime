@@ -4,7 +4,7 @@ import { translate, translateOr, type MessageKey } from '../i18n/index.ts';
 // The signed-in person's organizations, workspaces and learning progress, in one place.
 // Server: GET /organizations, GET /projects, GET /onboarding/me. Each call returns only what this account may see.
 
-export type OrganizationRole = 'owner' | 'member';
+export type OrganizationRole = 'owner' | 'admin' | 'member';
 export type MyOrganization = { id: string; name: string; description: string; myRole: OrganizationRole; memberCount: number };
 
 export type WorkspaceRole = 'owner' | 'project-maintainer' | 'developer-analyst' | 'system-administrator' | 'viewer';
@@ -27,7 +27,7 @@ export async function getMyOrganizations(signal?: AbortSignal): Promise<MyOrgani
   if (!Array.isArray(list)) throw new Error('The server returned an invalid list of organizations.');
   return list.map((o: any) => ({
     id: str(o.id), name: str(o.name), description: str(o.description),
-    myRole: o.myRole === 'owner' ? 'owner' : 'member', memberCount: Number(o.memberCount) || 0,
+    myRole: o.myRole === 'owner' || o.myRole === 'admin' ? o.myRole : 'member', memberCount: Number(o.memberCount) || 0,
   }));
 }
 
@@ -56,7 +56,7 @@ export async function getMyWorkspaces(signal?: AbortSignal): Promise<{ workspace
   return { workspaces: out.slice(0, MAX_WORKSPACES), total };
 }
 
-export const ORGANIZATION_ROLE_LABELS: Record<OrganizationRole, string> = { owner: 'Owner', member: 'Member' };
+export const ORGANIZATION_ROLE_LABELS: Record<OrganizationRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 
 export const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
   owner: 'Owner', 'project-maintainer': 'Maintainer', 'developer-analyst': 'Member', 'system-administrator': 'Administrator', viewer: 'Viewer',

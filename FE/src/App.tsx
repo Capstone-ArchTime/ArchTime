@@ -56,6 +56,7 @@ const MyWork = lazy(() => import("@/pages/MyWork"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const ArchitectureWorkspace = lazy(() => import("@/pages/developer-analyst/ArchitectureWorkspace"));
 const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
+const ActivateAccount = lazy(() => import('@/pages/ActivateAccount'));
 const VerifyEmail = lazy(() => import('@/pages/VerifyEmail'));
 const AcceptInvitation = lazy(() => import('@/pages/AcceptInvitation'));
 const GitHubCallback = lazy(() => import('@/pages/GitHubCallback'));
@@ -93,6 +94,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/register" element={<AuthPage key="register" />} />
     <Route path="/forgot-password" element={<ResetPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
+    <Route path="/activate" element={<ActivateAccount />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/invitations/accept" element={<AcceptInvitation />} />
     <Route element={<RouteGuard />}>

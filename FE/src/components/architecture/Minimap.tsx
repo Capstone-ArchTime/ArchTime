@@ -12,7 +12,8 @@ const m = (key: 'minimapLabel' | 'diagramLabel') => message(ARCH, key);
 const WIDTH = 200;
 const MAX_HEIGHT = 140;
 
-/** The whole diagram in small, with the part on screen outlined. Click or drag in it to move there. */
+/** The whole diagram in small, with the part on screen outlined. Click or drag in it to move there. It stays faint (and
+ * unblurred) until pointed at, so the cards it sits over can still be read. */
 export default function Minimap({ scene, layout, theme, highlight, view, onMove }: {
   scene: Scene; layout: GraphLayout; theme: DiagramTheme; highlight?: Highlight; view: Rect; onMove: (x: number, y: number) => void;
 }) {
@@ -25,7 +26,7 @@ export default function Minimap({ scene, layout, theme, highlight, view, onMove 
     onMove((event.clientX - r.left) / s, (event.clientY - r.top) / s);
   };
   return (
-    <div data-overlay className="absolute bottom-20 right-3 rounded-md border p-1.5 shadow-lg backdrop-blur" style={{ background: `${theme.card}e6`, borderColor: theme.cardStroke }}>
+    <div data-overlay className="absolute bottom-20 right-3 rounded-md border p-1.5 opacity-45 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none" style={{ background: `${theme.card}cc`, borderColor: theme.cardStroke }}>
       <svg width={w} height={h} viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label={m('minimapLabel')} style={{ cursor: 'pointer', display: 'block' }}
         onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); move(event); }}
         onPointerMove={event => { if (dragging.current) move(event); }}

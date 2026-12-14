@@ -1,6 +1,12 @@
 export enum OrganizationRole {
   /** Manages the organization, its members and credentials; has maintainer rights on every project of the organization. */
   OWNER = "owner",
+  /**
+   * Runs the organization day to day (BR-ACC-05/10): invites, suspends and removes Members, creates projects and
+   * assigns their manager (never themselves), manages credentials. Sees only the metadata of a project unless a
+   * project role was granted to them by someone else; never manages Owners or other Admins, billing or roles.
+   */
+  ADMIN = "admin",
   /** Belongs to the organization; what they may do in a project comes from their project role. */
   MEMBER = "member",
 }
@@ -32,6 +38,11 @@ export const isSuspended = (org: Pick<IOrganization, "suspension"> | null | unde
 export enum OrganizationMemberStatus {
   INVITED = "invited",
   ACTIVE = "active",
+  /**
+   * BR-ORG-06: kept in the organization with its data and history, but with no access to any of its projects and
+   * holding no seat. Reactivating needs a free seat. Never counts as a member for access checks or owner counts.
+   */
+  SUSPENDED = "suspended",
 }
 
 export interface IOrganizationMember {

@@ -31,8 +31,10 @@ export class MongoProjectRepository implements IProjectRepository {
       // The repository token is deliberately left out: entities reach API responses. Mining reads it with resolveToken.
       status: doc.status as ProjectStatus,
       history: doc.history as IProject["history"],
+      ...(doc.suitability ? { suitability: doc.suitability as IProject["suitability"] } : {}),
       userId: String(doc.userId),
       ...(doc.organizationId ? { organizationId: String(doc.organizationId) } : {}),
+      ...(doc.createdBy ? { createdBy: String(doc.createdBy) } : {}),
       ...(doc.credentialId ? { credentialId: String(doc.credentialId) } : {}),
       ...(doc.viewerAccess ? { viewerAccess: doc.viewerAccess as IProject["viewerAccess"] } : {}),
       createdAt: doc.createdAt as Date,
@@ -43,6 +45,12 @@ export class MongoProjectRepository implements IProjectRepository {
   async updateViewerAccess(id: string, access: IProjectViewerAccess): Promise<IProject | null> {
     if (!mongoose.isValidObjectId(id)) return null;
     const doc = await ProjectModel.findByIdAndUpdate(id, { $set: { viewerAccess: access } }, { new: true }).lean();
+    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+  }
+
+  async changeOwner(id: string, organizationId: string, fromUserId: string, toUserId: string): Promise<IProject | null> {
+    if (!mongoose.isValidObjectId(id)) return null;
+    const doc = await ProjectModel.findOneAndUpdate({ _id: id, organizationId, userId: fromUserId }, { $set: { userId: toUserId } }, { new: true }).lean();
     return doc ? this.toEntity(doc as Record<string, unknown>) : null;
   }
 

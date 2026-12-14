@@ -1,0 +1,154 @@
+// AI reading of a snapshot's architectural pattern: the prompt, the checks on the answer, and the service. Every model here
+// is a fake client; nothing is sent anywhere.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildIdentifyMessages, folderImports, folderTree, identifyWithAi, verifyIdentifyAnswer } from '../src/domain/architecture/llm/identifyAi.ts';
+import { identifyArchitecture } from '../src/domain/architecture/identify.ts';
+import { LlmError } from '../src/domain/architecture/llm/types.ts';
+import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
+import { ArchitectureAiReadingModel } from '../src/infrastructure/database/models/ArchitectureAiReadingModel.ts';
+import { LlmRunModel } from '../src/infrastructure/database/models/LlmRunModel.ts';
+import { ProjectModel } from '../src/infrastructure/database/models/ProjectModel.ts';
+import { ArchitectureUseCase } from '../src/application/use-cases/projects/ArchitectureUseCase.ts';
+import { setLlmRuntime } from '../src/infrastructure/llm/runtime.ts';
+
+// A layered back end: routes -> services -> repositories, with one import going the wrong way.
+const FILES = [
+  'src/routes/orders.ts', 'src/routes/users.ts',
+  'src/services/orderService.ts', 'src/services/userService.ts',
+  'src/repositories/orderRepo.ts', 'src/repositories/userRepo.ts',
+  'src/utils/log.ts',
+];
+const EDGES = [
+  { source: 'src/routes/orders.ts', target: 'src/services/orderService.ts' },
+  { source: 'src/routes/users.ts', target: 'src/services/userService.ts' },
+  { source: 'src/services/orderService.ts', target: 'src/repositories/orderRepo.ts' },
+  { source: 'src/services/userService.ts', target: 'src/repositories/userRepo.ts' },
+  { source: 'src/repositories/userRepo.ts', target: 'src/services/userService.ts' },
+  { source: 'src/services/orderService.ts', target: 'src/utils/log.ts' },
+];
+const RULES = identifyArchitecture({ files: FILES, edges: EDGES });
+const DATA = { files: FILES, edges: EDGES, rules: RULES, language: 'vi' };
+
+const layeredAnswer = {
+  systems: [{
+    root: 'src', style: 'layered', confidence: 'medium', summary: 'Kiến trúc phân lớp.',
+    evidence: [{ folder: 'src/services', reason: 'Lớp nghiệp vụ.' }, { folder: 'src/controllers', reason: 'Không tồn tại.' }],
+    parts: [
+      { part: 'presentation', folders: ['src/routes'] },
+      { part: 'application', folders: ['./src/services/'] },
+      { part: 'infrastructure', folders: ['src/repositories', 'src/routes'] },
+      { part: 'gateway', folders: ['src/utils'] },
+    ],
+  }],
+};
+
+test('the prompt carries folders, imports and the rule result, never file contents, and asks for the chosen language', () => {
+  const [system, user] = buildIdentifyMessages(DATA);
+  assert.match(system.content, /never source code/);
+  assert.match(user.content, /src\/services: 2/);
+  assert.match(user.content, /src\/routes -> src\/services: 2/);
+  assert.match(user.content, /Vietnamese/);
+  assert.match(user.content, /microservices/);
+  assert.deepEqual(folderTree(FILES).map(d => d.folder), ['src', 'src/repositories', 'src/routes', 'src/services', 'src/utils']);
+  assert.equal(folderImports(FILES, EDGES).pairs.find(p => p.from === 'src/repositories').count, 1);
+});
+
+test('the answer is checked against the repository: unknown folders and parts are dropped, imports are counted from the code', () => {
+  const { systems, issues } = verifyIdentifyAnswer(layeredAnswer, DATA);
+  assert.deepEqual(issues, []);
+  const [s] = systems;
+  assert.equal(s.shape, 'stack');
+  assert.deepEqual(s.evidence.map(e => e.folder), ['src/services']);
+  assert.deepEqual(s.regions.map(r => [r.id, r.files]), [['presentation', 2], ['application', 2], ['infrastructure', 2]]);
+  assert.equal(s.placed, 6);
+  assert.equal(s.files, 7);
+  const back = s.arrows.find(a => a.from === 'infrastructure' && a.to === 'application');
+  assert.deepEqual([back.count, back.status], [1, 'against']);
+  assert.equal(s.arrows.find(a => a.from === 'presentation').status, 'ok');
+  const codes = Object.fromEntries(s.flags.map(f => [f.code, f]));
+  assert.deepEqual(codes['dropped-folders'].examples, ['src/controllers']);
+  assert.deepEqual(codes.overlap.examples, ['src/routes']);
+  assert.equal(codes['against-imports'].count, 1);
+  assert.equal(s.rule.style, RULES.scopes[0].primary);
+});
+
+test('microservices that import each other are reported against the pattern, one box per service', () => {
+  const files = ['svc/orders/a.ts', 'svc/orders/b.ts', 'svc/billing/c.ts', 'libs/shared/x.ts'];
+  const edges = [{ source: 'svc/orders/a.ts', target: 'svc/billing/c.ts' }, { source: 'svc/billing/c.ts', target: 'libs/shared/x.ts' }];
+  const answer = { systems: [{ root: '', style: 'microservices', confidence: 'low', summary: 's', evidence: [], parts: [
+    { part: 'services', folders: ['svc/orders', 'svc/billing'] }, { part: 'shared', folders: ['libs/shared'] },
+  ] }] };
+  const [s] = verifyIdentifyAnswer(answer, { files, edges, rules: identifyArchitecture({ files, edges }) }).systems;
+  assert.equal(s.shape, 'tiers');
+  assert.deepEqual(s.regions.map(r => r.id), ['services:svc/orders', 'services:svc/billing', 'shared']);
+  assert.equal(s.arrows.find(a => a.from === 'services:svc/orders').status, 'against');
+  assert.equal(s.arrows.find(a => a.to === 'shared').status, 'ok');
+  assert.deepEqual(s.flags.find(f => f.code === 'against-imports').examples, ['orders → billing']);
+});
+
+test('an unusable answer is refused, asked again once, and a fatal provider error stops at once', async () => {
+  const replies = ['not json', JSON.stringify(layeredAnswer)];
+  const client = { info: { provider: 'test', model: 'm', host: 'gpu.local', external: false }, calls: 0,
+    async complete(messages, options) { options.onUsage?.({ inputTokens: 100, outputTokens: 20, estimated: false }, 5); return replies[this.calls++]; } };
+  const ok = await identifyWithAi({ ...DATA, client });
+  assert.equal(ok.accepted, true);
+  assert.equal(ok.attempts.length, 2);
+  assert.equal(ok.usage.totalTokens, 240);
+  assert.equal(verifyIdentifyAnswer({ systems: [{ style: 'banana' }] }, DATA).issues[0].code, 'A002');
+
+  const broken = { info: client.info, calls: 0, async complete() { this.calls++; throw new LlmError('auth', 'bad key'); } };
+  const failed = await identifyWithAi({ ...DATA, client: broken });
+  assert.equal(failed.accepted, false);
+  assert.equal(broken.calls, 1);
+  assert.match(failed.failure, /auth/);
+});
+
+// --- Service, with the database stubbed -------------------------------------------------------------------------------
+const OWNER = '64b000000000000000000001';
+const PROJECT = '64b000000000000000000002';
+const SNAP = '64b000000000000000000011';
+const snapshot = { _id: SNAP, projectId: PROJECT, hash: 'abc1234', date: new Date('2024-03-01'),
+  nodes: FILES.map(id => ({ id, name: id, type: 'module' })), edges: EDGES.map(e => ({ ...e, type: 'imports' })) };
+const q = value => ({ sort: () => q(value), lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) });
+let stored = null;
+const runs = [];
+SnapshotModel.findOne = filter => q(filter.projectId === PROJECT && (!filter._id || filter._id === SNAP) ? snapshot : null);
+ArchitectureAiReadingModel.findOne = () => q(stored);
+ArchitectureAiReadingModel.findOneAndUpdate = (filter, update) => { stored = { ...filter, ...update.$set, updatedAt: new Date() }; return q(stored); };
+LlmRunModel.create = async data => { runs.push(data); return { _id: `run${runs.length}`, ...data }; };
+ProjectModel.findOne = async filter => (filter._id === PROJECT ? { _id: PROJECT } : null);
+ProjectModel.findById = async id => (id === PROJECT ? { _id: PROJECT } : null);
+
+const runtime = (external, complete) => setLlmRuntime({
+  client: { info: { provider: 'test', model: 'local-model', host: external ? 'api.example.com' : 'gpu.local', external }, complete },
+  options: {}, capability: { enabled: true, provider: 'test', model: 'local-model', host: 'gpu.local', external },
+});
+
+test('a model outside the network is refused before anything is sent', async () => {
+  let called = false;
+  runtime(true, async () => { called = true; return '{}'; });
+  await assert.rejects(new ArchitectureUseCase().readWithAi(PROJECT, OWNER, {}), /only uses a model on this server's own network/);
+  assert.equal(called, false);
+  assert.equal(await new ArchitectureUseCase().aiReading(PROJECT, OWNER), null);
+});
+
+test('a local model\'s reading is verified, stored per snapshot and accounted as an identify run', async () => {
+  runtime(false, async () => JSON.stringify(layeredAnswer));
+  const reading = await new ArchitectureUseCase().readWithAi(PROJECT, OWNER, { language: 'vi' });
+  assert.equal(reading.snapshotId, SNAP);
+  assert.equal(reading.language, 'vi');
+  assert.equal(reading.model.external, false);
+  assert.equal(reading.systems[0].style, 'layered');
+  assert.deepEqual(await new ArchitectureUseCase().aiReading(PROJECT, OWNER, SNAP), reading);
+  assert.equal(runs.at(-1).mode, 'identify');
+  assert.equal(runs.at(-1).status, 'accepted');
+  assert.equal(runs.at(-1).snapshotId, SNAP);
+
+  runtime(false, async () => 'no idea');
+  await assert.rejects(new ArchitectureUseCase().readWithAi(PROJECT, OWNER, {}), /no usable answer/);
+  assert.equal(runs.at(-1).status, 'failed');
+  assert.equal(stored.systems[0].style, 'layered');
+  await assert.rejects(new ArchitectureUseCase().readWithAi(PROJECT, OWNER, { snapshotId: 'nope' }), /Invalid snapshot ID/);
+  setLlmRuntime(null);
+});

@@ -49,6 +49,13 @@ const ProjectMemberSchema = new Schema<IProjectMemberDocument>(
       type: String,
       ref: "User",
     },
+    ownershipGrant: {
+      type: Boolean,
+    },
+    roleBeforeOwnership: {
+      type: String,
+      enum: Object.values(ProjectMemberRole),
+    },
   },
   {
     timestamps: true,
