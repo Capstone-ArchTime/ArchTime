@@ -82,6 +82,7 @@ async function world() {
       m.role = state.role;
       if (state.ownershipGrant) m.ownershipGrant = true; else delete m.ownershipGrant;
       if (state.roleBeforeOwnership) m.roleBeforeOwnership = state.roleBeforeOwnership; else delete m.roleBeforeOwnership;
+      if (state.invitedBy) m.invitedBy = state.invitedBy;
       return m;
     },
     async delete(id) { const i = projectMembers.findIndex((m) => m.id === id); if (i < 0) return false; projectMembers.splice(i, 1); return true; },
@@ -526,4 +527,78 @@ test("R-04/C-03: the caller is checked again under the owners lock, and every re
   before = async () => { w.memberOf("max").role = OrganizationRole.OWNER; };
   await assert.rejects(uc.removeMember({ organizationId: w.org.id, userId: "adam", memberId: w.memberOf("max").id }), fails(403));
   assert.ok(w.memberOf("max"));
+});
+
+// ── review cycle 3 (N-01..N-03, R-02, C-04) ──────────────────────────────────
+
+test("N-02: a failing owner change takes back the grant only when the owner did not change", async () => {
+  const w = await world();
+  await nina(w);
+  const change = w.projectRepo.changeOwner;
+  w.projectRepo.changeOwner = async () => { throw new Error("network"); };
+  await assert.rejects(transfer(w, "olivia", "nina"), /network/);
+  assert.equal(rowOf(w, "nina"), undefined, "the grant made for the transfer is gone");
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "olivia");
+
+  // The write went through but its answer was lost: Nina owns the project and keeps her maintainer role.
+  w.projectRepo.changeOwner = async (...args) => { await change(...args); throw new Error("timeout"); };
+  await assert.rejects(transfer(w, "olivia", "nina"), /timeout/);
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "nina");
+  assert.equal(rowOf(w, "nina").role, ProjectMemberRole.MAINTAINER);
+});
+
+test("R-02: a new owner's membership removed during the transfer stops it before the owner changes (409)", async () => {
+  const w = await world();
+  await nina(w);
+  await w.memberRepo.addMember({ projectId: w.ownerProject.id, userId: "nina", email: "nina@acme.io", name: "Nina New", role: ProjectMemberRole.MEMBER, status: MemberStatus.ACTIVE, invitedBy: "olivia" });
+  w.memberRepo.setOwnershipGrant = async () => null;
+  await assert.rejects(transfer(w, "olivia", "nina"), fails(409, "CONFLICT"));
+  assert.equal(w.projects.find((p) => p.id === w.ownerProject.id).userId, "olivia");
+  assert.equal(rowOf(w, "olivia").role, ProjectMemberRole.MAINTAINER);
+});
+
+test("N-01: an owner row written before grants were recorded still goes with the ownership; a named manager stays", async () => {
+  const w = await world();
+  await nina(w);
+  const project = await newOrgProject(w, "olivia", { pmUserId: "mia" });
+  const olivia = w.projectMembers.find((m) => m.projectId === project.id && m.userId === "olivia");
+  delete olivia.ownershipGrant; // as written by b44720c: createdBy set, no marker
+  assert.equal(w.projectMembers.find((m) => m.projectId === project.id && m.userId === "mia").invitedBy, "olivia", "the manager records who named them");
+  await w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "olivia", projectId: project.id, ownerUserId: "nina" });
+  assert.equal(w.projectMembers.find((m) => m.projectId === project.id && m.userId === "olivia"), undefined);
+  assert.equal(w.projectMembers.find((m) => m.projectId === project.id && m.userId === "mia").role, ProjectMemberRole.MAINTAINER);
+});
+
+test("N-03: assigning a manager takes the owners lock and checks the caller again there", async () => {
+  const w = await world();
+  let before = async () => {};
+  let locked = 0;
+  const lock = async (_id, work) => { locked++; await before(); return work(); };
+  const uc = new OrganizationUseCases(w.organizations, w.userRepo, w.projectRepo, w.memberRepo, undefined, undefined, undefined, undefined, undefined, lock);
+  await uc.assignProjectManager({ organizationId: w.org.id, userId: "adam", projectId: w.ownerProject.id, pmUserId: "mia" });
+  assert.equal(locked, 1);
+  before = async () => { w.memberOf("adam").role = OrganizationRole.MEMBER; };
+  await assert.rejects(uc.assignProjectManager({ organizationId: w.org.id, userId: "adam", projectId: w.ownerProject.id, pmUserId: "max" }), fails(403));
+  assert.equal(w.projectMembers.find((m) => m.projectId === w.ownerProject.id && m.userId === "max"), undefined);
+});
+
+test("N-03: a manager assigned on an owner's granted row keeps the role when ownership moves", async () => {
+  const w = await world();
+  await nina(w);
+  await w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "nina", projectId: w.ownerProject.id, pmUserId: "olivia" });
+  assert.equal(rowOf(w, "olivia").invitedBy, "nina");
+  await transfer(w, "olivia", "nina");
+  assert.equal(rowOf(w, "olivia").role, ProjectMemberRole.MAINTAINER, "Olivia stays the manager she was named");
+});
+
+test("C-04: a duplicate maintainer row that is still an invitation does not count; the project is taken back", async () => {
+  const w = await world();
+  const add = w.memberRepo.addMember;
+  w.memberRepo.addMember = async (d) => {
+    await add({ ...d, status: MemberStatus.INVITED });
+    throw Object.assign(new Error("duplicate"), { code: 11000 });
+  };
+  const before = w.projects.length;
+  await assert.rejects(newOrgProject(w, "olivia"), /duplicate/);
+  assert.equal(w.projects.length, before, "no project left without an active maintainer");
 });

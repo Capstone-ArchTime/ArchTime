@@ -110,12 +110,13 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
 
   async setOwnershipGrant(
     id: string,
-    state: { role: ProjectMemberRole; ownershipGrant: boolean; roleBeforeOwnership?: ProjectMemberRole },
+    state: { role: ProjectMemberRole; ownershipGrant: boolean; roleBeforeOwnership?: ProjectMemberRole; invitedBy?: string },
   ): Promise<IProjectMember | null> {
     const set: Record<string, unknown> = { role: state.role };
     const unset: Record<string, 1> = {};
     if (state.ownershipGrant) set.ownershipGrant = true;
     else unset.ownershipGrant = 1;
+    if (state.invitedBy) set.invitedBy = state.invitedBy;
     if (state.roleBeforeOwnership) set.roleBeforeOwnership = state.roleBeforeOwnership;
     else unset.roleBeforeOwnership = 1;
     const doc = await ProjectMemberModel.findByIdAndUpdate(

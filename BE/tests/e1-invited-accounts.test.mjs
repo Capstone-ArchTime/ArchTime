@@ -384,3 +384,20 @@ test("MongoProjectMemberRepository.setOwnershipGrant records and clears the owne
   assert.equal(back.roleBeforeOwnership, undefined);
   assert.equal((await repo.findByProjectAndUserId(projectId, "u1")).invitedBy, "o1");
 });
+
+test("R-03: an invitation that fails never deletes an account another organization has invited meanwhile", async () => {
+  const w = world();
+  const a = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const b = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  const add = w.organizations.addMember;
+  w.organizations.addMember = async (d) => {
+    if (d.organizationId !== a.id) return add(d);
+    // While Acme's write is on its way, Beta invites the account Acme has just created; then Acme's write fails.
+    await w.orgUC.addMember({ organizationId: b.id, userId: "olivia", email: "shared@acme.io" });
+    throw new Error("write failed");
+  };
+  await assert.rejects(w.orgUC.addMember({ organizationId: a.id, userId: "olivia", email: "shared@acme.io" }), /write failed/);
+  const account = w.users.users.find((u) => u.email === "shared@acme.io");
+  assert.ok(account, "the account Beta's invitation uses is kept");
+  assert.ok(w.orgMembers.some((m) => m.organizationId === b.id && m.userId === account.id));
+});

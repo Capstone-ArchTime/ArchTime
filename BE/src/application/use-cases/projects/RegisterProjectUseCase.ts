@@ -122,11 +122,11 @@ export class RegisterProjectUseCase {
     if (this.memberRepository && this.userRepository) {
       for (const maintainerId of managerId && managerId !== ownerId ? [ownerId, managerId] : [ownerId]) {
         try {
-          await this.addMaintainer(project.id, maintainerId, maintainerId === ownerId);
+          await this.addMaintainer(project.id, maintainerId, maintainerId === ownerId, req.userId);
         } catch (error) {
           // A duplicate is fine only when the row already stored is the maintainer membership asked for.
           if ((error as { code?: number })?.code === 11000
-            && (await this.memberRepository!.findByProjectAndUserId(project.id, maintainerId).catch(() => null))?.role === ProjectMemberRole.MAINTAINER) continue;
+            && isActiveMaintainer(await this.memberRepository!.findByProjectAndUserId(project.id, maintainerId).catch(() => null))) continue;
           await this.projectRepository.delete(project.id).catch(cleanup => {
             console.error(`[projects] could not take back project ${project.id} after a failed maintainer write:`, cleanup instanceof Error ? cleanup.message : cleanup);
           });
@@ -170,7 +170,8 @@ export class RegisterProjectUseCase {
     return { ownerId, managerId };
   }
 
-  private async addMaintainer(projectId: string, userId: string, ownership: boolean): Promise<void> {
+  /** The owner's row records that ownership gave it; a manager's row records who named them, so it outlives a transfer. */
+  private async addMaintainer(projectId: string, userId: string, ownership: boolean, namedBy: string): Promise<void> {
     const user = await this.userRepository!.findById(userId);
     if (!user) throw new BadRequestError("User not found.", "VALIDATION_ERROR");
     await this.memberRepository!.addMember({
@@ -180,7 +181,12 @@ export class RegisterProjectUseCase {
       name: user.name,
       role: ProjectMemberRole.MAINTAINER,
       status: MemberStatus.ACTIVE,
-      ...(ownership ? { ownershipGrant: true } : {}),
+      ...(ownership ? { ownershipGrant: true } : { invitedBy: namedBy }),
     });
   }
+}
+
+/** A duplicate row counts only when it is the active maintainer membership asked for (review C-04). */
+function isActiveMaintainer(member: { role?: string; status?: string } | null): boolean {
+  return member?.role === ProjectMemberRole.MAINTAINER && member.status === MemberStatus.ACTIVE;
 }

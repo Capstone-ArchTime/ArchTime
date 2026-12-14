@@ -261,7 +261,10 @@ export class OrganizationUseCases {
         });
       } catch (error) {
         // No account without an invitation: the one just created for it is taken back.
-        if (created) await this.invitedAccounts!.discard(account.id).catch(() => undefined);
+        // Only when no other organization has invited the account meanwhile (review R-03, across organizations).
+        if (created && !(await this.organizations.listInvitationsOfUser(account.id).catch(() => [{}])).length) {
+          await this.invitedAccounts!.discard(account.id).catch(() => undefined);
+        }
         throw error;
       }
       // An account that is still invited gets a new link only once its new invitation is stored, so a failed
@@ -424,12 +427,21 @@ export class OrganizationUseCases {
     // current owner repairs what an interrupted transfer left behind: it grants the owner and revokes stale grants.
     const granted = await this.grantOwnership(project.id, ownerUserId);
     if (previousOwnerId !== ownerUserId) {
-      if (!this.projects.changeOwner || !(await this.projects.changeOwner(project.id, input.organizationId, previousOwnerId, ownerUserId))) {
-        if (granted) await this.revokeOwnership(granted).catch(() => undefined);
+      let changed: boolean;
+      try {
+        changed = !!this.projects.changeOwner && !!(await this.projects.changeOwner(project.id, input.organizationId, previousOwnerId, ownerUserId));
+      } catch (error) {
+        // The write may or may not have happened (review N-02): the grant is taken back only if the owner did not change.
+        const now = await this.projects.findById(project.id).catch(() => null);
+        if (granted && now?.userId !== ownerUserId) await this.revokeOwnership(granted);
+        throw error;
+      }
+      if (!changed) {
+        if (granted) await this.revokeOwnership(granted);
         throw new ConflictError("The project changed while it was being transferred. Reload and try again.", "CONFLICT");
       }
     }
-    await this.revokeStaleOwnership(project.id, ownerUserId, previousOwnerId, !project.createdBy);
+    await this.revokeStaleOwnership(project.id, ownerUserId, previousOwnerId);
     return { projectId: project.id, previousOwnerId, ownerUserId };
   }
 
@@ -441,7 +453,10 @@ export class OrganizationUseCases {
     const existing = await this.projectMembers.findByProjectAndUserId(projectId, userId);
     if (existing && existing.status === MemberStatus.ACTIVE) {
       if (existing.role === ProjectMemberRole.MAINTAINER) return null; // already a maintainer in their own right, or granted
-      return this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: true, roleBeforeOwnership: existing.role });
+      const granted = await this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: true, roleBeforeOwnership: existing.role });
+      // The membership was removed meanwhile (review R-02): stop before the owner changes, rather than leave no maintainer.
+      if (!granted) throw new ConflictError("The new owner's membership changed while the project was being transferred. Try again.", "CONFLICT");
+      return granted;
     }
     if (existing) await this.projectMembers.delete(existing.id); // a pending invitation is replaced by ownership
     const user = await this.users.findById(userId);
@@ -462,13 +477,15 @@ export class OrganizationUseCases {
   }
 
   /**
-   * Revokes every ownership grant held by someone other than the owner. For a project created before grants were
-   * recorded (no `createdBy`), the previous owner's own maintainer membership (no inviter) is the grant.
+   * Revokes every ownership grant held by someone other than the owner. A membership written before grants were
+   * recorded (review N-01) is recognised by its shape: the previous owner's maintainer row with no inviter and no marker.
+   * Every maintainer named by someone else (a manager chosen at registration or assigned later) carries an inviter, so it
+   * is never taken for a grant.
    */
-  private async revokeStaleOwnership(projectId: string, ownerUserId: string, previousOwnerId: string, legacy: boolean): Promise<void> {
+  private async revokeStaleOwnership(projectId: string, ownerUserId: string, previousOwnerId: string): Promise<void> {
     for (const member of await this.projectMembers.findByProjectId(projectId)) {
       if (!member.userId || member.userId === ownerUserId) continue;
-      const legacyGrant = legacy && member.userId === previousOwnerId && !member.invitedBy && member.role === ProjectMemberRole.MAINTAINER;
+      const legacyGrant = member.userId === previousOwnerId && !member.ownershipGrant && !member.invitedBy && member.role === ProjectMemberRole.MAINTAINER;
       if (member.ownershipGrant || legacyGrant) await this.revokeOwnership(member);
     }
   }
@@ -484,6 +501,13 @@ export class OrganizationUseCases {
    * manager may do. An Admin can never name themselves (BR-ACC-02: 403 SELF_GRANT_FORBIDDEN).
    */
   async assignProjectManager(input: { organizationId: string; userId: string; projectId: string; pmUserId: unknown }): Promise<IProjectMember> {
+    await this.requireAction(input.organizationId, input.userId, "org:projects");
+    // Under the owners lock (review N-03): a transfer running at the same time cannot take back the assignment it did
+    // not see; the caller is checked again there.
+    return this.lockOwners(input.organizationId, () => this.assignUnlocked(input));
+  }
+
+  private async assignUnlocked(input: { organizationId: string; userId: string; projectId: string; pmUserId: unknown }): Promise<IProjectMember> {
     const caller = await this.requireAction(input.organizationId, input.userId, "org:projects");
     const project = await this.projects.findById(input.projectId);
     if (!project || project.organizationId !== input.organizationId) throw new NotFoundError("Workspace not found.");
@@ -499,7 +523,7 @@ export class OrganizationUseCases {
     if (existing && existing.status === MemberStatus.ACTIVE) {
       // An explicit assignment is kept when ownership later moves away: the ownership marker is cleared.
       if (existing.ownershipGrant) {
-        const kept = await this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: false });
+        const kept = await this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: false, invitedBy: input.userId });
         if (!kept) throw new NotFoundError("Member not found.");
         return kept;
       }
