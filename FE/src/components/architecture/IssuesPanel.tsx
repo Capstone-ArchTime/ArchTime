@@ -40,7 +40,7 @@ function Card({ issue, active, onShow, onAction }: { issue: Issue; active: boole
     <span aria-hidden className="w-1 shrink-0" style={{ background: tone.bar }} />
     <div className="min-w-0 flex-1 space-y-1.5 p-2.5 text-xs">
       <p className="flex items-start gap-2">
-        <span className={`mt-px shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider ${tone.text}`}>{message(ARCH, issue.kind === 'hint' ? 'tip' : issue.severity)}</span>
+        <span className={`mt-px shrink-0 font-mono text-[11px] font-bold uppercase tracking-wider ${tone.text}`}>{message(ARCH, issue.kind === 'hint' ? 'tip' : issue.severity)}</span>
         <span className="text-[13px] font-semibold leading-snug text-[var(--at-text)]">{issue.title}</span>
       </p>
       <Details bodyClassName="text-xs" defaultOpen={active}>
@@ -66,14 +66,14 @@ export default function IssuesPanel({ issues, summary, verified, activeId, inner
   const hints = issues.filter(i => i.kind === 'hint');
   return <section id="architecture-issues" aria-label={message(ARCH, 'issues')} className="space-y-2">
     <div className="flex items-baseline justify-between gap-2">
-      <h3 className="text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{inner ? message(ARCH, 'issuesWhole') : message(ARCH, 'issues')}</h3>
-      <span className={`text-xs font-medium ${summary.worst ? TONE[summary.worst].text : 'text-[var(--at-success)]'}`}>{summary.label}{summary.count ? ` · ${breakdown(summary)}` : ''}</span>
+      <h3 className="shrink-0 whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{inner ? message(ARCH, 'issuesWhole') : message(ARCH, 'issues')}</h3>
+      <span className={`min-w-0 text-right text-xs font-medium ${summary.worst ? TONE[summary.worst].text : 'text-[var(--at-success)]'}`}>{summary.label}{summary.count ? ` · ${breakdown(summary)}` : ''}</span>
     </div>
     {!problems.length && <p className="flex items-start gap-2 rounded border border-[var(--at-success)]/40 bg-[var(--at-success)]/10 p-2.5 text-xs leading-relaxed text-[var(--at-success)]">
       <CircleCheck size={14} className="mt-px shrink-0" aria-hidden /><span>Nothing wrong was found. Consistent with the import graph: {verified}.</span></p>}
     {problems.length > 0 && <ul className="space-y-2" aria-label={message(ARCH, 'problems')}>{problems.map(i => <Card key={i.id} issue={i} active={i.id === activeId} onShow={onShow} onAction={onAction} />)}</ul>}
     {hints.length > 0 && <>
-      <h4 className="pt-1 text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{message(ARCH, 'suggestions')}</h4>
+      <h4 className="pt-1 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{message(ARCH, 'suggestions')}</h4>
       <ul className="space-y-2" aria-label={message(ARCH, 'suggestions')}>{hints.map(i => <Card key={i.id} issue={i} active={i.id === activeId} onShow={onShow} onAction={onAction} />)}</ul>
     </>}
   </section>;

@@ -45,7 +45,7 @@ export function detailScene(view: ArchitectureView, componentId: string, folder:
   const role = classes[0]?.role;
   const folderNode = (g: string, outside: boolean): SceneNode => ({
     id: `${FOLDER_PREFIX}${g}`, kind: outside ? 'neighbour' : 'folder', title: folderTitle(g), subtitle: `${counts.get(g)} · ${g}`, role,
-    width: 188, height: outside ? 44 : 52, aria: `${g}, ${counts.get(g)} files.`,
+    width: 188, height: outside ? 44 : 52, hint: g, aria: `${g}, ${counts.get(g)} files.`,
   });
   const nodes: SceneNode[] = folder === null
     ? [...counts.keys()].sort().map(g => folderNode(g, false))

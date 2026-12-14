@@ -70,7 +70,7 @@ const MSG = defineMessages({
   none: 'Không có', showDeps: 'Xem {n} phụ thuộc tới {label}',
 });
 
-const heading = 'text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
+const heading = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
 /** Recent commits shown for one component; the list asked from the server is longer. */
 const COMMITS_SHOWN = 5;
 const roleName = (role: keyof typeof ROLE_LABEL) => translateOr(`archRole.${role}`, ROLE_LABEL[role]);
@@ -111,7 +111,7 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
       })}</ul>}
       {all.length > shown.length && <p className="mt-1 text-xs text-[var(--at-muted)]">{m('andMore', { n: all.length - shown.length })}</p>}
       {state.impacts.skipped > 0 && <p className="mt-1 text-xs text-[var(--at-muted)]">{m('skipped', { count: state.impacts.skipped })}</p>}
-      <p className="mt-2 text-[11px] leading-snug text-[var(--at-muted)]">{m.language === 'en' ? impactNote() : m('impactNote')}</p>
+      <p className="mt-2 text-xs leading-snug text-[var(--at-muted)]">{m.language === 'en' ? impactNote() : m('impactNote')}</p>
     </>;
   }
   return <section aria-label={m('changedIn')}><h3 className={heading}>{m('changedIn')}</h3>{body}</section>;
@@ -199,7 +199,7 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
         ? <><span className="text-[var(--at-success)]" title={m('consistentTip')}>{m('consistent')}</span>{m(fileUnit ? 'overviewFile' : 'overviewClass', { nodes: scene.nodes.length, edges: scene.edges.length })}</>
         : <>{m(fileUnit ? 'innerFiles' : 'innerClasses', { n: scene.nodes.filter(n => n.kind === 'class').length })}</>}</p></div>
     <details className="group text-xs">
-      <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
+      <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">
         {(['how1', 'how2', 'how3', 'how4', 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
       </ul>

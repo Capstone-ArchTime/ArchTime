@@ -69,7 +69,7 @@ const MSG = defineMessages({
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
-const sectionTitle = 'text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const sectionTitle = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
 
 function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
   const failed = receipt.attempts.filter(a => !a.ok).length;
@@ -104,7 +104,7 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
           : <span className="text-[var(--at-muted)]">{item.text}</span>}
       </li>;
     })}</ul>}
-    {previous && <p className="text-[11px] leading-snug text-[var(--at-muted)]">{m('matchedFiles')}</p>}
+    {previous && <p className="text-xs leading-snug text-[var(--at-muted)]">{m('matchedFiles')}</p>}
   </section>;
 }
 
@@ -261,7 +261,7 @@ export default function ArchitectureWorkspace() {
       <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></section>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
   </> : sample ? <details className="text-xs text-[var(--at-muted)]">
-    <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
+    <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   return (

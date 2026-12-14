@@ -70,6 +70,8 @@ function LayerFlow({ scope }: { scope: ScopeResult }) {
 function ScopeSummary({ scope, multiple, threshold }: { scope: ScopeResult; multiple: boolean; threshold: number }) {
   const m = useMessages(MSG);
   const [why, setWhy] = useState<StyleResult | null>(null);
+  // Short by default (name, verdict, one or two lines of explanation) so the map keeps the room; the rest on request.
+  const [detail, setDetail] = useState(false);
   const { confirmed, possible } = shownStyles(scope);
   const main = confirmed[0] ?? possible[0] ?? null;
   const others = (confirmed.length ? confirmed : possible).slice(1);
@@ -83,10 +85,13 @@ function ScopeSummary({ scope, multiple, threshold }: { scope: ScopeResult; mult
         <Button size="small" type="link" icon={<CircleHelp size={13} />} className="!px-0" onClick={() => setWhy(main)}>{m('why')}</Button>
       </> : <span className="text-base font-semibold text-[var(--at-text-strong)]">{m('notDetected')}</span>}
     </div>
-    <p className="max-w-3xl text-xs leading-relaxed text-[var(--at-muted)]">{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
-    {others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
+    <p className={`max-w-3xl text-xs leading-relaxed text-[var(--at-muted)] ${detail ? '' : 'line-clamp-2'}`}>{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
+    {detail && others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
     {scope.coverage.ratio < threshold && <p className="text-xs text-amber-600">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
-    <LayerFlow scope={scope} />
+    {detail && <LayerFlow scope={scope} />}
+    <button type="button" className="flex items-center gap-1 text-xs text-[var(--at-link)] hover:underline" aria-expanded={detail} onClick={() => setDetail(v => !v)}>
+      {detail ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{detail ? m('lessDetail') : m('moreDetail')}
+    </button>
     {why && <WhyModal scope={scope} result={why} onClose={() => setWhy(null)} />}
   </div>;
 }
@@ -111,9 +116,9 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   return <section aria-label={m('whatIs')} className="shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 py-2.5">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--at-muted)]">{m('whatIs')}</h2>
-      <Segmented size="small" value={source} onChange={value => onSource(value as ViewSource)} options={[
-        { value: 'folder', label: <Tooltip title={m('folderHint')}><span>{m('folderView')} <span className="font-mono text-[10px] opacity-70">{m('folderTag')}</span></span></Tooltip> },
-        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span>{m('componentsView')} <span className="font-mono text-[10px] opacity-70">{m('componentsTag')}</span></span></Tooltip> },
+      <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
+        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
+        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
       ]} />
       <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>
       <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>

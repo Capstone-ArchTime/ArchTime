@@ -307,6 +307,8 @@ a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: #d3def
 button:disabled { cursor: not-allowed; opacity: 0.55; }
 input, select, textarea { max-width: 100%; }
 :where(h1, h2, h3) { text-wrap: balance; }
+/* Paragraphs avoid a lone word on their last line. */
+:where(p, li) { text-wrap: pretty; }
 :where(.ant-modal-body, .ant-drawer-body) { overscroll-behavior: contain; }
 
 .skip-link {

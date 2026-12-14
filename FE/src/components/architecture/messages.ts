@@ -30,7 +30,7 @@ export const ARCH = defineMessages({
   high: 'High', medium: 'Medium', low: 'Low', tip: 'Tip',
   // Viewer
   exportFailed: 'Could not export the {format} file: {reason}', unknownError: 'unknown error', failedVerification: 'This view failed verification and is not drawn',
-  close: 'Close', allComponents: 'All components', inside: ' · inside {name}', allFolders: 'All folders', folded: 'More than {n} files: grouped by folder. Double-click a folder to open it.', legend: 'Legend', circular: 'circular dependency', upward: 'points upward',
+  close: 'Close', allComponents: 'All components', inside: ' · inside {name}', allFolders: 'All folders', tier: 'Tier {n}', tierRoles: 'Tier {n} · {roles}', tierFolded: 'Tier {n} · folded ({count})', tierFoldedTitle: 'Tier {n} (folded)', tierFoldedSubtitle: '{count} components · click to show', collapseTier: 'Fold tier {n}', expandTier: 'Show tier {n}', folded: 'More than {n} files: grouped by folder. Double-click a folder to open it.', legend: 'Legend', circular: 'circular dependency', upward: 'points upward',
   details: 'Details', issuesCount: 'Issues · {n}', overview: 'Overview', showing: 'Showing: {title}', clearHighlight: 'Clear highlight',
   noPath: 'No dependency path: the first does not depend on the second.', properties: 'Properties', overviewIssues: 'Overview and issues', overviewIssuesN: 'Overview and issues ({n})',
   earlierNames: 'Earlier names', throughSnapshots: 'Through the snapshots', openSnapshot: 'Open snapshot {hash}',
@@ -61,7 +61,7 @@ export const ARCH = defineMessages({
   model: 'Mô hình', input: 'Vào', output: 'Ra', total: 'Tổng', estimated: ' (ước tính)', time: 'Thời gian', cost: 'Chi phí', attempts: 'Số lần thử', useful: 'Hữu ích?', yesUseful: 'Hữu ích', notUseful: 'Không hữu ích',
   high: 'Cao', medium: 'Trung bình', low: 'Thấp', tip: 'Mẹo',
   exportFailed: 'Không xuất được tệp {format}: {reason}', unknownError: 'lỗi không rõ', failedVerification: 'Sơ đồ này không vượt qua bước kiểm chứng nên không được vẽ',
-  close: 'Đóng', allComponents: 'Mọi thành phần', inside: ' · bên trong {name}', allFolders: 'Mọi thư mục', folded: 'Hơn {n} tệp: đã gom theo thư mục. Nhấp đúp một thư mục để mở.', legend: 'Chú giải', circular: 'phụ thuộc vòng', upward: 'đi ngược lên',
+  close: 'Đóng', allComponents: 'Mọi thành phần', inside: ' · bên trong {name}', allFolders: 'Mọi thư mục', tier: 'Tầng {n}', tierRoles: 'Tầng {n} · {roles}', tierFolded: 'Tầng {n} · đã thu gọn ({count})', tierFoldedTitle: 'Tầng {n} (đã thu gọn)', tierFoldedSubtitle: '{count} thành phần · bấm để mở', collapseTier: 'Thu gọn tầng {n}', expandTier: 'Mở tầng {n}', folded: 'Hơn {n} tệp: đã gom theo thư mục. Nhấp đúp một thư mục để mở.', legend: 'Chú giải', circular: 'phụ thuộc vòng', upward: 'đi ngược lên',
   details: 'Chi tiết', issuesCount: 'Vấn đề · {n}', overview: 'Tổng quan', showing: 'Đang hiện: {title}', clearHighlight: 'Bỏ làm nổi bật',
   noPath: 'Không có đường phụ thuộc: nút thứ nhất không phụ thuộc vào nút thứ hai.', properties: 'Thuộc tính', overviewIssues: 'Tổng quan và vấn đề', overviewIssuesN: 'Tổng quan và vấn đề ({n})',
   earlierNames: 'Tên trước đây', throughSnapshots: 'Qua các ảnh chụp', openSnapshot: 'Mở ảnh chụp {hash}',

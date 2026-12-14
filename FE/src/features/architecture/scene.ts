@@ -1,6 +1,7 @@
 import type { ArchClass, ArchComponent, ArchEdge, ArchitectureView, ComponentRole, Evidence, Provenance } from './types.ts';
 import { defineMessages, message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
+import { mainFolder } from './tiers.ts';
 
 const TEXT = defineMessages({
   file: 'file', files: 'files', class: 'class', classes: 'classes',
@@ -16,8 +17,8 @@ const roleName = (role: ComponentRole) => translateOr(`archRole.${role}`, ROLE_L
 export type SceneMode = 'components' | 'classes';
 export interface SceneNode {
   id: string;
-  /** `folder`: classes folded into their folder inside a large component (navigation.ts). */
-  kind: 'component' | 'class' | 'neighbour' | 'folder';
+  /** `folder`: classes folded into their folder inside a large component (navigation.ts); `tier`: a folded row of the component map (tiers.ts). */
+  kind: 'component' | 'class' | 'neighbour' | 'folder' | 'tier';
   title: string;
   subtitle: string;
   role?: ComponentRole;
@@ -26,6 +27,10 @@ export interface SceneNode {
   height: number;
   layer?: number;
   aria: string;
+  /** Hover text: the full name and where it lives, since the card may shorten the name. */
+  hint?: string;
+  /** For a folded tier: how many components it stands for. */
+  members?: number;
 }
 export interface SceneEdge {
   id: string;
@@ -45,13 +50,18 @@ export const unitWord = (view: Pick<ArchitectureView, 'unit'>, n: number) => {
   return message(TEXT, n === 1 ? (file ? 'file' : 'class') : file ? 'files' : 'classes');
 };
 
+/** The card's hover text: the full name, then the path (or main folder) on its own line. */
+export const hintText = (name: string, where: string) => (where ? `${name}\n${where}` : name);
+
 export function componentScene(view: ArchitectureView): Scene {
   const out = new Map<string, number>();
   const into = new Map<string, number>();
   for (const e of view.edges) { out.set(e.source, (out.get(e.source) ?? 0) + 1); into.set(e.target, (into.get(e.target) ?? 0) + 1); }
+  const pathOf = new Map(view.classes.map(c => [c.id, c.path]));
   const nodes = view.components.map((c): SceneNode => ({
     id: c.id, kind: 'component', title: c.name, subtitle: `${roleName(c.role)} · ${c.memberIds.length} ${unitWord(view, c.memberIds.length)}`, role: c.role, tag: c.label,
     width: 196, height: 84, layer: c.layer,
+    hint: hintText(c.name, mainFolder(c.memberIds.map(id => pathOf.get(id)).filter((p): p is string => !!p))),
     aria: message(TEXT, 'aria', { name: c.name, role: roleName(c.role), count: c.memberIds.length, unit: unitWord(view, c.memberIds.length), label: c.label, out: out.get(c.id) ?? 0, into: into.get(c.id) ?? 0 }),
   }));
   const edges = view.edges.map((e): SceneEdge => ({ id: e.id, source: e.source, target: e.target, weight: e.weight, evidence: e.evidence, kinds: e.kinds }));
@@ -72,7 +82,7 @@ export function classScene(view: ArchitectureView, componentId: string): Scene {
   for (const id of component.memberIds) {
     const c = classById.get(id);
     if (!c) continue;
-    nodes.push({ id, kind: 'class', title: c.name, subtitle: c.path.split('/').slice(-2).join('/'), role: component.role, width: 188, height: 52, aria: message(TEXT, 'classAria', { name: c.name, unit: message(TEXT, view.unit === 'file' ? 'file' : 'class'), component: component.name, path: c.path }) });
+    nodes.push({ id, kind: 'class', title: c.name, subtitle: c.path.split('/').slice(-2).join('/'), role: component.role, width: 188, height: 52, hint: hintText(c.name, c.path), aria: message(TEXT, 'classAria', { name: c.name, unit: message(TEXT, view.unit === 'file' ? 'file' : 'class'), component: component.name, path: c.path }) });
   }
   const add = (source: string, target: string, ev: Evidence) => {
     const id = `${source}->${target}`;
@@ -95,7 +105,7 @@ export function classScene(view: ArchitectureView, componentId: string): Scene {
   for (const id of [...neighbours].sort()) {
     const c = componentById.get(id);
     if (!c) continue;
-    nodes.push({ id: `component:${id}`, kind: 'neighbour', title: c.name, subtitle: `${ROLE_LABEL[c.role]} (outside)`, role: c.role, width: 188, height: 44, aria: `${c.name}, a component outside ${component.name}.` });
+    nodes.push({ id: `component:${id}`, kind: 'neighbour', title: c.name, subtitle: `${ROLE_LABEL[c.role]} (outside)`, role: c.role, width: 188, height: 44, hint: hintText(c.name, mainFolder(c.memberIds.map(m => classById.get(m)?.path).filter((p): p is string => !!p))), aria: `${c.name}, a component outside ${component.name}.` });
   }
   return { mode: 'classes', componentId, nodes, edges: [...edgeMap.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }
