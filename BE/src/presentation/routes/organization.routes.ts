@@ -365,6 +365,42 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *       409:
    *         description: Tên credential đã tồn tại trong tổ chức
    */
+  /**
+   * @swagger
+   * /api/organizations/{orgId}/ai-models:
+   *   get:
+   *     tags: [Organizations]
+   *     summary: Các model AI mà project của tổ chức được dùng (mọi thành viên xem được)
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ models (model admin cho phép, kèm external và dataAccess), allowed, defaultModelId, systemDefaultModelId, canEdit, updatedAt }" }
+   *   put:
+   *     tags: [Organizations]
+   *     summary: Chủ tổ chức chọn model được phép và model mặc định; danh sách rỗng là bỏ giới hạn
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [allowed]
+   *             properties:
+   *               allowed: { type: array, items: { type: string } }
+   *               defaultModelId: { type: string, nullable: true }
+   *     responses:
+   *       200: { description: Đã lưu }
+   *       400: { description: Model không được admin cho phép, hoặc model mặc định không nằm trong danh sách }
+   *       403: { description: Không phải chủ tổ chức, hoặc tổ chức đang bị tạm khoá }
+   */
+  router.get("/:orgId/ai-models", controller.aiModels);
+  router.put("/:orgId/ai-models", controller.setAiModels);
+
   router.get("/:orgId/credentials", controller.listCredentials);
   router.post("/:orgId/credentials", controller.createCredential);
 

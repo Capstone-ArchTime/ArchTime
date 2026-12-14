@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
-import { LlmModelModel, LLM_PROVIDERS, WITH_SECRET } from "../../../infrastructure/database/models/LlmModelModel.js";
-import type { ILlmModel, LlmProvider } from "../../../infrastructure/database/models/LlmModelModel.js";
+import { LLM_DATA_ACCESS, LlmModelModel, LLM_PROVIDERS, WITH_SECRET } from "../../../infrastructure/database/models/LlmModelModel.js";
+import type { ILlmModel, LlmDataAccess, LlmProvider } from "../../../infrastructure/database/models/LlmModelModel.js";
 import { LlmRunModel } from "../../../infrastructure/database/models/LlmRunModel.js";
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
@@ -48,6 +48,7 @@ export class UserLlmUseCases {
   async listModels(userId: string, query: { projectId?: unknown; snapshotId?: unknown }, role: UserRole | string = UserRole.USER) {
     const settings = await SystemSettingsModel.findOne().lean();
     let files: number | null = null;
+    let policy: Awaited<ReturnType<typeof LlmModelRegistry.policyFor>> = null;
     if (query.projectId) {
       const projectId = objectId(query.projectId, "workspace ID");
       // The estimate reads the project's snapshot, so it needs the same right as reading the project.
@@ -56,14 +57,22 @@ export class UserLlmUseCases {
       const filter = query.snapshotId ? { _id: objectId(query.snapshotId, "snapshot ID"), projectId } : { projectId };
       const snapshot = await SnapshotModel.findOne(filter).sort({ date: -1 }).select({ nodes: 1, edges: 1 }).lean();
       if (snapshot) files = fileDependencies({ nodes: (snapshot.nodes ?? []) as SnapshotGraph["nodes"], edges: (snapshot.edges ?? []) as SnapshotGraph["edges"] }).files.length;
+      // A project of an organization that chose its models is offered only those, with the organization's default.
+      policy = await LlmModelRegistry.policyFor(projectId);
     }
     const maxRefineFiles = refineOptionsFromEnv().maxRefineFiles ?? DEFAULT_REFINE_OPTIONS.maxRefineFiles;
     const mode = files === null ? undefined : modeFor(files, maxRefineFiles);
-    const [rows, defaultRow, board] = await Promise.all([
+    const [allRows, systemDefault, board] = await Promise.all([
       LlmModelModel.find({ enabled: true, visibleToUsers: true }).sort({ displayName: 1 }).lean(),
       LlmModelRegistry.defaultRow(),
       LlmRunService.leaderboard({ mode, purpose: "all" }),
     ]);
+    const rows = policy ? allRows.filter(row => policy!.allowed.includes(String((row as any)._id))) : allRows;
+    const systemDefaultId = systemDefault ? String((systemDefault as any)._id) : null;
+    const defaultId = policy
+      ? policy.defaultModelId ?? (systemDefaultId && policy.allowed.includes(systemDefaultId) ? systemDefaultId : policy.allowed[0] ?? null)
+      : systemDefaultId;
+    const defaultRow = defaultId ? rows.find(row => String((row as any)._id) === defaultId) ?? (policy ? null : systemDefault) : null;
     const scores = new Map(board.rows.filter(r => r.modelId).map(r => [r.modelId as string, r]));
     const estimate = (row: ILlmModel) => {
       if (files === null) return null;
@@ -78,7 +87,7 @@ export class UserLlmUseCases {
       const score = scores.get(id);
       return {
         id, key: row.key, displayName: row.displayName, provider: row.provider, model: row.model,
-        ...LlmModelRegistry.describe(row), pricing: row.pricing, health: row.health?.status ?? "unknown",
+        ...LlmModelRegistry.describe(row), dataAccess: LlmModelRegistry.access(row), pricing: row.pricing, health: row.health?.status ?? "unknown",
         isDefault: defaultRow ? String((defaultRow as any)._id) === id : false,
         recommended: score?.recommended ?? false,
         score: score && score.stats.n > 0 ? { value: score.score, confident: score.confident, runs: score.stats.n, successRate: score.stats.successRate, quality: score.components.quality } : null,
@@ -91,10 +100,12 @@ export class UserLlmUseCases {
       defaultModelId: defaultRow ? String((defaultRow as any)._id) : null,
       recommendedModelId: models.some(m => m.recommended) ? board.recommendedModelId : null,
       allowUserModelChoice: settings?.allowUserModelChoice !== false,
+      /** True when the project's organization limits the models (the list above is its choice). */
+      organizationChoice: !!policy,
       mode: mode ?? null,
       files,
       // Shown when no model is registered: what "default" means on this server.
-      serverDefault: models.length === 0 && !defaultRow ? env : null,
+      serverDefault: models.length === 0 && !defaultRow && !policy ? env : null,
     };
   }
 
@@ -179,6 +190,10 @@ function modelPatch(input: Body, partial: boolean): Record<string, unknown> {
     if (o.jsonMode !== undefined) options.jsonMode = Boolean(o.jsonMode);
     set.options = options;
   }
+  if (has("dataAccess")) {
+    if (!LLM_DATA_ACCESS.includes(input.dataAccess as LlmDataAccess)) throw new BadRequestError(`dataAccess must be one of: ${LLM_DATA_ACCESS.join(", ")}.`);
+    set.dataAccess = input.dataAccess;
+  }
   for (const flag of ["enabled", "visibleToUsers"] as const) {
     if (has(flag)) {
       if (typeof input[flag] !== "boolean") throw new BadRequestError(`${flag} must be true or false.`);
@@ -186,6 +201,13 @@ function modelPatch(input: Body, partial: boolean): Record<string, unknown> {
     }
   }
   return set;
+}
+
+/** Source code may only be shown to a model on the server's own network. */
+function assertAccessFits(row: Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess">) {
+  if (row.dataAccess === "source" && LlmModelRegistry.access({ ...row, dataAccess: "source" }) !== "source") {
+    throw new BadRequestError("Only a model on the server's own network may read source code; a model outside it can read file names, imports and commit messages only.");
+  }
 }
 
 const present = (doc: { toJSON?: () => unknown } | Record<string, unknown>) =>
@@ -205,7 +227,7 @@ export class AdminLlmUseCases {
     return {
       models: rows.map(r => {
         const u = byModel.get(String(r._id));
-        return { ...present(r), ...LlmModelRegistry.describe(r), usage30d: { runs: u?.runs ?? 0, totalTokens: u?.totalTokens ?? 0, cost: u?.cost ?? 0, lastRunAt: u?.lastRunAt ?? null } };
+        return { ...present(r), ...LlmModelRegistry.describe(r), dataAccess: r.dataAccess ?? "metadata", effectiveAccess: LlmModelRegistry.access(r), usage30d: { runs: u?.runs ?? 0, totalTokens: u?.totalTokens ?? 0, cost: u?.cost ?? 0, lastRunAt: u?.lastRunAt ?? null } };
       }),
       defaultModelId: settings?.defaultModelId ?? rows.find(r => r.isDefault)?.id ?? null,
       allowUserModelChoice: settings?.allowUserModelChoice !== false,
@@ -223,6 +245,7 @@ export class AdminLlmUseCases {
       if (!source?.apiKey?.ciphertext) throw new BadRequestError("The model to copy the API key from has no key.");
       set.apiKey = source.apiKey;
     }
+    assertAccessFits(set as Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess">);
     set.key = (set.key as string | undefined) ?? slug(`${set.provider}-${set.model}`);
     if (await LlmModelModel.exists({ key: set.key })) throw new ConflictError(`A model with key "${set.key}" already exists.`);
     const first = (await LlmModelModel.estimatedDocumentCount()) === 0;
@@ -235,6 +258,12 @@ export class AdminLlmUseCases {
   async update(id: string, body: unknown, adminId: string) {
     objectId(id, "model ID");
     const set = modelPatch(asBody(body), true);
+    const current = await LlmModelModel.findById(id).select({ provider: 1, baseUrl: 1, dataAccess: 1 }).lean();
+    if (!current) throw new NotFoundError("Model not found");
+    const next = { provider: (set.provider ?? current.provider) as LlmProvider, baseUrl: ("baseUrl" in set ? set.baseUrl : current.baseUrl) as string | undefined, dataAccess: (set.dataAccess ?? current.dataAccess ?? "metadata") as LlmDataAccess };
+    if (set.dataAccess !== undefined) assertAccessFits(next);
+    // Moving a model outside the network takes back its access to source code.
+    else if (LlmModelRegistry.access(next) !== next.dataAccess) set.dataAccess = "metadata";
     if (set.key && await LlmModelModel.exists({ key: set.key, _id: { $ne: id } })) throw new ConflictError(`A model with key "${set.key}" already exists.`);
     const unset: Record<string, 1> = {};
     if ("baseUrl" in set && set.baseUrl === undefined) { delete set.baseUrl; unset.baseUrl = 1; }

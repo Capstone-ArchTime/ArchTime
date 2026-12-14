@@ -11,7 +11,7 @@ import {
   testAllAdminModels, updateAdminModel, updateLlmSettings,
   PROVIDER_PRESETS,
 } from '@/features/llm-api';
-import type { AdminModel, AdminModelList, LlmProvider, ModelInput } from '@/features/llm-api';
+import type { AdminModel, AdminModelList, DataAccess, LlmProvider, ModelInput } from '@/features/llm-api';
 
 import { formatDateTime } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
@@ -33,6 +33,8 @@ const MSG = defineMessages({
   options: 'Request options', effort: 'Effort', maxOutput: 'Max output tokens', limit: 'Token limit per request',
   limitTip: "The largest request the provider accepts, prompt and answer together, e.g. a free tier's tokens per minute (Groq: see its Limits page). The answer budget is sized to fit; a repository too big for it is named only, not regrouped. Leave empty for no limit.",
   noLimit: 'No limit', timeout: 'Timeout (ms)', temperature: 'Temperature', defaultWord: 'default', json: 'JSON mode', turnedOnLabel: 'Turned on', usersCanPick: 'Users can pick it',
+  dataAccess: 'What the AI may read', dataAccessTip: 'Source code can only be allowed for a model on the server\'s own network; a model outside it reads file names, imports and commit messages only, whatever is set here.',
+  accessMetadata: 'File names, imports and commits', accessSource: 'Also source code (local models only)', readsSource: 'Reads source code', readsMetadata: 'Names & imports only',
 }, {
   hintAnthropic: 'API key lấy từ console.anthropic.com. Base URL không bắt buộc.', hintGemini: 'API key lấy từ Google AI Studio. Base URL không bắt buộc.', selfHosted: 'Tương thích OpenAI / tự host',
   hintOpenai: 'Ollama, vLLM, LM Studio, OpenAI… Bắt buộc có Base URL, vd. http://localhost:11434/v1', loadFailed: 'Không tải được các mô hình.', updated: 'Đã cập nhật mô hình.', added: 'Đã thêm mô hình. Hãy bấm Kiểm tra để xem nó có trả lời không.',
@@ -50,6 +52,8 @@ const MSG = defineMessages({
   options: 'Tuỳ chọn yêu cầu', effort: 'Mức nỗ lực', maxOutput: 'Token ra tối đa', limit: 'Giới hạn token mỗi yêu cầu',
   limitTip: 'Yêu cầu lớn nhất nhà cung cấp chấp nhận, gồm cả prompt và câu trả lời, vd. số token mỗi phút của gói miễn phí (Groq: xem trang Limits). Ngân sách câu trả lời được tính cho vừa; repository quá lớn sẽ chỉ được đặt tên, không nhóm lại. Để trống nếu không giới hạn.',
   noLimit: 'Không giới hạn', timeout: 'Thời gian chờ (ms)', temperature: 'Temperature', defaultWord: 'mặc định', json: 'Chế độ JSON', turnedOnLabel: 'Đang bật', usersCanPick: 'Người dùng chọn được',
+  dataAccess: 'AI được đọc gì', dataAccessTip: 'Chỉ model chạy trong mạng nội bộ của máy chủ mới được cho phép đọc mã nguồn; model bên ngoài chỉ đọc tên tệp, import và commit, bất kể chọn gì ở đây.',
+  accessMetadata: 'Tên tệp, import và commit', accessSource: 'Thêm mã nguồn (chỉ model nội bộ)', readsSource: 'Đọc được mã nguồn', readsMetadata: 'Chỉ tên tệp & import',
 });
 
 const PROVIDERS: { value: LlmProvider; label: string; hint: 'hintAnthropic' | 'hintGemini' | 'hintOpenai' }[] = [
@@ -62,7 +66,7 @@ type FormValues = {
   displayName: string; key?: string; provider: LlmProvider; model: string; baseUrl?: string; apiKey?: string;
   inputPerMTok?: number; outputPerMTok?: number; cacheReadPerMTok?: number;
   effort?: 'low' | 'medium' | 'high'; maxTokens?: number; timeoutMs?: number; temperature?: number; jsonMode?: boolean; maxRequestTokens?: number;
-  enabled: boolean; visibleToUsers: boolean;
+  enabled: boolean; visibleToUsers: boolean; dataAccess?: DataAccess;
 };
 
 function toInput(v: FormValues, editing: AdminModel | null): ModelInput {
@@ -70,7 +74,7 @@ function toInput(v: FormValues, editing: AdminModel | null): ModelInput {
     displayName: v.displayName, provider: v.provider, model: v.model, baseUrl: v.baseUrl?.trim() || null,
     pricing: { inputPerMTok: v.inputPerMTok ?? 0, outputPerMTok: v.outputPerMTok ?? 0, ...(v.cacheReadPerMTok !== undefined && v.cacheReadPerMTok !== null ? { cacheReadPerMTok: v.cacheReadPerMTok } : {}) },
     options: { ...(v.effort ? { effort: v.effort } : {}), ...(v.maxTokens ? { maxTokens: v.maxTokens } : {}), ...(v.timeoutMs ? { timeoutMs: v.timeoutMs } : {}), ...(v.maxRequestTokens ? { maxRequestTokens: v.maxRequestTokens } : {}), ...(v.temperature !== undefined && v.temperature !== null ? { temperature: v.temperature } : {}), jsonMode: v.jsonMode !== false },
-    enabled: v.enabled, visibleToUsers: v.visibleToUsers,
+    enabled: v.enabled, visibleToUsers: v.visibleToUsers, dataAccess: v.dataAccess ?? 'metadata',
   };
   if (v.key?.trim()) input.key = v.key.trim();
   // Left blank while editing keeps the stored key.
@@ -84,7 +88,7 @@ function fromModel(m: AdminModel): FormValues {
     displayName: m.displayName, key: m.key, provider: m.provider, model: m.model, baseUrl: m.baseUrl,
     inputPerMTok: m.pricing?.inputPerMTok, outputPerMTok: m.pricing?.outputPerMTok, cacheReadPerMTok: m.pricing?.cacheReadPerMTok,
     effort: m.options?.effort, maxTokens: m.options?.maxTokens, timeoutMs: m.options?.timeoutMs, maxRequestTokens: m.options?.maxRequestTokens, temperature: m.options?.temperature ?? undefined, jsonMode: m.options?.jsonMode !== false,
-    enabled: m.enabled, visibleToUsers: m.visibleToUsers,
+    enabled: m.enabled, visibleToUsers: m.visibleToUsers, dataAccess: m.dataAccess ?? 'metadata',
   };
 }
 
@@ -118,7 +122,7 @@ export default function AiModels() {
   function openForm(model: AdminModel | null) {
     setEditing(model);
     form.resetFields();
-    form.setFieldsValue(model ? fromModel(model) : { provider: 'anthropic', enabled: true, visibleToUsers: true, jsonMode: true, inputPerMTok: 0, outputPerMTok: 0 });
+    form.setFieldsValue(model ? fromModel(model) : { provider: 'anthropic', enabled: true, visibleToUsers: true, dataAccess: 'metadata', jsonMode: true, inputPerMTok: 0, outputPerMTok: 0 });
     setOpen(true);
   }
 
@@ -169,7 +173,7 @@ export default function AiModels() {
     { title: t('model'), render: (_, m) => <div>
       <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{m.displayName}</span>{m.isDefault && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{t('default')}</Tag>}</div>
       <p className="text-[11px] text-[var(--at-muted)] font-mono">{m.provider} · {m.model}</p>
-      <p className="text-[11px] text-[var(--at-muted)]">{m.host || t('noHost')} · <Tag className="!text-[10px]">{m.external ? t('external') : t('local')}</Tag>{m.hasApiKey ? t('keyEnds', { last4: m.apiKeyLast4 ?? '' }) : t('noKey')}</p>
+      <p className="text-[11px] text-[var(--at-muted)]">{m.host || t('noHost')} · <Tag className="!text-[10px]">{m.external ? t('external') : t('local')}</Tag><Tag className="!text-[10px]" color={m.effectiveAccess === 'source' ? 'green' : undefined}>{m.effectiveAccess === 'source' ? t('readsSource') : t('readsMetadata')}</Tag>{m.hasApiKey ? t('keyEnds', { last4: m.apiKeyLast4 ?? '' }) : t('noKey')}</p>
     </div> },
     { title: t('health'), render: (_, m) => <Tooltip title={m.health?.lastError ?? (m.health?.checkedAt ? t('checked', { date: formatDateTime(m.health.checkedAt) }) : t('notChecked'))}>
       <Tag color={healthColor[m.health?.status ?? 'unknown']}>{m.health?.status ?? 'unknown'}</Tag>{m.health?.latencyMs !== undefined && <span className="text-xs text-[var(--at-muted)]">{formatMs(m.health.latencyMs)}</span>}
@@ -248,6 +252,9 @@ export default function AiModels() {
           <Form.Item name="enabled" label={t('turnedOnLabel')} valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name="visibleToUsers" label={t('usersCanPick')} valuePropName="checked"><Switch /></Form.Item>
         </div>
+        <Form.Item name="dataAccess" label={t('dataAccess')} tooltip={t('dataAccessTip')}>
+          <Select options={[{ value: 'metadata', label: t('accessMetadata') }, { value: 'source', label: t('accessSource') }]} />
+        </Form.Item>
       </Form>
     </Modal>
   </FeaturePage>;

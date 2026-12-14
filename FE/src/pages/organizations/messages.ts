@@ -17,7 +17,7 @@ export const ORG = defineMessages({
   allOrgs: 'All organizations', organization: 'Organization', detailIntro: 'Members, workspaces and repository credentials.', noDescription: 'No description yet.', belongTo: 'An organization you belong to.',
   edit: 'Edit', suspendedTitle: 'This organization is suspended', suspendedBy: 'A System Administrator suspended it', suspendedOn: ' on {date}', reason: '. Reason: {reason}',
   suspendedTail: '. Its workspaces cannot be opened and it cannot be changed until it is reactivated. Nothing was deleted.', youOwner: 'You are an owner', youAdmin: 'You are an admin', youMember: 'You are a member',
-  membersTab: 'Members', credentials: 'Credentials', aiCost: 'AI cost', editOrg: 'Edit organization', save: 'Save', description: 'Description',
+  membersTab: 'Members', credentials: 'Credentials', aiModelsTab: 'AI models', aiCost: 'AI cost', editOrg: 'Edit organization', save: 'Save', description: 'Description',
   // members
   membersFailed: 'Could not load the members.', invitedAsOwner: '{name} was invited as an owner. They join once they accept.', invitedAsMember: '{name} was invited as a member. They join once they accept.',
   addFailed: 'Could not add this person.', nowOwner: '{name} is now an owner.', nowMember: '{name} is now a member.', roleFailed: 'Could not change the role.',
@@ -69,7 +69,7 @@ export const ORG = defineMessages({
   allOrgs: 'Mọi tổ chức', organization: 'Tổ chức', detailIntro: 'Thành viên, không gian làm việc và thông tin xác thực repository.', noDescription: 'Chưa có mô tả.', belongTo: 'Một tổ chức bạn tham gia.',
   edit: 'Sửa', suspendedTitle: 'Tổ chức này đang bị tạm ngưng', suspendedBy: 'Quản trị viên hệ thống đã tạm ngưng tổ chức', suspendedOn: ' lúc {date}', reason: '. Lý do: {reason}',
   suspendedTail: '. Không mở được các không gian làm việc và không thay đổi được tổ chức cho tới khi được kích hoạt lại. Không có gì bị xoá.', youOwner: 'Bạn là chủ sở hữu', youAdmin: 'Bạn là quản trị viên', youMember: 'Bạn là thành viên',
-  membersTab: 'Thành viên', credentials: 'Thông tin xác thực', aiCost: 'Chi phí AI', editOrg: 'Sửa tổ chức', save: 'Lưu', description: 'Mô tả',
+  membersTab: 'Thành viên', credentials: 'Thông tin xác thực', aiModelsTab: 'Model AI', aiCost: 'Chi phí AI', editOrg: 'Sửa tổ chức', save: 'Lưu', description: 'Mô tả',
   membersFailed: 'Không tải được danh sách thành viên.', invitedAsOwner: 'Đã mời {name} làm chủ sở hữu. Họ tham gia sau khi chấp nhận.', invitedAsMember: 'Đã mời {name} làm thành viên. Họ tham gia sau khi chấp nhận.',
   addFailed: 'Không thêm được người này.', nowOwner: '{name} giờ là chủ sở hữu.', nowMember: '{name} giờ là thành viên.', roleFailed: 'Không đổi được vai trò.',
   rolesEnded: ' {count} vai trò trong không gian làm việc của tổ chức đã kết thúc.', invitationsWithdrawn: ' {count} lời mời vào không gian làm việc đang chờ đã bị thu hồi.',

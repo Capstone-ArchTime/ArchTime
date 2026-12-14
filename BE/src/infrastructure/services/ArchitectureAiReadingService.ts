@@ -44,7 +44,7 @@ export class ArchitectureAiReadingService {
   static async read(projectId: string, userId: string, input: { snapshotId?: string; modelId?: string; language?: "en" | "vi"; signal?: AbortSignal }) {
     // FE-17: a space with no AI credit left gets no reading, as with a refinement.
     await AiCreditService.assertAvailable(projectId);
-    const model = await LlmModelRegistry.resolve(input.modelId, { forUser: true });
+    const model = await LlmModelRegistry.resolveForProject(projectId, input.modelId, { forUser: true });
     const { info } = model.client;
     if (info.external) {
       throw new BadRequestError(`The model "${model.capability.displayName ?? info.model}" sends prompts outside this network; reading the architecture with AI only uses a model on this server's own network.`);

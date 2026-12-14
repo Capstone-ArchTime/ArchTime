@@ -5,6 +5,12 @@ export const LLM_PROVIDERS: readonly LlmProvider[] = ["anthropic", "gemini", "op
 /** Projection that also loads the encrypted API key; only the registry needs it. */
 export const WITH_SECRET = "+apiKey.ciphertext +apiKey.iv +apiKey.tag";
 export type LlmHealthStatus = "unknown" | "up" | "degraded" | "down";
+/**
+ * What a model may be shown of a repository. "metadata": file paths, imports and commit messages, which is what every AI
+ * feature sends today. "source": also source code; only for a model on the server's own network (see LlmModelRegistry.access).
+ */
+export type LlmDataAccess = "metadata" | "source";
+export const LLM_DATA_ACCESS: readonly LlmDataAccess[] = ["metadata", "source"];
 
 /** A model an administrator made available for drawing architectures. */
 export interface ILlmModel {
@@ -22,6 +28,8 @@ export interface ILlmModel {
   pricing: { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string };
   enabled: boolean;
   visibleToUsers: boolean;
+  /** Set by an administrator; a model outside the network never gets more than "metadata", whatever is stored. */
+  dataAccess: LlmDataAccess;
   isDefault: boolean;
   health: { status: LlmHealthStatus; checkedAt?: Date; latencyMs?: number; lastError?: string };
   createdBy?: string;
@@ -63,6 +71,7 @@ const LlmModelSchema = new Schema<ILlmModel>(
     },
     enabled: { type: Boolean, default: true },
     visibleToUsers: { type: Boolean, default: true },
+    dataAccess: { type: String, enum: LLM_DATA_ACCESS, default: "metadata" },
     isDefault: { type: Boolean, default: false },
     health: {
       status: { type: String, enum: ["unknown", "up", "degraded", "down"], default: "unknown" },

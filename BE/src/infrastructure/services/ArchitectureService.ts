@@ -281,7 +281,10 @@ export class ArchitectureService {
   ): Promise<ArchitecturePayload> {
     // FE-17: a space with no AI credit left gets no refinement (benchmarks of administrators are not charged).
     if ((context.purpose ?? "user") === "user") await AiCreditService.assertAvailable(projectId);
-    const resolved = await LlmModelRegistry.resolve(context.modelId);
+    // A benchmark asks the model the administrator named; a user's run uses a model the project's organization allows.
+    const resolved = (context.purpose ?? "user") === "user"
+      ? await LlmModelRegistry.resolveForProject(projectId, context.modelId, { forUser: false })
+      : await LlmModelRegistry.resolve(context.modelId);
     const started = Date.now();
     await hooks.onProgress?.("Grouping files by their dependencies", 5);
     const { snapshot, graph, minComponents, maxComponents, components: initial } = await this.prepare(projectId, snapshotId, options);

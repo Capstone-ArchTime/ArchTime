@@ -9,6 +9,7 @@ import { DESCRIPTION_MAX, NAME_MAX, can, checkDescription, checkOrganizationName
 import type { Organization } from '@/features/organizations-api';
 import MembersTab from './MembersTab';
 import CredentialsTab from './CredentialsTab';
+import AiModelsTab from './AiModelsTab';
 import AiCostTab from './AiCostTab';
 import OnboardingProgressTab from './OnboardingProgressTab';
 import UnitsTab from './UnitsTab';
@@ -147,6 +148,7 @@ export default function OrganizationDetail() {
           { key: 'units', label: m('unitsTab'), children: <UnitsTab organization={organization} /> },
           ...(can(organization, 'org:projects') ? [{ key: 'projects', label: m('projectsTab'), children: <ProjectsTab organization={organization} userId={user.id} /> }] : []),
           ...(can(organization, 'org:credentials') ? [{ key: 'credentials', label: m('credentials'), children: <CredentialsTab organization={organization} /> }] : []),
+          { key: 'ai-models', label: m('aiModelsTab'), children: <AiModelsTab organization={organization} /> },
           ...(can(organization, 'org:reports') ? [{ key: 'ai-cost', label: m('aiCost'), children: <AiCostTab organization={organization} /> }] : []),
           ...(can(organization, 'org:reports') ? [{ key: 'onboarding', label: b('progressTab'), children: <OnboardingProgressTab organization={organization} /> }] : []),
           { key: 'plan', label: b('planTab'), children: <BillingPanel space={{ kind: 'organization', organizationId: organization.id }} /> },
