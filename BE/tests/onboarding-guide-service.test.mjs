@@ -1,0 +1,87 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// The onboarding guide read from a real Git clone (made below) and stubbed snapshot and mapping documents: the reading
+// order follows the imports and the hotspots count the commits of the window that ends at the snapshot.
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-'));
+const home = process.cwd();
+process.chdir(tmp); // the clone cache (mining-cache/) is read from here
+after(() => { process.chdir(home); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const { OnboardingGuideService } = await import('../src/infrastructure/services/OnboardingGuideService.ts');
+const { OnboardingGuideUseCase } = await import('../src/application/use-cases/onboarding/OnboardingGuideUseCase.ts');
+const { SnapshotModel } = await import('../src/infrastructure/database/models/SnapshotModel.ts');
+const { ArchitectureMappingModel } = await import('../src/infrastructure/database/models/ArchitectureMappingModel.ts');
+
+const PROJECT = '6b0000000000000000000001', NO_CLONE = '6b0000000000000000000002', SNAP = '6b00000000000000000000aa';
+const repo = path.join(tmp, 'mining-cache', PROJECT);
+fs.mkdirSync(repo, { recursive: true });
+const git = (args, date) => execFileSync('git', args, {
+  cwd: repo, stdio: 'pipe',
+  env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' },
+}).toString().trim();
+git(['init', '-q', '-b', 'main'], '2026-01-01T00:00:00Z');
+const commit = (date, files) => {
+  for (const f of files) { fs.mkdirSync(path.join(repo, path.dirname(f)), { recursive: true }); fs.appendFileSync(path.join(repo, f), `// ${date}\n`); }
+  git(['add', '-A'], date);
+  git(['commit', '-q', '-m', `change ${files.join(' ')}`], date);
+};
+commit('2026-01-10T00:00:00Z', ['src/api/a.ts', 'src/svc/s.ts', 'src/dom/d.ts']); // before the window
+commit('2026-03-02T00:00:00Z', ['src/api/a.ts']);
+commit('2026-03-03T00:00:00Z', ['src/api/a.ts', 'src/svc/s.ts']);
+commit('2026-03-04T00:00:00Z', ['src/api/a.ts']);
+commit('2026-03-05T00:00:00Z', ['src/api/a.ts']);
+const head = git(['rev-parse', 'HEAD'], '2026-03-05T00:00:00Z');
+commit('2026-03-20T00:00:00Z', ['src/dom/d.ts']); // after the snapshot: not counted
+
+const snapshot = {
+  _id: SNAP, projectId: PROJECT, hash: head.slice(0, 7), fullHash: head, version: 'v1.0', date: new Date('2026-03-05T00:00:00Z'),
+  nodes: ['src/api/a.ts', 'src/svc/s.ts', 'src/dom/d.ts'].map(id => ({ id, name: path.basename(id), type: 'module' })),
+  edges: [{ source: 'src/api/a.ts', target: 'src/svc/s.ts', type: 'imports' }, { source: 'src/svc/s.ts', target: 'src/dom/d.ts', type: 'imports' }],
+};
+const q = value => ({ sort: () => q(value), lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) });
+let mapping = null;
+SnapshotModel.findOne = filter => q([PROJECT, NO_CLONE].includes(filter.projectId) && (!filter._id || filter._id === SNAP) ? { ...snapshot, projectId: filter.projectId } : null);
+ArchitectureMappingModel.findOne = () => q(mapping);
+
+test('with a mapping: the reading order follows the imports, and the hotspots count the window before the snapshot', async () => {
+  mapping = { components: [
+    { id: 'api', name: 'API', memberIds: ['src/api/a.ts'] },
+    { id: 'svc', name: 'Services', memberIds: ['src/svc/s.ts'] },
+    { id: 'dom', name: 'Domain', memberIds: ['src/dom/d.ts', 'src/dom/gone.ts'] },
+  ] };
+  const guide = await OnboardingGuideService.get(PROJECT, undefined, { days: 30 });
+  assert.equal(guide.source, 'mapping');
+  assert.deepEqual(guide.components, [{ id: 'api', name: 'API', files: 1 }, { id: 'svc', name: 'Services', files: 1 }, { id: 'dom', name: 'Domain', files: 1 }]);
+  assert.deepEqual(guide.readingOrder.map(s => s.componentIds[0]), ['dom', 'svc', 'api']);
+  assert.equal(guide.hotspots.commits, 4, 'the January commit and the one after the snapshot are out');
+  assert.equal(guide.hotspots.truncated, false);
+  const level = Object.fromEntries(guide.hotspots.components.map(c => [c.componentId, [c.commits, c.level]]));
+  assert.deepEqual(level, { api: [4, 'hot'], svc: [1, 'stable'], dom: [0, 'stable'] });
+  assert.equal(guide.snapshot.version, 'v1.0');
+});
+
+test('without a mapping the folders are the components; without a clone there are no hotspots, and it says why', async () => {
+  mapping = null;
+  const guide = await OnboardingGuideService.get(NO_CLONE);
+  assert.equal(guide.source, 'folders');
+  assert.ok(guide.components.length >= 1);
+  assert.equal(guide.hotspots, null);
+  assert.equal(guide.hotspotsUnavailable, 'no-clone');
+});
+
+test('the use case checks the snapshot id and the window', async () => {
+  const calls = [];
+  const useCase = new OnboardingGuideUseCase(async (...args) => { calls.push(args); return {}; });
+  await assert.rejects(useCase.get(PROJECT, { snapshotId: 'nope' }), /Invalid snapshot ID/);
+  await assert.rejects(useCase.get(PROJECT, { days: '3' }), /from 7 to 365/);
+  await assert.rejects(useCase.get(PROJECT, { days: '30.5' }), /from 7 to 365/);
+  await useCase.get(PROJECT, { snapshotId: SNAP, days: '60' });
+  await useCase.get(PROJECT, {});
+  assert.deepEqual(calls, [[PROJECT, SNAP, { days: 60 }], [PROJECT, undefined, {}]]);
+});

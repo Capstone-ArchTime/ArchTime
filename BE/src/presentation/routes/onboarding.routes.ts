@@ -78,6 +78,32 @@ export function createOnboardingRouter(
    *       400:
    *         description: Dữ liệu không hợp lệ (theo từng trường), hoặc bước trỏ tới thứ workspace không có
    */
+  /**
+   * @openapi
+   * /api/projects/{id}/onboarding/guide:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: Thứ tự đọc component và vùng thay đổi nhiều (hotspot) cho người mới
+   *     description: >
+   *       Không dùng AI. Component lấy từ mapping kiến trúc của snapshot (không có thì theo thư mục). Thứ tự đọc: component
+   *       đứng sau mọi thứ nó import; các component import lẫn nhau (vòng) đọc cùng một bước. Hotspot: số commit trong
+   *       `days` ngày trước snapshot (mặc định 90), đọc từ bản clone của workspace; không có clone thì `hotspots` là null
+   *       và `hotspotsUnavailable` = "no-clone".
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }
+   *       - { in: query, name: days, schema: { type: integer, minimum: 7, maximum: 365 } }
+   *     responses:
+   *       200:
+   *         description: "{ guide: { snapshot, source, components, dependencies, readingOrder, hotspots, hotspotsUnavailable? } }"
+   *       400:
+   *         description: snapshotId hoặc days không hợp lệ, hoặc snapshot không có tệp mã nguồn
+   *       404:
+   *         description: Workspace chưa có snapshot
+   */
+  router.get("/:id/onboarding/guide", ...read, controller.guideFacts);
+
   router.get("/:id/onboarding-paths", ...write, controller.list);
   router.post("/:id/onboarding-paths", ...write, controller.create);
 

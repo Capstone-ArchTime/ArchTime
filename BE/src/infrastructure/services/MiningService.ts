@@ -299,6 +299,11 @@ export class MiningService {
     return path.join(CACHE_ROOT, String(projectId));
   }
 
+  /** Where the workspace's clone lives (it may not exist): read-only users such as the onboarding guide read history there. */
+  public static cloneDir(projectId: string) {
+    return this.repoDir(projectId);
+  }
+
   private static async run(jobId: string) {
     const job = await MiningJobModel.findById(jobId);
     if (!job || job.status !== JobStatus.QUEUED) return;
