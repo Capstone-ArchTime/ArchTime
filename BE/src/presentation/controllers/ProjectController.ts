@@ -438,7 +438,7 @@ export class ProjectController {
     } catch (error) { next(error); }
   };
 
-  /** CF-07: PUT /:id/architecture/versions/:snapshotId { milestone?, confirmed?, note? } (maintainers). */
+  /** CF-07: PUT /:id/architecture/versions/:snapshotId { milestone?, confirmed?, note? } (project managers). */
   public setArchitectureVersion = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user!.userId as string;
@@ -456,7 +456,7 @@ export class ProjectController {
     } catch (error) { next(error); }
   };
 
-  /** CF-07: PUT /:id/architecture/change-reviews { before, after, changeKey, status, note? } (maintainers). */
+  /** CF-07: PUT /:id/architecture/change-reviews { before, after, changeKey, status, note? } (project managers). */
   public reviewChange = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user!.userId as string;
@@ -552,7 +552,7 @@ export class ProjectController {
         res.status(401).json({ success: false, message: "Unauthorized" });
         return;
       }
-      // Maintainers and owners (who may write to the project) see every user's runs; anyone else, only their own.
+      // Project managers and owners (who may write to the project) see every user's runs; anyone else, only their own.
       const { runs, totals, meta } = await this.architectureUseCase.runs(req.params.id, userId, req.query, req.projectAccess?.actions.has("write") === true);
       res.status(200).json({ success: true, data: { runs, totals }, meta });
     } catch (error: any) {

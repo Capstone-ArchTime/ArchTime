@@ -71,7 +71,7 @@ export function agentContextFor(rawFile: unknown, workspace: Pick<IWorkspace, "d
     guidance: [],
   };
   if (!own) {
-    context.guidance.push("No component of the confirmed diagram covers this file. Ask a maintainer which component it belongs to before adding dependencies from it.");
+    context.guidance.push("No component of the confirmed diagram covers this file. Ask a project manager which component it belongs to before adding dependencies from it.");
     return context;
   }
   const rulesOf = componentRulesFor(own, workspace);
@@ -82,7 +82,7 @@ export function agentContextFor(rawFile: unknown, workspace: Pick<IWorkspace, "d
   context.guidance.push(
     `Keep changes to ${own.name} inside its responsibility${own.description ? `: ${own.description}` : "."}`,
     "Only add imports to components listed in allowedDependencies. Any other dependency departs from the confirmed diagram and will be reported by the conformance check.",
-    "If the change needs a new dependency, say so in the commit (Arch-Change trailer) so a maintainer can raise an architecture change request.",
+    "If the change needs a new dependency, say so in the commit (Arch-Change trailer) so a project manager can raise an architecture change request.",
   );
   return context;
 }
@@ -161,7 +161,7 @@ export function taskContextFor(
   } else {
     pack.guidance.push(
       "Only add imports between components that allowedDependencies lists. Any other dependency departs from the confirmed diagram and will be reported by the conformance check.",
-      `Name the task in every commit (Task: ${task.key}); if a new dependency is needed, say so in the Arch-Change trailer so a maintainer can raise an architecture change request.`,
+      `Name the task in every commit (Task: ${task.key}); if a new dependency is needed, say so in the Arch-Change trailer so a project manager can raise an architecture change request.`,
     );
   }
   return pack;

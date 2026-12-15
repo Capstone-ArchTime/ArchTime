@@ -18,7 +18,7 @@ export class UpdateProjectMemberRoleUseCase {
 
   /**
    * With a projectId (the member routes always pass one) the member must belong to that workspace, and the
-   * workspace owner's own membership cannot be changed: they stay a maintainer of their workspace.
+   * workspace owner's own membership cannot be changed: they stay a project manager of their workspace.
    * With an actorId, nobody changes their own role (BR-ACC-01: 403 SELF_GRANT_FORBIDDEN).
    */
   async execute(

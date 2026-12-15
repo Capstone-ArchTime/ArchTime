@@ -23,7 +23,7 @@ import { fontFamily } from '@/theme/fonts';
 const MSG = defineMessages({
   PENDING: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED', all: 'All', pendingF: 'Pending', approvedF: 'Approved', rejectedF: 'Rejected', pending: 'pending', approved: 'approved', rejected: 'rejected',
   title: 'Approval Queue', loadFailed: 'This workspace could not be loaded.', created: 'Proposal created.', createFailed: 'Failed to create proposal.', approvedMsg: 'Proposal approved.', rejectedMsg: 'Proposal rejected.',
-  reviewFailed: 'Failed to process review.', intro: 'Review architectural changes proposed across the workspaces you maintain', awaiting: '{n} awaiting your review',
+  reviewFailed: 'Failed to process review.', intro: 'Review architectural changes proposed across the workspaces you manage', awaiting: '{n} awaiting your review',
   selectWorkspace: 'Select workspace', selectPlaceholder: 'Select a workspace', newProposal: 'New proposal', refresh: 'Refresh', loading: 'Loading approvals...', noMatch: 'No proposals match this filter',
   requestedBy: 'requested by {name}', details: 'Details', reject: 'REJECT', approve: 'APPROVE', proposal: 'Proposal', close: 'Close', commit: '{project} · Commit {commit}',
   requestedOn: 'Requested by {name} on {date}', reviewedOn: 'Reviewed by {name} on {date}', reason: 'Reason: {reason}', approveTitle: 'Approve this proposal?', rejectTitle: 'Reject this proposal?',
@@ -32,7 +32,7 @@ const MSG = defineMessages({
 }, {
   PENDING: 'ĐANG CHỜ', APPROVED: 'ĐÃ DUYỆT', REJECTED: 'BỊ TỪ CHỐI', all: 'Tất cả', pendingF: 'Đang chờ', approvedF: 'Đã duyệt', rejectedF: 'Bị từ chối', pending: 'đang chờ', approved: 'đã duyệt', rejected: 'bị từ chối',
   title: 'Hàng đợi phê duyệt', loadFailed: 'Không tải được không gian làm việc này.', created: 'Đã tạo đề xuất.', createFailed: 'Không tạo được đề xuất.', approvedMsg: 'Đã duyệt đề xuất.', rejectedMsg: 'Đã từ chối đề xuất.',
-  reviewFailed: 'Không xử lý được việc duyệt.', intro: 'Duyệt các thay đổi kiến trúc được đề xuất trong các không gian làm việc bạn bảo trì', awaiting: '{n} đang chờ bạn duyệt',
+  reviewFailed: 'Không xử lý được việc duyệt.', intro: 'Duyệt các thay đổi kiến trúc được đề xuất trong các không gian làm việc bạn quản lý', awaiting: '{n} đang chờ bạn duyệt',
   selectWorkspace: 'Chọn không gian làm việc', selectPlaceholder: 'Chọn không gian làm việc', newProposal: 'Đề xuất mới', refresh: 'Làm mới', loading: 'Đang tải phê duyệt...', noMatch: 'Không có đề xuất nào khớp bộ lọc',
   requestedBy: 'do {name} yêu cầu', details: 'Chi tiết', reject: 'TỪ CHỐI', approve: 'DUYỆT', proposal: 'Đề xuất', close: 'Đóng', commit: '{project} · Commit {commit}',
   requestedOn: '{name} yêu cầu lúc {date}', reviewedOn: '{name} duyệt lúc {date}', reason: 'Lý do: {reason}', approveTitle: 'Duyệt đề xuất này?', rejectTitle: 'Từ chối đề xuất này?',

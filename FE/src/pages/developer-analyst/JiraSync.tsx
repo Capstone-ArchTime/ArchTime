@@ -67,7 +67,7 @@ function JiraGuide({ form, projectKey, expanded }: { form: FormInstance<JiraConn
 /** The project key a JQL names first ("project = KAN …" → KAN), for the examples of the guide. */
 const keyOfJql = (jql: string) => /project\s*(?:=|in\s*\()\s*"?([A-Za-z][A-Za-z0-9_]*)/i.exec(jql)?.[1]?.toUpperCase() ?? null;
 
-/** Buttons of the Tasks & Sprints toolbar for maintainers: connect Jira Cloud, change the connection, sync now. */
+/** Buttons of the Tasks & Sprints toolbar for project managers: connect Jira Cloud, change the connection, sync now. */
 export default function JiraSync({ project, onSynced, beforeSync }: { project: string; onSynced: () => void; beforeSync?: ReactNode }) {
   const { message } = App.useApp();
   const m = useMessages(MSG);

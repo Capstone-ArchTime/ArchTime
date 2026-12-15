@@ -74,7 +74,7 @@ test('a file no prefix covers gets no component and is told to ask; a path outsi
   const ctx = agentContextFor('scripts/seed.ts', workspace());
   assert.equal(ctx.component, null);
   assert.deepEqual([ctx.allowedDependencies, ctx.forbiddenDependencies, ctx.decisions], [[], [], []]);
-  assert.match(ctx.guidance[0], /Ask a maintainer/);
+  assert.match(ctx.guidance[0], /Ask a project manager/);
   for (const bad of ['../etc/passwd', '', 'C:/x', 42]) assert.equal(agentContextFor(bad, workspace()), null);
 });
 

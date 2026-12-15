@@ -20,7 +20,7 @@ const MSG = defineMessages({
   pdfFailed: 'The PDF could not be downloaded.', summary: "A snapshot of a workspace's architecture, to read here or download as a PDF.",
   details: 'A report is made for maintenance handoff and onboarding. It records the components, dependencies, rules, design decisions and the stretch of history mined, as they are when it is created: later changes to the map do not change it.',
   selectWorkspace: 'Select workspace', selectPlaceholder: 'Select a workspace', refresh: 'Refresh', newReport: 'New report', titleOptional: 'Title (optional)', titlePlaceholder: '{name} architecture report',
-  workspace: 'Workspace', create: 'Create report', onlyMaintainers: 'Only maintainers of {name} can create reports. You can open and download the ones they made below.', thisWorkspace: 'this workspace',
+  workspace: 'Workspace', create: 'Create report', onlyMaintainers: 'Only project managers of {name} can create reports. You can open and download the ones they made below.', thisWorkspace: 'this workspace',
   list: 'Reports of this workspace', loading: 'Loading reports…', none: 'No reports yet', components: '{count} components', components_one: '1 component', decisions: '{count} decisions', decisions_one: '1 decision',
   mined: '{count} mined commits', mined_one: '1 mined commit', openLabel: 'Open {title}', open: 'Open', pdfLabel: 'Download {title} as PDF', close: 'Close', downloadPdf: 'Download PDF',
   notStored: 'Not stored in this report: it was made before this list was kept. Create a new report to see it.', componentsTitle: 'Components', dependencies: 'Dependencies', rules: 'Architecture rules',
@@ -32,7 +32,7 @@ const MSG = defineMessages({
   pdfFailed: 'Không tải được PDF.', summary: 'Ảnh chụp kiến trúc của một không gian làm việc, để đọc ở đây hoặc tải về dạng PDF.',
   details: 'Báo cáo dùng để bàn giao bảo trì và hướng dẫn người mới. Nó ghi lại các thành phần, phụ thuộc, quy tắc, quyết định thiết kế và đoạn lịch sử đã mining tại thời điểm tạo: thay đổi về sau trên bản đồ không làm đổi báo cáo.',
   selectWorkspace: 'Chọn không gian làm việc', selectPlaceholder: 'Chọn không gian làm việc', refresh: 'Làm mới', newReport: 'Báo cáo mới', titleOptional: 'Tiêu đề (không bắt buộc)', titlePlaceholder: 'Báo cáo kiến trúc {name}',
-  workspace: 'Không gian làm việc', create: 'Tạo báo cáo', onlyMaintainers: 'Chỉ người bảo trì {name} mới tạo được báo cáo. Bạn có thể mở và tải các báo cáo họ đã tạo bên dưới.', thisWorkspace: 'không gian làm việc này',
+  workspace: 'Không gian làm việc', create: 'Tạo báo cáo', onlyMaintainers: 'Chỉ quản lý dự án của {name} mới tạo được báo cáo. Bạn có thể mở và tải các báo cáo họ đã tạo bên dưới.', thisWorkspace: 'không gian làm việc này',
   list: 'Báo cáo của không gian làm việc này', loading: 'Đang tải báo cáo…', none: 'Chưa có báo cáo nào', components: '{count} thành phần', decisions: '{count} quyết định',
   mined: '{count} commit đã mining', openLabel: 'Mở {title}', open: 'Mở', pdfLabel: 'Tải {title} dạng PDF', close: 'Đóng', downloadPdf: 'Tải PDF',
   notStored: 'Báo cáo này không lưu mục này: nó được tạo trước khi danh sách này được lưu. Hãy tạo báo cáo mới để xem.', componentsTitle: 'Thành phần', dependencies: 'Phụ thuộc', rules: 'Quy tắc kiến trúc',
@@ -55,7 +55,7 @@ function save(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Reports of every workspace the account can see; only its maintainers can create new ones (the server checks too). */
+/** Reports of every workspace the account can see; only its project managers can create new ones (the server checks too). */
 export default function Reports() {
   const m = useMessages(MSG);
   return <ManagedWorkspaces title={m('title')} scope="readable">{(projects, managed) => <ReportsView projects={projects} managed={managed} />}</ManagedWorkspaces>;

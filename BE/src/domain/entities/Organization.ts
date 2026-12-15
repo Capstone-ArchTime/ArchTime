@@ -1,5 +1,5 @@
 export enum OrganizationRole {
-  /** Manages the organization, its members and credentials; has maintainer rights on every project of the organization. */
+  /** Manages the organization, its members and credentials; has project manager rights on every project of the organization. */
   OWNER = "owner",
   /**
    * Runs the organization day to day (BR-ACC-05/10): invites, suspends and removes Members, creates projects and

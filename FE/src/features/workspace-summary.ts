@@ -11,7 +11,7 @@ export type Workspace = {
   id: string; name: string; description: string; repoUrl: string; status: WorkspaceStatus; role: string;
   /** Commits found by the last scan; null until the history has been read. */
   totalCommits: number | null; firstCommitDate: string | null; lastCommitDate: string | null; updatedAt: string | null;
-  /** May scan, mine and define the architecture (the server's isMaintainer: owner, maintainer, organization owner). */
+  /** May scan, mine and define the architecture (the server's isMaintainer: owner, project manager, organization owner). */
   canMaintain: boolean;
   /** A public workspace in a personal space: the only kind that has viewers (BR-17). */
   personalPublic: boolean;
@@ -69,7 +69,7 @@ export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
 export type NextStep = { id: string; label: string; hint: string; to: string; action: 'scan' | 'mine' | 'open' | 'wait' };
 /**
  * The one thing to do next with a workspace, following create → scan → mine → group files into components. Members who
- * only read a workspace cannot scan or mine it (the server refuses), so they are told to wait for a maintainer instead.
+ * only read a workspace cannot scan or mine it (the server refuses), so they are told to wait for a project manager instead.
  */
 export function nextStep(w: Pick<Workspace, 'id' | 'status' | 'totalCommits'> & { canMaintain?: boolean }): NextStep {
   const id = encodeURIComponent(w.id);
@@ -77,8 +77,8 @@ export function nextStep(w: Pick<Workspace, 'id' | 'status' | 'totalCommits'> & 
   const detail = `/project?projectId=${id}`;
   if (w.canMaintain === false) {
     if (hasMinedHistory(w)) return { id: 'viewer-open', action: 'open', label: 'Open the architecture', hint: 'Mined commits are ready. Open the architecture to explore its components.', to: `/workspace/${id}` };
-    if (w.status === 'ANALYZING') return { id: 'viewer-mining', action: 'wait', label: 'Mining in progress', hint: 'A maintainer is mining this workspace. Its history appears once the first batch is stored.', to: detail };
-    return { id: 'viewer-wait', action: 'wait', label: 'Waiting for a maintainer', hint: 'Only maintainers of this workspace can scan and mine its history. Its architecture appears here once they have.', to: detail };
+    if (w.status === 'ANALYZING') return { id: 'viewer-mining', action: 'wait', label: 'Mining in progress', hint: 'A project manager is mining this workspace. Its history appears once the first batch is stored.', to: detail };
+    return { id: 'viewer-wait', action: 'wait', label: 'Waiting for a project manager', hint: 'Only project managers of this workspace can scan and mine its history. Its architecture appears here once they have.', to: detail };
   }
   if (hasMinedHistory(w)) return { id: 'group', action: 'open', label: 'Group files into components', hint: 'Mined commits are ready. Open the architecture to name its components.', to: `/workspace/${id}` };
   if (w.status === 'ANALYZING') return { id: 'mining', action: 'wait', label: 'Mining in progress', hint: 'Commits are being analyzed. This page shows them once the first batch is stored.', to: detail };

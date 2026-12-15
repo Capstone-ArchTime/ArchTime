@@ -1,6 +1,6 @@
 ﻿/**
  * System roles the server hands out. Maintaining a project is not one of them: it is a role on one project (owner,
- * maintainer, or owner of its organization), which the server checks on every request to that project.
+ * project manager, or owner of its organization), which the server checks on every request to that project.
  */
 export const roles = ['developer-analyst', 'system-administrator'] as const;
 export type Role = typeof roles[number];

@@ -8,11 +8,11 @@ export function escapeHtml(value: string): string {
 /** How a role reads in an e-mail; unknown values are shown as they are. */
 const ROLE_NAMES: Record<UserLanguage, Record<string, string>> = {
   en: {
-    "developer-analyst": "member", "project-maintainer": "maintainer", owner: "owner", viewer: "viewer",
+    "developer-analyst": "member", "project-maintainer": "project manager", owner: "owner", viewer: "viewer",
     "system-administrator": "system administrator", member: "member",
   },
   vi: {
-    "developer-analyst": "thành viên", "project-maintainer": "người bảo trì", owner: "chủ sở hữu", viewer: "người xem",
+    "developer-analyst": "thành viên", "project-maintainer": "quản lý dự án", owner: "chủ sở hữu", viewer: "người xem",
     "system-administrator": "quản trị viên hệ thống", member: "thành viên",
   },
 };

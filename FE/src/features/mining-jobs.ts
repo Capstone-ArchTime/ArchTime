@@ -18,7 +18,7 @@ function counts(job: Record<string, unknown>) {
 
 /**
  * A System Administrator stops a job through the admin route: it records JOB_CANCEL in the audit log (DS-06a), which the
- * workspace route used by maintainers does not.
+ * workspace route used by project managers does not.
  */
 export const cancelJobAsAdministrator = (jobId: string) =>
   apiRequest<{ data?: Record<string, unknown> }>(`/admin/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });

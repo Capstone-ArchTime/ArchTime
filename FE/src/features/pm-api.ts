@@ -99,7 +99,7 @@ export async function cancelInvitation(
   });
 }
 
-// Team members across all projects (for maintainer)
+// Team members across all projects (for project manager)
 export interface TeamMembership {
   projectId: string;
   /** The id the member routes of that workspace take. */
@@ -258,7 +258,7 @@ type ServerDashboard = {
 
 const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
 
-/** Turns the server's workspace summary into the shape the maintainer overview shows. */
+/** Turns the server's workspace summary into the shape the project manager overview shows. */
 export function toProjectDashboard(server: ServerDashboard | undefined): ProjectDashboard {
   const project = server?.project;
   if (!project || typeof project.id !== 'string' || typeof project.name !== 'string') throw new Error('The server returned an invalid workspace summary.');
@@ -288,7 +288,7 @@ export async function getProjectReports(projectId: string, signal?: AbortSignal)
   return parseReportList(await apiRequest(reportsOf(projectId), { signal }));
 }
 
-/** Makes a report of the workspace as it is now; only its maintainers may (the server checks). */
+/** Makes a report of the workspace as it is now; only its project managers may (the server checks). */
 export async function generateReport(projectId: string, data: { title?: string }, signal?: AbortSignal): Promise<ReportView | null> {
   const body = await apiRequest<{ data?: { report?: unknown } }>(`${reportsOf(projectId)}/generate`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal,

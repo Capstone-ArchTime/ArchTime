@@ -12,7 +12,7 @@ const MSG = defineMessages({
   choose: 'Choose what to mine', manage: 'Manage mining',
   activeTitle: 'Mining in progress', activeBody: '{scope} show what has been mined so far and update when the job finishes.',
   emptyTitle: 'Nothing has been mined for this workspace yet', emptyBody: 'Choose a time range, or the whole history, to build its architecture snapshots.',
-  emptyViewer: 'A maintainer of this workspace can choose a time range, or the whole history, to mine.',
+  emptyViewer: 'A project manager of this workspace can choose a time range, or the whole history, to mine.',
   unknownTitle: 'Mining coverage is unknown', unknownBody: '{mined} commits are mined, but the repository history has not been scanned, so it is unclear how much is missing.',
   partialTitle: 'Partial data: {mined} of {total} commits mined{span}', span: ' ({from} to {to})',
   partialBody: '{scope} only reflect mined commits.', notYet: ' Not yet mined: {list}.',
@@ -23,7 +23,7 @@ const MSG = defineMessages({
   choose: 'Chọn phần cần mining', manage: 'Quản lý mining',
   activeTitle: 'Đang chạy mining', activeBody: '{scope} hiển thị phần đã mining tới lúc này và cập nhật khi tác vụ xong.',
   emptyTitle: 'Workspace này chưa được mining', emptyBody: 'Chọn một khoảng thời gian, hoặc toàn bộ lịch sử, để dựng các ảnh chụp kiến trúc.',
-  emptyViewer: 'Người bảo trì workspace có thể chọn một khoảng thời gian, hoặc toàn bộ lịch sử, để mining.',
+  emptyViewer: 'Quản lý dự án của workspace có thể chọn một khoảng thời gian, hoặc toàn bộ lịch sử, để mining.',
   unknownTitle: 'Chưa rõ mức độ đã mining', unknownBody: 'Đã mining {mined} commit, nhưng lịch sử repository chưa được quét nên chưa rõ còn thiếu bao nhiêu.',
   partialTitle: 'Dữ liệu chưa đủ: đã mining {mined}/{total} commit{span}', span: ' (từ {from} đến {to})',
   partialBody: '{scope} chỉ phản ánh các commit đã mining.', notYet: ' Chưa mining: {list}.',
@@ -37,7 +37,7 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
 /**
  * Tells the user when a page reflects only part of the repository's history: how many commits are mined, which months
  * are missing, live progress while a job runs, and (on Compare) how many unmined commits fall between the two revisions.
- * Renders nothing when the history is fully mined. Only maintainers get the button that opens the mining panel.
+ * Renders nothing when the history is fully mined. Only project managers get the button that opens the mining panel.
  */
 export default function MiningCoverageNotice({ project, context, canMine, between, onMiningFinished, className }: {
   project: { id: string; name: string } | null;

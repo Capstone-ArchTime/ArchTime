@@ -13,13 +13,13 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 
 const MSG = defineMessages({
   workspacesFailed: 'Could not load your workspaces.', pathsFailed: 'Could not load the learning paths.', deleted: 'Path deleted.', deleteFailed: 'Could not delete the path. Please retry.', retry: 'Retry',
-  notMaintainer: 'You are not a maintainer of any workspace yet. Owners and maintainers of a workspace can write learning paths for it.',
+  notMaintainer: 'You are not a project manager of any workspace yet. Owners and project managers of a workspace can write learning paths for it.',
   path: 'Path', status: 'Status', steps: 'Steps', people: 'People', finished: 'Finished', attention: 'Needs attention', updated: 'Updated', edit: 'Edit',
   deleteTitle: 'Delete this path?', deleteBody: 'What was given to people, and their progress, is deleted with it.', delete: 'Delete', workspace: 'Workspace', newPath: 'New path',
   empty: 'No learning paths for this workspace yet. Write the first one for the people you are onboarding.',
 }, {
   workspacesFailed: 'Không tải được các không gian làm việc của bạn.', pathsFailed: 'Không tải được các lộ trình học.', deleted: 'Đã xoá lộ trình.', deleteFailed: 'Không xoá được lộ trình. Vui lòng thử lại.', retry: 'Thử lại',
-  notMaintainer: 'Bạn chưa là người bảo trì của không gian làm việc nào. Chủ sở hữu và người bảo trì mới viết được lộ trình học cho không gian làm việc.',
+  notMaintainer: 'Bạn chưa là quản lý dự án của không gian làm việc nào. Chủ sở hữu và quản lý dự án mới viết được lộ trình học cho không gian làm việc.',
   path: 'Lộ trình', status: 'Trạng thái', steps: 'Số bước', people: 'Người học', finished: 'Đã xong', attention: 'Cần chú ý', updated: 'Cập nhật', edit: 'Sửa',
   deleteTitle: 'Xoá lộ trình này?', deleteBody: 'Việc giao cho mọi người, cùng tiến độ của họ, sẽ bị xoá theo.', delete: 'Xoá', workspace: 'Không gian làm việc', newPath: 'Lộ trình mới',
   empty: 'Không gian làm việc này chưa có lộ trình học nào. Hãy viết lộ trình đầu tiên cho người mới bạn đang hướng dẫn.',

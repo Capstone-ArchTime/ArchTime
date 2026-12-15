@@ -32,7 +32,7 @@ export class ConformanceController {
     } catch (error) { next(error); }
   };
 
-  /** GET /api/conformance/unread — MSG26: open findings each maintainer has not looked at, per project. */
+  /** GET /api/conformance/unread — MSG26: open findings each project manager has not looked at, per project. */
   unread = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = this.user(req);
@@ -104,7 +104,7 @@ export class ConformanceController {
     try {
       const refresh = req.body?.refresh === true;
       // Asking the model again costs money: only people who can change the project may do it. The first answer is shared.
-      if (refresh && !req.projectAccess?.actions.has("write")) throw new ForbiddenError("Only maintainers can ask for a new explanation.");
+      if (refresh && !req.projectAccess?.actions.has("write")) throw new ForbiddenError("Only project managers can ask for a new explanation.");
       const finding = await this.explain.execute({ projectId: req.params.id, findingId: req.params.findingId, userId: this.user(req), refresh });
       sendSuccess(res, { finding });
     } catch (error) { next(error); }

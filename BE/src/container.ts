@@ -502,7 +502,7 @@ const explainModel = async (projectId: string, userId: string) => {
   };
 };
 export const checkConformanceUseCase = new CheckConformanceUseCase(workspaceRepository, mongoConformanceSnapshots, conformanceRepository);
-// After every fetch or mine: check, then e-mail what is new (RF-29, BR-34); maintainers can also send it at once from the
+// After every fetch or mine: check, then e-mail what is new (RF-29, BR-34); project managers can also send it at once from the
 // findings page. The link opens the first allowed origin.
 export const findingNotifier = new FindingNotifier(
   conformanceRepository,

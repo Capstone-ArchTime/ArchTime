@@ -50,7 +50,7 @@ export const HELPER_TEXT = defineMessages({
   askQuestion: 'Help me understand what this question is about, without telling me the answer: {prompt}',
   stepUnavailable: 'The workspace of that learning step is not available to you here, so its question was not filled in.', workspaceUnavailable: 'That workspace is not available to you here.',
   // managed-access
-  notMaintainer: 'You do not maintain this workspace (any more). Reload the page to see the workspaces you maintain now.',
+  notMaintainer: 'You do not manage this workspace (any more). Reload the page to see the workspaces you manage now.',
 }, {
   accepted: 'Được chấp nhận', fallback: 'Dùng phương án dự phòng', failed: 'Thất bại', cancelled: 'Đã huỷ', answered: 'Đã trả lời', chatRun: 'Trò chuyện Phân tích AI', identifyRun: 'AI nhận diện kiến trúc', namesOnly: 'chỉ đặt tên',
   downgraded: '{count} khẳng định được gắn FACT mà không dẫn commit đã mining, nên giờ được ghi là INFERENCE',
@@ -82,7 +82,7 @@ export const HELPER_TEXT = defineMessages({
   askCommitTitle: 'Commit "{title}" đã thay đổi gì trong kiến trúc, và vì sao?', askCommit: 'Commit {hash}{title} đã thay đổi gì trong kiến trúc, và vì sao?',
   askQuestion: 'Giúp tôi hiểu câu hỏi này nói về điều gì, nhưng đừng cho tôi biết đáp án: {prompt}',
   stepUnavailable: 'Bạn không truy cập được không gian làm việc của bước học đó ở đây, nên câu hỏi chưa được điền sẵn.', workspaceUnavailable: 'Bạn không truy cập được không gian làm việc đó ở đây.',
-  notMaintainer: 'Bạn không (còn) bảo trì không gian làm việc này. Hãy tải lại trang để thấy các không gian làm việc bạn đang bảo trì.',
+  notMaintainer: 'Bạn không (còn) quản lý không gian làm việc này. Hãy tải lại trang để thấy các không gian làm việc bạn đang quản lý.',
 });
 
 export const hx = (key: Parameters<typeof message<typeof HELPER_TEXT.en>>[1], params?: Params): string => message(HELPER_TEXT, key, params);

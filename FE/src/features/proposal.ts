@@ -2,7 +2,7 @@ import { apiRequest } from '../api/client.ts';
 import type { Component, Dependency, Diagram } from './workspace-sync.ts';
 
 // A project Member proposes a change to the confirmed diagram (WF-04, DS-04a): POST /projects/:id/approvals with the
-// proposed diagram in `data.diagram`. A maintainer approves it in the Approval Queue, which applies the diagram, confirms
+// proposed diagram in `data.diagram`. A project manager approves it in the Approval Queue, which applies the diagram, confirms
 // it and moves the baseline; until then the confirmed map stays as it is.
 
 export type ProposedDiagram = { components: Component[]; dependencies: Dependency[] };

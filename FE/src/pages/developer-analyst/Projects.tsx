@@ -94,7 +94,7 @@ const Projects: React.FC = () => {
   const chooseSpace = (id: string) => { setOrganizationId(id); setOrgMembers([]); setCredentials(null); setCredentialId(''); setOwnerUserId(''); setPmUserId(''); };
   const me = user?.id ?? '';
   const ownerChoices = orgMembers.filter(x => x.role === 'owner');
-  // An Admin never names themselves manager (BR-ACC-02); the owner is a maintainer already.
+  // An Admin never names themselves manager (BR-ACC-02); the owner is a project manager already.
   const managerChoices = orgMembers.filter(x => x.userId !== (ownerUserId || me) && !(chosenOrg?.myRole !== 'owner' && x.userId === me));
 
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
@@ -306,7 +306,7 @@ const Projects: React.FC = () => {
                         >
                           {t('ws.open')} <ArrowRight size={14} aria-hidden="true" />
                         </Link>
-                        {/* Scanning and mining are maintainer work; the server refuses them to members who only read. */}
+                        {/* Scanning and mining are project manager work; the server refuses them to members who only read. */}
                         {project.canMaintain && <button
                           type="button"
                           onClick={() => setMiningProject({ id: project.id, name: project.name })}

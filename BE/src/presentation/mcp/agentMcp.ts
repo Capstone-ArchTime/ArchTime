@@ -18,11 +18,11 @@ interface JsonRpcRequest { jsonrpc?: unknown; id?: Id; method?: unknown; params?
 export type JsonRpcResponse = { jsonrpc: "2.0"; id: Id } & ({ result: unknown } | { error: { code: number; message: string } });
 
 const INSTRUCTIONS = [
-  "ArchTime holds the component diagram of this repository that its maintainers confirmed: which component owns each path, which components it may and may not depend on, and the design decisions (ADRs).",
+  "ArchTime holds the component diagram of this repository that its project managers confirmed: which component owns each path, which components it may and may not depend on, and the design decisions (ADRs).",
   "Before you create or change a file, call get_file_context with its path from the repository root, and only add imports to the components it allows.",
   "When you start a task, call get_task_context with the task key (for example ARCH-13).",
   "Write commits as type(scope): summary, with the trailers Task: <key> and Arch-Change: none (or the components whose dependencies change).",
-  "Mined commits are checked against the same diagram, so a dependency it forbids is reported to the maintainers.",
+  "Mined commits are checked against the same diagram, so a dependency it forbids is reported to the project managers.",
 ].join(" ");
 
 const TOOLS = [

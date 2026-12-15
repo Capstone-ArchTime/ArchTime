@@ -13,7 +13,7 @@ import type { LlmClient, LlmUsage } from "../../../domain/architecture/llm/types
 import { AppError, BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/AppError.js";
 
 // Conformance check (RF-08, UC-40, UC-41, SDD §3.15): compares every mined snapshot after the baseline of the confirmed
-// diagram with that diagram (domain/architecture/conformance.ts) and keeps what it finds, for maintainers to decide on.
+// diagram with that diagram (domain/architecture/conformance.ts) and keeps what it finds, for project managers to decide on.
 
 /** conformance-2 adds the commit convention (T5): snapshots checked by conformance-1 are checked again once. */
 export const CONFORMANCE_VERSION = "conformance-2";
@@ -62,7 +62,7 @@ export class CheckConformanceUseCase {
     if (!workspace || !confirmation.confirmedAt) {
       throw new ConflictError("Confirm the component diagram before checking conformance: the check compares the code with the confirmed diagram.", "CONFLICT");
     }
-    // Only commits after the baseline are checked (BR-32): what came before is what the maintainer confirmed.
+    // Only commits after the baseline are checked (BR-32): what came before is what the project manager confirmed.
     let after: Date | null = null;
     if (confirmation.baselineCommit) {
       after = await this.snapshots.dateOf(projectId, confirmation.baselineCommit);
@@ -278,7 +278,7 @@ function sum(usages: LlmUsage[]): LlmUsage | null {
 
 export interface UnreadProject { projectId: string; projectName: string; count: number }
 
-/** Open findings each maintainer has not looked at yet, in the projects they can change (owner, maintainer, org owner). */
+/** Open findings each project manager has not looked at yet, in the projects they can change (owner, project manager, org owner). */
 export class UnreadFindingsUseCase {
   constructor(
     private readonly access: { readableProjects(user: { userId: string; role: string }): Promise<{ project: { id: string; name: string }; access: { actions: ReadonlySet<string> } }[]> },

@@ -104,11 +104,11 @@ test('a developer-analyst who maintains nothing gets no maintainer links', () =>
 test('a developer-analyst who maintains a workspace gets the Maintain link, with its pages as tabs', () => {
   rememberMaintains('maintainer', true);
   const html = render('developer-analyst', '/project-maintainer/team', 'maintainer');
-  assert.match(html, /<nav aria-label="Maintain pages"/);
+  assert.match(html, /<nav aria-label="Manage pages"/);
   for (const item of maintainNavItems) assert.ok(links(html).includes(item.path), item.path);
   assert.match(html, /aria-current="page"[^>]*><span>Team<\/span>/);
   const elsewhere = render('developer-analyst', '/dashboard', 'maintainer');
-  assert.match(elsewhere, /<a[^>]*href="\/project-maintainer"[^>]*>.*?<span[^>]*>Maintain<\/span>/);
+  assert.match(elsewhere, /<a[^>]*href="\/project-maintainer"[^>]*>.*?<span[^>]*>Manage<\/span>/);
   assert.ok(!links(elsewhere).includes('/project-maintainer/team'), 'no Maintain tabs outside its pages');
 });
 

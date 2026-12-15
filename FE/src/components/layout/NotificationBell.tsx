@@ -11,11 +11,11 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   title: 'Notifications', open: 'Notifications', openUnread: 'Notifications, {count} unread', markAll: 'Mark all read',
-  empty: "You're all caught up.", emptyHint: 'New conformance findings of the workspaces you maintain show here as they happen.',
+  empty: "You're all caught up.", emptyHint: 'New conformance findings of the workspaces you manage show here as they happen.',
   failed: 'Notifications could not be loaded.', retry: 'Try again', view: 'Open',
 }, {
   title: 'Thông báo', open: 'Thông báo', openUnread: 'Thông báo, {count} chưa đọc', markAll: 'Đánh dấu đã đọc hết',
-  empty: 'Bạn đã xem hết.', emptyHint: 'Phát hiện tuân thủ mới của các không gian làm việc bạn bảo trì sẽ hiện ở đây ngay khi có.',
+  empty: 'Bạn đã xem hết.', emptyHint: 'Phát hiện tuân thủ mới của các không gian làm việc bạn quản lý sẽ hiện ở đây ngay khi có.',
   failed: 'Không tải được thông báo.', retry: 'Thử lại', view: 'Mở',
 });
 

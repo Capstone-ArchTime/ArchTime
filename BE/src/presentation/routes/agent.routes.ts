@@ -142,7 +142,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *     summary: Xem lại một project token đang hoạt động (UC-44) - mỗi lần xem được ghi vào nhật ký kiểm toán
    *     description: >
    *       Token được lưu mã hoá AES-256-GCM (khoá LLM_SECRET_KEY, hoặc JWT_SECRET) bên cạnh hash dùng để xác thực, nên
-   *       người bảo trì xem lại được để kết nối thêm agent. Token đã thu hồi hoặc hết hạn thì không xem được.
+   *       quản lý dự án xem lại được để kết nối thêm agent. Token đã thu hồi hoặc hết hạn thì không xem được.
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }

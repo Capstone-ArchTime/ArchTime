@@ -3,13 +3,13 @@ import { translateOr } from '../i18n/index.ts';
 /** Plain names for the role ids the server uses, so screens never show "developer-analyst" (in the page language). */
 const systemRoles: Record<string, string> = {
   'developer-analyst': 'User',
-  'project-maintainer': 'Project maintainer',
+  'project-maintainer': 'Project manager',
   'system-administrator': 'System administrator',
 };
 /** Roles on one workspace (ProjectMember.role, plus the owner). */
 const projectRoles: Record<string, string> = {
   owner: 'Owner',
-  'project-maintainer': 'Maintainer',
+  'project-maintainer': 'Project manager',
   'developer-analyst': 'Member',
   'system-administrator': 'Administrator',
   viewer: 'Viewer',

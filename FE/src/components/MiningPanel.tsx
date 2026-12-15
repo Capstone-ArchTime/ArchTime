@@ -32,7 +32,7 @@ const MSG = defineMessages({
   batchesHint: 'Commits are analyzed in batches and saved after each one, so you can stop at any time and continue later. Each snapshot is compared with the previous mined snapshot, so mining non-adjacent ranges shows larger changes at the gaps.',
   findings: 'Conformance findings', findingsSub: 'Where mined commits break the confirmed component diagram.',
   autoCheck: 'Once the diagram is confirmed, new commits are fetched, mined and checked automatically every {n} minutes.',
-  findingsHint: 'Once the component diagram is confirmed, every mined commit is checked against it, and new findings are e-mailed to the owner and maintainers. Send them now, or open them to decide.',
+  findingsHint: 'Once the component diagram is confirmed, every mined commit is checked against it, and new findings are e-mailed to the owner and project managers. Send them now, or open them to decide.',
   mailNew: 'E-mail new findings', openFindings: 'Open findings',
 }, {
   loadFailed: 'Không tải được trạng thái mining.', estimateFailed: 'Không ước tính được khoảng này.', requestFailed: 'Yêu cầu thất bại.', mailFailed: 'Không gửi email kết quả kiểm tra được.',
@@ -51,7 +51,7 @@ const MSG = defineMessages({
   batchesHint: 'Commit được phân tích theo lô và lưu sau mỗi lô, nên bạn có thể dừng bất cứ lúc nào và tiếp tục sau. Mỗi ảnh chụp được so với ảnh chụp đã mining trước đó, nên mining các khoảng không liền nhau sẽ thấy thay đổi lớn hơn ở chỗ đứt quãng.',
   findings: 'Kết quả kiểm tra tuân thủ', findingsSub: 'Những chỗ commit đã mining vi phạm sơ đồ thành phần đã xác nhận.',
   autoCheck: 'Khi sơ đồ đã được xác nhận, commit mới được tự lấy về, mining và kiểm tra mỗi {n} phút.',
-  findingsHint: 'Khi sơ đồ thành phần đã được xác nhận, mọi commit đã mining đều được kiểm tra theo nó, và kết quả mới được gửi email cho chủ sở hữu và người bảo trì. Gửi ngay, hoặc mở ra để quyết định.',
+  findingsHint: 'Khi sơ đồ thành phần đã được xác nhận, mọi commit đã mining đều được kiểm tra theo nó, và kết quả mới được gửi email cho chủ sở hữu và quản lý dự án. Gửi ngay, hoặc mở ra để quyết định.',
   mailNew: 'Gửi email kết quả mới', openFindings: 'Mở kết quả kiểm tra',
 });
 

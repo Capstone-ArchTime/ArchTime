@@ -145,7 +145,7 @@ test('low agreement with the reference is an explicit "Differs from the intended
 test('someone who cannot edit is told who can act instead of being offered the reference editor', () => {
   const [issue] = issuesFor({ view: view(), quality: quality({ agreement: { score: 0.4, common: 12 } }), canEdit: false });
   assert.equal(issue.type, 'deviation');
-  assert.match(issue.suggestion, /A maintainer of this workspace can review/);
+  assert.match(issue.suggestion, /A project manager of this workspace can review/);
   assert.equal(issue.action, undefined);
 });
 
@@ -185,7 +185,7 @@ test('names the paths do not support are listed with the components to highlight
   assert.equal(many[0].severity, 'medium');
   assert.equal(many[0].title, '3 component names are not supported by their files');
   assert.match(many[0].explanation, /"Fancy Hub", "Core Services" and "Misc" have no word/);
-  assert.match(many[0].suggestion, /Ask a maintainer/);
+  assert.match(many[0].suggestion, /Ask a project manager/);
   assert.equal(many[0].action, undefined);
   assert.equal(issuesFor({ view: v, quality: quality({ grounding: { score: THRESHOLDS.groundingMedium, ungrounded: ['Misc'] } }) })[0].severity, 'low');
 });
@@ -206,7 +206,7 @@ test('stale components, an AI fallback and notes', () => {
   const stale = issuesFor({ view: view(), stale: true, canEdit: true });
   assert.equal(stale.length, 1);
   assert.deepEqual([stale[0].type, stale[0].severity, stale[0].action], ['stale', 'medium', 'regenerate']);
-  assert.match(issuesFor({ view: view(), stale: true })[0].suggestion, /Ask a maintainer/);
+  assert.match(issuesFor({ view: view(), stale: true })[0].suggestion, /Ask a project manager/);
   assert.equal(issuesFor({ view: view(), stale: false }).length, 0);
 
   const fallback = issuesFor({ view: view(), receipt: { accepted: false, fallbackReason: 'The model returned invalid JSON.' }, canEdit: true });

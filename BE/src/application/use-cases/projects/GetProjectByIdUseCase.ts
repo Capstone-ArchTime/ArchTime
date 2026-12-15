@@ -63,7 +63,7 @@ export class GetProjectByIdUseCase {
     if (access?.role) {
       return {
         ...project,
-        // Clients know five role labels; an organization owner works as a maintainer.
+        // Clients know five role labels; an organization owner works as a project manager.
         userRole: access.role === "organization-owner" ? "project-maintainer" : access.role,
         isOwner: access.role === "owner",
         isMaintainer: access.actions.has("write"),

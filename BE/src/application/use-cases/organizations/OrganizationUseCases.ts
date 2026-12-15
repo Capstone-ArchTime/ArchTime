@@ -55,7 +55,7 @@ export interface OrganizationProjectView {
   status: string;
   createdAt: Date;
   owner: { userId: string; name: string };
-  /** Active maintainers other than the owner. */
+  /** Active project managers other than the owner. */
   managers: { userId: string; name: string }[];
 }
 
@@ -510,8 +510,8 @@ export class OrganizationUseCases {
 
   /**
    * Gives an organization project to another active Org Owner (org:owner, BR-ACC-11): the way out before an Owner who
-   * owns projects can be demoted or removed. The previous owner's own maintainer membership, recorded when they
-   * created the project (no inviter), goes with the ownership; the new owner becomes a maintainer, as a creator does.
+   * owns projects can be demoted or removed. The previous owner's own project manager membership, recorded when they
+   * created the project (no inviter), goes with the ownership; the new owner becomes a project manager, as a creator does.
    */
   async transferProjectOwnership(input: { organizationId: string; userId: string; projectId: string; ownerUserId: unknown }): Promise<{ projectId: string; previousOwnerId: string; ownerUserId: string }> {
     await this.requireAction(input.organizationId, input.userId, "org:owner");
@@ -532,7 +532,7 @@ export class OrganizationUseCases {
       throw new BadRequestError("The new owner must be an active owner of the organization.", "OWNER_REQUIRED");
     }
     const previousOwnerId = project.userId;
-    // The new owner is made a maintainer first, so the project is never left without one (R-02). Asking again for the
+    // The new owner is made a project manager first, so the project is never left without one (R-02). Asking again for the
     // current owner repairs what an interrupted transfer left behind: it grants the owner and revokes stale grants.
     const granted = await this.grantOwnership(project.id, ownerUserId);
     if (previousOwnerId !== ownerUserId) {
@@ -555,15 +555,15 @@ export class OrganizationUseCases {
   }
 
   /**
-   * Makes the owner an active maintainer, recording that ownership gave the role (and the role it replaced), so
+   * Makes the owner an active project manager, recording that ownership gave the role (and the role it replaced), so
    * the grant can be taken back exactly when ownership moves on (R-01). Returns the row it changed, or null.
    */
   private async grantOwnership(projectId: string, userId: string): Promise<IProjectMember | null> {
     const existing = await this.projectMembers.findByProjectAndUserId(projectId, userId);
     if (existing && existing.status === MemberStatus.ACTIVE) {
-      if (existing.role === ProjectMemberRole.MAINTAINER) return null; // already a maintainer in their own right, or granted
+      if (existing.role === ProjectMemberRole.MAINTAINER) return null; // already a project manager in their own right, or granted
       const granted = await this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: true, roleBeforeOwnership: existing.role });
-      // The membership was removed meanwhile (review R-02): stop before the owner changes, rather than leave no maintainer.
+      // The membership was removed meanwhile (review R-02): stop before the owner changes, rather than leave no project manager.
       if (!granted) throw new ConflictError("The new owner's membership changed while the project was being transferred. Try again.", "CONFLICT");
       return granted;
     }
@@ -587,8 +587,8 @@ export class OrganizationUseCases {
 
   /**
    * Revokes every ownership grant held by someone other than the owner. A membership written before grants were
-   * recorded (review N-01) is recognised by its shape: the previous owner's maintainer row with no inviter and no marker.
-   * Every maintainer named by someone else (a manager chosen at registration or assigned later) carries an inviter, so it
+   * recorded (review N-01) is recognised by its shape: the previous owner's project manager row with no inviter and no marker.
+   * Every project manager named by someone else (a manager chosen at registration or assigned later) carries an inviter, so it
    * is never taken for a grant.
    */
   private async revokeStaleOwnership(projectId: string, ownerUserId: string, previousOwnerId: string): Promise<void> {

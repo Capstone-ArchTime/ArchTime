@@ -53,7 +53,7 @@ export class AgentTokenUseCases {
   }
 
   /**
-   * UC-44 (show again). A working token's value, for the maintainers of its workspace, to set up another agent with it.
+   * UC-44 (show again). A working token's value, for the project managers of its workspace, to set up another agent with it.
    * Every look is audited. A revoked or expired token is not shown: it is of no use, and a new one is.
    */
   async reveal(projectId: string, tokenId: string, userId: string): Promise<{ token: string; record: AgentTokenView }> {
@@ -105,10 +105,10 @@ export class AgentTokenUseCases {
     const found = await this.tokens.findByHash(hashAgentToken(token));
     const now = this.now();
     if (!found) throw new UnauthorizedError("This project token is not known.");
-    if (found.revokedAt) throw new UnauthorizedError("This project token was revoked. Ask a maintainer for a new one.");
-    if (found.expiresAt <= now) throw new UnauthorizedError("This project token has expired. Ask a maintainer for a new one.");
+    if (found.revokedAt) throw new UnauthorizedError("This project token was revoked. Ask a project manager for a new one.");
+    if (found.expiresAt <= now) throw new UnauthorizedError("This project token has expired. Ask a project manager for a new one.");
     if (!(await this.projects.findById(found.projectId))) throw new UnauthorizedError("The workspace of this token no longer exists.");
-    // When it was last used, for the maintainers' list; never in the way of the request.
+    // When it was last used, for the project managers' list; never in the way of the request.
     void this.tokens.touch(found.id, now).catch(() => undefined);
     return { tokenId: found.id, projectId: found.projectId };
   }
@@ -134,7 +134,7 @@ export class AgentContextUseCases {
       }
     }
     const workspace = await this.workspaces.findByProjectId(projectId);
-    if (!workspace?.diagram?.confirmedAt) throw new ConflictError("The component diagram of this workspace is not confirmed yet, so there is no architecture to follow. Ask a maintainer to confirm it.", "CONFLICT");
+    if (!workspace?.diagram?.confirmedAt) throw new ConflictError("The component diagram of this workspace is not confirmed yet, so there is no architecture to follow. Ask a project manager to confirm it.", "CONFLICT");
     return workspace;
   }
 
@@ -156,7 +156,7 @@ export class AgentContextUseCases {
     if (!key) throw new BadRequestError("Ask about one task: ?task=TASK-KEY");
     const workspace = await this.confirmedWorkspace(projectId);
     const task = this.taskSources ? (await this.taskSources.tasks.listTasks(projectId)).find(t => t.key === key) : undefined;
-    if (!this.taskSources || !task) throw new NotFoundError(`Task ${key} not found in this workspace. Check the key, or ask a maintainer to import the tasks from Jira.`);
+    if (!this.taskSources || !task) throw new NotFoundError(`Task ${key} not found in this workspace. Check the key, or ask a project manager to import the tasks from Jira.`);
     const { tasks, commits } = this.taskSources;
     const links = (await tasks.listLinks(projectId)).filter(l => l.taskKey === key);
     const mapped = (workspace.diagram?.components ?? []).filter(c => (c.pathPrefixes ?? []).length);

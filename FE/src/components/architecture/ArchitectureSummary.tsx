@@ -105,7 +105,7 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   source: ViewSource;
   onSource: (source: ViewSource) => void;
   hasComponents: boolean;
-  /** Offered to maintainers while the snapshot has no components yet. */
+  /** Offered to project managers while the snapshot has no components yet. */
   onGroup?: { run: () => void; busy: boolean };
 }) {
   const m = useMessages(MSG);

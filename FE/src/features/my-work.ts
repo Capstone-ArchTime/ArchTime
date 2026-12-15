@@ -59,7 +59,7 @@ export async function getMyWorkspaces(signal?: AbortSignal): Promise<{ workspace
 export const ORGANIZATION_ROLE_LABELS: Record<OrganizationRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 
 export const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: 'Owner', 'project-maintainer': 'Maintainer', 'developer-analyst': 'Member', 'system-administrator': 'Administrator', viewer: 'Viewer',
+  owner: 'Owner', 'project-maintainer': 'Project manager', 'developer-analyst': 'Member', 'system-administrator': 'Administrator', viewer: 'Viewer',
 };
 
 export const STATUS_VIEW: Record<WorkspaceStatus, { label: string; color: string }> = {
