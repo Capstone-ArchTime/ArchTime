@@ -8,6 +8,20 @@ import { getMiningOverview } from '@/features/mining-api';
 import { getUserModels, selectedModel } from '@/features/llm-api';
 import type { UserModels } from '@/features/llm-api';
 import { localizeStage } from '@/i18n';
+import { defineMessages, useMessages } from '@/i18n/define';
+
+// Asked before file paths leave the server's network (PO decision 14/12/2026), so it must read in the user's language.
+const MSG = defineMessages({
+  sendTitle: 'Send file paths to an external AI service?',
+  sendText: 'ArchTime will send this snapshot\'s file paths and which files import which to {host} (model {model}). It never sends source code, commit messages, or access tokens. The answer is checked before it is used, and the dependency-based result is kept if it fails.',
+  sendEstimate: 'Expected use: about {tokens} tokens.',
+  sendOk: 'Send and refine', sendCancel: 'Cancel',
+}, {
+  sendTitle: 'Gửi đường dẫn tệp tới dịch vụ AI bên ngoài?',
+  sendText: 'ArchTime sẽ gửi tới {host} (model {model}) đường dẫn các tệp của snapshot này và tệp nào import tệp nào. ArchTime không bao giờ gửi mã nguồn, nội dung commit hay token truy cập. Câu trả lời được kiểm tra trước khi dùng; nếu không đạt, kết quả nhóm theo phụ thuộc được giữ nguyên.',
+  sendEstimate: 'Dự kiến dùng khoảng {tokens} token.',
+  sendOk: 'Gửi và tinh chỉnh', sendCancel: 'Hủy',
+});
 
 /** The viewer state lives in the URL hash, so a view can be shared and the back button works. */
 export function useHash() {
@@ -35,6 +49,7 @@ export type Load = { key: string; status: 'loading' } | { key: string; status: '
  */
 export function useProjectArchitecture(projectId: string | undefined, snapshotParam: string | undefined) {
   const { message, modal } = App.useApp();
+  const m = useMessages(MSG);
   const [snapshots, setSnapshots] = useState<{ projectId: string; rows: SnapshotSummary[] } | null>(null);
   const [load, setLoad] = useState<Load | null>(null);
   const [reloads, setReloads] = useState(0);
@@ -112,11 +127,11 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     if (!payload?.llm?.enabled) return;
     const t = target();
     if (!t.external) { void startRefine(); return; }
-    const estimate = t.estimate ? ` Expected use: about ${t.estimate.tokens.toLocaleString('en-US')} tokens.` : '';
+    const tokens = t.estimate?.tokens.toLocaleString(m.language === 'vi' ? 'vi-VN' : 'en-US');
     modal.confirm({
-      title: 'Send file paths to an external AI service?',
-      content: `ArchTime will send this snapshot's file paths and which files import which to ${t.host} (model ${t.model}). It never sends source code, commit messages, or access tokens. The answer is checked before it is used, and the dependency-based result is kept if it fails.${estimate}`,
-      okText: 'Send and refine', cancelText: 'Cancel',
+      title: m('sendTitle'),
+      content: `${m('sendText', { host: t.host ?? '?', model: t.model ?? '?' })}${tokens ? ` ${m('sendEstimate', { tokens })}` : ''}`,
+      okText: m('sendOk'), cancelText: m('sendCancel'),
       onOk: () => startRefine(),
     });
   }
@@ -134,6 +149,8 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
 
   return {
     current, payload, reload,
+    /** How many times the data was reloaded (after mining or a refinement); what depends on the snapshot reloads with it. */
+    reloads,
     snapshots: snapshots && snapshots.projectId === projectId ? snapshots.rows : [],
     models, modelChoice, setModelChoice, target,
     refining, refine, generating, generate,

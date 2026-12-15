@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { architectureModels, hasModel, modelStyle, scopeModel } from '../src/features/architecture/model-view.ts';
+import { architectureModels, hasModel, modelStyle, patternRegions, scopeModel } from '../src/features/architecture/model-view.ts';
 import { defaultSource } from '../src/features/architecture/overview.ts';
 
 const L = (layer, files) => ({ layer, files, folders: [`src/${layer}`] });
@@ -33,6 +33,23 @@ test('each recognised pattern has its own shape; the rules follow the pattern', 
   const fe = scopeModel(scope('frontend-components', [L('ui-page', 2), L('ui-component', 5), L('ui-state', 3)], [{ from: 'ui-state', to: 'ui-component', count: 1 }]));
   assert.deepEqual([fe.shape, fe.arrows[0].status], ['stack', 'against']);
   assert.equal(scopeModel(scope('layered', [L('presentation', 1)], [])).shape, 'stack');
+});
+
+test('a layered system is drawn as the rule-based checklist judges it: the domain at the bottom, used by every layer', () => {
+  // identify.ts: any layer may use the domain, the domain uses none of them, infrastructure serves the application.
+  const m = scopeModel(scope('layered', [L('presentation', 2), L('application', 3), L('domain', 4), L('infrastructure', 5)], [
+    { from: 'infrastructure', to: 'domain', count: 6 }, { from: 'application', to: 'infrastructure', count: 5 },
+    { from: 'domain', to: 'infrastructure', count: 2 }, { from: 'infrastructure', to: 'application', count: 1 },
+  ]));
+  assert.deepEqual(m.regions.map(r => r.id), ['presentation', 'application', 'infrastructure', 'domain']);
+  assert.deepEqual(m.arrows.map(a => [a.from, a.to, a.status]), [
+    ['infrastructure', 'domain', 'ok'], ['application', 'infrastructure', 'ok'], ['domain', 'infrastructure', 'against'], ['infrastructure', 'application', 'against'],
+  ]);
+  // The same parts and ranks draw an AI reading of the pattern; patterns drawn as rows of boxes have none.
+  assert.deepEqual(patternRegions('layered'), [{ id: 'presentation', rank: 0 }, { id: 'application', rank: 1 }, { id: 'infrastructure', rank: 2 }, { id: 'domain', rank: 3 }]);
+  assert.deepEqual(patternRegions('hexagonal').map(r => r.id), ['driving', 'driven', 'ports', 'core']);
+  assert.equal(patternRegions('microservices'), null);
+  assert.equal(patternRegions('constructor'), null);
 });
 
 test('without a drawable pattern the layers are stacked in reading order and no arrow is judged', () => {

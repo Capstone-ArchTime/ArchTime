@@ -38,11 +38,13 @@ const RULES: Record<Exclude<Style, 'modular-monolith'>, { shape: ModelShape; reg
     { id: 'ports', layers: ['application'], rank: 1 },
     { id: 'core', layers: ['domain', 'model'], rank: 2 },
   ] },
+  // The domain model at the bottom: every layer may use it and it uses none of them, as the rule-based checklist counts
+  // it (identify.ts); infrastructure serves the application above it. Same order on the server (identifyAi.ts PATTERNS).
   layered: { shape: 'stack', regions: [
     { id: 'presentation', layers: ['presentation'], rank: 0 },
     { id: 'application', layers: ['application'], rank: 1 },
-    { id: 'domain', layers: ['domain', 'model'], rank: 2 },
-    { id: 'infrastructure', layers: ['infrastructure', 'config'], rank: 3 },
+    { id: 'infrastructure', layers: ['infrastructure', 'config'], rank: 2 },
+    { id: 'domain', layers: ['domain', 'model'], rank: 3 },
   ] },
   // The controller takes the request, asks the model and picks the view; the view reads the model; the model knows neither.
   mvc: { shape: 'triangle', regions: [
@@ -88,6 +90,15 @@ export interface ScopeModel {
   /** Files in the scope that sit in a drawn region, out of all its files. */
   placed: number;
   files: number;
+}
+
+/**
+ * The parts of a pattern drawn in a fixed shape, in drawing order with their ranks; null for a pattern drawn as rows of
+ * boxes. An AI reading of the same pattern is drawn with these too (ai-reading.ts), so the two never judge an arrow
+ * differently. The server's list for the AI (identifyAi.ts PATTERNS) keeps the same order and ranks.
+ */
+export function patternRegions(style: string): { id: RegionId; rank: number }[] | null {
+  return Object.hasOwn(RULES, style) ? RULES[style as keyof typeof RULES].regions.map(r => ({ id: r.id, rank: r.rank })) : null;
 }
 
 /** The pattern to draw: the strongest recognised one ArchTime has a shape for. */

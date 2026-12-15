@@ -45,11 +45,13 @@ export const PATTERNS: Record<Exclude<AiStyle, 'unclear'>, Pattern> = {
     { id: 'ports', rank: 1, tier: 1, hint: 'port interfaces and application services' },
     { id: 'core', rank: 2, tier: 2, hint: 'domain core' },
   ] },
-  layered: { shape: 'stack', sameRank: 'neutral', description: 'Stacked layers; each layer uses only the layers below it.', parts: [
+  // The domain model at the bottom, as the rule-based checklist counts it (identify.ts: every layer may use the domain,
+  // the domain uses none of them). The client draws the same order and ranks (FE model-view.ts), for both readings.
+  layered: { shape: 'stack', sameRank: 'neutral', description: 'Stacked layers; each layer uses only the layers below it, and the domain model at the bottom uses none of them.', parts: [
     { id: 'presentation', rank: 0, tier: 0, hint: 'controllers, routes, UI' },
     { id: 'application', rank: 1, tier: 1, hint: 'services, use cases' },
-    { id: 'domain', rank: 2, tier: 2, hint: 'business logic, models' },
-    { id: 'infrastructure', rank: 3, tier: 3, hint: 'data access, persistence, integrations' },
+    { id: 'infrastructure', rank: 2, tier: 2, hint: 'data access, persistence, integrations' },
+    { id: 'domain', rank: 3, tier: 3, hint: 'business logic, models' },
   ] },
   mvc: { shape: 'triangle', sameRank: 'neutral', description: 'Model, view, controller; the model knows neither of the others.', parts: [
     { id: 'controller', rank: 0, tier: 0, hint: 'controllers' },

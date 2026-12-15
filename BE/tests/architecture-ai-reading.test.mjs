@@ -73,6 +73,26 @@ test('the answer is checked against the repository: unknown folders and parts ar
   assert.equal(s.rule.style, RULES.scopes[0].primary);
 });
 
+test('a layered reading judges the domain as the rule-based checklist does: every layer may use it, it uses none of them', () => {
+  const files = ['src/routes/a.ts', 'src/services/b.ts', 'src/repositories/c.ts', 'src/domain/d.ts', 'src/domain/e.ts'];
+  const edges = [
+    { source: 'src/repositories/c.ts', target: 'src/domain/d.ts' },
+    { source: 'src/services/b.ts', target: 'src/repositories/c.ts' },
+    { source: 'src/domain/e.ts', target: 'src/repositories/c.ts' },
+  ];
+  const answer = { systems: [{ root: 'src', style: 'layered', confidence: 'medium', summary: 's', evidence: [], parts: [
+    { part: 'presentation', folders: ['src/routes'] }, { part: 'application', folders: ['src/services'] },
+    { part: 'infrastructure', folders: ['src/repositories'] }, { part: 'domain', folders: ['src/domain'] },
+  ] }] };
+  const [s] = verifyIdentifyAnswer(answer, { files, edges, rules: identifyArchitecture({ files, edges }) }).systems;
+  assert.deepEqual(s.regions.map(r => [r.id, r.rank]), [['presentation', 0], ['application', 1], ['infrastructure', 2], ['domain', 3]]);
+  const status = (from, to) => s.arrows.find(a => a.from === from && a.to === to).status;
+  assert.equal(status('infrastructure', 'domain'), 'ok', 'a repository using the domain model is the right way');
+  assert.equal(status('application', 'infrastructure'), 'ok');
+  assert.equal(status('domain', 'infrastructure'), 'against', 'the domain reaching out to infrastructure is not');
+  assert.deepEqual(s.flags.find(f => f.code === 'against-imports').examples, ['domain → infrastructure']);
+});
+
 test('microservices that import each other are reported against the pattern, one box per service', () => {
   const files = ['svc/orders/a.ts', 'svc/orders/b.ts', 'svc/billing/c.ts', 'libs/shared/x.ts'];
   const edges = [{ source: 'svc/orders/a.ts', target: 'svc/billing/c.ts' }, { source: 'svc/billing/c.ts', target: 'libs/shared/x.ts' }];
