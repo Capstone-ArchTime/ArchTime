@@ -294,6 +294,11 @@ a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: #d3def
 .compare-node:hover > rect { filter: brightness(1.25); }
 .compare-node:focus-visible > rect { stroke: var(--at-link-hover) !important; stroke-width: 3; }
 
+/* Boxes and row toggles of the architecture map: the box's own border thickens on keyboard focus, so Tab shows where it is. */
+[data-node][role="button"] { outline: none; }
+[data-node][role="button"]:focus-visible > rect:first-of-type { stroke: var(--at-link-hover) !important; stroke-width: 3; }
+[data-tier][role="button"]:focus-visible > text { fill: var(--at-link-hover); text-decoration: underline; }
+
 /* A consistent keyboard focus indicator, including controls using outline-none. */
 :where(a, button, input, textarea, select, [role="button"]):focus-visible {
   outline: 2px solid var(--at-accent);

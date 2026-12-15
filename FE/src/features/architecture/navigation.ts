@@ -1,5 +1,5 @@
 import type { ArchitectureView, Evidence } from './types.ts';
-import { classScene, type Scene, type SceneEdge, type SceneNode } from './scene.ts';
+import { classScene, folderAria, type Scene, type SceneEdge, type SceneNode } from './scene.ts';
 
 // Design 07 §3: finding one's way in a large diagram. Inside a component of more than CLASS_NODE_LIMIT files the
 // classes are folded into their folders first, and a folder opens on double click; search matches names and paths;
@@ -45,7 +45,7 @@ export function detailScene(view: ArchitectureView, componentId: string, folder:
   const role = classes[0]?.role;
   const folderNode = (g: string, outside: boolean): SceneNode => ({
     id: `${FOLDER_PREFIX}${g}`, kind: outside ? 'neighbour' : 'folder', title: folderTitle(g), subtitle: `${counts.get(g)} · ${g}`, role,
-    width: 188, height: outside ? 44 : 52, hint: g, aria: `${g}, ${counts.get(g)} files.`,
+    width: 188, height: outside ? 44 : 52, hint: g, aria: folderAria(view, g, counts.get(g) ?? 0),
   });
   const nodes: SceneNode[] = folder === null
     ? [...counts.keys()].sort().map(g => folderNode(g, false))

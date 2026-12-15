@@ -39,6 +39,7 @@ const MSG = defineMessages({
   'cr_no-evidence': 'none of the folders it gave as evidence is in the code', 'cr_low-placement': 'it placed fewer than half of the files in the pattern',
   'cr_against-imports': 'most imports between the parts go against the pattern',
   agree: 'Matches the rule-based result', disagree: 'Differs from the rules ({rule})', noRule: 'The rules found no pattern here',
+  ruleParts: 'The rules read this as {count} parts: compare each one below',
   evidence: 'Why the AI thinks so', drawing: 'Drawn as the AI reads it',
   f_dropped: 'The AI named {count} folders that are not in the code ({examples}); they were left out.',
   f_dropped_one: 'The AI named 1 folder that is not in the code ({examples}); it was left out.',
@@ -70,6 +71,7 @@ const MSG = defineMessages({
   'cr_no-evidence': 'không thư mục nào AI nêu làm bằng chứng có trong mã', 'cr_low-placement': 'AI xếp chưa tới một nửa số tệp vào mô hình',
   'cr_against-imports': 'phần lớn import giữa các phần đi ngược mô hình',
   agree: 'Khớp với kết quả theo quy tắc', disagree: 'Khác quy tắc ({rule})', noRule: 'Quy tắc chưa nhận ra mô hình ở phần này',
+  ruleParts: 'Quy tắc chia phần này thành {count} phần: hãy đối chiếu từng phần bên dưới',
   evidence: 'Vì sao AI cho là vậy', drawing: 'Hình theo nhận định của AI',
   f_dropped: 'AI nêu {count} thư mục không có trong mã ({examples}); đã bỏ qua.',
   f_against: '{count}/{total} import giữa các phần đi ngược mô hình này, ví dụ {examples}.',
@@ -336,6 +338,7 @@ function AiSystemCard({ system: stored, m, a, index }: { system: AiSystem; m: M;
   const Shape = model ? SHAPES[model.shape] : null;
   const agreement = system.rule.agrees === true ? <Tag color="green">{m('agree')}</Tag>
     : system.rule.agrees === false ? <Tag color="orange">{m('disagree', { rule: styleName(m, a, system.rule.style) })}</Tag>
+    : system.rule.parts ? <Tag>{m('ruleParts', { count: system.rule.parts })}</Tag>
     : <Tag>{m('noRule')}</Tag>;
   const flagText = (f: AiSystem['flags'][number]) => {
     const params = { count: f.count, total: f.total ?? 0, examples: (f.examples ?? []).join(', ') };

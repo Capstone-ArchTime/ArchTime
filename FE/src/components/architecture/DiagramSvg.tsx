@@ -92,7 +92,7 @@ export default function DiagramSvg({ scene, layout, theme, title, caption, highl
             <g key={tier.index}>
               <rect x={8} y={row.top - 26} width={Math.max(0, layout.width - 16)} height={row.bottom - row.top + 36} rx={10} fill={theme.cardStroke} fillOpacity={0.1} stroke={theme.cardStroke} strokeOpacity={0.6} strokeDasharray="4 4" />
               <g data-tier={tier.index} {...(interactive ? {
-                role: 'button', tabIndex: 0, 'aria-label': tier.toggleLabel, 'aria-expanded': !tier.collapsed, style: { cursor: 'pointer', outline: 'none' },
+                role: 'button', tabIndex: 0, 'aria-label': tier.toggleLabel, 'aria-expanded': !tier.collapsed, style: { cursor: 'pointer' },
                 onClick: () => onTierToggle?.(tier.index),
                 onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onTierToggle?.(tier.index); } },
               } : {})}>
@@ -135,7 +135,7 @@ export default function DiagramSvg({ scene, layout, theme, title, caption, highl
             <g key={p.id} transform={`translate(${p.x},${p.y})`} data-node={p.id} opacity={dim ? 0.3 : 1}
               {...(interactive ? {
                 role: 'button', tabIndex: 0, 'aria-label': mark ? `${node.aria} ${markText(mark)}` : node.aria, 'aria-pressed': selected,
-                style: { cursor: 'pointer', outline: 'none' },
+                style: { cursor: 'pointer' },
                 onClick: () => onNodeClick?.(p.id), onDoubleClick: () => onNodeOpen?.(p.id), onKeyDown: (event: KeyboardEvent) => onNodeKey(event, p.id),
                 onMouseEnter: () => onNodeHover?.(p.id), onMouseLeave: () => onNodeHover?.(undefined),
               } : {})}>

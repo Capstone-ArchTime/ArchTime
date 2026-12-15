@@ -1,5 +1,5 @@
 import { COMPONENT_ROLES, DEPENDENCY_KINDS, PROVENANCES } from './types.ts';
-import type { ValidationIssue, ValidationResult } from './types.ts';
+import type { ArchitectureView, ValidationIssue, ValidationResult } from './types.ts';
 
 export interface ValidateOptions {
   minComponents?: number;
@@ -18,6 +18,14 @@ const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
  *  V006 edge not backed by class dependencies   V007 weight / kinds disagree with evidence
  *  V008 self edge                 V009 duplicate edge for the same pair
  */
+/**
+ * The checks that fit a view. The Folder view draws the repository's own folders, so the 8-15 range of a grouping does
+ * not apply to it (the server checks it the same way: ArchitectureService overview).
+ */
+export function validationOptionsFor(view: Pick<ArchitectureView, 'generator' | 'components'>): ValidateOptions {
+  return view.generator === 'folder' ? { minComponents: 1, maxComponents: Math.max(1, view.components.length) } : {};
+}
+
 export function validateView(input: unknown, options: ValidateOptions = {}): ValidationResult {
   const { minComponents = 8, maxComponents = 15 } = options;
   const issues: ValidationIssue[] = [];

@@ -6,9 +6,11 @@ import { mainFolder } from './tiers.ts';
 const TEXT = defineMessages({
   file: 'file', files: 'files', class: 'class', classes: 'classes',
   aria: '{name}, {role}, {count} {unit}, {label}. Depends on {out} components, used by {into}.', classAria: '{name}, {unit} in {component}, {path}.',
+  outside: '{role} (outside)', outsideAria: '{name}, a component outside {component}.', folderAria: '{folder}, {count} {unit}.',
 }, {
   file: 'tệp', files: 'tệp', class: 'lớp', classes: 'lớp',
   aria: '{name}, {role}, {count} {unit}, {label}. Phụ thuộc vào {out} thành phần, được {into} thành phần dùng.', classAria: '{name}, {unit} trong {component}, {path}.',
+  outside: '{role} (bên ngoài)', outsideAria: '{name}, thành phần nằm ngoài {component}.', folderAria: '{folder}, {count} {unit}.',
 });
 /** A role as people read it, in the chosen language. */
 const roleName = (role: ComponentRole) => translateOr(`archRole.${role}`, ROLE_LABEL[role]);
@@ -49,6 +51,8 @@ export const unitWord = (view: Pick<ArchitectureView, 'unit'>, n: number) => {
   const file = view.unit === 'file';
   return message(TEXT, n === 1 ? (file ? 'file' : 'class') : file ? 'files' : 'classes');
 };
+/** What a screen reader says for a folder box inside a component, in the chosen language. */
+export const folderAria = (view: Pick<ArchitectureView, 'unit'>, folder: string, count: number) => message(TEXT, 'folderAria', { folder, count, unit: unitWord(view, count) });
 
 /** The card's hover text: the full name, then the path (or main folder) on its own line. */
 export const hintText = (name: string, where: string) => (where ? `${name}\n${where}` : name);
@@ -105,7 +109,7 @@ export function classScene(view: ArchitectureView, componentId: string): Scene {
   for (const id of [...neighbours].sort()) {
     const c = componentById.get(id);
     if (!c) continue;
-    nodes.push({ id: `component:${id}`, kind: 'neighbour', title: c.name, subtitle: `${ROLE_LABEL[c.role]} (outside)`, role: c.role, width: 188, height: 44, hint: hintText(c.name, mainFolder(c.memberIds.map(m => classById.get(m)?.path).filter((p): p is string => !!p))), aria: `${c.name}, a component outside ${component.name}.` });
+    nodes.push({ id: `component:${id}`, kind: 'neighbour', title: c.name, subtitle: message(TEXT, 'outside', { role: roleName(c.role) }), role: c.role, width: 188, height: 44, hint: hintText(c.name, mainFolder(c.memberIds.map(m => classById.get(m)?.path).filter((p): p is string => !!p))), aria: message(TEXT, 'outsideAria', { name: c.name, component: component.name }) });
   }
   return { mode: 'classes', componentId, nodes, edges: [...edgeMap.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }

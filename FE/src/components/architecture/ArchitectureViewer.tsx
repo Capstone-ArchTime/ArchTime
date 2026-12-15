@@ -10,7 +10,7 @@ import IssuesPanel, { IssuesChip } from './IssuesPanel';
 import LayersPanel from './LayersPanel';
 import { exportDiagram } from './export';
 import type { ExportFormat } from './export';
-import { validateView } from '@/features/architecture/validate';
+import { validateView, validationOptionsFor } from '@/features/architecture/validate';
 import { layoutGraph } from '@/features/architecture/layout';
 import { validateLayout } from '@/features/architecture/layout-validate';
 import { componentScene, ROLE_LABEL } from '@/features/architecture/scene';
@@ -141,7 +141,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const [routeDraft, setRouteDraft] = useState<[string, string] | null>(null);
   const draftRoute = !state.route && routeDraft && routeDraft.every(id => !id || scene.nodes.some(n => n.id === id)) ? routeDraft : undefined;
 
-  const verification = useMemo(() => validateView(view), [view]);
+  const verification = useMemo(() => validateView(view, validationOptionsFor(view)), [view]);
   const fullLayout = useMemo(() => layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges), [scene]);
   const layoutIssues = useMemo(() => validateLayout(fullLayout), [fullLayout]);
   // Folded rows: a row holding the selection stays open, so what is selected is always on screen.
@@ -190,7 +190,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   }, [scene.mode, layoutIssues, view]);
   const issues = useMemo(() => issuesFor({ ...issueContext, view, warnings, layoutIssues: mapLayoutIssues }), [issueContext, view, warnings, mapLayoutIssues]);
   const summary = useMemo(() => summarize(issues), [issues]);
-  const verified = `${view.components.length} components · ${view.edges.length} dependencies`;
+  const verified = t(view.generator === 'folder' ? 'verifiedFolders' : 'verifiedCount', { components: view.components.length, edges: view.edges.length });
   // "Changed in commits" is asked for once per snapshot, the first time a component is selected; see useCommitImpacts.
   const componentSelected = scene.mode === 'components' && !!state.focus && !state.edge && !state.route && view.components.some(c => c.id === state.focus);
   const commitImpacts = useCommitImpacts(projectId, snapshotId, componentSelected, mappingVersion);
