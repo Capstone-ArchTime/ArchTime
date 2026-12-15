@@ -48,6 +48,7 @@ const RECENT_GRAPHS = 64;
  * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
  */
 const SNAPSHOTS_PER_INSERT = 5;
+const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
 
 class CancelledError extends Error {}
 
@@ -71,6 +72,12 @@ export class MiningService {
   private static readonly queue: string[] = [];
   private static readonly running = new Set<string>();
   private static readonly cancelled = new Set<string>();
+  /**
+   * Workspaces whose job is being created right now. The "no active job" check and the insert are two database calls, so
+   * two requests at once (a click and the automatic check) could both pass the check and run two jobs on one clone. Jobs
+   * run in this process (one back-end instance), so holding the workspace here for that moment keeps it to one job.
+   */
+  private static readonly claiming = new Set<string>();
   private static readonly credentials = new MongoOrganizationCredentialRepository();
   private static readonly projects = new MongoProjectRepository();
   /**
@@ -262,22 +269,29 @@ export class MiningService {
   // ---------- queue ----------
 
   private static async enqueue(projectId: string, userId: string, fields: Record<string, unknown>): Promise<string> {
-    const project = await ProjectModel.findById(projectId);
-    if (!project) throw new NotFoundError('Workspace not found');
-    const busy = await MiningJobModel.exists({ projectId, status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } });
-    if (busy) throw new ConflictError('A job is already queued or running for this workspace');
+    const key = String(projectId);
+    if (this.claiming.has(key)) throw new ConflictError(BUSY_MESSAGE);
+    this.claiming.add(key);
+    try {
+      const project = await ProjectModel.findById(projectId);
+      if (!project) throw new NotFoundError('Workspace not found');
+      const busy = await MiningJobModel.exists({ projectId, status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } });
+      if (busy) throw new ConflictError(BUSY_MESSAGE);
 
-    const job = await MiningJobModel.create({
-      projectId,
-      requestedBy: userId,
-      status: JobStatus.QUEUED,
-      progress: 0,
-      batchSize: batchSize(),
-      ...fields,
-    });
-    this.queue.push(job.id);
-    this.pump();
-    return job.id;
+      const job = await MiningJobModel.create({
+        projectId,
+        requestedBy: userId,
+        status: JobStatus.QUEUED,
+        progress: 0,
+        batchSize: batchSize(),
+        ...fields,
+      });
+      this.queue.push(job.id);
+      this.pump();
+      return job.id;
+    } finally {
+      this.claiming.delete(key);
+    }
   }
 
   private static pump() {
@@ -409,8 +423,9 @@ export class MiningService {
       const batches = chunk(pending, job.batchSize || batchSize());
       await set({ total: pending.length, batchCount: batches.length, stage: pending.length ? 'Starting analysis' : 'Nothing to mine', progress: 10 });
 
+      // Mining again: the commits count as not mined for this run (no stale graph is used as a baseline), but their saved
+      // snapshots stay until the new ones replace them batch by batch, so a crash or a failure loses nothing.
       if (request.force && pending.length) {
-        await this.discardSnapshots(String(project._id), pending);
         for (const c of pending) { index.full.delete(c.hash); index.short.delete(c.hash.substring(0, 7)); }
       }
       const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
@@ -471,7 +486,8 @@ export class MiningService {
         }
 
         // Persist the batch so a cancel or crash keeps everything analyzed so far.
-        for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) await SnapshotModel.insertMany(part, { ordered: false });
+        if (request.force) await this.replaceSnapshots(String(project._id), snapshotDocs);
+        else for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) await SnapshotModel.insertMany(part, { ordered: false });
         if (evidenceDocs.length) await EvidenceModel.insertMany(evidenceDocs, { ordered: false });
         await this.afterBatchSaved(String(project._id), snapshotDocs);
         batchGraphs.clear();
@@ -703,12 +719,17 @@ export class MiningService {
     return recounted;
   }
 
-  private static async discardSnapshots(projectId: string, commits: CommitRef[]) {
-    for (const part of chunk(commits, 1000)) {
-      const short = part.map(c => c.hash.substring(0, 7));
-      await SnapshotModel.deleteMany({ projectId, hash: { $in: short } });
-      await EvidenceModel.deleteMany({ projectId, commit: { $in: short } });
+  /**
+   * Mining again: each new snapshot replaces the saved one of its commit in place, keeping its id, so the mappings,
+   * versions and reviews pinned to it stay attached (a changed graph shows them as stale). Only the evidence of the
+   * commits just analyzed is dropped, right before the batch's new evidence is written. A commit that could not be read
+   * again keeps what it had.
+   */
+  private static async replaceSnapshots(projectId: string, snapshotDocs: any[]) {
+    for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) {
+      await SnapshotModel.bulkWrite(part.map(doc => ({ replaceOne: { filter: { projectId, hash: doc.hash }, replacement: doc, upsert: true } })), { ordered: false });
     }
+    if (snapshotDocs.length) await EvidenceModel.deleteMany({ projectId, commit: { $in: snapshotDocs.map(doc => doc.hash) } });
   }
 
   private static async settleProjectStatus(projectId: string, failed: boolean) {
