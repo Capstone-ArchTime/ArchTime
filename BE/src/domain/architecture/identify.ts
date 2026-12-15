@@ -101,6 +101,8 @@ function layerFolder(file: string, scope: string): string {
 /**
  * Parts of a repository analysed on their own: first-level folders (below a chain of single folders) holding at least
  * 20 % of the files and 10 files, when there are two or more of them (a back end and a front end). Else the whole repository.
+ * Large folders named after layers (domain, application, infrastructure...) are layers of one part, not parts: when two
+ * or more of them are large, their parent is analysed as one part, so the layers and the imports between them are kept.
  */
 export function scopesOf(files: string[]): string[] {
   let prefix: string[] = [];
@@ -118,6 +120,8 @@ export function scopesOf(files: string[]): string[] {
     counts.set(top, (counts.get(top) ?? 0) + 1);
   }
   const big = [...counts].filter(([, n]) => n >= 10 && n >= files.length * 0.2).map(([folder]) => folder).sort();
+  const namesLayer = (folder: string) => layerOf(`${folder.split('/').pop()}/file`) !== 'other';
+  if (big.filter(namesLayer).length >= 2) return [prefix.join('/')];
   return big.length >= 2 ? big : [prefix.join('/')];
 }
 

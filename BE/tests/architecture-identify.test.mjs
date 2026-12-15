@@ -131,6 +131,30 @@ test("A front end with pages, components and state is component-based; a back en
   assert.equal(style(web, "frontend-components").level, "strong");
 });
 
+test("V-08: large folders named after layers stay one part, so a back end keeps its layers and the imports between them", () => {
+  // Each layer folder holds 12 files: every one of them passes the 20 % / 10 files rule for a part on its own.
+  const layers = ["domain", "application", "infrastructure", "presentation"];
+  const files = layers.flatMap((l) => Array.from({ length: 12 }, (_, i) => `src/${l}/f${i}.ts`));
+  const edges = edgesOf([
+    ...Array.from({ length: 12 }, (_, i) => [`src/presentation/f${i}.ts`, `src/application/f${i}.ts`]),
+    ...Array.from({ length: 12 }, (_, i) => [`src/application/f${i}.ts`, `src/domain/f${i}.ts`]),
+    ...Array.from({ length: 12 }, (_, i) => [`src/infrastructure/f${i}.ts`, `src/domain/f${i}.ts`]),
+  ]);
+  assert.deepEqual(scopesOf(files), ["src"]);
+  const [scope] = identifyArchitecture({ files, edges }).scopes;
+  assert.deepEqual(scope.layers.map((l) => l.layer).sort(), [...layers].sort());
+  assert.equal(scope.layers.find((l) => l.layer === "other"), undefined, "no file loses its layer");
+  assert.ok(scope.layerEdges.some((e) => e.from === "application" && e.to === "domain"), "imports between layers are kept");
+  assert.notEqual(scope.primary, null);
+});
+
+test("V-08: a back end and a front end are still two parts when only one of them is named like a layer", () => {
+  const files = [...Array.from({ length: 12 }, (_, i) => `api/f${i}.ts`), ...Array.from({ length: 12 }, (_, i) => `web/f${i}.ts`)];
+  assert.deepEqual(scopesOf(files), ["api", "web"], "`api` names a layer, `web` does not: two parts");
+  const models = [...Array.from({ length: 12 }, (_, i) => `app/models/f${i}.ts`), ...Array.from({ length: 12 }, (_, i) => `app/views/f${i}.ts`)];
+  assert.deepEqual(scopesOf(models), ["app"], "models and views are layers of one MVC application");
+});
+
 test("An MVC application and a repository with no recognisable structure", () => {
   const files = ["app/controllers/UsersController.ts", "app/controllers/PostsController.ts", "app/models/User.ts", "app/models/Post.ts", "app/views/users.ts", "app/views/posts.ts"];
   const edges = edgesOf([

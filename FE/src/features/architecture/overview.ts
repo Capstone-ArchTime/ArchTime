@@ -137,7 +137,9 @@ export interface ScopeChange {
   name: string;
   before: StyleSide | null;
   after: StyleSide | null;
-  /** The main style or its level differs between the two versions. */
+  /** Whether the part exists in both versions, or only in the earlier or the later one (the parts were split differently). */
+  presence: 'both' | 'before' | 'after';
+  /** The main style or its level differs between the two versions; never for a part that exists in one version only. */
   styleChanged: boolean;
   files: [number, number];
   /** Layers whose file count changed, outside first. */
@@ -168,9 +170,19 @@ export function compareOverviews(before: ArchitectureOverview, after: Architectu
     return {
       scope, name: (a ?? b)!.name,
       before: bs, after: as,
-      styleChanged: bs?.style !== as?.style || bs?.level !== as?.level,
+      presence: b && a ? 'both' : b ? 'before' : 'after',
+      styleChanged: !!b && !!a && (bs?.style !== as?.style || bs?.level !== as?.level),
       files: [b?.files ?? 0, a?.files ?? 0],
       layers,
     };
   });
+}
+
+/**
+ * The two versions were split into different parts (V-08): a folder grew past or fell below the size that makes it a part
+ * of its own. The architecture of the code may be the same; comparing part by part then says little.
+ */
+export function partsChanged(before: ArchitectureOverview, after: ArchitectureOverview): boolean {
+  const key = (o: ArchitectureOverview) => o.identification.scopes.map(s => s.scope).sort().join('\n');
+  return key(before) !== key(after);
 }
