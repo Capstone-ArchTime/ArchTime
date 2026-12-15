@@ -23,6 +23,10 @@ export interface IUserRepository {
     language?: UserLanguage;
   }): Promise<IUser>;
   existsByEmail(email: string): Promise<boolean>;
+  /** The account signed in with this GitHub account, or null. */
+  findByGithubId(githubId: string): Promise<Pick<IUser, "id" | "status"> | null>;
+  /** Creates a verified account that signs in with GitHub only; null when the GitHub id or e-mail is already taken. */
+  createGitHubUser(data: { githubId: string; email: string; name: string; passwordHash: string; role: UserRole }): Promise<Pick<IUser, "id"> | null>;
   findPaginated(filter: UserFilter): Promise<PaginatedResult<IUser>>;
   updateRole(userId: string, role: UserRole): Promise<IUser | null>;
   updateStatus(userId: string, status: UserStatus): Promise<IUser | null>;
@@ -50,4 +54,20 @@ export interface IUserRepository {
    * same write so two requests cannot both set one. Keeps the sessions; false when nothing was written.
    */
   setPasswordIfNone(userId: string, passwordHash: string): Promise<boolean>;
+  /**
+   * An account for someone invited without one (status "invited", not verified, no usable password), holding the hash
+   * of its activation token. A concurrent creation for the same email fails on the unique index (code 11000).
+   */
+  createInvited(data: { name: string; email: string; language?: UserLanguage; tokenHash: string; expiresAt: Date }): Promise<IUser>;
+  /** Deletes the account only while it is still invited (never activated); false when nothing was deleted. */
+  deleteInvited(userId: string): Promise<boolean>;
+  /** A new activation token for an account that is still invited; false when the account is no longer invited. */
+  renewActivation(userId: string, tokenHash: string, expiresAt: Date): Promise<boolean>;
+  /**
+   * Activates an invited account if the token matches and has not expired, in one write: sets the password, marks it
+   * active and verified, and removes the token. Returns the account, or null when nothing was activated.
+   */
+  activateInvited(email: string, tokenHash: string, passwordHash: string, now: Date): Promise<IUser | null>;
+  /** The activation state of an account, to tell an expired link (410) from a wrong one; null when there is none. */
+  findActivation(email: string): Promise<{ status: UserStatus; tokenHash: string | null; expiresAt: Date | null } | null>;
 }

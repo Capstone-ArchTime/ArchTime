@@ -8,6 +8,8 @@ export interface ViewerState {
   view?: string;
   project?: string;
   snapshot?: string;
+  /** Folder view (FACT) or suggested components (INFERENCE); absent = the default for the snapshot. */
+  source?: 'model' | 'folder' | 'components';
   focus?: string;
   reach?: ReachDirection;
   route?: [string, string];
@@ -28,6 +30,8 @@ export function parseHash(hash: string, known?: Partial<KnownIds>): ViewerState 
     state.project = project;
     const snapshot = params.get('snapshot');
     if (snapshot && SERVER_ID.test(snapshot)) state.snapshot = snapshot;
+    const source = params.get('source');
+    if (source === 'model' || source === 'folder' || source === 'components') state.source = source;
   }
   const comp = (v: string | null) => (v && (!known?.components || known.components.has(v)) ? v : undefined);
   const focus = comp(params.get('focus'));
@@ -50,7 +54,11 @@ export function parseHash(hash: string, known?: Partial<KnownIds>): ViewerState 
 export function serializeHash(state: ViewerState): string {
   const params = new URLSearchParams();
   if (state.view) params.set('view', state.view);
-  else if (state.project) { params.set('project', state.project); if (state.snapshot) params.set('snapshot', state.snapshot); }
+  else if (state.project) {
+    params.set('project', state.project);
+    if (state.snapshot) params.set('snapshot', state.snapshot);
+    if (state.source) params.set('source', state.source);
+  }
   if (state.focus) { params.set('focus', state.focus); if (state.reach) params.set('reach', state.reach); }
   if (state.route) params.set('route', state.route.join('~'));
   if (state.lens?.length) params.set('lens', state.lens.join('~'));

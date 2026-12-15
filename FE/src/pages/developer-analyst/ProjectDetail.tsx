@@ -16,6 +16,7 @@ const MSG = defineMessages({
   nextStep: 'Next step: {label}', openArchitecture: 'Open architecture', scan: 'Scan repository', openMining: 'Open mining',
   latest: 'Latest mined revision', unknownAuthor: 'Unknown author', recorded: '{modules} modules and {dependencies} dependencies recorded at this commit.',
   compareEarlier: 'Compare with an earlier commit', noneMined: 'No commits have been mined yet. Once mining stores a commit, its modules and dependencies show here.',
+  suitability: 'What ArchTime can show for this repository', suitabilityPending: 'Known after the first scan: the main language, tags and whether components can be trusted.',
   recent: 'Recent structural changes', depsChange: '+{added} / −{removed} dependencies', noChanges: 'No structural changes found in the mined commits yet.', viewAll: 'View all changes',
 }, {
   loadFailed: 'Không tải được không gian làm việc này.', details: 'Chi tiết không gian làm việc', choose: 'Chọn không gian làm việc',
@@ -26,10 +27,12 @@ const MSG = defineMessages({
   nextStep: 'Bước tiếp theo: {label}', openArchitecture: 'Mở kiến trúc', scan: 'Quét repository', openMining: 'Mở Mining',
   latest: 'Phiên bản mới nhất đã mining', unknownAuthor: 'Không rõ tác giả', recorded: 'Ghi nhận {modules} module và {dependencies} phụ thuộc tại commit này.',
   compareEarlier: 'So sánh với một commit trước đó', noneMined: 'Chưa có commit nào được mining. Khi mining lưu một commit, các module và phụ thuộc của nó sẽ hiện ở đây.',
+  suitability: 'ArchTime hiển thị được gì cho repository này', suitabilityPending: 'Sẽ biết sau lần quét đầu: ngôn ngữ chính, số tag và có tin được thành phần đề xuất hay không.',
   recent: 'Thay đổi cấu trúc gần đây', depsChange: '+{added} / −{removed} phụ thuộc', noChanges: 'Chưa thấy thay đổi cấu trúc nào trong các commit đã mining.', viewAll: 'Xem mọi thay đổi',
 });
 import { Box, GitCommit, Clock, Layers, ArrowRight, SearchCode, Loader2, ExternalLink, FolderGit2 } from 'lucide-react';
 import { getMiningOverview, type MiningOverview } from '@/features/mining-api';
+import SuitabilityBadge, { SuitabilityDetails } from '@/components/architecture/SuitabilityBadge';
 import { getSnapshotPage, getWorkspace, nextStep, STATUS_LABELS, structuralChanges, type SnapshotRow, type Workspace } from '@/features/workspace-summary';
 
 const mono = { fontFamily: 'var(--at-font-mono)' };
@@ -163,6 +166,14 @@ const ProjectDetail: React.FC = () => {
                     </button>}
                   </section>
                 )}
+
+                <section aria-labelledby="suitability-title" className="bg-[var(--at-panel)] border border-[var(--at-line)] p-5 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 id="suitability-title" className="text-sm font-bold text-[var(--at-text)] tracking-wide uppercase">{m('suitability')}</h3>
+                    {w.suitability && <SuitabilityBadge suitability={w.suitability} />}
+                  </div>
+                  {w.suitability ? <SuitabilityDetails suitability={w.suitability} /> : <p className="text-xs text-[var(--at-muted)]">{m('suitabilityPending')}</p>}
+                </section>
 
                 <section aria-labelledby="latest-title" className="bg-[var(--at-panel)] border border-[var(--at-line)]">
                   <div className="p-4 border-b border-[var(--at-line)] bg-[var(--at-panel-2)]">

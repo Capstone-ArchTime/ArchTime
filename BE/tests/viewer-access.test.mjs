@@ -6,6 +6,7 @@ import { ViewerAccessUseCase } from "../src/application/use-cases/projects/Viewe
 import { ProjectAccessPolicy } from "../src/application/services/ProjectAccessPolicy.ts";
 import { DEFAULT_VIEWER_ACCESS, RepoVisibility, viewerAccessOf } from "../src/domain/entities/Project.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { chatSources, minedCommits, viewerQuestions } from "../src/infrastructure/services/projectChatSources.ts";
 
 // UC-16, BR-17: the owner of a public personal workspace decides whether viewers see it, may ask the mentor, and how often.
 
@@ -49,10 +50,10 @@ test("a viewer may ask the mentor only when allowed, and only up to the daily li
   const neverCalled = { assertCanAppend: async () => { throw new Error("must not get this far"); }, append: async () => { throw new Error("must not get this far"); } };
   const counted = (n) => ({ async today() { return n; } });
 
-  const closed = new ProjectChatUseCase(neverCalled, { record: async () => {} }, undefined, counted(0));
+  const closed = new ProjectChatUseCase(neverCalled, { record: async () => {} }, undefined, counted(0), chatSources);
   await assert.rejects(closed.execute({ project: personal(), userId: "gina", messages, viewer: true }), status(403));
 
-  const full = new ProjectChatUseCase(neverCalled, { record: async () => {} }, undefined, counted(3));
+  const full = new ProjectChatUseCase(neverCalled, { record: async () => {} }, undefined, counted(3), chatSources);
   await assert.rejects(full.execute({ project: personal({ allowChat: true, dailyLimit: 3 }), userId: "gina", messages, viewer: true }),
     (err) => status(429)(err) && /limit of 3 questions/.test(err.message));
 });

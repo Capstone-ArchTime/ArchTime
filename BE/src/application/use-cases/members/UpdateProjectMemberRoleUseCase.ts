@@ -19,11 +19,13 @@ export class UpdateProjectMemberRoleUseCase {
   /**
    * With a projectId (the member routes always pass one) the member must belong to that workspace, and the
    * workspace owner's own membership cannot be changed: they stay a maintainer of their workspace.
+   * With an actorId, nobody changes their own role (BR-ACC-01: 403 SELF_GRANT_FORBIDDEN).
    */
   async execute(
     memberId: string,
     role: ProjectMemberRole,
     projectId?: string,
+    actorId?: string,
   ): Promise<IProjectMember> {
     if (!memberId || !role) {
       throw new BadRequestError(
@@ -47,6 +49,9 @@ export class UpdateProjectMemberRoleUseCase {
       const project = await this.projectRepository?.findById(projectId);
       if (project && member.userId && member.userId === project.userId) {
         throw new ForbiddenError("Forbidden: the workspace owner's role cannot be changed.");
+      }
+      if (actorId && member.userId === actorId) {
+        throw new ForbiddenError("You cannot change your own role in a workspace. Ask its owner or another project manager.", "SELF_GRANT_FORBIDDEN");
       }
     }
 

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Button, Checkbox, Input, Popconfirm, Radio, Segmented, Select, Skeleton, Tag } from 'antd';
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Plus, Trash2 } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { createPath, getCommitChoices, getPath, getWorkspaceRefs, savePath } from '@/features/onboarding-api';
+import { applyPathDraft, getPathDraft } from '@/features/onboarding-guide';
+import type { ServerPathDraft } from '@/features/onboarding-guide';
 import type { CommitChoice, MentorPath, StepAssessment, WorkspaceRefs } from '@/features/onboarding-api';
 import {
   MAX_STEPS, STEP_KINDS, addOption, assessmentNote, checkDraft, draftFromPath, kindLabel, moveStep, newDraft, newStep, payloadFromDraft,
@@ -34,6 +36,12 @@ const MSG = defineMessages({
   conflictTitle: 'Not saved: someone else changed this path', conflictKept: '{conflict} Your changes are kept here but were not saved.', loadLatest: 'Load latest version', about: 'About this path',
   title: 'Title', titleExample: 'For example: Week 1, the billing core', descriptionLabel: 'Description', descriptionPlaceholder: 'Who is this for, and what will they know afterwards?',
   whoSees: 'Who can see it', draftOnly: 'Draft: only you', publishedGiven: 'Published: people it is given to', steps: 'Steps', stepsOf: '{n} of {max}', addStep: 'Add a step',
+  makeDraft: 'Draft from the code', makeDraftTip: 'Write the steps from the code and its Git history, in reading order, with the accepted decisions. No AI is used and nothing is saved until you save.',
+  replaceTitle: 'Replace the {n} steps with a draft?', replaceText: 'The current steps are replaced; the title and description are kept. You can still leave without saving.', replace: 'Replace', cancel: 'Cancel',
+  draftMade: '{n} steps drafted from snapshot {version}. Read them, add your own explanations and questions, then publish.',
+  draftSkipped: 'Left out, no file under their paths: {list}.', draftUnmapped: '{count} files of the snapshot are under no component\'s paths.', draftUnmapped_one: '1 file of the snapshot is under no component\'s paths.',
+  draftDropped: '{count} more steps did not fit under the limit.', draftNoHistory: 'How often the code changed is missing: the server no longer has the clone (scan the repository again).',
+  draftNeedsDiagram: 'The component diagram has no component with a path yet. Map the components to their folders first.', draftFailed: 'Could not draft the steps.',
   noSteps: 'No steps yet. Add a component, a commit, a design decision or a question to start.', notSaved: 'Not saved yet.', revision: 'Revision {n}', unsaved: ' · unsaved changes', savedTag: ' · saved',
   discard: 'Discard changes', create: 'Create path', save: 'Save',
 }, {
@@ -55,6 +63,12 @@ const MSG = defineMessages({
   conflictTitle: 'Chưa lưu: người khác đã sửa lộ trình này', conflictKept: '{conflict} Thay đổi của bạn vẫn được giữ ở đây nhưng chưa được lưu.', loadLatest: 'Tải phiên bản mới nhất', about: 'Về lộ trình này',
   title: 'Tiêu đề', titleExample: 'Ví dụ: Tuần 1, lõi thanh toán', descriptionLabel: 'Mô tả', descriptionPlaceholder: 'Lộ trình dành cho ai, và họ sẽ biết gì sau đó?',
   whoSees: 'Ai thấy được', draftOnly: 'Bản nháp: chỉ bạn', publishedGiven: 'Đã xuất bản: người được giao', steps: 'Các bước', stepsOf: '{n} / {max}', addStep: 'Thêm bước',
+  makeDraft: 'Tạo bản nháp từ mã nguồn', makeDraftTip: 'Viết các bước từ mã nguồn và lịch sử Git, theo thứ tự đọc, kèm các quyết định đã chấp nhận. Không dùng AI và chưa lưu gì cho tới khi bạn lưu.',
+  replaceTitle: 'Thay {n} bước hiện có bằng bản nháp?', replaceText: 'Các bước hiện có sẽ bị thay; tiêu đề và mô tả được giữ nguyên. Bạn vẫn có thể rời trang mà không lưu.', replace: 'Thay', cancel: 'Hủy',
+  draftMade: 'Đã tạo {n} bước từ snapshot {version}. Hãy đọc lại, thêm giải thích và câu hỏi của bạn rồi mới xuất bản.',
+  draftSkipped: 'Bỏ qua vì không có tệp nào dưới đường dẫn của chúng: {list}.', draftUnmapped: '{count} tệp của snapshot không nằm dưới đường dẫn của thành phần nào.',
+  draftDropped: 'Còn {count} bước nữa vượt quá giới hạn số bước.', draftNoHistory: 'Thiếu mức độ thay đổi: máy chủ không còn bản clone (hãy quét lại repository).',
+  draftNeedsDiagram: 'Sơ đồ thành phần chưa có thành phần nào có đường dẫn. Hãy gán thư mục cho các thành phần trước.', draftFailed: 'Không tạo được bản nháp.',
   noSteps: 'Chưa có bước nào. Hãy thêm một thành phần, commit, quyết định thiết kế hoặc câu hỏi để bắt đầu.', notSaved: 'Chưa lưu.', revision: 'Phiên bản {n}', unsaved: ' · có thay đổi chưa lưu', savedTag: ' · đã lưu',
   discard: 'Bỏ thay đổi', create: 'Tạo lộ trình', save: 'Lưu',
 });
@@ -223,6 +237,23 @@ export default function PathEditor() {
   const changeStep = (index: number, patch: Partial<DraftStep>) => setDraft(d => d && { ...d, steps: d.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
   const addStep = (kind: DraftStep['kind']) => setDraft(d => d && { ...d, steps: [...d.steps, newStep(kind, nextKey())] });
 
+  // A first draft from the code (no AI): it fills the editor only; saving stays the mentor's own step.
+  const [drafting, setDrafting] = useState(false);
+  const [drafted, setDrafted] = useState<ServerPathDraft | null>(null);
+  async function makeDraft() {
+    setDrafting(true);
+    try {
+      const made = await getPathDraft(projectId, m.language === 'vi' ? 'vi' : 'en');
+      setDraft(d => d && applyPathDraft(d, made, nextKey));
+      setDrafted(made);
+      setProblems(NONE);
+    } catch (cause) {
+      message.error(cause instanceof ApiError && cause.status === 409 ? m('draftNeedsDiagram') : cause instanceof Error && cause.message ? cause.message : m('draftFailed'));
+    } finally {
+      setDrafting(false);
+    }
+  }
+
   async function save() {
     if (!draft) return;
     const local = problemsByStep(checkDraft(draft));
@@ -294,10 +325,21 @@ export default function PathEditor() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-lg font-semibold">{m('steps')} <span className="text-sm font-normal text-[var(--at-muted)]">{m('stepsOf', { n: draft.steps.length, max: MAX_STEPS })}</span></h3>
       <div className="flex flex-wrap gap-2" role="group" aria-label={m('addStep')}>
+        {draft.steps.length
+          ? <Popconfirm title={m('replaceTitle', { n: draft.steps.length })} description={<span className="block max-w-xs">{m('replaceText')}</span>} okText={m('replace')} cancelText={m('cancel')} onConfirm={() => void makeDraft()}>
+              <Button icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting}>{m('makeDraft')}</Button>
+            </Popconfirm>
+          : <Button type="primary" icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting} onClick={() => void makeDraft()}>{m('makeDraft')}</Button>}
         {STEP_KINDS.map(k => <Button key={k.kind} icon={<Plus size={14} />} title={k.hint} disabled={draft.steps.length >= MAX_STEPS} onClick={() => addStep(k.kind)}>{k.label}</Button>)}
       </div>
     </div>
     {fieldError(problems.path.steps)}
+    {drafted && <Alert type="info" showIcon closable onClose={() => setDrafted(null)} title={m('draftMade', { n: drafted.steps.length, version: drafted.snapshot.version })} description={[
+      drafted.skippedComponents.length ? m('draftSkipped', { list: drafted.skippedComponents.join(', ') }) : null,
+      drafted.unmappedFiles ? m('draftUnmapped', { count: drafted.unmappedFiles }) : null,
+      drafted.droppedSteps ? m('draftDropped', { count: drafted.droppedSteps }) : null,
+      drafted.hotspotsUnavailable ? m('draftNoHistory') : null,
+    ].filter(Boolean).map(line => <p key={line}>{line}</p>)} />}
 
     {!draft.steps.length && <div className={`${featurePanel} text-sm text-[var(--at-muted)]`}>{m('noSteps')}</div>}
     {draft.steps.map((step, i) => (

@@ -26,3 +26,31 @@ export function defaultPair(ordered: Revision[]): { baseId: string; targetId: st
 export function targetAfter(ordered: Revision[], baseId: string, targetId: string): string {
   return isNewer(ordered, targetId, baseId) ? targetId : (ordered[0]?.id ?? '');
 }
+
+// Comparing releases (council feedback CF-07, design 09 §5): a release is a mined commit that carries a Git tag. When at
+// least two releases were mined, Compare opens on the two newest ones; otherwise it falls back to commits.
+
+export interface TaggedRevision extends Revision { tags?: string[] }
+export type CompareMode = 'release' | 'commit';
+
+export const isRelease = (r: TaggedRevision) => Array.isArray(r.tags) && r.tags.some(t => typeof t === 'string' && t.trim() !== '');
+
+/** The tag shown for a release (the first one, as Git lists them); null for a plain commit. */
+export const releaseTag = (r: TaggedRevision): string | null => (isRelease(r) ? r.tags!.find(t => t.trim() !== '')!.trim() : null);
+
+/** Release mode needs two mined releases; otherwise there is nothing to compare by release. */
+export function compareModeFor(ordered: TaggedRevision[]): CompareMode {
+  return ordered.filter(isRelease).length >= 2 ? 'release' : 'commit';
+}
+
+/** The revisions a mode offers, newest first. */
+export function revisionsFor<T extends TaggedRevision>(ordered: T[], mode: CompareMode): T[] {
+  return mode === 'release' ? ordered.filter(isRelease) : ordered;
+}
+
+/** The pair a mode opens with: the two newest releases (Before = the one before the newest), or the commit default. */
+export function defaultPairFor(ordered: TaggedRevision[], mode: CompareMode): { baseId: string; targetId: string } {
+  const list = revisionsFor(ordered, mode);
+  if (mode === 'release' && list.length >= 2) return { baseId: list[1].id, targetId: list[0].id };
+  return defaultPair(list);
+}

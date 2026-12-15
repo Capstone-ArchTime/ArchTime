@@ -1,4 +1,5 @@
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
+import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
+import type { IProjectLookup } from "../../../domain/interfaces/IProjectLookup.js";
 import { loadProject } from "./loadOwnedProject.js";
 import type { PaginatedResult } from "../../../shared/utils/apiResponse.js";
 
@@ -9,6 +10,8 @@ export interface GetSnapshotsOptions {
 }
 
 export class GetSnapshotsUseCase {
+  constructor(private readonly snapshots: ISnapshotRepository, private readonly projects: IProjectLookup) {}
+
   /** `summary` leaves out the dependency graph, which is most of a snapshot's size. */
   public async execute(
     projectId: string,
@@ -37,31 +40,10 @@ export class GetSnapshotsUseCase {
     }
 
     if (userId) {
-      await loadProject(projectId);
+      await loadProject(this.projects, projectId);
     }
 
-    let query: any = SnapshotModel.find({ projectId }).sort({ date: -1 });
-
-    if (summary) {
-      query = query.select("-nodes -edges");
-    }
-    if (typeof skip === "number") {
-      query = query.skip(skip);
-    }
-    if (typeof limit === "number") {
-      query = query.limit(limit);
-    }
-
-    const [docs, total] = await Promise.all([
-      query.lean(),
-      SnapshotModel.countDocuments({ projectId }),
-    ]);
-
-    const items = docs.map((s: any) => ({
-      ...s,
-      id: s._id.toString(),
-      _id: undefined,
-    }));
+    const { items, total } = await this.snapshots.findPage(projectId, { summary, skip, limit });
 
     if (typeof skip === "number" || typeof limit === "number") {
       return { items, total };

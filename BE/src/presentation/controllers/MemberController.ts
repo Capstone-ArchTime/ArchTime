@@ -72,6 +72,7 @@ export class MemberController {
         memberId,
         role as ProjectMemberRole,
         projectId,
+        req.user?.userId,
       );
 
       sendSuccess(res, { member }, {

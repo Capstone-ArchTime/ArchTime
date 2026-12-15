@@ -1,9 +1,12 @@
 import mongoose from "mongoose";
-import { MiningService } from "../../../infrastructure/services/MiningService.js";
-import { LlmModelRegistry } from "../../../infrastructure/llm/registry.js";
-import { ArchitectureService } from "../../../infrastructure/services/ArchitectureService.js";
-import { LlmRunService } from "../../../infrastructure/services/LlmRunService.js";
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.js";
+import type { IAiRunLog } from "../../../domain/interfaces/IAiRunLog.js";
+import type { IArchitectureAiReading } from "../../../domain/interfaces/IArchitectureAiReading.js";
+import type { IArchitectureReviews } from "../../../domain/interfaces/IArchitectureReviews.js";
+import type { IArchitectureViews } from "../../../domain/interfaces/IArchitectureViews.js";
+import type { IMiningJobQueue } from "../../../domain/interfaces/IMiningJobQueue.js";
+import type { IProjectLookup } from "../../../domain/interfaces/IProjectLookup.js";
+import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import { BadRequestError, ForbiddenError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "./loadOwnedProject.js";
 import { ReferenceBodyError, parseReferenceBody } from "../../../domain/evaluation/referenceExport.js";
@@ -20,16 +23,35 @@ function modelIdOf(value: unknown): string | undefined {
   return value;
 }
 
+/** The services behind the architecture pages, as ports (see infrastructure/services/architecturePorts.ts). */
+export interface ArchitectureDependencies {
+  projects: IProjectLookup;
+  mining: Pick<IMiningJobQueue, "startAbstract">;
+  views: IArchitectureViews;
+  aiReading: IArchitectureAiReading;
+  reviews: IArchitectureReviews;
+  runs: IAiRunLog;
+  models: IAiModelAccess;
+}
+
 export class ArchitectureUseCase {
+  constructor(private readonly settings: ISystemSettingsRepository, private readonly deps: ArchitectureDependencies) {}
+
   public async get(projectId: string, userId: string, snapshotId?: unknown) {
-    await loadProject(projectId);
-    return ArchitectureService.get(projectId, snapshotIdOf(snapshotId));
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.get(projectId, snapshotIdOf(snapshotId));
+  }
+
+  /** Styles with their evidence, layers, and the Folder view of a snapshot (read access; works before any grouping). */
+  public async overview(projectId: string, userId: string, snapshotId?: unknown, depth?: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.overview(projectId, snapshotIdOf(snapshotId), depth);
   }
 
   public async generate(projectId: string, userId: string, body: unknown) {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-    return ArchitectureService.generate(projectId, snapshotIdOf(input.snapshotId), {
+    return this.deps.views.generate(projectId, snapshotIdOf(input.snapshotId), {
       minComponents: input.minComponents as number | undefined,
       maxComponents: input.maxComponents as number | undefined,
     });
@@ -37,28 +59,49 @@ export class ArchitectureUseCase {
 
   /** Starts a background job that groups and then refines with the chosen (else the default) AI model. Returns the job id. */
   public async refine(projectId: string, userId: string, body: unknown): Promise<string> {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
     const snapshotId = snapshotIdOf(input.snapshotId);
     const modelId = modelIdOf(input.modelId);
     if (modelId) {
-      const settings = await SystemSettingsModel.findOne().lean();
+      const settings = await this.settings.find();
       if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
     }
     // Fails here, before queueing, when the model is unknown, turned off, hidden from users or nothing is configured.
-    await LlmModelRegistry.resolve(modelId, { forUser: true });
-    return MiningService.startAbstractJob(projectId, userId, snapshotId, modelId);
+    await this.deps.models.resolveForProject(projectId, modelId, { forUser: true });
+    return this.deps.mining.startAbstract(projectId, userId, snapshotId, modelId);
+  }
+
+  /** The stored AI reading of a snapshot's architectural pattern, or null (read access). */
+  public async aiReading(projectId: string, userId: string, snapshotId?: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.aiReading.get(projectId, snapshotIdOf(snapshotId));
+  }
+
+  /**
+   * Asks a model on this server's own network which architectural pattern the snapshot follows, checks the answer against
+   * the code and stores it (write access, checked by the route). A product hint, never a research result.
+   */
+  public async readWithAi(projectId: string, userId: string, body: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    const modelId = modelIdOf(input.modelId);
+    if (modelId) {
+      const settings = await this.settings.find();
+      if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
+    }
+    return this.deps.aiReading.read(projectId, userId, { snapshotId: snapshotIdOf(input.snapshotId), modelId, language: input.language === "vi" ? "vi" : "en" });
   }
 
   /** The architecture the project's people say it has, used to score views (adjusted Rand index). */
   public async getReference(projectId: string, userId: string) {
-    await loadProject(projectId);
-    return ArchitectureService.getReference(projectId);
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.getReference(projectId);
   }
 
   /** Body: { components: [{ name, prefixes: [path prefix, ...] }] }; an empty list removes the reference. */
   public async saveReference(projectId: string, userId: string, body: unknown) {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     // Limits and checks are shared with the export tool (domain/evaluation/referenceExport.ts), so a reference prepared
     // by `scripts/reference-export.ts` is exactly what this accepts.
     let components;
@@ -68,46 +111,72 @@ export class ArchitectureUseCase {
       if (error instanceof ReferenceBodyError) throw new BadRequestError(error.message);
       throw error;
     }
-    return ArchitectureService.saveReference(projectId, components, userId);
+    return this.deps.views.saveReference(projectId, components, userId);
   }
 
   /** Which component of one snapshot became which of another. Query: { baseId, targetId }. */
+  /** CF-07: releases and marked milestones, with the managers' confirmations (read access). */
+  public async versions(projectId: string) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.reviews.versions(projectId);
+  }
+
+  /** CF-07: a manager marks a milestone or confirms a version (maintainers only, checked by the route). */
+  public async setVersion(projectId: string, userId: string, snapshotId: unknown, body: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return this.deps.reviews.setVersion(projectId, { snapshotId, milestone: input.milestone, confirmed: input.confirmed, note: input.note }, userId);
+  }
+
+  /** CF-07: the managers' decisions on the changes between two snapshots (read access). */
+  public async changeReviews(projectId: string, query: { before?: unknown; after?: unknown }) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.reviews.reviews(projectId, query.before, query.after);
+  }
+
+  /** CF-07: a manager confirms or rejects one detected change (maintainers only, checked by the route). */
+  public async reviewChange(projectId: string, userId: string, body: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return this.deps.reviews.review(projectId, { before: input.before, after: input.after, changeKey: input.changeKey, status: input.status, note: input.note }, userId);
+  }
+
   public async match(projectId: string, userId: string, query: { baseId?: unknown; targetId?: unknown }) {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     const baseId = snapshotIdOf(query.baseId), targetId = snapshotIdOf(query.targetId);
     if (!baseId || !targetId) throw new BadRequestError("Missing required query parameters: baseId, targetId.");
     if (baseId === targetId) throw new BadRequestError("Choose two different snapshots.");
-    return ArchitectureService.match(projectId, baseId, targetId);
+    return this.deps.views.match(projectId, baseId, targetId);
   }
 
   /** What one commit's evidence changed, in components of its snapshot's grouping (never creates a grouping). */
   public async evidenceImpact(projectId: string, userId: string, evidenceId: unknown) {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     if (typeof evidenceId !== "string" || !mongoose.isValidObjectId(evidenceId)) throw new BadRequestError("Invalid evidence ID");
-    return ArchitectureService.evidenceImpact(projectId, evidenceId);
+    return this.deps.views.evidenceImpact(projectId, evidenceId);
   }
 
   /** The commits that changed the components of one snapshot. Query: { snapshotId?, limit? } (limit 1 to 50, default 20). */
   public async commitImpacts(projectId: string, userId: string, query: { snapshotId?: unknown; limit?: unknown }) {
-    await loadProject(projectId);
-    return ArchitectureService.commitImpacts(projectId, snapshotIdOf(query.snapshotId), query.limit);
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.commitImpacts(projectId, snapshotIdOf(query.snapshotId), query.limit);
   }
 
   /** Every component followed through the snapshots that have components. */
   public async lineage(projectId: string, userId: string) {
-    await loadProject(projectId);
-    return ArchitectureService.lineage(projectId);
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.lineage(projectId);
   }
 
   /** The recovered architecture against the directory baseline over time. Query: { depth? } (folder levels, 1 to 6). */
   public async evaluation(projectId: string, userId: string, query: { depth?: unknown }) {
-    await loadProject(projectId);
+    await loadProject(this.deps.projects, projectId);
     let depth: number | undefined;
     if (query.depth !== undefined && query.depth !== "") {
       depth = Number(query.depth);
       if (!Number.isInteger(depth) || depth < 1 || depth > 6) throw new BadRequestError("depth must be a whole number from 1 to 6.");
     }
-    return ArchitectureService.evaluation(projectId, { depth });
+    return this.deps.views.evaluation(projectId, { depth });
   }
 
   /**
@@ -116,7 +185,7 @@ export class ArchitectureUseCase {
    * overview: AI cost is shown project-wide to the owner and maintainers, and a member sees theirs.
    */
   public async runs(projectId: string, userId: string, query: { page?: unknown; limit?: unknown }, seeEveryone = false) {
-    await loadProject(projectId);
-    return LlmRunService.listForProject(projectId, { page: Number(query.page) || 1, limit: Number(query.limit) || 20, ...(seeEveryone ? {} : { userId }) });
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.runs.listForProject(projectId, { page: Number(query.page) || 1, limit: Number(query.limit) || 20, ...(seeEveryone ? {} : { userId }) });
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
 import { BadRequestError } from "../../shared/errors/AppError.js";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -13,7 +13,7 @@ function normalizeEmail(value: unknown): string {
   return value.trim().toLowerCase();
 }
 export class PasswordResetUseCase {
-  constructor(private readonly users: IUserRepository, private readonly email: IEmailService, private readonly hasher: BcryptHasher) {}
+  constructor(private readonly users: IUserRepository, private readonly email: IEmailService, private readonly hasher: IPasswordHasher) {}
   async request(input: { email?: unknown }) {
     const email = normalizeEmail(input.email);
     const user = await this.users.findByEmail(email);

@@ -56,7 +56,7 @@ test('authorize: allows requests when user role matches allowed roles', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. projectRole middleware (project-level permissions)
 // ─────────────────────────────────────────────────────────────────────────────
-test('projectRole: system admin has full access to any project', async () => {
+test('projectRole: a system admin sees only the metadata of someone else\'s personal project (Q-03, RB-N12)', async () => {
   const projectRepo = {
     findById: async (id) => ({
       id,
@@ -83,9 +83,19 @@ test('projectRole: system admin has full access to any project', async () => {
 
   let error;
   await checkAdmin(req, {}, (err) => { error = err; });
+  assert.equal(error?.statusCode, 403, 'no admin action on a customer\'s project');
 
+  const checkRead = middlewareFactory('read');
+  error = undefined;
+  await checkRead({ ...req }, {}, (err) => { error = err; });
+  assert.equal(error?.statusCode, 403, 'no content either: metadata only, so 403 rather than 404');
+
+  const checkMetadata = middlewareFactory('metadata');
+  const metaReq = { ...req };
+  error = undefined;
+  await checkMetadata(metaReq, {}, (err) => { error = err; });
   assert.equal(error, undefined);
-  assert.equal(req.project?.id, 'p1');
+  assert.equal(metaReq.project?.id, 'p1');
 });
 
 test('projectRole: project owner has write and admin access', async () => {

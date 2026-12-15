@@ -1,12 +1,12 @@
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
 import { BadRequestError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { validatePassword } from "../../shared/utils/validators.js";
 
 export class ChangePasswordUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly hasher: BcryptHasher,
+    private readonly hasher: IPasswordHasher,
   ) {}
 
   async execute(input: {

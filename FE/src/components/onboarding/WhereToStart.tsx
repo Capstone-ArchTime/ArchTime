@@ -1,0 +1,104 @@
+import { useEffect, useState } from 'react';
+import { Alert, Button, Skeleton, Tag, Tooltip } from 'antd';
+import { busiestFiles, getOnboardingGuide, guideRows } from '@/features/onboarding-guide';
+import type { HotspotLevel, OnboardingGuide } from '@/features/onboarding-guide';
+import { formatDate } from '@/i18n/format';
+import { defineMessages, message as translate, useMessages } from '@/i18n/define';
+
+const MSG = defineMessages({
+  intro: 'Computed from the code and its Git history, not by an AI: read a component after the ones it uses, and take care where the code changes often.',
+  basis: 'Snapshot {version} ({date}). Components from {source}.', fromMapping: 'the architecture map', fromFolders: 'the folders (no architecture map yet)',
+  order: 'Reading order', foundation: 'Start here', buildsOnTag: 'Builds on earlier steps', cycle: 'Read together',
+  cycleTip: 'These components import each other, so neither can be read first.', foundationTip: 'It uses no other component.',
+  buildsOn: 'Builds on: {list}', files: '{count} files', files_one: '1 file', usedBy: 'used {count} times by others', usedBy_one: 'used once by others',
+  hot: 'Changes often', active: 'Changing', stable: 'Stable',
+  hotTip: 'Among the most changed parts in the last {days} days: read it carefully and ask before changing it.',
+  activeTip: 'Changed now and then in the last {days} days.', stableTip: 'Hardly changed in the last {days} days: a calm place to start.',
+  commits: '{count} commits in {days} days', commits_one: '1 commit in {days} days',
+  busiest: 'Files changed most in the last {days} days', noHotspots: 'How often the code changes is not shown: the server no longer has this workspace\'s clone. Scanning the repository again brings it back.',
+  gitFailed: 'How often the code changes could not be read from the Git history.', truncated: 'Only the latest commits of the window were counted.',
+  showAll: 'Show all {count} steps', showLess: 'Show fewer', failed: 'Could not load where to start.', retry: 'Retry',
+}, {
+  intro: 'Tính từ mã nguồn và lịch sử Git, không dùng AI: đọc một thành phần sau những thành phần nó dùng, và cẩn trọng ở chỗ mã hay thay đổi.',
+  basis: 'Snapshot {version} ({date}). Thành phần lấy từ {source}.', fromMapping: 'bản đồ kiến trúc', fromFolders: 'các thư mục (chưa có bản đồ kiến trúc)',
+  order: 'Thứ tự đọc', foundation: 'Bắt đầu ở đây', buildsOnTag: 'Dựa trên các bước trước', cycle: 'Đọc cùng nhau',
+  cycleTip: 'Các thành phần này import lẫn nhau nên không thể đọc riêng cái nào trước.', foundationTip: 'Nó không dùng thành phần nào khác.',
+  buildsOn: 'Dựa trên: {list}', files: '{count} tệp', usedBy: 'được nơi khác dùng {count} lần',
+  hot: 'Hay thay đổi', active: 'Đang thay đổi', stable: 'Ổn định',
+  hotTip: 'Thuộc nhóm thay đổi nhiều nhất trong {days} ngày gần đây: đọc kỹ và hỏi trước khi sửa.',
+  activeTip: 'Có thay đổi trong {days} ngày gần đây.', stableTip: 'Hầu như không đổi trong {days} ngày gần đây: chỗ dễ bắt đầu.',
+  commits: '{count} commit trong {days} ngày',
+  busiest: 'Các tệp thay đổi nhiều nhất trong {days} ngày gần đây', noHotspots: 'Chưa hiển thị mức độ thay đổi: máy chủ không còn bản clone của không gian làm việc này. Quét lại repository để có lại.',
+  gitFailed: 'Không đọc được mức độ thay đổi từ lịch sử Git.', truncated: 'Chỉ đếm các commit mới nhất trong khoảng thời gian.',
+  showAll: 'Xem cả {count} bước', showLess: 'Thu gọn', failed: 'Không tải được phần bắt đầu từ đâu.', retry: 'Thử lại',
+});
+
+// The themes give tags four tones (accent, green, red, gold): red, gold and green for how often the code changes.
+const LEVEL_COLOR: Record<HotspotLevel, string> = { hot: 'red', active: 'gold', stable: 'green' };
+const SHOWN = 8;
+
+/** Where a newcomer should start in a workspace: the reading order of its components and where the code changes often. */
+export default function WhereToStart({ projectId }: { projectId: string }) {
+  const m = useMessages(MSG);
+  const [guide, setGuide] = useState<OnboardingGuide | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [all, setAll] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getOnboardingGuide(projectId, controller.signal)
+      .then(g => { setGuide(g); setError(null); })
+      .catch(e => { if (!controller.signal.aborted) setError(e instanceof Error && e.message ? e.message : translate(MSG, 'failed')); });
+    return () => controller.abort();
+  }, [projectId, attempt]);
+
+  if (error) return <Alert type="warning" showIcon title={m('failed')} description={error} action={<Button size="small" onClick={() => { setError(null); setAttempt(a => a + 1); }}>{m('retry')}</Button>} />;
+  if (!guide) return <Skeleton active paragraph={{ rows: 4 }} />;
+
+  const days = guide.hotspots?.window.days ?? 90;
+  const rows = guideRows(guide);
+  const shown = all ? rows : rows.slice(0, SHOWN);
+  const busy = busiestFiles(guide);
+  const reasonTag = (reason: (typeof rows)[number]['reason']) => reason === 'cycle'
+    ? <Tooltip title={m('cycleTip')}><Tag color="blue">{m('cycle')}</Tag></Tooltip>
+    : reason === 'foundation' ? <Tooltip title={m('foundationTip')}><Tag>{m('foundation')}</Tag></Tooltip> : null;
+
+  return <div className="space-y-3">
+    <p className="text-sm text-[var(--at-muted)]">{m('intro')}</p>
+    <p className="text-xs text-[var(--at-muted)]">{m('basis', {
+      version: guide.snapshot.version, date: formatDate(guide.snapshot.date), source: guide.source === 'mapping' ? m('fromMapping') : m('fromFolders'),
+    })}</p>
+    {!guide.hotspots && <Alert type="info" showIcon title={guide.hotspotsUnavailable === 'git-failed' ? m('gitFailed') : m('noHotspots')} />}
+    <section aria-label={m('order')}>
+      <ol className="space-y-2">
+        {shown.map(row => <li key={row.order} className="flex gap-3 rounded border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3">
+          <span className="font-mono text-sm text-[var(--at-muted)] w-6 shrink-0 text-right">{row.order}.</span>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{row.names.join(' · ')}</span>
+              {reasonTag(row.reason)}
+              {row.level && <Tooltip title={m(`${row.level}Tip` as 'hotTip', { days })}><Tag color={LEVEL_COLOR[row.level]}>{m(row.level)}</Tag></Tooltip>}
+            </div>
+            <p className="text-xs text-[var(--at-muted)]">
+              {[m('files', { count: row.files }), row.usedBy ? m('usedBy', { count: row.usedBy }) : null,
+                row.commits !== null ? m('commits', { count: row.commits, days }) : null].filter(Boolean).join(' · ')}
+            </p>
+            {row.buildsOn.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m('buildsOn', { list: row.buildsOn.join(', ') })}</p>}
+          </div>
+        </li>)}
+      </ol>
+      {rows.length > SHOWN && <Button type="link" size="small" className="px-0" onClick={() => setAll(a => !a)}>{all ? m('showLess') : m('showAll', { count: rows.length })}</Button>}
+    </section>
+    {busy.length > 0 && <section aria-label={m('busiest', { days })} className="space-y-1">
+      <p className="text-sm font-medium">{m('busiest', { days })}</p>
+      <ul className="space-y-0.5">
+        {busy.map(f => <li key={f.file} className="flex justify-between gap-3 text-xs">
+          <code className="truncate">{f.file}</code>
+          <span className="shrink-0 text-[var(--at-muted)]">{m('commits', { count: f.commits, days })}</span>
+        </li>)}
+      </ul>
+      {guide.hotspots?.truncated && <p className="text-xs text-[var(--at-muted)]">{m('truncated')}</p>}
+    </section>}
+  </div>;
+}

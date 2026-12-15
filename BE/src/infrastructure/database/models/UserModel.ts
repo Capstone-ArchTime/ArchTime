@@ -5,6 +5,8 @@ export interface IUserDocument extends Omit<IUser, "id">, Document {
   resetTokenHash?: string;
   resetExpiresAt?: Date;
   resetRequestedAt?: Date;
+  activationTokenHash?: string;
+  activationExpiresAt?: Date;
 }
 
 const UserSchema = new Schema<IUserDocument>(
@@ -41,6 +43,9 @@ const UserSchema = new Schema<IUserDocument>(
     resetTokenHash: { type: String, select: false },
     resetExpiresAt: { type: Date, select: false },
     resetRequestedAt: { type: Date, select: false },
+    // Invited accounts (status "invited"): a SHA-256 hash of the emailed activation token and when it stops working.
+    activationTokenHash: { type: String, select: false },
+    activationExpiresAt: { type: Date, select: false },
     isVerified: { type: Boolean, default: false },
     language: { type: String, enum: [...USER_LANGUAGES], default: "en" },
   },

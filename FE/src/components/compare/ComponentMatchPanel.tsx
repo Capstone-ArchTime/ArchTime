@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, GitMerge } from 'lucide-react';
+import { App, Button, Tag, Tooltip } from 'antd';
+import { AlertTriangle, ArrowRight, Check, GitMerge, Undo2, X } from 'lucide-react';
+import { changeKey, getChangeReviews, isLowEvidence, reviewChange, reviewCounts, LOW_EVIDENCE_FILES } from '@/features/change-review';
+import type { ChangeReview, ReviewStatus } from '@/features/change-review';
 import { CHANGE_KINDS, CHANGE_LABELS, changeRows, hasStructuralChange, linkStrength } from '@/features/component-matching';
 import type { ChangeKind, ChangeRow, ComponentMatchResult, MatchedComponent } from '@/features/component-matching';
 import { serializeHash } from '@/features/architecture/url-state';
@@ -16,6 +19,12 @@ const MSG = defineMessages({
   kept_files: '{n} files kept', moved: '{n} moved', noStructural: 'No structural change: every component continues with the same files.',
   hideKept: 'Hide unchanged components', showKept: 'Show {count} unchanged components', showKept_one: 'Show 1 unchanged component',
   moves: '{n} files treated as moved (same unique file name in a new folder)',
+  // CF-07: review of detected changes (design 09 §4)
+  st_detected: 'Detected', st_confirmed: 'Confirmed', st_rejected: 'Rejected', lowEvidence: 'Low evidence',
+  lowEvidenceTip: 'Touches a component of fewer than {n} files: such changes were often not real in the evaluation.',
+  confirm: 'Confirm', reject: 'Reject', undo: 'Undo', reviewFailed: 'Could not save the decision.', reviewedBy: 'Decided by a manager',
+  counts: '{confirmed} confirmed · {rejected} rejected · {detected} not reviewed yet', countsLow: ' · {n} low evidence',
+  method: 'Detected changes are suggestions: in our evaluation about 1 in 3 reported changes was confirmed by annotators. A manager confirms or rejects them here.',
 }, {
   split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', added: 'Thêm', removed: 'Xoá', renamed: 'Đổi tên', kept: 'Giữ nguyên',
   files: '({count} tệp)', showFewer: 'Thu gọn', showAll: 'Hiện cả {n} tệp', became: 'trở thành',
@@ -26,6 +35,11 @@ const MSG = defineMessages({
   kept_files: '{n} tệp giữ nguyên', moved: '{n} chuyển chỗ', noStructural: 'Không có thay đổi cấu trúc: mọi thành phần vẫn giữ các tệp như cũ.',
   hideKept: 'Ẩn các thành phần không đổi', showKept: 'Hiện {count} thành phần không đổi',
   moves: '{n} tệp được coi là chuyển chỗ (cùng tên tệp duy nhất ở thư mục mới)',
+  st_detected: 'Phát hiện', st_confirmed: 'Đã xác nhận', st_rejected: 'Bị bác bỏ', lowEvidence: 'Ít bằng chứng',
+  lowEvidenceTip: 'Chạm tới thành phần có ít hơn {n} tệp: trong đánh giá, các thay đổi như vậy thường không có thật.',
+  confirm: 'Xác nhận', reject: 'Bác bỏ', undo: 'Hoàn tác', reviewFailed: 'Không lưu được quyết định.', reviewedBy: 'Do người quản lý quyết định',
+  counts: '{confirmed} đã xác nhận · {rejected} bị bác bỏ · {detected} chưa xem xét', countsLow: ' · {n} ít bằng chứng',
+  method: 'Thay đổi phát hiện tự động chỉ là gợi ý: trong đánh giá của nhóm, khoảng 1/3 thay đổi được báo cáo được người gán nhãn xác nhận. Người quản lý xác nhận hoặc bác bỏ chúng tại đây.',
 });
 
 const mono = { fontFamily: 'var(--at-font-mono)' };
@@ -79,12 +93,27 @@ function Files({ files }: { files: string[] }) {
   );
 }
 
-function Row({ row }: { row: ChangeRow }) {
+const STATUS_COLOR: Record<ReviewStatus, string | undefined> = { detected: undefined, confirmed: 'green', rejected: 'red' };
+
+function Row({ row, review, onReview }: { row: ChangeRow; review?: ChangeReview; onReview?: (status: ReviewStatus) => Promise<void> }) {
   const shared = row.links.reduce((n, l) => n + l.shared.length, 0);
   const m = useMessages(MSG);
+  const [busy, setBusy] = useState(false);
+  const status: ReviewStatus = review?.status ?? 'detected';
+  const decide = async (next: ReviewStatus) => { setBusy(true); try { await onReview?.(next); } finally { setBusy(false); } };
   return (
     <div className="p-5 hover:bg-[var(--at-panel-2)]/50 transition-colors">
-      <div className="flex items-center gap-2 mb-2"><Badge kind={row.kind} /></div>
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <Badge kind={row.kind} />
+        {row.structural && <Tooltip title={review?.note || (status !== 'detected' ? m('reviewedBy') : undefined)}><Tag className="m-0" color={STATUS_COLOR[status]}>{m(`st_${status}`)}</Tag></Tooltip>}
+        {row.structural && isLowEvidence(row) && <Tooltip title={m('lowEvidenceTip', { n: LOW_EVIDENCE_FILES })}><Tag className="m-0" color="gold">{m('lowEvidence')}</Tag></Tooltip>}
+        {row.structural && onReview && <span className="ml-auto flex gap-1">
+          {status === 'detected' ? <>
+            <Button size="small" icon={<Check size={13} />} loading={busy} onClick={() => decide('confirmed')}>{m('confirm')}</Button>
+            <Button size="small" icon={<X size={13} />} loading={busy} onClick={() => decide('rejected')}>{m('reject')}</Button>
+          </> : <Button size="small" type="text" icon={<Undo2 size={13} />} loading={busy} onClick={() => decide('detected')}>{m('undo')}</Button>}
+        </span>}
+      </div>
       <div className="text-sm font-bold flex flex-wrap items-center gap-2 mb-1">
         <Names list={row.before} />
         <ArrowRight size={14} className="text-[var(--at-link)] shrink-0" aria-label={m('became')} />
@@ -111,16 +140,45 @@ function Row({ row }: { row: ChangeRow }) {
 
 const workspaceLink = (projectId: string, snapshotId: string) => `/workspace/${projectId}${serializeHash({ project: projectId, snapshot: snapshotId })}`;
 
-export default function ComponentMatchPanel({ projectId, baseId, targetId, result, error, loading }: {
+export default function ComponentMatchPanel({ projectId, baseId, targetId, result, error, loading, canReview = false }: {
   projectId: string;
   baseId: string;
   targetId: string;
   result: ComponentMatchResult | null;
   error: string | null;
   loading: boolean;
+  /** Managers confirm or reject detected changes (CF-07); everyone sees the decisions. */
+  canReview?: boolean;
 }) {
   const [showKept, setShowKept] = useState(false);
   const m = useMessages(MSG);
+  const { message } = App.useApp();
+  // Decisions are kept with the pair they belong to, so a new comparison never shows the previous one's.
+  const pair = result ? `${result.before.snapshot.id}>${result.after.snapshot.id}` : '';
+  const [reviews, setReviews] = useState<{ pair: string; map: Map<string, ChangeReview> }>({ pair: '', map: new Map() });
+  useEffect(() => {
+    if (!result) return;
+    const controller = new AbortController();
+    getChangeReviews(projectId, result.before.snapshot.id, result.after.snapshot.id, controller.signal)
+      .then(map => setReviews({ pair: `${result.before.snapshot.id}>${result.after.snapshot.id}`, map }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [projectId, result]);
+  const decisions = reviews.pair === pair ? reviews.map : new Map<string, ChangeReview>();
+
+  const review = async (row: ChangeRow, status: ReviewStatus) => {
+    if (!result) return;
+    try {
+      const saved = await reviewChange(projectId, { before: result.before.snapshot.id, after: result.after.snapshot.id, changeKey: changeKey(row), status });
+      setReviews(cur => {
+        const map = new Map(cur.pair === pair ? cur.map : []);
+        if (status === 'detected') map.delete(saved.changeKey); else map.set(saved.changeKey, saved);
+        return { pair, map };
+      });
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : m('reviewFailed'));
+    }
+  };
 
   const header = (
     <div className="mb-4">
@@ -186,12 +244,18 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
         </div>
       </div>
 
-      {!hasStructuralChange(summary) && (
+      {!hasStructuralChange(summary) ? (
         <p className="mb-3 text-xs text-[var(--at-muted)]">{m('noStructural')}</p>
-      )}
+      ) : (() => {
+        const c = reviewCounts(rows, decisions);
+        return <div className="mb-3 space-y-1 text-xs">
+          <p className="font-mono text-[var(--at-text)]" style={mono}>{m('counts', c)}{c.lowEvidence ? m('countsLow', { n: c.lowEvidence }) : ''}</p>
+          <p className="max-w-3xl text-[var(--at-muted)]">{m('method')}</p>
+        </div>;
+      })()}
 
       <div className="bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden divide-y divide-[var(--at-line)]">
-        {visible.map(r => <Row key={r.key} row={r} />)}
+        {visible.map(r => <Row key={r.key} row={r} review={decisions.get(changeKey(r))} onReview={canReview ? status => review(r, status) : undefined} />)}
         {kept > 0 && (
           <button type="button" onClick={() => setShowKept(v => !v)} className="w-full p-3 text-xs text-[var(--at-link)] hover:bg-[var(--at-panel-2)]/50 text-left">
             {showKept ? m('hideKept') : m('showKept', { count: kept })}

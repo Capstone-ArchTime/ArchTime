@@ -1,9 +1,9 @@
+import { UserStatus } from "../../domain/entities/User.js";
 import type { IUser } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
-import type { ITokenPair } from "../../domain/interfaces/IAuthService.js";
-import type { JwtTokenService } from "../../infrastructure/services/JwtTokenService.js";
-import type { OtpCodeService } from "../../infrastructure/services/OtpCodeService.js";
+import type { ITokenPair, ITokenService } from "../../domain/interfaces/ITokenService.js";
+import type { IOtpCodeService } from "../../domain/interfaces/IOtpCodeService.js";
 import { AppError, BadRequestError } from "../../shared/errors/AppError.js";
 import { normalizeEmail } from "../../shared/utils/normalize.js";
 
@@ -14,8 +14,8 @@ export class VerifyEmailUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
     private readonly otpRepo: IOtpRepository,
-    private readonly jwtService: JwtTokenService,
-    private readonly otpCodes: OtpCodeService,
+    private readonly jwtService: ITokenService,
+    private readonly otpCodes: IOtpCodeService,
   ) {}
 
   async execute(input: {
@@ -52,6 +52,10 @@ export class VerifyEmailUseCase {
     const user = await this.userRepo.findByEmail(email);
     if (!user) {
       throw new BadRequestError("User not found.");
+    }
+    // An invited account becomes usable only through its activation link (CF-05), never through a sign-up code.
+    if (user.status === UserStatus.INVITED) {
+      throw new BadRequestError("No OTP found for this email. Please request a new one.");
     }
 
     await this.userRepo.setVerified(user.id);

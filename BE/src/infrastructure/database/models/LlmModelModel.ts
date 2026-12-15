@@ -1,34 +1,10 @@
 import mongoose, { type Model, Schema } from "mongoose";
 
-export type LlmProvider = "anthropic" | "gemini" | "openai-compatible";
-export const LLM_PROVIDERS: readonly LlmProvider[] = ["anthropic", "gemini", "openai-compatible"];
+import { LLM_DATA_ACCESS, LLM_PROVIDERS, type ILlmModel, type LlmDataAccess, type LlmHealthStatus, type LlmProvider } from "../../../domain/entities/LlmModel.js";
+export { LLM_DATA_ACCESS, LLM_PROVIDERS };
+export type { ILlmModel, LlmDataAccess, LlmHealthStatus, LlmProvider };
 /** Projection that also loads the encrypted API key; only the registry needs it. */
 export const WITH_SECRET = "+apiKey.ciphertext +apiKey.iv +apiKey.tag";
-export type LlmHealthStatus = "unknown" | "up" | "degraded" | "down";
-
-/** A model an administrator made available for drawing architectures. */
-export interface ILlmModel {
-  key: string;
-  displayName: string;
-  provider: LlmProvider;
-  /** Model id sent to the provider's API. */
-  model: string;
-  baseUrl?: string;
-  /** Encrypted with LLM_SECRET_KEY (see infrastructure/llm/secrets.ts); never returned by the API. */
-  apiKey?: { ciphertext: string; iv: string; tag: string; last4: string } | null;
-  /** maxRequestTokens: largest request the provider accepts (e.g. a free tier's tokens per minute); see RefineOptions. */
-  options: { effort?: "low" | "medium" | "high"; maxTokens?: number; temperature?: number | null; jsonMode?: boolean; timeoutMs?: number; maxRequestTokens?: number };
-  /** USD per million tokens. */
-  pricing: { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string };
-  enabled: boolean;
-  visibleToUsers: boolean;
-  isDefault: boolean;
-  health: { status: LlmHealthStatus; checkedAt?: Date; latencyMs?: number; lastError?: string };
-  createdBy?: string;
-  updatedBy?: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
 
 const LlmModelSchema = new Schema<ILlmModel>(
   {
@@ -63,6 +39,7 @@ const LlmModelSchema = new Schema<ILlmModel>(
     },
     enabled: { type: Boolean, default: true },
     visibleToUsers: { type: Boolean, default: true },
+    dataAccess: { type: String, enum: LLM_DATA_ACCESS, default: "metadata" },
     isDefault: { type: Boolean, default: false },
     health: {
       status: { type: String, enum: ["unknown", "up", "degraded", "down"], default: "unknown" },

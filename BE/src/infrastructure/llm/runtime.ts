@@ -3,6 +3,7 @@ import { DEFAULT_REFINE_OPTIONS } from '../../domain/architecture/llm/types.js';
 import type { RefineOptions } from '../../domain/architecture/llm/types.js';
 import { ClaudeClient } from './ClaudeClient.js';
 import { OpenAiCompatibleClient } from './OpenAiCompatibleClient.js';
+import type { LlmCapability } from '../../domain/architecture/llm/models.js';
 
 /**
  * The model configured through environment variables. Administrators can add more models at run time (see registry.ts);
@@ -23,18 +24,7 @@ import { OpenAiCompatibleClient } from './OpenAiCompatibleClient.js';
  * LLM_MAX_REFINE_FILES / LLM_MAX_MOVE_RATIO   see RefineOptions
  * LLM_SECRET_KEY    encrypts API keys of models added by an administrator (falls back to JWT_SECRET)
  */
-export interface LlmCapability {
-  enabled: boolean;
-  provider: string | null;
-  model: string | null;
-  host: string | null;
-  /** Prompts (file paths and imports only) leave this machine or network. */
-  external: boolean;
-  reason?: string;
-  /** Registry id of the model this describes; null for the one configured through environment variables. */
-  modelId?: string | null;
-  displayName?: string | null;
-}
+export type { LlmCapability };
 
 export interface LlmRuntime { client: LlmClient | null; capability: LlmCapability; options: Partial<RefineOptions> }
 

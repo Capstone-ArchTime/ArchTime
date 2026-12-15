@@ -10,6 +10,8 @@ import { ArchitectureUseCase } from '../src/application/use-cases/projects/Archi
 import { setLlmRuntime } from '../src/infrastructure/llm/runtime.ts';
 import { LlmError } from '../src/domain/architecture/llm/types.ts';
 import { LlmRunModel } from '../src/infrastructure/database/models/LlmRunModel.ts';
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { architectureDependencies } from "../src/infrastructure/services/architecturePorts.ts";
 
 const OWNER = '64b000000000000000000001';
 const PROJECT = '64b000000000000000000002';
@@ -62,7 +64,7 @@ test('without a configured model the capability says so and refining is refused'
   setLlmRuntime({ client: null, options: {}, capability: { enabled: false, provider: null, model: null, host: null, external: false, reason: 'No AI provider is configured on this server.' } });
   const missing = await ArchitectureService.get(PROJECT);
   assert.equal(missing.llm.enabled, false);
-  await assert.rejects(new ArchitectureUseCase().refine(PROJECT, OWNER, {}), /No AI provider is configured/);
+  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).refine(PROJECT, OWNER, {}), /No AI provider is configured/);
   await assert.rejects(ArchitectureService.refine(PROJECT, undefined), /No AI provider is configured/);
   assert.equal(jobs.length, 0);
 });
@@ -99,7 +101,7 @@ test('FE-06-TC03 (F-05), DS-02b: when the model cannot give a verifiable answer,
 test('the background job runs through the queue, reports progress and finishes', async () => {
   mappings = [];
   enable(fakeClient(() => JSON.stringify(answerFor(FILES))));
-  const jobId = await new ArchitectureUseCase().refine(PROJECT, OWNER, {});
+  const jobId = await new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).refine(PROJECT, OWNER, {});
   const job = await waitFor(jobs.find(j => j._id === jobId));
   assert.equal(job.kind, 'abstract');
   assert.equal(job.status, 'completed', job.error);
@@ -170,13 +172,13 @@ test('a benchmark run is recorded but leaves the stored components alone', async
 
 test('a user cannot pass a malformed model id', async () => {
   enable(fakeClient(() => '{}'));
-  await assert.rejects(new ArchitectureUseCase().refine(PROJECT, OWNER, { modelId: 'nope' }), /Invalid model ID/);
+  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).refine(PROJECT, OWNER, { modelId: 'nope' }), /Invalid model ID/);
 });
 
 test('refining needs an existing workspace, and only one job per project runs at a time', async () => {
   let release;
   enable(fakeClient(() => new Promise((_, reject) => { release = () => reject(new LlmError('auth', 'stop')); }))); // holds the first job open
-  const useCase = new ArchitectureUseCase();
+  const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies());
   // Who may refine (owner, organization owner, maintainer) is checked on the route by projectRole.
   await assert.rejects(useCase.refine('64b0000000000000000000aa', OWNER, {}), /Workspace not found/);
   await assert.rejects(useCase.refine(PROJECT, OWNER, { snapshotId: 'bad' }), /Invalid snapshot ID/);

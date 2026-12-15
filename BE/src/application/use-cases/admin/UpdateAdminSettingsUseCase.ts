@@ -1,6 +1,6 @@
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { ISystemSettingsRepository, SystemSettingsChanges } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 import { normalizeWeights } from "../../../domain/architecture/llm/metrics.js";
 import type { ScoreWeights } from "../../../domain/architecture/llm/metrics.js";
@@ -20,6 +20,8 @@ export interface UpdateAdminSettingsInput {
 }
 
 export class UpdateAdminSettingsUseCase {
+  constructor(private readonly audit: IAuditLogger, private readonly settings: ISystemSettingsRepository) {}
+
   async execute(input: UpdateAdminSettingsInput): Promise<Record<string, unknown>> {
     // Checked here so a wrong value is a 400 that names the field, not a database cast error (500).
     for (const field of ["maxConcurrentJobs", "maxRepoSizeMb", "miningTimeoutMinutes"] as const) {
@@ -60,32 +62,27 @@ export class UpdateAdminSettingsUseCase {
       }
     }
 
-    let settings = await SystemSettingsModel.findOne();
-    if (!settings) {
-      settings = await SystemSettingsModel.create({});
-    }
-
-    if (input.maxConcurrentJobs !== undefined) settings.maxConcurrentJobs = input.maxConcurrentJobs;
-    if (input.maxRepoSizeMb !== undefined) settings.maxRepoSizeMb = input.maxRepoSizeMb;
-    if (input.miningTimeoutMinutes !== undefined) settings.miningTimeoutMinutes = input.miningTimeoutMinutes;
-    if (input.defaultLlmProvider !== undefined) settings.defaultLlmProvider = input.defaultLlmProvider;
-    if (input.maintenanceMode !== undefined) settings.maintenanceMode = input.maintenanceMode;
-    if (input.allowPublicRegistration !== undefined) settings.allowPublicRegistration = input.allowPublicRegistration;
-    if (input.allowUserModelChoice !== undefined) settings.allowUserModelChoice = input.allowUserModelChoice;
+    const changes: SystemSettingsChanges = {
+      maxConcurrentJobs: input.maxConcurrentJobs,
+      maxRepoSizeMb: input.maxRepoSizeMb,
+      miningTimeoutMinutes: input.miningTimeoutMinutes,
+      defaultLlmProvider: input.defaultLlmProvider,
+      maintenanceMode: input.maintenanceMode,
+      allowPublicRegistration: input.allowPublicRegistration,
+      allowUserModelChoice: input.allowUserModelChoice,
+      updatedBy: input.adminUserId,
+    };
     if (scoring) {
-      const current = settings.scoring ?? { preset: "balanced", windowDays: 30 };
-      settings.scoring = {
+      const current = (await this.settings.find())?.scoring ?? { preset: "balanced" as const, windowDays: 30 };
+      changes.scoring = {
         preset: (scoring.preset as typeof current.preset) ?? current.preset,
         windowDays: scoring.windowDays ?? current.windowDays,
         weights: scoring.weights ? normalizeWeights(scoring.weights) : current.weights,
       };
-      settings.markModified("scoring");
     }
-    settings.updatedBy = input.adminUserId;
+    const settings = await this.settings.update(changes) as Record<string, unknown> & SystemSettingsChanges;
 
-    await settings.save();
-
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.SETTINGS_UPDATE,
       userId: input.adminUserId,
       targetType: "settings",
@@ -98,6 +95,6 @@ export class UpdateAdminSettingsUseCase {
       },
     });
 
-    return settings.toJSON();
+    return settings;
   }
 }

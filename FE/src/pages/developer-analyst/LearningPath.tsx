@@ -5,6 +5,7 @@ import { Alert, App, Button, Collapse, Progress, Radio, Skeleton, Tag, Tooltip }
 import { MAP_KIND, canonicalSummary } from '@/features/canonical-map';
 import { ArrowLeft, CheckCircle2, Circle, Sparkles } from 'lucide-react';
 import FeaturePage from '@/components/FeaturePage';
+import WhereToStart from '@/components/onboarding/WhereToStart';
 import { evidenceHref } from '@/features/chat-answer';
 import { answerStep, completeStep, getLearnerPath, getWorkspaceRefs, reopenStep } from '@/features/onboarding-api';
 import type { AnswerResult, LearnerPath, LearnerStep, Progress as PathProgress, WorkspaceRefs } from '@/features/onboarding-api';
@@ -28,6 +29,7 @@ const MSG = defineMessages({
   confirmed: 'The components in these steps are the reference architecture. {summary}', unconfirmed: 'The components in these steps come from a diagram no maintainer has confirmed yet; ask your mentor if something looks off.',
   finishedTitle: 'You finished this path', finishedBody: 'You can open any step again to review it.', stepDone: 'Done', notDone: 'Not done yet', sourceGone: 'Source gone', outdated: 'May be outdated',
   askMentor: 'Ask the AI mentor about this', markNotDone: 'Mark as not done', askAgain: 'Answer it again',
+  whereToStart: 'Where to start in this workspace: reading order and parts that change often',
 }, {
   loadFailed: 'Không tải được lộ trình học này.', saveFailed: 'Không lưu được tiến độ. Vui lòng thử lại.', checkFailed: 'Không kiểm tra được câu trả lời. Vui lòng thử lại.',
   myLearning: 'Việc học của tôi', learningPath: 'Lộ trình học', retry: 'Thử lại', openStep: 'Mở bước {n}', openMap: 'Mở bản đồ kiến trúc',
@@ -42,6 +44,7 @@ const MSG = defineMessages({
   confirmed: 'Các thành phần trong các bước này là kiến trúc tham chiếu. {summary}', unconfirmed: 'Các thành phần trong các bước này lấy từ sơ đồ chưa được người bảo trì xác nhận; hãy hỏi mentor nếu thấy điều gì không đúng.',
   finishedTitle: 'Bạn đã hoàn thành lộ trình này', finishedBody: 'Bạn có thể mở lại bất kỳ bước nào để ôn tập.', stepDone: 'Đã xong', notDone: 'Chưa xong', sourceGone: 'Nguồn đã mất', outdated: 'Có thể đã cũ',
   askMentor: 'Hỏi mentor AI về bước này', markNotDone: 'Đánh dấu chưa xong', askAgain: 'Trả lời lại',
+  whereToStart: 'Bắt đầu từ đâu trong không gian làm việc này: thứ tự đọc và chỗ hay thay đổi',
 });
 
 const reference = 'border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3 text-sm space-y-2';
@@ -319,6 +322,8 @@ export default function LearningPath() {
         : m('unconfirmed')}</span>
     </div>}
     {finished && <Alert type="success" showIcon title={m('finishedTitle')} description={m('finishedBody')} />}
+    {/* Facts from the code beside the mentor's path; folded so the path stays the main thing on the page. */}
+    <Collapse size="small" items={[{ key: 'start', label: m('whereToStart'), children: <WhereToStart projectId={projectId} /> }]} />
     <Collapse
       activeKey={open}
       onChange={keys => setOpen(Array.isArray(keys) ? keys : [keys])}

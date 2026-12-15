@@ -25,6 +25,11 @@ export interface IProjectMemberRepository {
     id: string,
     role: ProjectMemberRole,
   ): Promise<IProjectMember | null>;
+  /** Sets the role and the ownership marker together; `roleBeforeOwnership` undefined clears it; `invitedBy` is set when given. */
+  setOwnershipGrant(
+    id: string,
+    state: { role: ProjectMemberRole; ownershipGrant: boolean; roleBeforeOwnership?: ProjectMemberRole; invitedBy?: string },
+  ): Promise<IProjectMember | null>;
   delete(id: string): Promise<boolean>;
   deleteByProjectAndId(projectId: string, memberId: string): Promise<boolean>;
   /** Removes the user from each of the given projects; returns how many memberships were removed. */

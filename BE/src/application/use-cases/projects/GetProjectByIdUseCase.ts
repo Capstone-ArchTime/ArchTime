@@ -11,7 +11,7 @@ import {
 } from "../../../shared/errors/AppError.js";
 
 export interface ProjectDetailDTO extends IProject {
-  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "viewer";
+  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "organization-admin" | "viewer";
   isOwner: boolean;
   isMaintainer: boolean;
   membersCount: number;

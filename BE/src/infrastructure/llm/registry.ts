@@ -2,21 +2,23 @@ import mongoose from 'mongoose';
 import type { LlmClient } from '../../domain/architecture/llm/types.js';
 import type { Pricing } from '../../domain/architecture/llm/metrics.js';
 import { LlmModelModel, WITH_SECRET } from '../database/models/LlmModelModel.js';
-import type { ILlmModel } from '../database/models/LlmModelModel.js';
+import type { ILlmModel, LlmDataAccess } from '../database/models/LlmModelModel.js';
+import { ProjectModel } from '../database/models/ProjectModel.js';
+import { OrganizationAiPolicyModel } from '../database/models/OrganizationAiPolicyModel.js';
 import { SystemSettingsModel } from '../database/models/SystemSettingsModel.js';
-import { BadRequestError, NotFoundError } from '../../shared/errors/AppError.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/AppError.js';
 import { createLlmClient, envClientConfig, getLlmRuntime, refineOptionsFromEnv, runtimeOverride } from './runtime.js';
 import type { LlmCapability, LlmRuntime } from './runtime.js';
 import { seal, unseal } from './secrets.js';
 import { isPrivateHost } from './ClaudeClient.js';
+import type { ResolvedModel } from '../../domain/architecture/llm/models.js';
+import type { ProjectModelPolicy } from '../../domain/architecture/llm/models.js';
 
 /** A model ready to be asked, with what is needed to account for the run. */
-export interface ResolvedModel extends LlmRuntime {
-  client: LlmClient;
-  modelId: string | null;
-  modelKey: string;
-  pricing: Pricing | null;
-}
+export type { ResolvedModel };
+
+/** An organization's choice of models, limited to those that can be used now. */
+export type { ProjectModelPolicy };
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const cache = new Map<string, { stamp: number; client: LlmClient }>();
@@ -55,7 +57,8 @@ const pricingOf = (row: ModelRow): Pricing => ({
 
 function fromEnv(runtime: LlmRuntime): ResolvedModel | null {
   if (!runtime.client) return null;
-  return { ...runtime, client: runtime.client, modelId: null, modelKey: `env:${runtime.client.info.model}`, pricing: null };
+  // The model configured in the environment has no declared access, so it is only shown metadata.
+  return { ...runtime, client: runtime.client, modelId: null, modelKey: `env:${runtime.client.info.model}`, pricing: null, access: 'metadata' };
 }
 
 export class LlmModelRegistry {
@@ -98,7 +101,54 @@ export class LlmModelRegistry {
     let client: LlmClient;
     try { client = clientFor(row); } catch (error) { throw new BadRequestError(`The model "${row.displayName}" is misconfigured: ${error instanceof Error ? error.message : 'unknown error'}`); }
     const limit = row.options?.maxRequestTokens;
-    return { client, options: { ...options, ...(limit ? { maxRequestTokens: limit } : {}) }, capability: capabilityOf(row, client), modelId: String(row._id), modelKey: row.key, pricing: pricingOf(row) };
+    return { client, options: { ...options, ...(limit ? { maxRequestTokens: limit } : {}) }, capability: capabilityOf(row, client), modelId: String(row._id), modelKey: row.key, pricing: pricingOf(row), access: this.access(row) };
+  }
+
+  /**
+   * What a model may be shown of a repository: "source" only when an administrator allowed it AND the model is on the
+   * server's own network. A model outside it never gets more than metadata, whatever is stored.
+   */
+  static access(row: Pick<ILlmModel, 'provider' | 'baseUrl' | 'dataAccess'>): LlmDataAccess {
+    if (row.dataAccess !== 'source') return 'metadata';
+    const { host, external } = this.describe(row);
+    // No known host (no URL saved) is treated as outside the network.
+    return host && !external ? 'source' : 'metadata';
+  }
+
+  /** The model policy of the organization owning a project, limited to models usable now; null when it sets none. */
+  static async policyFor(projectId: string): Promise<ProjectModelPolicy | null> {
+    if (!dbReady() || !mongoose.isValidObjectId(projectId)) return null;
+    const project = await ProjectModel.findById(projectId).select('organizationId').lean<{ organizationId?: unknown }>();
+    if (!project?.organizationId) return null;
+    const organizationId = String(project.organizationId);
+    const policy = await OrganizationAiPolicyModel.findOne({ organizationId }).lean();
+    if (!policy?.allowed?.length) return null;
+    const live = await LlmModelModel.find({ _id: { $in: policy.allowed.filter(id => mongoose.isValidObjectId(id)) }, enabled: true, visibleToUsers: true }).select('_id').lean();
+    const usable = new Set(live.map(row => String(row._id)));
+    const allowed = policy.allowed.filter(id => usable.has(id));
+    return { organizationId, allowed, defaultModelId: policy.defaultModelId && usable.has(policy.defaultModelId) ? policy.defaultModelId : null };
+  }
+
+  /**
+   * The model for one project's request. In an organization that chose its models: the requested one only when allowed,
+   * else the organization's default, else the system default when allowed, else the first allowed one. Elsewhere, as
+   * resolve(). `need: 'source'` also requires a model allowed to read source code.
+   */
+  static async resolveForProject(projectId: string, modelId?: string | null, { forUser = true, need = 'metadata' as LlmDataAccess } = {}): Promise<ResolvedModel> {
+    const policy = await this.policyFor(projectId);
+    let id = modelId ?? undefined;
+    if (policy) {
+      if (!policy.allowed.length) throw new BadRequestError('None of the AI models this organization allows is available now. An owner of the organization can choose others.');
+      if (id && !policy.allowed.includes(id)) throw new ForbiddenError('This organization does not allow that AI model.');
+      if (!id) {
+        const system = await this.defaultRow();
+        const systemId = system ? String(system._id) : null;
+        id = policy.defaultModelId ?? (systemId && policy.allowed.includes(systemId) ? systemId : policy.allowed[0]);
+      }
+    }
+    const resolved = await this.resolve(id, { forUser });
+    if (need === 'source' && resolved.access !== 'source') throw new BadRequestError('This AI model is not allowed to read source code.');
+    return resolved;
   }
 
   /** What the default model can do, for the architecture page. Never throws. */

@@ -99,7 +99,7 @@ export default function AiUsage() {
       {!loading && result && !result.runs.length ? <Empty description={<span>{m.rich('empty', { refine: <b key="r">{m('refine')}</b>, map: <Link key="m" to="/architecture">{m('map')}</Link>, insights: <Link key="i" to="/insights">{m('insights')}</Link> })}</span>} /> :
         <Table<LlmRun> rowKey="id" size="small" loading={loading} columns={columns} dataSource={result?.runs ?? []} scroll={{ x: 1100 }}
           expandable={{ expandedRowRender: r => <div className="text-xs space-y-1">
-            {r.attempts.map(a => <p key={a.n}>{m('attempt', { n: a.n, outcome: a.ok ? (r.mode === 'chat' ? m('answered') : m('accepted')) : a.errorKind === 'other' ? m('failedOther') : a.errorKind ? m('providerError', { kind: a.errorKind }) : m('rejected', { codes: a.issueCodes.join(', ') || m('noAnswer') }), input: formatTokens(a.inputTokens), output: formatTokens(a.outputTokens), time: formatMs(a.latencyMs) })}</p>)}
+            {r.attempts.map(a => <p key={a.n}>{m('attempt', { n: a.n, outcome: a.ok ? (r.mode === 'chat' || r.mode === 'identify' ? m('answered') : m('accepted')) : a.errorKind === 'other' ? m('failedOther') : a.errorKind ? m('providerError', { kind: a.errorKind }) : m('rejected', { codes: a.issueCodes.join(', ') || m('noAnswer') }), input: formatTokens(a.inputTokens), output: formatTokens(a.outputTokens), time: formatMs(a.latencyMs) })}</p>)}
             {r.fallbackReason && <p className="text-[var(--at-muted)]">{r.fallbackReason}</p>}
           </div> }}
           pagination={{ current: result?.meta.page ?? page, pageSize: 20, total: result?.meta.total ?? 0, onChange: setPage, showSizeChanger: false }} />}

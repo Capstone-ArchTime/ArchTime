@@ -13,7 +13,9 @@ import type { ExportFormat } from './export';
 import { validateView } from '@/features/architecture/validate';
 import { layoutGraph } from '@/features/architecture/layout';
 import { validateLayout } from '@/features/architecture/layout-validate';
-import { classScene, componentScene, ROLE_LABEL } from '@/features/architecture/scene';
+import { componentScene, ROLE_LABEL } from '@/features/architecture/scene';
+import { CLASS_NODE_LIMIT, FOLDER_PREFIX, detailScene, searchOptions } from '@/features/architecture/navigation';
+import { TIER_PREFIX, collapseTiers, tierBands, tierOf } from '@/features/architecture/tiers';
 import { computeHighlight } from '@/features/architecture/highlight';
 import type { Highlight } from '@/features/architecture/highlight';
 import { exportCaption, exportFileBase } from '@/features/architecture/export-file';
@@ -34,7 +36,7 @@ import type { EvolutionMark, HistoryEntry } from '@/features/architecture/evolut
 import { readDiagramTheme } from '@/features/display-prefs';
 import { translateOr } from '@/i18n';
 import { formatDate } from '@/i18n/format';
-import { useMessages } from '@/i18n/define';
+import { message as text, useMessages } from '@/i18n/define';
 import { ARCH } from './messages';
 
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -47,7 +49,7 @@ interface Pin { at: string; id: string; title: string; nodes: Set<string>; edges
  * `base` carries that choice so it is kept in the URL together with the viewer state. Panel rules (which are open at
  * which width, full screen, what is remembered) live in features/architecture/panels.ts.
  */
-export default function ArchitectureViewer({ view, base, hash, commit, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor }: {
+export default function ArchitectureViewer({ view, base, hash, commit, lead, overview, snapshots, snapshotId, onSnapshot, focusMode, onFocusMode, issueContext, onIssueAction, exportInfo, projectId, mappingVersion, marks, historyFor, sourceLink }: {
   view: ArchitectureView;
   base: ViewerState;
   hash: string;
@@ -57,7 +59,11 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   marks?: Record<string, EvolutionMark>;
   /** The names a component had in earlier snapshots, shown when it is selected. */
   historyFor?: (componentId: string) => HistoryEntry[];
+  /** Shown right under the issues while nothing is selected (what changed since the previous snapshot). */
+  lead?: ReactNode;
   overview?: ReactNode;
+  /** A file at the shown commit on the Git host, when the host is known (navigation.ts sourceUrl). */
+  sourceLink?: (path: string, line?: number) => string | null;
   snapshots?: SnapshotSummary[];
   snapshotId?: string;
   onSnapshot?: (id: string) => void;
@@ -80,6 +86,9 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   const [themeName, setThemeName] = useState<'dark' | 'light'>(readDiagramTheme);
   const [weights, setWeights] = useState(false);
   const [hoverEdge, setHoverEdge] = useState<string | undefined>();
+  const [hoverNode, setHoverNode] = useState<string | undefined>();
+  // Rows of the component map folded into one box each; they belong to the view they were folded in.
+  const [folds, setFolds] = useState<{ view: ArchitectureView; rows: number[] }>({ view, rows: [] });
   const [helpOpen, setHelpOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -116,21 +125,53 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
 
   // Ids in the URL are checked against what is actually on screen: first against the components, then against the class view if one is open.
   const detailId = parseHash(hash, { components: new Set(view.components.map(c => c.id)) }).detail;
-  const scene = useMemo(() => (detailId ? classScene(view, detailId) : componentScene(view)), [view, detailId]);
+  // Inside a component of more than CLASS_NODE_LIMIT files the files are folded into folders; one folder opens at a time.
+  const [openedFolder, setOpenedFolder] = useState<{ detail: string; folder: string } | null>(null);
+  const folder = openedFolder && openedFolder.detail === detailId ? openedFolder.folder : null;
+  const scene = useMemo(() => (detailId ? detailScene(view, detailId, folder) : { ...componentScene(view), folded: false }), [view, detailId, folder]);
   const state = useMemo<ViewerState>(() => {
     const known = { components: new Set([...scene.nodes.map(n => n.id), ...(detailId ? [detailId] : [])]), edges: new Set(scene.edges.map(e => e.id)) };
     return { ...parseHash(hash, known), ...base };
   }, [hash, scene, detailId, base]);
 
   const verification = useMemo(() => validateView(view), [view]);
-  const layout = useMemo(() => layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges), [scene]);
-  const layoutIssues = useMemo(() => validateLayout(layout), [layout]);
+  const fullLayout = useMemo(() => layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges), [scene]);
+  const layoutIssues = useMemo(() => validateLayout(fullLayout), [fullLayout]);
+  // Folded rows: a row holding the selection stays open, so what is selected is always on screen.
+  const rows = useMemo(() => tierOf(fullLayout), [fullLayout]);
+  const rowsOfSelection = useMemo(() => {
+    const open = new Set<number>();
+    const edge = state.edge ? scene.edges.find(e => e.id === state.edge) : undefined;
+    for (const id of [state.focus, ...(state.route ?? []), edge?.source, edge?.target]) {
+      const row = id ? rows.get(id) : undefined;
+      if (row !== undefined) open.add(row);
+    }
+    return open;
+  }, [state.focus, state.route, state.edge, scene, rows]);
+  const folded = useMemo(() => new Set(scene.mode === 'components' && folds.view === view ? folds.rows.filter(r => !rowsOfSelection.has(r)) : []), [scene.mode, folds, view, rowsOfSelection]);
+  const language = t.language;
+  const shown = useMemo(() => collapseTiers(scene, rows, folded, (row, count) => {
+    const n = row + 1;
+    return { title: text(ARCH, 'tierFoldedTitle', { n }, language), subtitle: text(ARCH, 'tierFoldedSubtitle', { count }, language), aria: text(ARCH, 'expandTier', { n }, language), hint: text(ARCH, 'expandTier', { n }, language) };
+  }), [scene, rows, folded, language]);
+  const layout = useMemo(() => (shown === scene ? fullLayout : layoutGraph(shown.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), shown.edges)), [shown, scene, fullLayout]);
+  const tiers = useMemo(() => (scene.mode !== 'components' ? undefined : tierBands(shown, layout).map(b => {
+    const n = b.index + 1;
+    const label = b.collapsed ? text(ARCH, 'tierFolded', { n, count: b.count }, language)
+      : b.roles.length ? text(ARCH, 'tierRoles', { n, roles: b.roles.map(r => translateOr(`archRole.${r}`, ROLE_LABEL[r])).join(', ') }, language)
+      : text(ARCH, 'tier', { n }, language);
+    return { index: b.index, collapsed: b.collapsed, label, toggleLabel: text(ARCH, b.collapsed ? 'expandTier' : 'collapseTier', { n }, language) };
+  })), [scene.mode, shown, layout, language]);
   // A pinned highlight (several components of one issue) belongs to the URL it was made at; any other change drops it.
   if (pin && pin.at !== hash) setPin(null); // adjusting state while rendering, so it cannot come back when the URL does
   const hasSelection = !!(state.focus || state.edge || state.route);
   const activePin = pin && pin.at === hash && !hasSelection ? pin : null;
-  const computed = useMemo(() => computeHighlight(scene, state), [scene, state]);
-  const highlight: Highlight = useMemo(() => (activePin ? { nodes: activePin.nodes, edges: activePin.edges, primaryRoute: null, routes: [] } : computed), [activePin, computed]);
+  const computed = useMemo(() => computeHighlight(shown, state), [shown, state]);
+  // With nothing selected, the card under the pointer lights up with its own arrows and everything else fades.
+  const hovered = !activePin && !computed.nodes && hoverNode && shown.nodes.some(n => n.id === hoverNode) ? hoverNode : undefined;
+  const hoverLight = useMemo(() => (hovered ? computeHighlight(shown, { focus: hovered }) : null), [shown, hovered]);
+  const selectionLight: Highlight = useMemo(() => (activePin ? { nodes: activePin.nodes, edges: activePin.edges, primaryRoute: null, routes: [] } : computed), [activePin, computed]);
+  const highlight = hoverLight ?? selectionLight;
   const errors = verification.issues.filter(i => i.severity === 'error');
   const warnings = useMemo(() => verification.issues.filter(i => i.severity === 'warning'), [verification]);
 
@@ -150,14 +191,29 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   const go = useCallback((next: ViewerState, push = false) => commit({ ...base, ...(detailId ? { detail: detailId } : {}), ...next }, push), [commit, base, detailId]);
   const clearSelection = useCallback(() => { setPin(null); commit({ ...base, ...(detailId ? { detail: detailId } : {}), ...(state.lens ? { lens: state.lens } : {}) }); }, [commit, base, detailId, state.lens]);
 
-  const focusNode = (id: string) => (state.focus === id && !state.route ? clearSelection() : go({ focus: id, ...(state.lens ? { lens: state.lens } : {}) }));
+  const toggleTier = (row: number) => {
+    const current = folds.view === view ? folds.rows : [];
+    const folding = !current.includes(row);
+    // The row holding the selection stays open, so folding it lets the selection go.
+    if (folding && rowsOfSelection.has(row)) clearSelection();
+    setHoverNode(undefined);
+    setFolds({ view, rows: folding ? [...current, row] : current.filter(r => r !== row) });
+  };
+  const focusNode = (id: string) => {
+    if (id.startsWith(TIER_PREFIX)) { toggleTier(Number(id.slice(TIER_PREFIX.length))); return; }
+    if (state.focus === id && !state.route) clearSelection(); else go({ focus: id, ...(state.lens ? { lens: state.lens } : {}) });
+  };
   const selectLayer = (id: string) => {
     go({ focus: id, ...(state.lens ? { lens: state.lens } : {}) });
     if (overlay) setSide('left', false); // a drawer would hide what was just selected
     viewport.current?.reveal([id]);
   };
   const selectEdge = (id: string) => go({ edge: id, ...(state.lens ? { lens: state.lens } : {}) });
-  const openDetail = (id: string) => { if (scene.mode === 'components') commit({ ...base, detail: id }, true); };
+  const openDetail = (id: string) => {
+    if (id.startsWith(TIER_PREFIX)) return; // the click before the double click already opened it
+    if (scene.mode === 'components') commit({ ...base, detail: id }, true);
+    else if (detailId && id.startsWith(FOLDER_PREFIX)) { setOpenedFolder({ detail: detailId, folder: id.slice(FOLDER_PREFIX.length) }); go({}); }
+  };
   const closeDetail = useCallback(() => commit({ ...base }, true), [commit, base]);
 
   /** "Show in diagram": the existing focus and edge selections for one component or edge, a pinned highlight for several. */
@@ -172,6 +228,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
       const edges = new Set(plan.edges);
       for (const e of view.edges) if (edges.has(e.id)) { nodes.add(e.source); nodes.add(e.target); }
       commit({ ...base });
+      setFolds({ view, rows: [] }); // every component of the issue must be on screen
       setPin({ at: serializeHash({ ...base }), id: issue.id, title: issue.title, nodes, edges });
     }
     if (overlay) setSide('right', false); // a drawer would hide what was just highlighted
@@ -210,12 +267,12 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   const caption = exportCaption({ ...exportInfo, detail: detailName });
   async function run(format: ExportFormat) {
     setExporting(true);
-    try { await exportDiagram(format, { scene, layout, theme, title: caption.title, caption }, view, theme.background, exportFileBase({ ...exportInfo, detail: detailName })); }
+    try { await exportDiagram(format, { scene: shown, layout, theme, title: caption.title, caption }, view, theme.background, exportFileBase({ ...exportInfo, detail: detailName })); }
     catch (cause) { message.error(t('exportFailed', { format: format.toUpperCase(), reason: cause instanceof Error ? cause.message : t('unknownError') })); }
     finally { setExporting(false); }
   }
 
-  const options = scene.nodes.map(n => ({ value: n.id, label: n.title }));
+  const options = useMemo(() => searchOptions(scene, view), [scene, view]);
   const markKinds = [...new Set(Object.values(marks ?? {}).map(m => m.kind))];
   const history = scene.mode === 'components' && state.focus && historyFor ? historyFor(state.focus) : [];
   const roleOptions = COMPONENT_ROLES.filter(r => view.components.some(c => c.role === r)).map(r => ({ value: r, label: translateOr(`archRole.${r}`, ROLE_LABEL[r]) }));
@@ -232,12 +289,12 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
   return <div ref={root} className="relative flex h-full min-h-0">
     {left && <aside aria-label={t('layers')} className={`${drawer} left-0 ${leftWidth} max-w-[85%] shrink-0 border-r border-[var(--at-line)] bg-[var(--at-chrome)]`}>
       {overlay && <div className="flex justify-end border-b border-[var(--at-line)] px-2 py-1"><Button size="small" type="text" onClick={() => setSide('left', false)}>{t('close')}</Button></div>}
-      <LayersPanel scene={scene} theme={theme} highlight={highlight} selected={state.focus} onSelect={selectLayer} onOpen={openDetail}
+      <LayersPanel scene={scene} theme={theme} highlight={selectionLight} selected={state.focus} onSelect={selectLayer} onOpen={openDetail}
         snapshots={snapshots} snapshotId={snapshotId} onSnapshot={onSnapshot} />
     </aside>}
 
     <ArchitectureDiagram className="h-full min-w-0 flex-1" apiRef={viewport}
-      gridColor={theme.grid} scene={scene} layout={layout} theme={theme} title={caption.title} highlight={highlight}
+      gridColor={theme.grid} scene={shown} layout={layout} theme={theme} title={caption.title} highlight={highlight} tiers={tiers} onTierToggle={toggleTier} onNodeHover={setHoverNode}
       selectedNode={state.focus} selectedEdge={state.edge} hoverEdge={hoverEdge} showWeights={weights} marks={scene.mode === 'components' ? marks : undefined}
       onNodeClick={focusNode} onNodeOpen={openDetail} onEdgeClick={selectEdge} onEdgeHover={setHoverEdge}
       overlay={vp => <>
@@ -245,6 +302,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
         <div data-overlay className={`absolute left-3 top-3 z-10 flex flex-wrap items-start gap-2 ${rightButton ? 'max-w-[calc(100%-9.5rem)]' : 'max-w-[calc(100%-1.5rem)]'}`}>
           {overlay && !left && <Button size="small" icon={<Layers size={14} />} onClick={() => setSide('left', true)}>{t('layers')}</Button>}
           {detailId && <Button size="small" icon={<ArrowLeft size={14} />} onClick={closeDetail}>{t('allComponents')}{detailName ? t('inside', { name: detailName }) : ''}</Button>}
+          {folder && <Button size="small" icon={<ArrowLeft size={14} />} onClick={() => { setOpenedFolder(null); go({}); }}>{t('allFolders')}</Button>}
+          {scene.folded && !folder && <span className={`${panel} px-2.5 py-1.5 text-xs text-[var(--at-muted)]`}>{t('folded', { n: CLASS_NODE_LIMIT })}</span>}
           <IssuesChip summary={summary} verified={verified} onClick={openIssues} />
           <div className={`${panel} text-xs`}>
             <button type="button" className="flex items-center gap-1.5 px-2.5 py-1.5 text-[var(--at-text)] hover:text-[var(--at-text-strong)]" aria-expanded={legend} onClick={() => setLegend(v => !v)}>
@@ -309,19 +368,20 @@ export default function ArchitectureViewer({ view, base, hash, commit, overview,
         {hasSelection && <button type="button" onClick={clearSelection} className="flex items-center gap-1.5 text-xs text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
           <ArrowLeft size={12} aria-hidden /> {summary.count ? t('overviewIssuesN', { n: summary.count }) : t('overviewIssues')}
         </button>}
-        {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} />}
-        <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={highlight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail}
+        {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} view={view} sourceLink={sourceLink} />}
+        {!hasSelection && lead}
+        <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={selectionLight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
           commits={projectId && snapshotId ? { projectId, state: commitImpacts, onRetry: commitImpacts.retry } : undefined} />
         {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono text-[11px] font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>
           {EVOLUTION_MARK[marks[state.focus].kind].help}{marks[state.focus].from.length ? `: ${marks[state.focus].from.join(', ')}` : ''}.</p>}
         {history.length > 1 && <section aria-label={t('earlierNames')}>
-          <h3 className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--at-muted)]">{t('throughSnapshots')}</h3>
+          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)]">{t('throughSnapshots')}</h3>
           <ol className="space-y-1 text-xs">{history.map(h => <li key={h.snapshotId} className="flex items-baseline gap-2">
             <button type="button" disabled={!onSnapshot || h.snapshotId === snapshotId} onClick={() => onSnapshot?.(h.snapshotId)} className="shrink-0 font-mono text-[var(--at-link)] hover:text-[var(--at-link-hover)] disabled:cursor-default disabled:text-[var(--at-muted)]" aria-label={t('openSnapshot', { hash: h.snapshot?.hash ?? h.snapshotId })}>{h.snapshot?.hash.slice(0, 7) ?? '?'}</button>
             <span className="min-w-0 truncate text-[var(--at-text)]">{h.name}</span>
             {h.snapshot?.date && <span className="ml-auto shrink-0 text-[var(--at-muted)]">{formatDate(h.snapshot.date)}</span>}
           </li>)}</ol>
-          <p className="mt-1 text-[11px] leading-snug text-[var(--at-muted)]">{t('matchedFiles')}</p>
+          <p className="mt-1 text-xs leading-snug text-[var(--at-muted)]">{t('matchedFiles')}</p>
         </section>}
         {!hasSelection && overview}
       </div>

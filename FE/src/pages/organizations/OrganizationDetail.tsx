@@ -1,16 +1,20 @@
 ﻿import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Form, Input, Modal, Skeleton, Tabs, Tag } from 'antd';
 import { ArrowLeft, Building2, Pencil } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError, apiRequest } from '@/api/client';
 import { useAuth } from '@/auth/auth-context';
-import { DESCRIPTION_MAX, NAME_MAX, checkDescription, checkOrganizationName, getOrganization, updateOrganization } from '@/features/organizations-api';
+import { DESCRIPTION_MAX, NAME_MAX, can, checkDescription, checkOrganizationName, getOrganization, updateOrganization } from '@/features/organizations-api';
+import { statusView } from '@/features/my-work';
 import type { Organization } from '@/features/organizations-api';
 import MembersTab from './MembersTab';
 import CredentialsTab from './CredentialsTab';
+import AiModelsTab from './AiModelsTab';
 import AiCostTab from './AiCostTab';
 import OnboardingProgressTab from './OnboardingProgressTab';
+import UnitsTab from './UnitsTab';
+import ProjectsTab from './ProjectsTab';
 import BillingPanel from '../billing/BillingPanel';
 import { BILL } from '../billing/messages';
 import { formatDateTime } from '@/i18n/format';
@@ -20,7 +24,15 @@ import { ORG } from './messages';
 type OrgWorkspace = { id: string; name: string; userRole: string; status: string };
 const ROLE_LABELS: Record<string, 'owner' | 'maintainer' | 'member' | 'viewer'> = { owner: 'owner', 'project-maintainer': 'maintainer', 'developer-analyst': 'member', viewer: 'viewer' };
 
-/** The organization's workspaces the account can open (owners: all of them; members: the ones they have a role in). */
+/**
+ * The tabs, in order. Workspaces and their owners and managers are one tab (Owners and Admins manage them there), and
+ * the AI models and AI cost are one AI tab, so the bar fits on a laptop screen. The open tab is kept in ?tab=.
+ */
+type TabKey = 'members' | 'workspaces' | 'units' | 'credentials' | 'ai' | 'onboarding' | 'plan';
+/** Tab keys of earlier versions, so their links still open the tab that holds the content now. */
+const TAB_ALIASES: Record<string, TabKey> = { projects: 'workspaces', 'ai-models': 'ai', 'ai-cost': 'ai' };
+
+/** The organization's workspaces the account can open, for Members (Owners and Admins get the managed list instead). */
 function WorkspacesTab({ organization }: { organization: Organization }) {
   const [list, setList] = useState<OrgWorkspace[] | null>(null);
   const m = useMessages(ORG);
@@ -37,7 +49,8 @@ function WorkspacesTab({ organization }: { organization: Organization }) {
 
   if (error) return <Alert type="error" showIcon title={error} />;
   if (!list) return <Skeleton active paragraph={{ rows: 2 }} />;
-  const hint = organization.myRole === 'owner'
+  // Owners and Admins add workspaces to the organization (org:projects); Members only see the ones they are given.
+  const hint = organization.myRole === 'owner' || organization.myRole === 'admin'
     ? m('ownerHint')
     : m('memberHint');
   if (!list.length) return <div className={featurePanel}><Empty description={m('noWorkspaces', { hint })} /></div>;
@@ -47,7 +60,10 @@ function WorkspacesTab({ organization }: { organization: Organization }) {
         {list.map(w => (
           <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <Link to={`/workspace/${encodeURIComponent(w.id)}`} className="font-medium hover:text-[var(--at-link)] break-words">{w.name}</Link>
-            <Tag>{ROLE_LABELS[w.userRole] ? m(ROLE_LABELS[w.userRole]) : w.userRole}</Tag>
+            <span className="flex shrink-0 items-center gap-2">
+              {w.status && (() => { const status = statusView(w.status); return <Tag color={status.color}>{status.label}</Tag>; })()}
+              <Tag>{ROLE_LABELS[w.userRole] ? m(ROLE_LABELS[w.userRole]) : w.userRole}</Tag>
+            </span>
           </li>
         ))}
       </ul>
@@ -70,6 +86,7 @@ export default function OrganizationDetail() {
   const [form] = Form.useForm<{ name: string; description: string }>();
   const m = useMessages(ORG);
   const b = useMessages(BILL);
+  const [params, setParams] = useSearchParams();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,17 +126,45 @@ export default function OrganizationDetail() {
     );
   }
 
-  // While suspended, the server refuses every change by its owners (RF-14), so the page does not offer them.
-  const owner = organization.myRole === 'owner' && !organization.suspension;
+  // What the account may do here comes from the server (myActions); while the organization is suspended (RF-14) it is
+  // org:read only, so the page offers no change. Admins keep the profile, credentials and reports (design 04 §2.2).
+  const editor = can(organization, 'org:members');
+  const manages = can(organization, 'org:projects');
+  const reports = can(organization, 'org:reports');
+  const tabs: { key: TabKey; label: string; children: React.ReactNode }[] = [
+    {
+      key: 'members', label: m('membersTab'),
+      children: <MembersTab organization={organization} userId={user.id}
+        onCountChange={memberCount => setOrganization(o => (o ? { ...o, memberCount } : o))}
+        onLeft={() => navigate('/organizations', { replace: true })} />,
+    },
+    // Owners and Admins see every workspace with its owner, managers and status, and act on them; Members see theirs.
+    { key: 'workspaces', label: m('workspaces'), children: manages ? <ProjectsTab organization={organization} userId={user.id} /> : <WorkspacesTab organization={organization} /> },
+    { key: 'units', label: m('unitsTab'), children: <UnitsTab organization={organization} /> },
+    ...(can(organization, 'org:credentials') ? [{ key: 'credentials' as const, label: m('credentials'), children: <CredentialsTab organization={organization} /> }] : []),
+    {
+      key: 'ai', label: m('aiTab'),
+      children: <div className="space-y-8">
+        <section aria-label={m('aiModelsTab')} className="space-y-3"><h3 className="text-base font-semibold">{m('aiModelsTab')}</h3><AiModelsTab organization={organization} /></section>
+        {reports && <section aria-label={m('aiCostTitle')} className="space-y-3"><h3 className="text-base font-semibold">{m('aiCostTitle')}</h3><AiCostTab organization={organization} /></section>}
+      </div>,
+    },
+    ...(reports ? [{ key: 'onboarding' as const, label: b('progressTab'), children: <OnboardingProgressTab organization={organization} /> }] : []),
+    { key: 'plan', label: b('planTab'), children: <BillingPanel space={{ kind: 'organization', organizationId: organization.id }} /> },
+  ];
+  const asked = params.get('tab') ?? '';
+  const wanted = TAB_ALIASES[asked] ?? asked;
+  const activeTab = tabs.some(t => t.key === wanted) ? wanted : 'members';
+  const openTab = (key: string) => setParams(current => { const next = new URLSearchParams(current); next.set('tab', key); return next; }, { replace: true });
   return (
     <FeaturePage
       title={organization.name}
-      description={organization.description || (owner ? m('noDescription') : m('belongTo'))}
+      description={organization.description || (editor ? m('noDescription') : m('belongTo'))}
       demo={false}
       actions={
         <div className="flex flex-wrap items-center gap-3">
           {back}
-          {owner && <Button icon={<Pencil size={14} />} onClick={() => { form.setFieldsValue({ name: organization.name, description: organization.description }); setEditing(true); }}>{m('edit')}</Button>}
+          {editor && <Button icon={<Pencil size={14} />} onClick={() => { form.setFieldsValue({ name: organization.name, description: organization.description }); setEditing(true); }}>{m('edit')}</Button>}
         </div>
       }
     >
@@ -127,25 +172,11 @@ export default function OrganizationDetail() {
         description={`${m('suspendedBy')}${organization.suspension.at ? m('suspendedOn', { date: formatDateTime(organization.suspension.at) }) : ''}${organization.suspension.reason ? m('reason', { reason: organization.suspension.reason }) : ''}${m('suspendedTail')}`} />}
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--at-muted)]">
         <Building2 size={16} className="text-[var(--at-link)]" />
-        <Tag color={organization.myRole === 'owner' ? 'blue' : undefined}>{organization.myRole === 'owner' ? m('youOwner') : m('youMember')}</Tag>
+        <Tag color={organization.myRole === 'owner' ? 'blue' : organization.myRole === 'admin' ? 'cyan' : undefined}>{m(organization.myRole === 'owner' ? 'youOwner' : organization.myRole === 'admin' ? 'youAdmin' : 'youMember')}</Tag>
         <span>{m('members', { count: organization.memberCount })}</span>
       </div>
 
-      <Tabs
-        items={[
-          {
-            key: 'members', label: m('membersTab'),
-            children: <MembersTab organization={organization} userId={user.id}
-              onCountChange={memberCount => setOrganization(o => (o ? { ...o, memberCount } : o))}
-              onLeft={() => navigate('/organizations', { replace: true })} />,
-          },
-          { key: 'workspaces', label: m('workspaces'), children: <WorkspacesTab organization={organization} /> },
-          ...(owner ? [{ key: 'credentials', label: m('credentials'), children: <CredentialsTab organization={organization} /> }] : []),
-          ...(owner ? [{ key: 'ai-cost', label: m('aiCost'), children: <AiCostTab organization={organization} /> }] : []),
-          ...(owner ? [{ key: 'onboarding', label: b('progressTab'), children: <OnboardingProgressTab organization={organization} /> }] : []),
-          { key: 'plan', label: b('planTab'), children: <BillingPanel space={{ kind: 'organization', organizationId: organization.id }} /> },
-        ]}
-      />
+      <Tabs activeKey={activeTab} onChange={openTab} destroyOnHidden items={tabs} />
 
       <Modal title={m('editOrg')} open={editing} onCancel={() => setEditing(false)} onOk={() => form.submit()} okText={m('save')} confirmLoading={saving} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={save} requiredMark={false}>

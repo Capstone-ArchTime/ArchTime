@@ -10,6 +10,8 @@ import { validateRepoUrl, assertPublicRepoAddress, RepoUrlError } from "../src/d
 import { UserRole } from "../src/domain/entities/User.ts";
 import { MemberStatus, ProjectMemberRole } from "../src/domain/entities/ProjectMember.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoMiningJobRepository } from "../src/infrastructure/repositories/MongoMiningJobRepository.ts";
+import { MongoSnapshotRepository } from "../src/infrastructure/repositories/MongoSnapshotRepository.ts";
 
 const rejectsWith = (status) => (err) => err instanceof AppError && err.statusCode === status;
 
@@ -57,12 +59,14 @@ test("Policy: personal project roles", async () => {
   assert.equal(await actionsOf("p-personal", user("eve")), "", "an invitation not yet accepted gives nothing");
   assert.equal(await actionsOf("p-personal", user("zed")), "", "stranger");
   assert.equal(await actionsOf("p-public", user("zed")), "metadata,read", "viewer of a public personal project");
-  assert.equal(await actionsOf("p-personal", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "admin,metadata,propose,read,write", "admin on a personal project: everything but delete");
+  // Q-03 (CONFIRMED BY PRODUCT OWNER): a System Administrator sees only the metadata of someone else's personal project.
+  assert.equal(await actionsOf("p-personal", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "metadata", "admin on someone else's personal project: metadata only");
 });
 
 test("Policy: organization projects", async () => {
   assert.equal(await actionsOf("p-org", user("alice")), "admin,metadata,owner,propose,read,write", "organization owner acts as maintainer and may delete");
-  assert.equal(await actionsOf("p-org", user("carol")), "admin,metadata,owner,propose,read,write", "project owner, still in the organization");
+  // Review C-01: Project.userId counts for an organization project only while that person is an Org Owner.
+  assert.equal(await actionsOf("p-org", user("carol")), "", "a plain member recorded as owner gets nothing from it");
   assert.equal(await actionsOf("p-org", user("dan")), "metadata,propose,read", "project member who is in the organization");
   assert.equal(await actionsOf("p-org", user("zed")), "", "public does not leak outside the organization");
   assert.equal(await actionsOf("p-org", user("root", UserRole.SYSTEM_ADMINISTRATOR)), "metadata", "admin sees metadata, never content");
@@ -97,7 +101,7 @@ test("Jobs list: only jobs of readable projects; administrators see all", async 
   MiningJobModel.find = (filter) => { seen.push(filter); const q = { populate: () => q, sort: () => q, skip: () => q, limit: () => q, lean: async () => [] }; return q; };
   MiningJobModel.countDocuments = async () => 0;
   try {
-    const uc = new GetMiningJobsUseCase(policy);
+    const uc = new GetMiningJobsUseCase(new MongoMiningJobRepository(), policy);
     await uc.execute(0, 10, user("dan"));
     assert.deepEqual(seen.at(-1), { projectId: { $in: ["p-personal", "p-org"] } });
     const none = await uc.execute(0, 10, user("zed"));
@@ -117,7 +121,7 @@ test("Compare: snapshots of another project cannot be compared through this one"
   ];
   SnapshotModel.findOne = async (q) => rows.find((r) => r._id === q._id && r.projectId === q.projectId) ?? null;
   try {
-    const uc = new CompareSnapshotsUseCase();
+    const uc = new CompareSnapshotsUseCase(new MongoSnapshotRepository());
     await assert.rejects(uc.execute("64b000000000000000000001", "64b000000000000000000002", "mine"), rejectsWith(404));
     await assert.rejects(uc.execute("bad", "64b000000000000000000002", "mine"), rejectsWith(400));
   } finally {

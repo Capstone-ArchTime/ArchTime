@@ -62,6 +62,19 @@ function keepProvenance(
   });
 }
 
+const MAX_COORDINATE = 5000;
+/**
+ * A box position (CF-10) is kept only as a pair of numbers on the canvas, rounded; anything else is dropped so the
+ * default grid applies. Positions are layout, so they never touch the confirmed content (canonical.ts).
+ */
+export function layoutOnly<T extends { x?: unknown; y?: unknown }>(component: T): T {
+  const { x, y, ...rest } = component;
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  if (!ok(x) || !ok(y)) return rest as T;
+  const clamp = (v: number) => Math.round(Math.min(Math.max(v, 0), MAX_COORDINATE));
+  return { ...rest, x: clamp(x), y: clamp(y) } as T;
+}
+
 export class SaveProjectWorkspaceUseCase {
   constructor(
     private readonly workspaceRepository: IWorkspaceRepository,
@@ -94,7 +107,7 @@ export class SaveProjectWorkspaceUseCase {
 
     const current = await this.workspaceRepository.findByProjectId(projectId);
     // Path prefixes are checked (BR-27, MSG24) before anything else is decided; components sent without them keep theirs.
-    const components = settleComponentPaths(diagram.components, current?.diagram?.components);
+    const components = settleComponentPaths(diagram.components, current?.diagram?.components).map(layoutOnly);
     if (editsLockedDiagram(current?.diagram, diagram)) throw new ConflictError(LOCKED_DIAGRAM_MESSAGE, "DIAGRAM_LOCKED");
 
     // The confirmation is decided here, never copied from the request: see domain/architecture/canonical.ts.

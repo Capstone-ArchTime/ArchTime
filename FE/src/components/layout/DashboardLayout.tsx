@@ -10,6 +10,7 @@ import { useMaintainsWorkspaces } from '@/hooks/useMaintainsWorkspaces';
 import { matchNavItem } from './nav-match';
 import BackgroundJobs from './BackgroundJobs';
 import NotificationBell from './NotificationBell';
+import ProjectSwitcher from './ProjectSwitcher';
 import { unreadMessage, useUnreadFindings } from '@/features/unread-findings';
 import { readSidebarCollapsed, SIDEBAR_EVENT, writeSidebarCollapsed } from '@/features/display-prefs';
 import { useT } from '@/i18n';
@@ -209,6 +210,7 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
           </div>
         </div>
         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          {user.role === 'developer-analyst' && <ProjectSwitcher userId={user.id} />}
           <BackgroundJobs userId={user.id} />
           <NotificationBell userId={user.id} />
           <button type="button" onClick={() => setSearchOpen(true)} aria-label={t('layout.searchPages')} aria-keyshortcuts="Control+k Meta+k" className="flex items-center gap-3 rounded-full border border-[var(--at-line)] bg-[var(--at-panel)] h-11 pl-4 pr-2.5 text-[var(--at-muted)] hover:border-[var(--at-accent)]/50 hover:text-[var(--at-text)] transition-colors">

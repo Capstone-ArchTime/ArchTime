@@ -76,7 +76,7 @@ export default function Organizations() {
             <li key={i.organizationId} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium break-words">{m('invitationTo', { name: i.organizationName })}</p>
-                <p className="text-xs text-[var(--at-muted)]">{m(i.role === 'owner' ? 'asOwner' : 'asMember')}{i.invitedBy ? m('from', { name: i.invitedBy }) : ''}{m('acceptNote')}</p>
+                <p className="text-xs text-[var(--at-muted)]">{m(i.role === 'owner' ? 'asOwner' : i.role === 'admin' ? 'asAdmin' : 'asMember')}{i.invitedBy ? m('from', { name: i.invitedBy }) : ''}{m('acceptNote')}</p>
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button type="primary" size="small" loading={answering === i.organizationId} onClick={() => answer(i, true)}>{m('accept')}</Button>
@@ -102,7 +102,7 @@ export default function Organizations() {
                   <h3 className="flex items-center gap-2 font-semibold break-words"><Building2 size={16} className="text-[var(--at-link)] shrink-0" />{o.name}</h3>
                   <span className="flex gap-1 shrink-0">
                     {o.suspension && <Tag color="red">{m('suspended')}</Tag>}
-                    <Tag color={o.myRole === 'owner' ? 'blue' : undefined}>{o.myRole === 'owner' ? m('owner') : m('member')}</Tag>
+                    <Tag color={o.myRole === 'owner' ? 'blue' : o.myRole === 'admin' ? 'cyan' : undefined}>{m(o.myRole === 'owner' ? 'owner' : o.myRole === 'admin' ? 'admin' : 'member')}</Tag>
                   </span>
                 </div>
                 {o.description && <p className="mt-2 text-sm text-[var(--at-muted)] line-clamp-2">{o.description}</p>}

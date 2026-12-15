@@ -24,6 +24,25 @@ export function frame(box: Size, rect: Rect, { pad = { top: 56, right: 24, botto
 /** The whole drawing. */
 export const fitAll = (box: Size, content: { width: number; height: number }) => frame(box, { x: 0, y: 0, width: content.width, height: content.height });
 
+/**
+ * The smallest zoom a drawing opens at: node titles are 13 units high, so below this they are under 10 px and cannot be
+ * read. A deep layered graph (8 tiers on a laptop) fits only at about 0.4.
+ */
+export const READABLE_ZOOM = 0.75;
+
+/**
+ * How a drawing opens: whole when it fits at a readable zoom; otherwise at READABLE_ZOOM from its top, where the first
+ * tier (the entry points) is, centred across. The rest is a scroll away, and the minimap shows it; fitAll still frames
+ * the whole drawing on request (the 0 key, the fit button).
+ */
+export function fitReadable(box: Size, content: { width: number; height: number }, readable = READABLE_ZOOM): Transform {
+  const whole = fitAll(box, content);
+  if (whole.k >= readable || !box.w || !box.h) return whole;
+  const pad = { top: 56, right: 24, bottom: 88, left: 24 };
+  const roomW = Math.max(40, box.w - pad.left - pad.right);
+  return { k: readable, tx: pad.left + (roomW - content.width * readable) / 2, ty: pad.top };
+}
+
 /** Zooms by `factor` keeping the screen point (cx, cy) still, so the zoom follows the cursor or the pinch. */
 export function zoomAt(t: Transform, factor: number, cx: number, cy: number): Transform {
   const k = clampZoom(t.k * factor);

@@ -17,6 +17,11 @@ export function normalizeUserRole(value: unknown): UserRole {
 export enum UserStatus {
   ACTIVE = "active",
   SUSPENDED = "suspended",
+  /**
+   * Created by an organization invitation for someone without an account (CF-05, US-ORG-02). Cannot sign in until the
+   * person activates it with the emailed link (7 days) and chooses a password.
+   */
+  INVITED = "invited",
 }
 
 /** Languages the interface, e-mails and reports can be in. English is the default. */

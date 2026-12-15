@@ -1,12 +1,12 @@
 import { UserStatus } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
-import type { JwtTokenService } from "../../infrastructure/services/JwtTokenService.js";
+import type { ITokenService } from "../../domain/interfaces/ITokenService.js";
 import { NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 
 export class RefreshTokenUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly jwtService: JwtTokenService,
+    private readonly jwtService: ITokenService,
   ) {}
 
   async execute(input: {
@@ -25,6 +25,9 @@ export class RefreshTokenUseCase {
 
     if (user.status === UserStatus.SUSPENDED) {
       throw new UnauthorizedError("Account has been suspended.");
+    }
+    if (user.status === UserStatus.INVITED) {
+      throw new UnauthorizedError("Account is not active.");
     }
 
     const accessToken = this.jwtService.generateAccessToken(user.id, user.role, user.tokenVersion ?? 0);

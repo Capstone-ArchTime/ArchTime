@@ -21,6 +21,7 @@ export type ProjectAction = "metadata" | "read" | "propose" | "write" | "admin" 
 export type ProjectAccessRole =
   | "owner"
   | "organization-owner"
+  | "organization-admin"
   | "project-maintainer"
   | "developer-analyst"
   | "system-administrator"
@@ -41,17 +42,21 @@ const MAINTAINER = set("metadata", "read", "propose", "write", "admin");
 /** A project member: reads, and proposes changes that a maintainer approves or rejects (WF-04, DS-04a). */
 const MEMBER = set("metadata", "read", "propose");
 const READER = set("metadata", "read");
+const METADATA = set("metadata");
 const NOTHING = set();
 
 export interface AccessUser { userId: string; role: UserRole | string }
 
 /**
  * Who may do what in a project (system overview §4):
- * 1. System Administrator: operates the platform. Personal projects: everything but deleting. Organization projects:
- *    metadata only, never their content.
+ * 1. System Administrator: operates the platform and sees the metadata of any project, never its content (Q-03,
+ *    CONFIRMED BY PRODUCT OWNER: personal projects too). Their own personal projects and those they were invited to
+ *    work as for anyone else.
  * 2. Organization projects are visible to members of their organization only; leaving the organization ends access,
  *    project ownership included.
- * 3. Organization Owner: maintainer rights on every project of the organization, and may delete them.
+ * 3. Organization Owner: maintainer rights on every project of the organization, and may delete them. Organization
+ *    Admin: metadata of every project of the organization; anything more only through a project role someone else
+ *    granted them (BR-ACC-01/09/10).
  * 4. Project Owner: everything.
  * 5. Project Maintainer: read, propose, write, admin. Project Member: read, propose.
  * 6. Public personal projects: read for any signed-in user (viewer), unless the owner turned viewing off (BR-17).
@@ -66,9 +71,18 @@ export class ProjectAccessPolicy {
 
   async evaluate(project: IProject, user: AccessUser): Promise<ProjectAccess> {
     if (user.role === UserRole.SYSTEM_ADMINISTRATOR) {
-      return { role: "system-administrator", actions: project.organizationId ? set("metadata") : MAINTAINER };
+      const SYSTEM: ProjectAccess = { role: "system-administrator", actions: METADATA };
+      // Organization projects: metadata only, whatever else they are (platform operators never read customer content).
+      if (project.organizationId) return SYSTEM;
+      // Personal projects: their own work and what they were invited to as any user; anyone else's only its metadata.
+      const asUser = await this.evaluateAsUser(project, user);
+      return asUser.actions.has("read") ? asUser : SYSTEM;
     }
+    return this.evaluateAsUser(project, user);
+  }
 
+  private async evaluateAsUser(project: IProject, user: AccessUser): Promise<ProjectAccess> {
+    let organizationAdmin = false;
     if (project.organizationId) {
       const orgMember = this.organizations ? await this.organizations.findMember(project.organizationId, user.userId) : null;
       if (!orgMember) return { role: null, actions: NOTHING };
@@ -81,9 +95,12 @@ export class ProjectAccessPolicy {
           ? { role: "owner", actions: EVERYTHING, memberRole: "owner" }
           : { role: "organization-owner", actions: EVERYTHING, memberRole: ProjectMemberRole.MAINTAINER };
       }
+      organizationAdmin = orgMember.role === OrganizationRole.ADMIN;
     }
 
-    if (project.userId === user.userId) return { role: "owner", actions: EVERYTHING, memberRole: "owner" };
+    // Organization projects: Project.userId counts only while that person is an Org Owner (handled above). Someone
+    // demoted from Owner, or removed and invited back, gets nothing from having owned it (BR-ACC-09/11, review C-01).
+    if (!project.organizationId && project.userId === user.userId) return { role: "owner", actions: EVERYTHING, memberRole: "owner" };
 
     const member = await this.members.findByProjectAndUserId(project.id, user.userId);
     if (member && member.status === MemberStatus.ACTIVE) {
@@ -95,6 +112,7 @@ export class ProjectAccessPolicy {
     if (!project.organizationId && project.visibility === RepoVisibility.PUBLIC && viewerAccessOf(project).publicRead) {
       return { role: "viewer", actions: READER };
     }
+    if (organizationAdmin) return { role: "organization-admin", actions: METADATA };
     return { role: null, actions: NOTHING };
   }
 
@@ -151,7 +169,12 @@ export function deniedMessage(access: ProjectAccess, action: ProjectAction): str
   if (access.role === "system-administrator") {
     return action === "owner"
       ? "Forbidden: only the workspace owner or an owner of its organization can delete it."
-      : "Forbidden: System Administrators cannot read the content of an organization's workspace.";
+      : "Forbidden: System Administrators cannot read the content of a customer's workspace.";
+  }
+  if (access.role === "organization-admin") {
+    return action === "owner"
+      ? "Forbidden: only the workspace owner or an owner of its organization can delete it."
+      : "Forbidden: organization admins see only a workspace's metadata; ask its project manager or an organization owner for access.";
   }
   if (action === "owner") return "Forbidden: only the workspace owner or an owner of its organization can delete it.";
   if (action === "propose") return "Forbidden: only members of this workspace can propose a change.";

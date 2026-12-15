@@ -1,7 +1,8 @@
+import { UserStatus } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
-import type { OtpCodeService } from "../../infrastructure/services/OtpCodeService.js";
+import type { IOtpCodeService } from "../../domain/interfaces/IOtpCodeService.js";
 import { normalizeEmail } from "../../shared/utils/normalize.js";
 
 const OTP_TTL_MINUTES = 10;
@@ -11,7 +12,7 @@ export class ResendOtpUseCase {
     private readonly userRepo: IUserRepository,
     private readonly otpRepo: IOtpRepository,
     private readonly emailService: IEmailService,
-    private readonly otpCodes: OtpCodeService,
+    private readonly otpCodes: IOtpCodeService,
   ) {}
 
   /**
@@ -23,7 +24,8 @@ export class ResendOtpUseCase {
     const user = await this.userRepo.findByEmail(email);
     const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
 
-    if (user && !user.isVerified) {
+    // An invited account is activated by its invitation link, never by a sign-up code (CF-05): no code is sent to it.
+    if (user && !user.isVerified && user.status !== UserStatus.INVITED) {
       await this.otpRepo.deleteByEmail(email);
       const code = this.otpCodes.generate();
       await this.otpRepo.create(email, this.otpCodes.hash(email, code), expiresAt);

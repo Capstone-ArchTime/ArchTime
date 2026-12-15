@@ -66,7 +66,7 @@ export default function LayersPanel({ scene, theme, highlight, selected, onSelec
               onClick={() => onSelect?.(n.id)} onDoubleClick={() => onOpen?.(n.id)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (e.shiftKey) onOpen?.(n.id); else onSelect?.(n.id); } }}>
               <span className="truncate text-xs">{n.title}</span>
-              <span className="truncate text-[10px] text-[var(--at-muted)]">{n.subtitle}</span>
+              <span className="truncate text-[11px] text-[var(--at-muted)]">{n.subtitle}</span>
             </div>;
           })}
         </div>)}
@@ -90,7 +90,7 @@ export default function LayersPanel({ scene, theme, highlight, selected, onSelec
               <span className="flex items-center gap-1.5 text-[11px] text-[var(--at-muted)]">
                 <code className="text-[var(--at-link)]">{s.hash}</code>
                 {s.date && <span>· {formatDate(s.date)}</span>}
-                {i === 0 && <span className="ml-auto rounded-full border border-[var(--at-line)] px-1.5 text-[10px]">{m('latest')}</span>}
+                {i === 0 && <span className="ml-auto rounded-full border border-[var(--at-line)] px-1.5 text-[11px]">{m('latest')}</span>}
               </span>
             </button>
           </li>;

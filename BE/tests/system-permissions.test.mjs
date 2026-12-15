@@ -66,17 +66,23 @@ function world() {
     async findByIds(ids) { return orgs.filter((o) => ids.includes(o.id)); },
     async update(id, patch) { const o = orgs.find((x) => x.id === id); if (o) Object.assign(o, patch); return o ?? null; },
     async addMember(d) { const m = { id: `om${orgMembers.length + 10}`, ...d, createdAt: new Date() }; orgMembers.push(m); return m; },
-    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited") ?? null; },
+    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited" && m.status !== "suspended") ?? null; },
     async findMemberOrInvitation(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId) ?? null; },
     async listInvited(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "invited"); },
+    async listSuspended(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "suspended"); },
+    async setMemberStatus(id, from, to) {
+      const m = orgMembers.find((x) => x.id === id && (from === "active" ? x.status !== "invited" && x.status !== "suspended" : x.status === from));
+      if (m) m.status = to;
+      return m ?? null;
+    },
     async listInvitationsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status === "invited"); },
     async activateMember(id) { const m = orgMembers.find((x) => x.id === id && x.status === "invited"); if (m) m.status = "active"; return m ?? null; },
     async findMemberById(organizationId, id) { return orgMembers.find((m) => m.organizationId === organizationId && m.id === id) ?? null; },
-    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited"); },
-    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited"); },
+    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited" && m.status !== "suspended"); },
+    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited" && m.status !== "suspended"); },
     async updateMemberRole(id, role) { const m = orgMembers.find((x) => x.id === id); if (m) m.role = role; return m ?? null; },
     async removeMember(id) { const i = orgMembers.findIndex((m) => m.id === id); if (i < 0) return false; orgMembers.splice(i, 1); return true; },
-    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited").length; },
+    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited" && m.status !== "suspended").length; },
     async findPaginated({ page, limit }) { return { items: orgs.slice((page - 1) * limit, page * limit), total: orgs.length }; },
     async setSuspension(id, suspension) {
       const o = orgs.find((x) => x.id === id);
@@ -192,10 +198,10 @@ test("S04 Organization Owner removes a member: memberships in its projects and p
   assert.equal(await status("DELETE", `/organizations/acme/members/${frank.id}`, "bob"), 403, "a member cannot remove someone else");
   const removed = await call("DELETE", `/organizations/acme/members/${frank.id}`, "alice");
   assert.equal(removed.status, 200);
-  assert.deepEqual(removed.json.data, { removedProjectMemberships: 1, cancelledInvitations: 1 });
+  assert.deepEqual(removed.json.data, { removedProjectMemberships: 1, cancelledInvitations: 1, removedUnitMemberships: 0 });
   assert.ok(audits.some((a) => a.action === "ORGANIZATION_MEMBER_REMOVE" && a.userId === "alice"));
   const owner = w.orgMembers.find((m) => m.userId === "alice");
-  assert.equal(await status("DELETE", `/organizations/acme/members/${owner.id}`, "alice"), 400, "the last owner cannot be removed");
+  assert.equal(await status("DELETE", `/organizations/acme/members/${owner.id}`, "alice"), 409, "the last owner cannot be removed (LAST_OWNER)");
 });
 
 test("S05 A removed member loses every project of the organization at once, with the same token; personal work is untouched", async (t) => {

@@ -5,14 +5,43 @@ import { hx } from './helper-messages.ts';
 // Server: BE/src/presentation/routes/organization.routes.ts. The server checks every rule below again; the checks here
 // only spare a round trip and decide which buttons to show.
 
-export type OrganizationRole = 'owner' | 'member';
+export type OrganizationRole = 'owner' | 'admin' | 'member';
+/** Unknown values (a newer server) count as member. */
+const roleOf = (value: unknown): OrganizationRole => (value === 'owner' || value === 'admin' ? value : 'member');
 export type CredentialProvider = 'github' | 'gitlab' | 'bitbucket' | 'other';
 
-/** `suspension`: set while a System Administrator has suspended the organization (RF-14); its workspaces are closed. */
-export type Organization = { id: string; name: string; description: string; myRole: OrganizationRole; memberCount: number; createdAt: string | null; suspension: { at: string | null; reason: string } | null };
-/** `invited`: the person has not accepted yet and has no access (UC-28). Only owners see invited rows. */
-export type MemberStatus = 'invited' | 'active';
-export type OrganizationMember = { id: string; userId: string; name: string; email: string; role: OrganizationRole; status: MemberStatus; createdAt: string | null };
+/** What a member may do in an organization (BE OrganizationAccessPolicy, design 04 §2.2). */
+export type OrganizationAction =
+  | 'org:read' | 'org:members' | 'org:roles' | 'org:units' | 'org:projects' | 'org:credentials' | 'org:billing' | 'org:owner' | 'org:audit' | 'org:reports';
+const ALL_ACTIONS: readonly OrganizationAction[] = ['org:read', 'org:members', 'org:roles', 'org:units', 'org:projects', 'org:credentials', 'org:billing', 'org:owner', 'org:audit', 'org:reports'];
+const ACTIONS_OF_ROLE: Record<OrganizationRole, readonly OrganizationAction[]> = {
+  owner: ALL_ACTIONS,
+  admin: ['org:read', 'org:members', 'org:units', 'org:projects', 'org:credentials', 'org:audit', 'org:reports'],
+  member: ['org:read'],
+};
+
+/**
+ * `suspension`: set while a System Administrator has suspended the organization (RF-14); its workspaces are closed.
+ * `myActions`: what the signed-in account may do here, as the server says (only org:read while suspended); it decides
+ * which controls are shown, the server still checks every request.
+ */
+export type Organization = {
+  id: string; name: string; description: string; myRole: OrganizationRole; myActions: OrganizationAction[]; memberCount: number;
+  createdAt: string | null; suspension: { at: string | null; reason: string } | null;
+};
+/**
+ * `invited`: the person has not accepted yet and has no access (UC-28). `suspended` (BR-ORG-06): kept with their data,
+ * no access, no seat. Only Owners and Admins see invited and suspended rows.
+ */
+export type MemberStatus = 'invited' | 'active' | 'suspended';
+/**
+ * `expiresAt` / `expired`: invitations only. An expired invitation holds no seat and can no longer be accepted; inviting
+ * the same email again replaces it.
+ */
+export type OrganizationMember = {
+  id: string; userId: string; name: string; email: string; role: OrganizationRole; status: MemberStatus; createdAt: string | null;
+  expiresAt: string | null; expired: boolean;
+};
 export type OrganizationInvitation = { organizationId: string; organizationName: string; role: OrganizationRole; invitedBy: string | null; invitedAt: string | null };
 export type Credential = {
   id: string; name: string; provider: CredentialProvider; last4: string; usedBy: number;
@@ -41,14 +70,28 @@ function pick<T>(body: Envelope<Record<string, unknown>> | undefined, key: strin
   return value as T;
 }
 
-const toOrganization = (o: any): Organization => ({
-  id: str(o.id), name: str(o.name), description: str(o.description), myRole: o.myRole === 'owner' ? 'owner' : 'member',
-  memberCount: Number(o.memberCount) || 0, createdAt: date(o.createdAt),
-  suspension: o.suspension && typeof o.suspension === 'object' ? { at: date(o.suspension.at), reason: str(o.suspension.reason) } : null,
-});
+/** The server's actions when it sent them; an older server sent only the role, so they are derived from it. */
+function actionsOf(value: unknown, role: OrganizationRole, suspended: boolean): OrganizationAction[] {
+  const known = Array.isArray(value) ? value.filter((a): a is OrganizationAction => ALL_ACTIONS.includes(a)) : null;
+  const actions = known ?? [...ACTIONS_OF_ROLE[role]];
+  return suspended ? actions.filter(a => a === 'org:read') : actions;
+}
+
+const toOrganization = (o: any): Organization => {
+  const suspension = o.suspension && typeof o.suspension === 'object' ? { at: date(o.suspension.at), reason: str(o.suspension.reason) } : null;
+  const myRole = roleOf(o.myRole);
+  return {
+    id: str(o.id), name: str(o.name), description: str(o.description), myRole, myActions: actionsOf(o.myActions, myRole, !!suspension),
+    memberCount: Number(o.memberCount) || 0, createdAt: date(o.createdAt), suspension,
+  };
+};
+/** Whether the signed-in account may do this in the organization (to show a control; the server decides). */
+export const can = (organization: Pick<Organization, 'myActions'>, action: OrganizationAction) => organization.myActions.includes(action);
+
 const toMember = (m: any): OrganizationMember => ({
-  id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: m.role === 'owner' ? 'owner' : 'member',
-  status: m.status === 'invited' ? 'invited' : 'active', createdAt: date(m.createdAt),
+  id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: roleOf(m.role),
+  status: m.status === 'invited' || m.status === 'suspended' ? m.status : 'active', createdAt: date(m.createdAt),
+  expiresAt: m.status === 'invited' ? date(m.expiresAt) : null, expired: m.status === 'invited' && m.expired === true,
 });
 const toCredential = (c: any): Credential => ({
   id: str(c.id), name: str(c.name), provider: (PROVIDERS.some(p => p.value === c.provider) ? c.provider : 'other') as CredentialProvider,
@@ -84,7 +127,7 @@ export async function listMembers(orgId: string, signal?: AbortSignal): Promise<
   return (Array.isArray(list) ? list : []).map(toMember);
 }
 
-/** Invites an existing account by email; it becomes a member after accepting. People without an account have to register first. */
+/** Invites by email; the person becomes a member after accepting. Someone without an account gets an activation link (CF-05). */
 export async function addMember(orgId: string, input: { email: string; role: OrganizationRole }): Promise<OrganizationMember> {
   return toMember(pick(await apiRequest(`${base(orgId)}/members`, json('POST', input)), 'member', 'member'));
 }
@@ -100,6 +143,53 @@ export async function removeMember(orgId: string, memberId: string): Promise<{ r
     removedProjectMemberships: Number(body?.data?.removedProjectMemberships) || 0,
     cancelledInvitations: Number(body?.data?.cancelledInvitations) || 0,
   };
+}
+
+/** BR-ORG-06: a suspended member keeps their data but loses access at once and frees their seat. */
+export async function suspendMember(orgId: string, memberId: string): Promise<OrganizationMember> {
+  return toMember(pick(await apiRequest(`${base(orgId)}/members/${encodeURIComponent(memberId)}/suspend`, json('POST')), 'member', 'member'));
+}
+
+/** Takes a seat again: refused when the organization has none free. */
+export async function reactivateMember(orgId: string, memberId: string): Promise<OrganizationMember> {
+  return toMember(pick(await apiRequest(`${base(orgId)}/members/${encodeURIComponent(memberId)}/reactivate`, json('POST')), 'member', 'member'));
+}
+
+// ── The organization's workspaces, as Owners and Admins manage them (org:projects) ──
+
+export type PersonRef = { userId: string; name: string };
+export type OrganizationProject = { id: string; name: string; status: string; createdAt: string | null; owner: PersonRef; managers: PersonRef[] };
+
+const toPerson = (p: any): PersonRef => ({ userId: str(p?.userId), name: str(p?.name) });
+
+/** Owner and managers of every workspace of the organization; nothing inside a workspace. */
+export async function listOrganizationProjects(orgId: string, signal?: AbortSignal): Promise<OrganizationProject[]> {
+  const list = pick<unknown[]>(await apiRequest(`${base(orgId)}/projects`, { signal }), 'projects', 'list of workspaces');
+  return (Array.isArray(list) ? list : []).map((p: any) => ({
+    id: str(p.id), name: str(p.name), status: str(p.status), createdAt: date(p.createdAt),
+    owner: toPerson(p.owner), managers: Array.isArray(p.managers) ? p.managers.map(toPerson) : [],
+  }));
+}
+
+/** Makes an active member a manager of the workspace (org:projects). An Admin cannot name themselves. */
+export async function assignProjectManager(orgId: string, projectId: string, pmUserId: string): Promise<void> {
+  await apiRequest(`${base(orgId)}/projects/${encodeURIComponent(projectId)}/manager`, json('PUT', { pmUserId }));
+}
+
+/** Gives the workspace to another active owner of the organization (org:owner). */
+export async function transferProjectOwnership(orgId: string, projectId: string, ownerUserId: string): Promise<void> {
+  await apiRequest(`${base(orgId)}/projects/${encodeURIComponent(projectId)}/owner`, json('PUT', { ownerUserId }));
+}
+
+/** Who can be named manager: active members, except the caller when they are an Admin (BR-ACC-02), and current managers. */
+export function managerCandidates(members: OrganizationMember[], project: OrganizationProject, me: { userId: string; role: OrganizationRole }): OrganizationMember[] {
+  const taken = new Set([project.owner.userId, ...project.managers.map(m => m.userId)]);
+  return members.filter(m => isActive(m) && !taken.has(m.userId) && !(me.role !== 'owner' && m.userId === me.userId));
+}
+
+/** Who can receive the workspace: the other active owners. */
+export function ownerCandidates(members: OrganizationMember[], project: OrganizationProject): OrganizationMember[] {
+  return members.filter(m => isActive(m) && m.role === 'owner' && m.userId !== project.owner.userId);
 }
 
 // ── AI cost per workspace (owners, UC-30) ──
@@ -131,7 +221,7 @@ export async function getAiCost(orgId: string, period: { from?: string; to?: str
 export async function listMyInvitations(signal?: AbortSignal): Promise<OrganizationInvitation[]> {
   const list = pick<unknown[]>(await apiRequest('/organizations/invitations', { signal }), 'invitations', 'list of invitations');
   return (Array.isArray(list) ? list : []).map((i: any) => ({
-    organizationId: str(i.organizationId), organizationName: str(i.organizationName), role: i.role === 'owner' ? 'owner' : 'member',
+    organizationId: str(i.organizationId), organizationName: str(i.organizationName), role: roleOf(i.role),
     invitedBy: typeof i.invitedBy === 'string' && i.invitedBy ? i.invitedBy : null, invitedAt: date(i.invitedAt),
   }));
 }
@@ -186,8 +276,10 @@ export function checkToken(value: string): string | null {
 }
 
 /** The only owner cannot be demoted or removed: an organization always keeps one. */
+/** Invited and suspended members are not among the owners an organization keeps. */
+const isActive = (member: Pick<OrganizationMember, 'status'>) => member.status !== 'invited' && member.status !== 'suspended';
 export const isLastOwner = (members: OrganizationMember[], member: OrganizationMember) =>
-  member.status !== 'invited' && member.role === 'owner' && members.filter(m => m.role === 'owner' && m.status !== 'invited').length <= 1;
+  isActive(member) && member.role === 'owner' && members.filter(m => m.role === 'owner' && isActive(m)).length <= 1;
 
 export interface MemberActions { changeRole: boolean; remove: boolean; leave: boolean; reason?: string }
 
@@ -197,19 +289,35 @@ export function memberActions(members: OrganizationMember[], member: Organizatio
   const last = isLastOwner(members, member);
   const reason = last ? hx('lastOwner') : undefined;
   return {
-    changeRole: me.role === 'owner' && !last,
-    remove: me.role === 'owner' && !self && !last,
+    // Only owners change roles, and nobody their own (BR-ACC-05); admins remove members only.
+    changeRole: me.role === 'owner' && !self && !last,
+    remove: !self && !last && (me.role === 'owner' || (me.role === 'admin' && member.role === 'member')),
     leave: self && !last,
     ...(reason ? { reason } : {}),
   };
 }
 
-/** Where a new workspace can go: the personal space, or an organization the account owns (only owners add workspaces). */
+/**
+ * Suspend or reactivate a member row (BR-ORG-03/06), or null. Owners act on anyone but themselves, Admins on Members
+ * only; the last owner is never suspended (the server also refuses an owner who still owns workspaces).
+ */
+export function suspensionAction(members: OrganizationMember[], member: OrganizationMember, me: { userId: string; role: OrganizationRole }): 'suspend' | 'reactivate' | null {
+  if (member.userId === me.userId || member.status === 'invited') return null;
+  if (me.role !== 'owner' && (me.role !== 'admin' || member.role !== 'member')) return null;
+  if (member.status === 'suspended') return 'reactivate';
+  return isLastOwner(members, member) ? null : 'suspend';
+}
+
+/**
+ * Where a new workspace can go: the personal space, or an organization where the account creates workspaces
+ * (org:projects: Owners and Admins).
+ */
 export function workspaceSpaces(organizations: Organization[]): { value: string; label: string }[] {
   return [
     { value: '', label: hx('personal') },
     // A suspended organization takes no new workspace (the server refuses it too).
-    ...organizations.filter(o => o.myRole === 'owner' && !o.suspension).sort((a, b) => a.name.localeCompare(b.name)).map(o => ({ value: o.id, label: o.name })),
+    ...organizations.filter(o => !o.suspension && (o.myActions ?? ACTIONS_OF_ROLE[o.myRole]).includes('org:projects'))
+      .sort((a, b) => a.name.localeCompare(b.name)).map(o => ({ value: o.id, label: o.name })),
   ];
 }
 
@@ -229,6 +337,14 @@ export interface RegistrationInput {
   access: 'token' | 'credential';
   token: string;
   credentialId: string;
+  /**
+   * BR-ACC-09: who owns an organization workspace ('' = the caller, allowed only when they are an owner; an Admin must
+   * choose an owner) and who manages it first ('' = nobody yet).
+   */
+  ownerUserId?: string;
+  pmUserId?: string;
+  /** The caller's role in the chosen organization. */
+  myRole?: OrganizationRole;
 }
 
 /**
@@ -238,7 +354,13 @@ export interface RegistrationInput {
 export function buildRegistration(input: RegistrationInput): { body: Record<string, string> } | { problem: string } {
   if (!input.name.trim() || !input.repoUrl.trim()) return { problem: hx('nameAndUrl') };
   const body: Record<string, string> = { name: input.name.trim(), description: input.description.trim(), repoUrl: input.repoUrl.trim(), visibility: input.visibility };
-  if (input.organizationId) body.organizationId = input.organizationId;
+  if (input.organizationId) {
+    body.organizationId = input.organizationId;
+    const owner = input.ownerUserId?.trim() ?? '';
+    if (!owner && input.myRole && input.myRole !== 'owner') return { problem: hx('chooseOwner') };
+    if (owner) body.ownerUserId = owner;
+    if (input.pmUserId?.trim()) body.pmUserId = input.pmUserId.trim();
+  }
   if (input.visibility === 'private') {
     if (input.organizationId && input.access === 'credential') {
       if (!input.credentialId) return { problem: hx('chooseCredential') };

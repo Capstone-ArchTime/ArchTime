@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { THRESHOLDS, issuesFor, nameList, planShow, summarize } from '../src/features/architecture/issues.ts';
+import { THRESHOLDS, issueEvidence, issuesFor, loopCut, nameList, planShow, summarize } from '../src/features/architecture/issues.ts';
 import { getFixture } from '../src/features/architecture/fixtures.ts';
 
 // A small layered system: web (controller) -> orders (service) -> store (repository), plus a billing service.
@@ -40,7 +40,43 @@ test('a dependency loop is high severity and names the components and the weakes
   assert.match(issue.explanation, /depend on each other in a loop/);
   assert.match(issue.suggestion, /moving the shared part to a lower layer/);
   assert.match(issue.suggestion, /invert one dependency/);
-  assert.match(issue.suggestion, /Billing → Orders \(2 dependencies/, 'the lightest arrow is the one to cut');
+  assert.match(issue.suggestion, /Cutting one arrow ends the loop: Billing → Orders \(2 dependencies/, 'the lightest arrow is the one to cut');
+  assert.deepEqual(issue.evidenceEdges, ['billing->orders'], 'the card shows the code of the arrow to cut');
+  assert.doesNotMatch(issue.explanation, /grouped by ArchTime/);
+});
+
+test('a tangle of more than two components names every arrow that has to go, not one "weak link"', () => {
+  // web -> orders -> billing -> store -> web, plus orders <-> web and billing -> orders: one tangle of four.
+  const v = view({ edges: [edge('web', 'orders', 9), edge('orders', 'billing', 6), edge('billing', 'store', 5), edge('store', 'web', 1), edge('orders', 'web', 2), edge('billing', 'orders', 1)] });
+  const [issue] = issuesFor({ view: v, quality: quality({ acyclicity: { score: 0, cycles: [['billing', 'orders', 'store', 'web']] } }), inferred: true });
+  assert.match(issue.explanation, /form one tangle of loops: from each of these 4 components/);
+  assert.match(issue.explanation, /grouped by ArchTime, so the loop may come from the grouping/);
+  // The lightest arrows that end every loop: store->web (1), billing->orders (1), orders->web (2).
+  assert.deepEqual(issue.evidenceEdges, ['billing->orders', 'store->web', 'orders->web']);
+  assert.match(issue.suggestion, /Cutting these 3 arrows \(4 dependencies in the code\) ends every loop/);
+  assert.equal(issue.edges.length, 6, '"Show in diagram" still shows the whole tangle');
+});
+
+test('loopCut leaves no loop behind and keeps every arrow it can', () => {
+  const e = (s, t, w) => ({ id: `${s}->${t}`, source: s, target: t, weight: w });
+  const edges = [e('a', 'b', 1), e('b', 'c', 1), e('c', 'a', 5), e('c', 'd', 2), e('d', 'b', 3), e('a', 'd', 4)];
+  const cut = loopCut(edges);
+  const kept = edges.filter(x => !cut.includes(x));
+  // No loop is left: an order exists in which every kept arrow points forward.
+  const order = []; const left = new Set('abcd');
+  while (left.size) {
+    const next = [...left].find(n => !kept.some(x => x.target === n && left.has(x.source)));
+    assert.ok(next, 'a loop is left');
+    order.push(next); left.delete(next);
+  }
+  // Minimal: putting any cut arrow back makes a loop again.
+  for (const c of cut) {
+    const back = [...kept, c];
+    const seen = new Set(); const stack = [c.target];
+    while (stack.length) { const n = stack.pop(); if (seen.has(n)) continue; seen.add(n); back.filter(x => x.source === n).forEach(x => stack.push(x.target)); }
+    assert.ok(seen.has(c.source), `${c.id} could have stayed`);
+  }
+  assert.deepEqual(loopCut([e('a', 'b', 1), e('b', 'c', 1)]), []);
 });
 
 test('loops come from the drawing itself when the server sent no measures (samples)', () => {
@@ -265,4 +301,19 @@ test('name lists read naturally', () => {
   assert.equal(nameList(['A', 'B']), 'A and B');
   assert.equal(nameList(['A', 'B', 'C']), 'A, B and C');
   assert.equal(nameList(['A', 'B', 'C', 'D', 'E']), 'A, B, C and 2 more');
+});
+
+test('issueEvidence lists the code behind each arrow of an issue, first few in path order', () => {
+  const ev = (path, line) => ({ fromClass: `a.${path}`, toClass: 'b.X', kind: 'import', path, line });
+  const view = {
+    components: [{ id: 'a', name: 'Orders' }, { id: 'b', name: 'Billing' }],
+    edges: [{ id: 'a->b', source: 'a', target: 'b', weight: 4, evidence: [ev('src/z.ts', 3), ev('src/a.ts', 9), ev('src/a.ts', 2), ev('src/m.ts', 1)], kinds: { import: 4 } }],
+  };
+  const [e, ...rest] = issueEvidence({ edges: ['a->b', 'missing'] }, view);
+  assert.equal(rest.length, 0);
+  assert.equal(e.from, 'Orders');
+  assert.equal(e.to, 'Billing');
+  assert.equal(e.total, 4);
+  assert.deepEqual(e.samples.map(s => `${s.path}:${s.line}`), ['src/a.ts:2', 'src/a.ts:9', 'src/m.ts:1']);
+  assert.deepEqual(issueEvidence({ edges: [] }, view), []);
 });

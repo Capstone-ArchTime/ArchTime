@@ -15,16 +15,33 @@ const quality = {
 };
 const render = (issues, extra = {}) => renderToStaticMarkup(createElement(IssuesPanel, { issues, summary: summarize(issues), verified: '3 components · 2 dependencies', onShow() {}, onAction() {}, ...extra }));
 
-test('each issue is a card with its severity, what it means and what to do, worst first', () => {
+test('each issue is a short card with its severity and what it means, worst first; how to fix opens on demand', () => {
   const issues = issuesFor({ view, quality, canEdit: true });
   const html = render(issues);
   const order = [...html.matchAll(/data-severity="(\w+)"/g)].map(m => m[1]);
   assert.deepEqual(order, ['high', 'high', 'high']);
   assert.match(html, /Circular dependency between Orders and Web API/);
   assert.match(html, /Differs from the intended architecture/);
-  assert.match(html, /What to do: /);
-  assert.match(html, /Break the loop by moving the shared part/);
+  assert.match(html, /depend on each other in a loop/);
+  assert.match(html, /How to fix/);
+  assert.doesNotMatch(html, /What to do: /, 'the fix stays folded until asked for');
   assert.match(html, /3 issues · 3 high/);
+  // The card picked with "Show in diagram" is open: what it means, what to do.
+  const cycle = issues.find(i => i.type === 'cycle');
+  const open = render(issues, { activeId: cycle.id });
+  assert.match(open, /What to do: /);
+  assert.match(open, /Break the loop by moving the shared part/);
+});
+
+test('only the worst three problems show at first; the rest wait behind one button', () => {
+  const many = Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, type: 'view-warning', kind: 'problem', severity: 'low', title: `Problem ${i}`, explanation: 'x', suggestion: 'y', components: [], edges: [] }));
+  const tip = { id: 't', type: 'no-reference', kind: 'hint', severity: 'low', title: 'A tip', explanation: 'x', suggestion: 'y', components: [], edges: [] };
+  const html = render([...many, tip]);
+  assert.equal([...html.matchAll(/<li data-issue=/g)].length, 3);
+  assert.match(html, /Show 3 more/);
+  assert.doesNotMatch(html, /A tip/);
+  // A card picked on the map is never hidden.
+  assert.match(render([...many, tip], { activeId: 'p4' }), /Problem 4/);
 });
 
 test('"Show in diagram" appears only when the issue points at something, and the reference action only for editors', () => {

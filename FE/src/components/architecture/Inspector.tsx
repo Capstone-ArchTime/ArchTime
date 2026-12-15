@@ -6,6 +6,7 @@ import type { Scene } from '@/features/architecture/scene';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { Highlight } from '@/features/architecture/highlight';
+import SourcePath from './SourcePath';
 import { impactNote, commitsTouchingComponent, componentDelta, deltaText, evidenceLink, shortDate, shortHash } from '@/features/evidence-bridge';
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
@@ -16,6 +17,8 @@ const MSG = defineMessages({
   helpFACT: 'Set by hand, as in the samples. ArchTime does not give this label to components it computes.',
   helpINFERENCE: 'The role was decided from folder names that matched a known pattern, or by an AI model reading file paths. It is a best guess, not read from the code.',
   helpUNKNOWN: 'No role could be decided from the folder names or file paths.',
+  helpFolder: 'FACT: this box is a folder of the repository, exactly as it is in the code. Its role is only a hint from the folder and file names.',
+  roleHint: '{role} (hint)',
   loadFailed: 'Could not load the commits ({message}).', tryAgain: 'Try again', looking: 'Looking through the recent commits…',
   notGrouped: 'This snapshot is not grouped into components yet, so commits cannot be matched to this one.',
   noChanges: 'No recorded changes to this component in the {n} most recent commits.', openEvidence: 'Open the evidence for commit {hash}', untitled: 'Untitled change',
@@ -27,7 +30,7 @@ const MSG = defineMessages({
   backClass: '{count} class-level dependencies back this arrow.', backClass_one: '1 class-level dependency backs this arrow.', evidence: 'Evidence',
   staticFile: 'Static import analysis, file level (the line is not recorded).', staticClass: 'Static import analysis (the line is not recorded).',
   componentDetails: 'Component details', component: 'Component', showFiles: 'SHOW {count} FILES', showFiles_one: 'SHOW 1 FILE', showClasses: 'SHOW {count} CLASSES', showClasses_one: 'SHOW 1 CLASS',
-  dependsOn: 'Depends on ({n})', usedBy: 'Used by ({n})', details: 'Details', outside: 'Outside component', file: 'File', class: 'Class',
+  dependsOn: 'Depends on ({n})', usedBy: 'Used by ({n})', details: 'Details', outside: 'Outside component', file: 'File', class: 'Class', folder: 'Folder', openFolder: 'Show the files of this folder', openSource: 'Open the source at this commit',
   summary: 'Diagram summary', overview: 'Overview', files: 'Files', classes: 'Classes',
   consistentTip: 'Every arrow can be traced to the mined import edges. This checks the drawing against the mined data, not against the repository itself.', consistent: '✓ Consistent with the import graph',
   overviewFile: ' · {nodes} components, {edges} dependencies. Every arrow is computed from file-level dependencies; select one to see them.',
@@ -39,11 +42,15 @@ const MSG = defineMessages({
   how3: 'Dashed arrows point upward, against the tier order; red arrows are circular dependencies.',
   how4: 'FACT / INFERENCE / UNKNOWN shows how a component\'s role was decided: folder names matched, or an AI model reading file paths. It does not say how well the component is proven.',
   how5: 'The grouping into components is computed from import dependencies, so it is an inference. The dependencies and the commits behind it are the facts.',
+  how4Folder: 'In the folder view every box is a folder of the repository (FACT). The role on a box is only a hint from folder and file names.',
+  how5Folder: 'The boxes are not computed: they are the repository\'s own folders. The arrows are counted from the file-level imports between them.',
   none: 'None', showDeps: 'Show {n} dependencies to {label}',
 }, {
   helpFACT: 'Được đặt thủ công, như trong các bản mẫu. ArchTime không gắn nhãn này cho thành phần do nó tự tính.',
   helpINFERENCE: 'Vai trò được suy ra từ tên thư mục khớp một mẫu đã biết, hoặc do mô hình AI đọc đường dẫn tệp. Đây là phỏng đoán tốt nhất, không đọc từ mã.',
   helpUNKNOWN: 'Không suy ra được vai trò từ tên thư mục hay đường dẫn tệp.',
+  helpFolder: 'FACT: hộp này là một thư mục của repository, đúng như trong mã nguồn. Vai trò chỉ là gợi ý từ tên thư mục và tên tệp.',
+  roleHint: '{role} (gợi ý)',
   loadFailed: 'Không tải được các commit ({message}).', tryAgain: 'Thử lại', looking: 'Đang xem các commit gần đây…',
   notGrouped: 'Ảnh chụp này chưa được nhóm thành các thành phần, nên chưa đối chiếu commit với thành phần này được.',
   noChanges: 'Không có thay đổi nào được ghi nhận cho thành phần này trong {n} commit gần nhất.', openEvidence: 'Mở bằng chứng của commit {hash}', untitled: 'Thay đổi không có tiêu đề',
@@ -55,7 +62,7 @@ const MSG = defineMessages({
   backClass: '{count} phụ thuộc mức lớp tạo nên mũi tên này.', evidence: 'Bằng chứng',
   staticFile: 'Phân tích import tĩnh, mức tệp (không ghi lại số dòng).', staticClass: 'Phân tích import tĩnh (không ghi lại số dòng).',
   componentDetails: 'Chi tiết thành phần', component: 'Thành phần', showFiles: 'HIỆN {count} TỆP', showClasses: 'HIỆN {count} LỚP',
-  dependsOn: 'Phụ thuộc vào ({n})', usedBy: 'Được dùng bởi ({n})', details: 'Chi tiết', outside: 'Thành phần bên ngoài', file: 'Tệp', class: 'Lớp',
+  dependsOn: 'Phụ thuộc vào ({n})', usedBy: 'Được dùng bởi ({n})', details: 'Chi tiết', outside: 'Thành phần bên ngoài', file: 'Tệp', class: 'Lớp', folder: 'Thư mục', openFolder: 'Xem các tệp của thư mục này', openSource: 'Mở mã nguồn tại commit này',
   summary: 'Tóm tắt sơ đồ', overview: 'Tổng quan', files: 'Tệp', classes: 'Lớp',
   consistentTip: 'Mọi mũi tên đều truy được về các cạnh import đã mining. Việc này kiểm tra hình vẽ theo dữ liệu đã mining, không theo repository.', consistent: '✓ Khớp với đồ thị import',
   overviewFile: ' · {nodes} thành phần, {edges} phụ thuộc. Mỗi mũi tên được tính từ các phụ thuộc mức tệp; chọn một mũi tên để xem.',
@@ -67,10 +74,12 @@ const MSG = defineMessages({
   how3: 'Mũi tên nét đứt đi ngược lên, trái thứ tự tầng; mũi tên đỏ là phụ thuộc vòng.',
   how4: 'FACT / INFERENCE / UNKNOWN cho biết vai trò của thành phần được quyết định thế nào: khớp tên thư mục, hay do mô hình AI đọc đường dẫn tệp. Nhãn này không nói thành phần được chứng minh tốt đến đâu.',
   how5: 'Việc nhóm thành các thành phần được tính từ phụ thuộc import, nên đó là suy luận. Các phụ thuộc và commit đứng sau mới là sự thật.',
+  how4Folder: 'Ở chế độ theo thư mục, mỗi hộp là một thư mục của repository (FACT). Vai trò ghi trên hộp chỉ là gợi ý từ tên thư mục và tên tệp.',
+  how5Folder: 'Các hộp không do ArchTime tính ra: đó chính là các thư mục của repository. Mũi tên được đếm từ các import mức tệp giữa chúng.',
   none: 'Không có', showDeps: 'Xem {n} phụ thuộc tới {label}',
 });
 
-const heading = 'text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
+const heading = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
 /** Recent commits shown for one component; the list asked from the server is longer. */
 const COMMITS_SHOWN = 5;
 const roleName = (role: keyof typeof ROLE_LABEL) => translateOr(`archRole.${role}`, ROLE_LABEL[role]);
@@ -111,16 +120,19 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
       })}</ul>}
       {all.length > shown.length && <p className="mt-1 text-xs text-[var(--at-muted)]">{m('andMore', { n: all.length - shown.length })}</p>}
       {state.impacts.skipped > 0 && <p className="mt-1 text-xs text-[var(--at-muted)]">{m('skipped', { count: state.impacts.skipped })}</p>}
-      <p className="mt-2 text-[11px] leading-snug text-[var(--at-muted)]">{m.language === 'en' ? impactNote() : m('impactNote')}</p>
+      <p className="mt-2 text-xs leading-snug text-[var(--at-muted)]">{m.language === 'en' ? impactNote() : m('impactNote')}</p>
     </>;
   }
   return <section aria-label={m('changedIn')}><h3 className={heading}>{m('changedIn')}</h3>{body}</section>;
 }
 
-export default function Inspector({ view, scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits }: {
+
+export default function Inspector({ view, scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
   view: ArchitectureView; scene: Scene; theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;
   onSelectNode: (id: string) => void; onSelectEdge: (id: string) => void; onOpen: (componentId: string) => void;
   commits?: CommitSource;
+  /** The file at the shown commit on the Git host (navigation.ts sourceUrl), when the host is known. */
+  sourceLink?: (path: string, line?: number) => string | null;
 }) {
   const m = useMessages(MSG);
   const nameOf = (id: string) => scene.nodes.find(n => n.id === id)?.title ?? id;
@@ -128,6 +140,8 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
   const component = scene.mode === 'components' ? view.components.find(c => c.id === selectedNode) : undefined;
   const classNode = scene.mode === 'classes' ? scene.nodes.find(n => n.id === selectedNode) : undefined;
   const fileUnit = view.unit === 'file';
+  // In the folder view a box is a folder of the repository (FACT); only its role is guessed from names.
+  const folderView = view.generator === 'folder';
 
   if (highlight.routes.length) {
     return <aside aria-label={m('routeDetails')} className="space-y-4">
@@ -147,7 +161,7 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
       <div><h3 className={heading}>{m('evidence')}</h3>
         <ul className="space-y-1.5 max-h-80 overflow-auto pr-1">{edge.evidence.map((ev, i) => <li key={i} className="text-xs border border-[var(--at-line)] p-2">
           <div className="font-mono break-all">{evidenceName(view.unit, ev.fromClass)} → {evidenceName(view.unit, ev.toClass)}</div>
-          <div className="text-[var(--at-muted)] mt-0.5 break-all">{ev.kind} · {ev.path}{ev.line ? `:${ev.line}` : ''}</div></li>)}</ul>
+          <div className="text-[var(--at-muted)] mt-0.5 break-all">{ev.kind} · <SourcePath path={ev.path} line={ev.line} link={sourceLink} title={m('openSource')} /></div></li>)}</ul>
           {edge.evidence.some(ev => !ev.line) && <p className="mt-2 text-xs text-[var(--at-muted)]">{m(fileUnit ? 'staticFile' : 'staticClass')}</p>}</div>
     </aside>;
   }
@@ -160,8 +174,8 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
       <div>
         <h3 className={heading}>{m('component')}</h3>
         <p className="text-base font-semibold" style={{ color: theme.role[component.role] }}>{component.name}</p>
-        <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
-        <p className="text-xs text-[var(--at-muted)] mt-1">{m(`help${component.label}`)}</p>
+        <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{folderView ? m('roleHint', { role: roleName(component.role) }) : roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
+        <p className="text-xs text-[var(--at-muted)] mt-1">{folderView ? m('helpFolder') : m(`help${component.label}`)}</p>
         <p className="text-sm mt-3 leading-relaxed">{component.description}</p>
       </div>
       <button type="button" onClick={() => onOpen(component.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m(fileUnit ? 'showFiles' : 'showClasses', { count: members.length })}</button>
@@ -176,8 +190,9 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
     const out = scene.edges.filter(e => e.source === classNode.id);
     const inn = scene.edges.filter(e => e.target === classNode.id);
     return <aside aria-label={m('details')} className="space-y-4">
-      <div><h3 className={heading}>{classNode.kind === 'neighbour' ? m('outside') : fileUnit ? m('file') : m('class')}</h3><p className="text-base font-semibold">{classNode.title}</p>
-        {cls && <p className="text-xs text-[var(--at-muted)] mt-1 break-all">{cls.path}</p>}</div>
+      <div><h3 className={heading}>{classNode.kind === 'folder' ? m('folder') : classNode.kind === 'neighbour' ? m('outside') : fileUnit ? m('file') : m('class')}</h3><p className="text-base font-semibold">{classNode.title}</p>
+        {cls && <p className="text-xs text-[var(--at-muted)] mt-1 break-all"><SourcePath path={cls.path} link={sourceLink} title={m('openSource')} /></p>}</div>
+      {classNode.id.startsWith('folder:') && <button type="button" onClick={() => onOpen(classNode.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m('openFolder')}</button>}
       <List title={m('dependsOn', { n: out.length })} items={out.map(e => ({ id: e.target, label: nameOf(e.target), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
       <List title={m('usedBy', { n: inn.length })} items={inn.map(e => ({ id: e.source, label: nameOf(e.source), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
     </aside>;
@@ -189,9 +204,9 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
         ? <><span className="text-[var(--at-success)]" title={m('consistentTip')}>{m('consistent')}</span>{m(fileUnit ? 'overviewFile' : 'overviewClass', { nodes: scene.nodes.length, edges: scene.edges.length })}</>
         : <>{m(fileUnit ? 'innerFiles' : 'innerClasses', { n: scene.nodes.filter(n => n.kind === 'class').length })}</>}</p></div>
     <details className="group text-xs">
-      <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
+      <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">
-        {(['how1', 'how2', 'how3', 'how4', 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
+        {(['how1', 'how2', 'how3', folderView ? 'how4Folder' : 'how4', folderView ? 'how5Folder' : 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
       </ul>
     </details>
   </aside>;

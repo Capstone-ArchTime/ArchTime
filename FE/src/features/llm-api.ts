@@ -9,8 +9,10 @@ export type HealthStatus = 'unknown' | 'up' | 'degraded' | 'down';
 export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string }
 export interface Usage { inputTokens: number; outputTokens: number; cacheReadTokens?: number; reasoningTokens?: number; totalTokens: number; estimated?: boolean }
 
+/** What a model may be shown of a repository: file names, imports and commit messages, or also source code. */
+export type DataAccess = 'metadata' | 'source';
 export interface UserModelOption {
-  id: string; key: string; displayName: string; provider: string; model: string; host: string; external: boolean;
+  id: string; key: string; displayName: string; provider: string; model: string; host: string; external: boolean; dataAccess?: DataAccess;
   pricing: Pricing; health: HealthStatus; isDefault: boolean; recommended: boolean;
   score: { value: number; confident: boolean; runs: number; successRate: number; quality: number } | null;
   estimate: { tokens: number; cost: number; basedOnRuns: number } | null;
@@ -20,6 +22,8 @@ export interface UserModels {
   defaultModelId: string | null;
   recommendedModelId: string | null;
   allowUserModelChoice: boolean;
+  /** True when the project's organization limits the models to its own choice. */
+  organizationChoice?: boolean;
   mode: 'refine' | 'name-only' | null;
   files: number | null;
   serverDefault: { enabled: boolean; model: string | null; host: string | null; external: boolean } | null;
@@ -32,7 +36,7 @@ export interface RunQuality {
 }
 export interface LlmRun {
   id: string; project: { id: string; name?: string }; snapshotId?: string; modelId: string | null; modelKey: string; provider: string; model: string;
-  purpose: 'user' | 'benchmark'; mode: 'refine' | 'name-only' | 'chat'; filesSent: number; status: 'accepted' | 'fallback' | 'failed' | 'cancelled';
+  purpose: 'user' | 'benchmark'; mode: 'refine' | 'name-only' | 'chat' | 'identify'; filesSent: number; status: 'accepted' | 'fallback' | 'failed' | 'cancelled';
   errorKind?: string; fallbackReason?: string; conversationId?: string; usage: Usage; latencyMs: number; wallMs: number; cost: { amount: number; currency: string };
   /** Null for a mentor chat run: only drawing an architecture is scored. */
   quality: RunQuality | null; attempts: { n: number; ok: boolean; issueCodes: string[]; inputTokens: number; outputTokens: number; latencyMs: number; errorKind?: string }[];
@@ -88,6 +92,8 @@ export interface AdminModel {
   pricing: Pricing; enabled: boolean; visibleToUsers: boolean; isDefault: boolean;
   health: { status: HealthStatus; checkedAt?: string; latencyMs?: number; lastError?: string };
   host: string; external: boolean;
+  /** What the administrator allowed, and what the model really gets (never source code outside the network). */
+  dataAccess: DataAccess; effectiveAccess: DataAccess;
   usage30d: { runs: number; totalTokens: number; cost: number; lastRunAt: string | null };
   createdAt: string; updatedAt: string;
 }
@@ -101,6 +107,7 @@ export interface AdminModelList {
 export interface ModelInput {
   key?: string; displayName: string; provider: LlmProvider; model: string; baseUrl?: string | null; apiKey?: string | null;
   pricing?: Partial<Pricing>; options?: AdminModel['options']; enabled?: boolean; visibleToUsers?: boolean; isDefault?: boolean;
+  dataAccess?: DataAccess;
   /** Copy the stored API key of this registered model instead of sending one. */
   apiKeyFrom?: string;
 }

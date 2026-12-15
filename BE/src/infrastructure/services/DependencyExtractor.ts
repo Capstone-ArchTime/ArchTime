@@ -107,21 +107,21 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   const edges: GraphEdge[] = [];
 
   // --- TypeScript / JavaScript (AST-based) ---
-  const tsFiles = getAllFiles(dirPath, JS_EXTENSIONS[moduleSyntax]);
-  if (tsFiles.length > 0) {
-    const program = ts.createProgram(tsFiles, { allowJs: true });
-    for (const sourceFile of program.getSourceFiles()) {
-      if (!sourceFile.isDeclarationFile && !sourceFile.fileName.includes('node_modules')) {
-        const fileId = path.relative(dirPath, sourceFile.fileName).replace(/\\/g, '/');
-        nodes.push({ id: fileId, name: path.basename(fileId), type: 'module' });
-        for (const target of moduleSpecifiers(sourceFile, moduleSyntax)) {
-          if (target.startsWith('.')) {
-            const resolved = path.join(path.dirname(fileId), target).replace(/\\/g, '/');
-            edges.push({ source: fileId, target: resolved, type: 'imports' });
-          } else {
-            edges.push({ source: fileId, target, type: 'imports' });
-          }
-        }
+  // Each file is parsed on its own and dropped before the next: only its syntax is read, so a ts.Program, which keeps
+  // every file of the checkout plus the default lib in memory at once (~200 MB for this repository), is not needed.
+  for (const absPath of getAllFiles(dirPath, JS_EXTENSIONS[moduleSyntax])) {
+    const text = ts.sys.readFile(absPath);
+    if (text === undefined) continue;
+    const sourceFile = ts.createSourceFile(absPath, text, ts.ScriptTarget.Latest);
+    if (sourceFile.isDeclarationFile) continue;
+    const fileId = path.relative(dirPath, absPath).replace(/\\/g, '/');
+    nodes.push({ id: fileId, name: path.basename(fileId), type: 'module' });
+    for (const target of moduleSpecifiers(sourceFile, moduleSyntax)) {
+      if (target.startsWith('.')) {
+        const resolved = path.join(path.dirname(fileId), target).replace(/\\/g, '/');
+        edges.push({ source: fileId, target: resolved, type: 'imports' });
+      } else {
+        edges.push({ source: fileId, target, type: 'imports' });
       }
     }
   }

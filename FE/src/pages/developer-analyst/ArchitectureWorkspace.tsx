@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Alert, Button, Dropdown, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import ArchitectureSummary from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import LayersPanel from '@/components/architecture/LayersPanel';
 import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
@@ -12,7 +14,13 @@ import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
-import { getLineage } from '@/features/architecture/api';
+import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
+import { defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
+import { hasModel } from '@/features/architecture/model-view';
+import ModelView from '@/components/architecture/ModelView';
+import type { AiReadingContext } from '@/components/architecture/ModelView';
+import { aiReadingModelFor } from '@/features/architecture/ai-reading';
+import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
 import type { Evolution, LineagePayload } from '@/features/architecture/evolution';
@@ -25,13 +33,14 @@ import { useHash, useProjectArchitecture } from '@/features/architecture/useProj
 import { getProjects } from '@/features/project-data';
 import type { ProjectSummary } from '@/features/project-data';
 import { getWorkspace } from '@/features/workspace-summary';
+import { sourceUrl } from '@/features/architecture/navigation';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
-  evolution: 'Evolution', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  evolution: 'Evolution', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
@@ -48,7 +57,7 @@ const MSG = defineMessages({
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
-  evolution: 'Tiến hoá', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  evolution: 'Tiến hoá', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
@@ -65,13 +74,22 @@ const MSG = defineMessages({
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
-const sectionTitle = 'text-[10px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const sectionTitle = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+
+/** A section that starts folded to its title: detail for whoever wants it, out of the way of the issues and the evolution. */
+function Folded({ title, children }: { title: string; children: ReactNode }) {
+  return <details className="group text-xs">
+    <summary className={`flex cursor-pointer select-none list-none items-center gap-1 hover:text-[var(--at-text-strong)] [&::-webkit-details-marker]:hidden ${sectionTitle}`}>
+      <ChevronRight size={12} aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{title}
+    </summary>
+    <div className="mt-2 space-y-2">{children}</div>
+  </details>;
+}
 
 function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
   const failed = receipt.attempts.filter(a => !a.ok).length;
   const m = useMessages(MSG);
-  return <section className="space-y-2 text-xs">
-    <h3 className={sectionTitle}>{m('aiRefinement')}</h3>
+  return <Folded title={m('aiRefinement')}>
     <RunUsage key={receipt.runId ?? receipt.model} receipt={receipt} />
     {receipt.accepted
       ? <p className="text-[var(--at-muted)]">{m('accepted', { count: failed + 1 })}{receipt.mode === 'name-only' ? (receipt.narrowed ? m('namesOnlyNarrowed', { narrowed: receipt.narrowed }) : m('namesOnly')) : receipt.movedRatio !== undefined ? m('moved', { pct: Math.round(receipt.movedRatio * 100) }) : ''}.</p>
@@ -80,18 +98,20 @@ function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
         <p>{m('noAnswer')}</p>
         <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n}>{a.issues.slice(0, 2).map(i => i.code).join(', ') || 'ok'}</li>)}</ol>
       </div>}
-  </section>;
+  </Folded>;
 }
 
 /** What changed in the components since the previous snapshot that has them; the names focus the component on the map. */
 function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocus: (componentId: string) => void }) {
   const { previous, items } = evolution;
   const m = useMessages(MSG);
+  const [all, setAll] = useState(false);
+  const listed = all ? items : items.slice(0, 4);
   return <section className="space-y-2 text-xs" aria-label={m('evolution')}>
     <h3 className={sectionTitle}>{m('evolution')}</h3>
     {!previous && <p className="text-[var(--at-muted)]">{m('firstSnapshot')}</p>}
     {previous && <p className="text-[var(--at-muted)]">{m.rich('since', { hash: <code key="h">{previous.hash.slice(0, 7)}</code> })}{previous.date ? ` (${formatDate(previous.date)})` : ''}{items.length ? '' : m('noChange')}</p>}
-    {items.length > 0 && <ul className="space-y-1">{items.map((item, i) => {
+    {items.length > 0 && <ul className="space-y-1">{listed.map((item, i) => {
       const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];
       return <li key={i} className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono text-[11px] font-bold" style={mark ? { borderColor: mark.color, color: mark.color } : undefined}>{mark?.label ?? m('gone')}</span>
@@ -100,7 +120,8 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
           : <span className="text-[var(--at-muted)]">{item.text}</span>}
       </li>;
     })}</ul>}
-    {previous && <p className="text-[11px] leading-snug text-[var(--at-muted)]">{m('matchedFiles')}</p>}
+    {items.length > 4 && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
+      {all ? m('fewerChanges') : m('moreChanges', { n: items.length - 4 })}</button>}
   </section>;
 }
 
@@ -121,12 +142,12 @@ export default function ArchitectureWorkspace() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are maintainer work; the server refuses them to members who only read. Hidden until known.
-  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean } | null>(null);
+  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
-    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain })).catch(() => { /* stays read-only; the page reports its own load errors */ });
+    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain, repoUrl: w.repoUrl })).catch(() => { /* stays read-only; the page reports its own load errors */ });
     return () => controller.abort();
   }, [projectId]);
 
@@ -147,14 +168,52 @@ export default function ArchitectureWorkspace() {
   }, [projectId, mappingVersion]);
   const lineageData = lineage && lineage.projectId === projectId ? lineage.data : null;
 
+  // What architecture this is, and the Folder view (FACT), for the snapshot shown (council feedback CF-02/CF-03).
+  const [overviewLoad, setOverviewLoad] = useState<{ key: string; data: ArchitectureOverview | null } | null>(null);
+  const overviewKey = projectId ? `${projectId}:${snapshotParam ?? 'latest'}` : '';
+  // Asked again when the grouping changes and whenever the page reloads its data: after mining, "latest" may be a new
+  // snapshot. The one shown stays until the new one arrives, so a refinement does not blank the drawing.
+  useEffect(() => {
+    if (!projectId) return;
+    const controller = new AbortController();
+    const key = `${projectId}:${snapshotParam ?? 'latest'}`;
+    getArchitectureOverview(projectId, snapshotParam, controller.signal)
+      .then(data => setOverviewLoad({ key, data }))
+      .catch(() => { if (!controller.signal.aborted) setOverviewLoad({ key, data: null }); /* the components view still works without it */ });
+    return () => controller.abort();
+  }, [projectId, snapshotParam, mappingVersion, arch.reloads]);
+  const archOverview = shownOverview(overviewLoad, overviewKey, arch.payload?.snapshot?.id);
+
   const project = projects.find(p => p.id === projectId);
   const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
   const pageTitle = w('pageTitle', { title });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
-  const base: ViewerState = useMemo(() => (projectId ? { project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}) } : { view: sample?.id }), [projectId, snapshotParam, sample?.id]);
   const payload = arch.payload;
-  const view = sample?.view ?? (payload?.status === 'ready' ? payload.view : null);
+  const hasComponents = payload?.status === 'ready' && !!payload.view;
+  // The Folder view opens first when there are no components or too few dependencies to trust them (design 07 §4).
+  const source: ViewSource = defaultSource({
+    chosen: parsed.source, hasComponents,
+    coverage: archOverview?.identification.coverage.ratio ?? null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
+    experimental: isExperimental(archOverview?.suitability),
+    model: !!archOverview && hasModel(archOverview.identification.scopes),
+  });
+  const showModel = !!projectId && source === 'model' && !!archOverview;
+  // The AI reading prefers a model on the server's own network; an external one only gets folder paths and import counts.
+  const aiContext: AiReadingContext | undefined = projectId && archOverview ? {
+    projectId, snapshotId: archOverview.snapshot.id, canRun: canMaintain,
+    model: aiReadingModelFor(arch.models, arch.models?.allowUserModelChoice ? arch.modelChoice : undefined,
+      payload?.llm ? { enabled: payload.llm.enabled, external: payload.llm.external, name: payload.llm.displayName ?? payload.llm.model, host: payload.llm.host } : null),
+  } : undefined;
+  const folderView = archOverview?.folder.view ?? null;
+  const showFolder = !!projectId && source === 'folder' && !!folderView;
+  const chosenSource = parsed.source;
+  const base: ViewerState = useMemo(() => (projectId
+    ? { project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), ...(chosenSource ? { source: chosenSource } : {}) }
+    : { view: sample?.id }), [projectId, snapshotParam, chosenSource, sample?.id]);
+  const view = sample?.view ?? (showModel ? null : showFolder ? folderView : hasComponents ? payload!.view : null);
+  const chooseSource = (next: ViewSource) => { if (projectId) commit({ project: projectId, ...(snapshotParam ? { snapshot: snapshotParam } : {}), source: next }, true); };
+  const openSnapshot = (id?: string) => { if (projectId) commit({ project: projectId, ...(id ? { snapshot: id } : {}), ...(chosenSource ? { source: chosenSource } : {}) }, true); };
   const busy = !!arch.refining || arch.generating;
   const viewedSnapshot = snapshotParam ?? payload?.snapshot?.id;
   const evolution = useMemo(() => (payload?.status === 'ready' ? evolutionAt(lineageData, viewedSnapshot) : null), [payload?.status, lineageData, viewedSnapshot]);
@@ -163,13 +222,20 @@ export default function ArchitectureWorkspace() {
   const focusMode = fullScreen.focus && !!view;
 
   // What the Issues list is built from, besides the view itself.
-  const issueContext = useMemo(() => ({ quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain }), [payload, canMaintain]);
+  // The issues are about the suggested components; the Folder view is the repository as it is.
+  const issueContext = useMemo(() => (showFolder
+    ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
     if (action === 'regenerate') { if (!busy) void arch.generate(); } else openReference.current?.();
   };
   // Exports are named after the workspace and snapshot, not after the view's title (which is the commit title).
   const snapshot = payload?.snapshot;
+  // Files link to the Git host at the shown commit (design 07 §3), for GitHub, GitLab and Bitbucket repositories.
+  const repoUrl = maintains && maintains.projectId === projectId ? maintains.repoUrl : '';
+  const shownHash = snapshot?.hash ?? '';
+  const sourceLink = useCallback((path: string, line?: number) => (repoUrl && shownHash ? sourceUrl(repoUrl, shownHash, path, line) : null), [repoUrl, shownHash]);
   const exportInfo = useMemo<ExportMeta>(() => (sample ? { workspace: title, sample: true } : { workspace: title, hash: snapshot?.hash, date: snapshot?.date, commitTitle: snapshot?.title }), [sample, title, snapshot]);
 
   // Back to where the person came from; a link opened directly goes to the workspace's details (or all architectures).
@@ -204,7 +270,10 @@ export default function ArchitectureWorkspace() {
 
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
-  const overview = payload?.status === 'ready' && payload.view && projectId ? <>
+  // What changed since the previous snapshot comes right after the issues; the provenance and the folded detail follow.
+  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && evolution
+    ? <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} /> : null;
+  const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <>
     <section className="space-y-1.5 text-xs">
       <h3 className={sectionTitle}>{w('architecture')}</h3>
       {mapKind && <p><Tooltip title={MAP_KIND[mapKind].description}><Tag color={MAP_KIND[mapKind].color}>{MAP_KIND[mapKind].label}</Tag></Tooltip>
@@ -217,12 +286,11 @@ export default function ArchitectureWorkspace() {
           : w('madeCluster')}</p>
       </details>
     </section>
-    {evolution && <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} />}
-    {payload.quality && <section className="space-y-2"><h3 className={sectionTitle}>{w('quality')}</h3>
-      <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></section>}
+    {payload.quality && <Folded title={w('quality')}>
+      <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
   </> : sample ? <details className="text-xs text-[var(--at-muted)]">
-    <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
+    <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   return (
@@ -241,7 +309,7 @@ export default function ArchitectureWorkspace() {
         </Dropdown>
         {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="hidden w-44 shrink-0 md:inline-flex" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
-          onChange={(id?: string) => commit({ project: projectId, ...(id ? { snapshot: id } : {}) }, true)} />}
+          onChange={(id?: string) => openSnapshot(id)} />}
 
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
@@ -268,24 +336,28 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
+      {projectId && archOverview && !focusMode && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents}
+        onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
+
       <main className="relative min-h-0 flex-1">
-        {view && <ArchitectureViewer view={view} base={base} hash={hash} commit={commit} overview={overview}
+        {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
+        {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
-          projectId={projectId} mappingVersion={payload?.mapping?.createdAt}
-          marks={evolution?.marks} historyFor={id => historyOf(lineageData, viewedSnapshot, id)}
-          {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => commit({ project: projectId, snapshot: id }, true) } : {})} />}
+          projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt} sourceLink={sample ? undefined : sourceLink}
+          marks={showFolder ? undefined : evolution?.marks} historyFor={id => (showFolder ? [] : historyOf(lineageData, viewedSnapshot, id))}
+          {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
 
         {/* No drawing for this snapshot (yet): keep the snapshot list, like a design file's pages, so another can be opened. */}
-        {projectId && !view && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
-          <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => commit({ project: projectId, snapshot: id }, true)} />
+        {projectId && !view && !showModel && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
+          <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => openSnapshot(id)} />
         </aside>}
-        {projectId && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
-        {projectId && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
+        {projectId && !view && !showModel && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
+        {projectId && !view && !showModel && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">
           <Alert type="error" showIcon title={w('loadFailed')} description={arch.current.message}
             action={<div className="flex gap-2"><Button onClick={arch.reload}>{w('retry')}</Button>{canMaintain && <Button onClick={() => setMining(true)}>{w('mine')}</Button>}</div>} />
         </div>}
         {/* Centred in the space left of the snapshot list, which sits over the left of the canvas on wide screens. */}
-        {projectId && payload?.status === 'missing' && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
+        {projectId && payload?.status === 'missing' && !view && !showModel && <div className={`flex h-full items-center justify-center p-6 ${arch.snapshots.length ? 'lg:pl-72' : ''}`}>
           <section aria-labelledby="no-components-title" className="w-full max-w-md rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Workflow size={22} aria-hidden="true" /></span>
             <h2 id="no-components-title" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{w('noComponents')}</h2>

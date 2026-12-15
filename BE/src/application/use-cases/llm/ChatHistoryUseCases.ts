@@ -1,4 +1,5 @@
-import { ChatConversationModel, type IChatMessage } from "../../../infrastructure/database/models/ChatConversationModel.js";
+import type { IChatMessage } from "../../../domain/entities/ChatConversation.js";
+import type { ChatConversationRow, IChatConversationRepository } from "../../../domain/interfaces/IChatConversationRepository.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
 import type { ChatCitations } from "./ProjectChatContext.js";
 import type { LabelCheck } from "../../../domain/mentor/claimLabels.js";
@@ -38,9 +39,8 @@ export interface ConversationDetail extends ConversationSummary {
   messages: { role: "user" | "assistant"; content: string; evidence: ChatCitations | null; model: IChatMessage["model"] | null; createdAt: Date; labelCheck?: IChatMessage["labelCheck"] }[];
 }
 
-type Row = { _id: unknown; title: string; messageCount?: number; createdAt: Date; updatedAt: Date; messages?: IChatMessage[] };
-const summaryOf = (row: Row): ConversationSummary => ({
-  id: String(row._id), title: row.title, messageCount: row.messageCount ?? row.messages?.length ?? 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
+const summaryOf = (row: ChatConversationRow): ConversationSummary => ({
+  id: row.id, title: row.title, messageCount: row.messageCount ?? row.messages?.length ?? 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
 });
 
 /**
@@ -48,11 +48,13 @@ const summaryOf = (row: Row): ConversationSummary => ({
  * so nobody reads or deletes another person's chat, whatever id they send.
  */
 export class ChatHistoryUseCases {
+  constructor(private readonly conversations: IChatConversationRepository) {}
+
   /** Checked before the model is asked, so a wrong id or a full conversation costs nothing. */
   async assertCanAppend(conversationId: string, projectId: string, userId: string): Promise<void> {
-    const row = await ChatConversationModel.findOne({ _id: conversationId, projectId, userId }).select("messageCount").lean<{ messageCount?: number } | null>();
-    if (!row) throw new NotFoundError("Conversation not found.");
-    if ((row.messageCount ?? 0) + 2 > MAX_STORED_MESSAGES) throw new BadRequestError("This conversation is full. Start a new chat to keep asking.");
+    const count = await this.conversations.messageCount(conversationId, projectId, userId);
+    if (count === null) throw new NotFoundError("Conversation not found.");
+    if (count + 2 > MAX_STORED_MESSAGES) throw new BadRequestError("This conversation is full. Start a new chat to keep asking.");
   }
 
   /** Adds one question and its answer, creating the conversation when there is none yet. */
@@ -67,29 +69,22 @@ export class ChatHistoryUseCases {
     ] as IChatMessage[];
 
     if (input.conversationId) {
-      const row = await ChatConversationModel.findOneAndUpdate(
-        { _id: input.conversationId, projectId: input.projectId, userId: input.userId, messageCount: { $lte: MAX_STORED_MESSAGES - 2 } },
-        { $push: { messages: { $each: entries } }, $inc: { messageCount: 2 } },
-        { new: true },
-      ).select("title").lean<{ _id: unknown; title: string } | null>();
+      const row = await this.conversations.append(input.conversationId, input.projectId, input.userId, entries, MAX_STORED_MESSAGES);
       if (!row) throw new NotFoundError("Conversation not found.");
-      return { id: String(row._id), title: row.title };
+      return row;
     }
-    const created = await ChatConversationModel.create({
-      projectId: input.projectId, userId: input.userId, title: conversationTitle(input.question), messages: entries, messageCount: entries.length,
+    return this.conversations.create({
+      projectId: input.projectId, userId: input.userId, title: conversationTitle(input.question), messages: entries,
     });
-    return { id: String(created._id), title: created.title };
   }
 
   async list(projectId: string, userId: string): Promise<ConversationSummary[]> {
-    const rows = await ChatConversationModel.find({ projectId, userId }).sort({ updatedAt: -1 }).limit(LIST_LIMIT)
-      .select("title messageCount createdAt updatedAt").lean<Row[]>();
-    return rows.map(summaryOf);
+    return (await this.conversations.list(projectId, userId, LIST_LIMIT)).map(summaryOf);
   }
 
   async get(projectId: string, userId: string, conversationId: string): Promise<ConversationDetail> {
     if (!OBJECT_ID.test(conversationId)) throw new NotFoundError("Conversation not found.");
-    const row = await ChatConversationModel.findOne({ _id: conversationId, projectId, userId }).lean<Row | null>();
+    const row = await this.conversations.find(conversationId, projectId, userId);
     if (!row) throw new NotFoundError("Conversation not found.");
     return {
       ...summaryOf(row),
@@ -102,7 +97,6 @@ export class ChatHistoryUseCases {
 
   async remove(projectId: string, userId: string, conversationId: string): Promise<void> {
     if (!OBJECT_ID.test(conversationId)) throw new NotFoundError("Conversation not found.");
-    const result = await ChatConversationModel.deleteOne({ _id: conversationId, projectId, userId });
-    if (result.deletedCount === 0) throw new NotFoundError("Conversation not found.");
+    if (!(await this.conversations.delete(conversationId, projectId, userId))) throw new NotFoundError("Conversation not found.");
   }
 }

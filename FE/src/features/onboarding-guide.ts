@@ -1,0 +1,118 @@
+import { apiRequest } from '@/api/client';
+import { newStep } from './onboarding-view.ts';
+import type { PathDraft } from './onboarding-view.ts';
+
+// Facts for a newcomer, computed by the server without an AI: the order to read the components in and where the code
+// changed most before the snapshot (GET /projects/:id/onboarding/guide).
+
+export type HotspotLevel = 'hot' | 'active' | 'stable';
+export interface GuideStep {
+  order: number;
+  componentIds: string[];
+  names: string[];
+  buildsOn: string[];
+  usedBy: number;
+  reason: 'foundation' | 'builds-on' | 'cycle';
+}
+export interface GuideFile { file: string; componentId: string | null; commits: number }
+export interface GuideHotspot {
+  componentId: string; name: string; files: number; commits: number; changedFiles: number; level: HotspotLevel; topFiles: GuideFile[];
+}
+export interface OnboardingGuide {
+  snapshot: { id: string; hash: string; version: string; date: string };
+  source: 'mapping' | 'folders';
+  components: { id: string; name: string; files: number }[];
+  dependencies: { from: string; to: string; imports: number }[];
+  readingOrder: GuideStep[];
+  hotspots: { window: { from: string; to: string; days: number }; commits: number; components: GuideHotspot[]; files: GuideFile[]; truncated: boolean } | null;
+  hotspotsUnavailable?: 'no-clone' | 'git-failed';
+}
+
+export async function getOnboardingGuide(projectId: string, signal?: AbortSignal): Promise<OnboardingGuide> {
+  const body = await apiRequest<{ data?: { guide?: OnboardingGuide } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/guide`, { signal });
+  const guide = body?.data?.guide;
+  if (!guide || !Array.isArray(guide.readingOrder) || !Array.isArray(guide.components)) throw new Error('The server returned an invalid guide.');
+  return guide;
+}
+
+const RANK: Record<HotspotLevel, number> = { stable: 0, active: 1, hot: 2 };
+
+/** One row to show per reading step: its components, how many files and commits, and the hottest level among them. */
+export interface GuideRow {
+  order: number;
+  names: string[];
+  reason: GuideStep['reason'];
+  files: number;
+  usedBy: number;
+  /** Names of the components it builds on (read earlier). */
+  buildsOn: string[];
+  /** Null when there are no hotspots (no clone). */
+  level: HotspotLevel | null;
+  commits: number | null;
+}
+
+export function guideRows(guide: OnboardingGuide): GuideRow[] {
+  const name = new Map(guide.components.map(c => [c.id, c.name]));
+  const files = new Map(guide.components.map(c => [c.id, c.files]));
+  const hot = new Map((guide.hotspots?.components ?? []).map(h => [h.componentId, h]));
+  return guide.readingOrder.map(step => {
+    const spots = step.componentIds.map(id => hot.get(id)).filter((h): h is GuideHotspot => !!h);
+    const level = guide.hotspots
+      ? spots.reduce<HotspotLevel>((best, h) => (RANK[h.level] > RANK[best] ? h.level : best), 'stable')
+      : null;
+    return {
+      order: step.order,
+      names: step.names,
+      reason: step.reason,
+      files: step.componentIds.reduce((n, id) => n + (files.get(id) ?? 0), 0),
+      usedBy: step.usedBy,
+      buildsOn: step.buildsOn.map(id => name.get(id) ?? id),
+      level,
+      commits: guide.hotspots ? spots.reduce((n, h) => Math.max(n, h.commits), 0) : null,
+    };
+  });
+}
+
+/** The files that changed most, for the "be careful here" list: only files changed by at least `min` commits. */
+export function busiestFiles(guide: OnboardingGuide, limit = 5, min = 2): GuideFile[] {
+  return (guide.hotspots?.files ?? []).filter(f => f.commits >= min).slice(0, limit);
+}
+
+// ---------- a first draft of a learning path (mentors) ----------
+
+export interface PathDraftStep { kind: 'component' | 'adr'; title: string; body: string; componentId?: string; adrId?: string }
+export interface ServerPathDraft {
+  title: string;
+  description: string;
+  steps: PathDraftStep[];
+  skippedComponents: string[];
+  droppedSteps: number;
+  unmappedFiles: number;
+  snapshot: { id: string; hash: string; version: string; date: string };
+  hotspotsUnavailable?: 'no-clone' | 'git-failed';
+}
+
+export async function getPathDraft(projectId: string, language: 'en' | 'vi', signal?: AbortSignal): Promise<ServerPathDraft> {
+  const body = await apiRequest<{ data?: { draft?: ServerPathDraft } }>(
+    `/projects/${encodeURIComponent(projectId)}/onboarding/guide/draft?language=${language}`, { signal });
+  const draft = body?.data?.draft;
+  if (!draft || !Array.isArray(draft.steps)) throw new Error('The server returned an invalid draft.');
+  return draft;
+}
+
+/**
+ * The editor's path with the server's draft in it: its steps replace the current ones, its title and description fill
+ * only empty fields, and the path stays a draft (only the mentor sees it) until the mentor publishes it.
+ */
+export function applyPathDraft(current: PathDraft, draft: ServerPathDraft, keyOf: () => string): PathDraft {
+  return {
+    ...current,
+    title: current.title.trim() ? current.title : draft.title,
+    description: current.description.trim() ? current.description : draft.description,
+    status: 'draft',
+    steps: draft.steps.map(step => ({
+      ...newStep(step.kind, keyOf()),
+      title: step.title, body: step.body, componentId: step.componentId ?? '', adrId: step.adrId ?? '',
+    })),
+  };
+}

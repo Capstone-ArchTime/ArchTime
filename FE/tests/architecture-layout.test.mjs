@@ -103,3 +103,23 @@ test('the layout validator catches overlaps and edges through nodes', () => {
   edge.segments = [{ kind: 'line', to: edge.points[1] }, { kind: 'line', to: edge.points[2] }];
   assert.ok(validateLayout(through).some(i => i.code === 'L002'));
 });
+
+test('edges run straight down, across on their own track, and straight down again', () => {
+  const nodes = ['a', 'b', 'c', 'x', 'y', 'z'].map((id, i) => ({ id, width: W, height: H, layer: i < 3 ? 0 : 1 }));
+  const edges = [['a', 'z'], ['b', 'x'], ['c', 'x'], ['a', 'y'], ['c', 'y'], ['b', 'z']].map(([source, target]) => ({ id: `${source}->${target}`, source, target }));
+  const layout = layoutGraph(nodes, edges);
+  const runs = [];
+  for (const e of layout.edges) {
+    for (let i = 1; i < e.points.length; i++) {
+      const p = e.points[i - 1], q = e.points[i];
+      assert.ok(Math.abs(p.x - q.x) < 0.5 || Math.abs(p.y - q.y) < 0.5, `${e.id} has a slanted run`);
+      if (Math.abs(p.y - q.y) < 0.5 && Math.abs(p.x - q.x) >= 0.5) runs.push({ y: p.y, lo: Math.min(p.x, q.x), hi: Math.max(p.x, q.x) });
+    }
+  }
+  // Overlapping runs never share a track.
+  for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
+    const a = runs[i], b = runs[j];
+    if (a.lo < b.hi && b.lo < a.hi) assert.notEqual(a.y, b.y);
+  }
+  assert.deepEqual(validateLayout(layout), []);
+});

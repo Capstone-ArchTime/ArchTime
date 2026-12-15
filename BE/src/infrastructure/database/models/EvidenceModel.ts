@@ -1,21 +1,8 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export interface IEvidence {
-  id: string;
-  projectId: string;
-  changeTitle: string;
-  type: string; // 'MODULE EXTRACTION', 'DEPENDENCY CHANGE', 'MODULE SPLIT'
-  repository: string;
-  commit: string;
-  files: number;
-  date: Date;
-  summary: string;
-  depsAdded: number;
-  depsRemoved: number;
-  sourceFiles: string[];
-  diffBefore: string;
-  diffAfter: string;
-}
+import { type IEvidence } from "../../../domain/entities/Evidence.js";
+
+export type { IEvidence };
 
 export interface IEvidenceDocument extends Omit<IEvidence, "id">, Document {}
 

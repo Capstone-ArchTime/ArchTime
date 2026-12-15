@@ -1,6 +1,7 @@
 // Deterministic layered layout for small dependency graphs (component level: ~8-15 nodes).
 // Layers are rows. Edges that span several rows pass through reserved slots ("dummy" nodes) so they never
-// cross a node, and ports on each node side are spread evenly so arrows do not pile up on one point.
+// cross a node, ports on each node side are spread evenly, and every edge runs straight down, across on a track of its
+// own between two rows, and straight down again (orthogonal routing with rounded bends).
 // The same input always produces the same output regardless of input order.
 
 export interface LayoutNodeInput { id: string; width: number; height: number; layer?: number }
@@ -43,6 +44,13 @@ export interface GraphLayout {
   layers: { index: number; top: number; bottom: number }[];
 }
 
+/** Room between a row's bottom and the first track, and between the last track and the next row (its tier label sits there). */
+const TRACK_TOP = 16;
+const TRACK_BOTTOM = 34;
+/** Two runs share a track only with at least this much space between them. */
+const TRACK_CLEARANCE = 8;
+/** Radius of the rounded bends. */
+const CORNER = 6;
 const DEFAULTS: Required<LayoutOptions> = { layerGap: 96, nodeGap: 28, edgeGap: 14, padding: 28, portMargin: 16, laneStep: 12, sweeps: 8 };
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
@@ -213,34 +221,15 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   const shiftX = o.padding - minLeft;
   for (const [id, x] of cx) cx.set(id, x + shiftX);
 
-  // --- vertical coordinates
-  const flatByLayer = new Array<number>(layerCount).fill(0);
-  for (const c of chains) if (c.flat) flatByLayer[layerOf.get(c.edge.source)!]++;
-  const bandHeight = layers.map(row => Math.max(0, ...row.filter(id => !isDummy(id)).map(id => nodeById.get(id)!.height)));
-  const bandTop: number[] = [];
-  const bandBottom: number[] = [];
-  let cursor = o.padding;
-  for (let k = 0; k < layerCount; k++) {
-    cursor += (k === 0 ? 0 : o.layerGap) + flatByLayer[k] * o.laneStep;
-    bandTop.push(cursor);
-    cursor += bandHeight[k];
-    bandBottom.push(cursor);
-  }
-  const placed: PlacedNode[] = nodes.map(n => {
-    const k = layerOf.get(n.id)!;
-    return { id: n.id, x: cx.get(n.id)! - n.width / 2, y: bandTop[k] + (bandHeight[k] - n.height) / 2, width: n.width, height: n.height, layer: k };
-  });
-  const placedById = new Map(placed.map(p => [p.id, p]));
-
-  // --- ports: spread each side's attachment points evenly, ordered by where the edge heads
+  // --- ports: spread each side's attachment points evenly, ordered by where the edge heads (only x is needed, so this
+  // comes before the rows get their heights)
+  const leftOf = (id: string) => cx.get(id)! - itemWidth.get(id)! / 2;
   type End = { chain: Chain; side: 'top' | 'bottom'; node: string; neighbourX: number };
   const ends: End[] = [];
   for (const c of chains) {
     if (c.flat) {
-      const a = placedById.get(c.edge.source)!;
-      const b = placedById.get(c.edge.target)!;
-      ends.push({ chain: c, side: 'top', node: a.id, neighbourX: b.x + b.width / 2 });
-      ends.push({ chain: c, side: 'top', node: b.id, neighbourX: a.x + a.width / 2 });
+      ends.push({ chain: c, side: 'top', node: c.edge.source, neighbourX: cx.get(c.edge.target)! });
+      ends.push({ chain: c, side: 'top', node: c.edge.target, neighbourX: cx.get(c.edge.source)! });
     } else {
       const first = c.items[0];
       const last = c.items[c.items.length - 1];
@@ -253,10 +242,70 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   for (const e of ends) { const key = `${e.node}|${e.side}`; groups.set(key, [...(groups.get(key) ?? []), e]); }
   for (const list of groups.values()) {
     list.sort((a, b) => a.neighbourX - b.neighbourX || (a.chain.edge.id < b.chain.edge.id ? -1 : 1));
-    const p = placedById.get(list[0].node)!;
-    const usable = Math.max(0, p.width - 2 * o.portMargin);
-    list.forEach((e, i) => portX.set(`${e.chain.edge.id}|${e.node}|${e.side}`, p.x + o.portMargin + ((i + 1) / (list.length + 1)) * usable));
+    const node = list[0].node;
+    const usable = Math.max(0, itemWidth.get(node)! - 2 * o.portMargin);
+    list.forEach((e, i) => portX.set(`${e.chain.edge.id}|${e.node}|${e.side}`, leftOf(node) + o.portMargin + ((i + 1) / (list.length + 1)) * usable));
   }
+  /** Where a chain crosses the row of its i-th item: the ports at its two ends, the reserved slot in between. */
+  const xAt = (c: Chain, i: number) => (i === 0 ? portX.get(`${c.edge.id}|${c.items[0]}|bottom`)!
+    : i === c.items.length - 1 ? portX.get(`${c.edge.id}|${c.items[i]}|top`)! : cx.get(c.items[i])!);
+
+  // --- tracks: between two rows each edge that has to move sideways gets a horizontal track, shared only with runs it
+  // does not overlap. Lines then go straight down, across on their track, and straight down into the target.
+  const gapRuns: { key: string; from: number; to: number }[][] = Array.from({ length: Math.max(0, layerCount - 1) }, () => []);
+  for (const c of chains) {
+    if (c.flat) continue;
+    for (let i = 0; i + 1 < c.items.length; i++) {
+      const from = xAt(c, i), to = xAt(c, i + 1);
+      if (Math.abs(from - to) >= 0.5) gapRuns[itemLayer.get(c.items[i])!].push({ key: `${c.edge.id}|${i}`, from, to });
+    }
+  }
+  const track = new Map<string, number>();
+  const trackCount = gapRuns.map(runs => {
+    // A run heading right that starts further right takes a higher track (mirrored for runs heading left), so no run's
+    // drop cuts across a track used by a run it overlaps.
+    const order = [...runs].sort((a, b) => {
+      const ra = a.to > a.from, rb = b.to > b.from;
+      if (ra !== rb) return ra ? -1 : 1;
+      return (ra ? b.from - a.from : a.from - b.from) || (a.key < b.key ? -1 : 1);
+    });
+    const lanes: { lo: number; hi: number }[][] = [];
+    for (const r of order) {
+      const lo = Math.min(r.from, r.to), hi = Math.max(r.from, r.to);
+      let lane = lanes.findIndex(l => l.every(x => hi + TRACK_CLEARANCE <= x.lo || x.hi + TRACK_CLEARANCE <= lo));
+      if (lane < 0) { lane = lanes.length; lanes.push([]); }
+      lanes[lane].push({ lo, hi });
+      track.set(r.key, lane);
+    }
+    return lanes.length;
+  });
+  const gapHeight = trackCount.map(n => Math.max(o.layerGap, TRACK_TOP + TRACK_BOTTOM + Math.max(0, n - 1) * o.laneStep));
+
+  // --- vertical coordinates
+  const flatByLayer = new Array<number>(layerCount).fill(0);
+  for (const c of chains) if (c.flat) flatByLayer[layerOf.get(c.edge.source)!]++;
+  const bandHeight = layers.map(row => Math.max(0, ...row.filter(id => !isDummy(id)).map(id => nodeById.get(id)!.height)));
+  const bandTop: number[] = [];
+  const bandBottom: number[] = [];
+  let cursor = o.padding;
+  for (let k = 0; k < layerCount; k++) {
+    cursor += (k === 0 ? 0 : gapHeight[k - 1]) + flatByLayer[k] * o.laneStep;
+    bandTop.push(cursor);
+    cursor += bandHeight[k];
+    bandBottom.push(cursor);
+  }
+  const placed: PlacedNode[] = nodes.map(n => {
+    const k = layerOf.get(n.id)!;
+    return { id: n.id, x: leftOf(n.id), y: bandTop[k] + (bandHeight[k] - n.height) / 2, width: n.width, height: n.height, layer: k };
+  });
+  const placedById = new Map(placed.map(p => [p.id, p]));
+  /** The tracks of a gap sit in the middle of the room left above the next row's flat lanes and tier label. */
+  const trackY = (k: number, lane: number) => {
+    const top = bandBottom[k] + TRACK_TOP;
+    const bottom = bandTop[k + 1] - flatByLayer[k + 1] * o.laneStep - TRACK_BOTTOM;
+    const used = (trackCount[k] - 1) * o.laneStep;
+    return top + Math.max(0, (bottom - top - used) / 2) + lane * o.laneStep;
+  };
 
   // --- routing
   const flatOrder = new Map<string, number>();
@@ -278,18 +327,18 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
     } else {
       const upper = placedById.get(c.items[0])!;
       const lower = placedById.get(c.items[c.items.length - 1])!;
-      const ux = portX.get(`${e.id}|${upper.id}|bottom`)!;
-      const lx = portX.get(`${e.id}|${lower.id}|top`)!;
-      pts = [{ x: ux, y: upper.y + upper.height }, { x: ux, y: bandBottom[upper.layer] }];
-      for (const d of c.items.slice(1, -1)) {
-        const k = itemLayer.get(d)!;
-        pts.push({ x: cx.get(d)!, y: bandTop[k] }, { x: cx.get(d)!, y: bandBottom[k] });
+      pts = [{ x: xAt(c, 0), y: upper.y + upper.height }];
+      for (let i = 0; i + 1 < c.items.length; i++) {
+        const lane = track.get(`${e.id}|${i}`);
+        if (lane === undefined) continue;
+        const y = trackY(itemLayer.get(c.items[i])!, lane);
+        pts.push({ x: xAt(c, i), y }, { x: xAt(c, i + 1), y });
       }
-      pts.push({ x: lx, y: bandTop[lower.layer] }, { x: lx, y: lower.y });
+      pts.push({ x: xAt(c, c.items.length - 1), y: lower.y });
       if (c.reversed) pts.reverse();
     }
     const segments = segmentsFromPoints(pts);
-    return { id: e.id, source: e.source, target: e.target, points: pts, segments, path: pathData(pts[0], segments), reversed: c.reversed, flat: c.flat, inCycle: inCycle(e), labelAt: labelPoint(pts, c.flat) };
+    return { id: e.id, source: e.source, target: e.target, points: pts, segments, path: orthogonalPath(pts), reversed: c.reversed, flat: c.flat, inCycle: inCycle(e), labelAt: labelPoint(pts) };
   });
 
   const width = Math.max(...placed.map(p => p.x + p.width), ...[...cx].map(([id, x]) => x + itemWidth.get(id)! / 2)) + o.padding;
@@ -309,20 +358,31 @@ function segmentsFromPoints(pts: Point[]): Segment[] {
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
-function pathData(start: Point, segments: Segment[]): string {
-  return `M${round(start.x)},${round(start.y)}` + segments.map(s =>
-    s.kind === 'line' ? `L${round(s.to.x)},${round(s.to.y)}` : `C${round(s.c1.x)},${round(s.c1.y)} ${round(s.c2.x)},${round(s.c2.y)} ${round(s.to.x)},${round(s.to.y)}`).join('');
+
+/** A polyline of straight runs, drawn with small rounded bends. */
+function orthogonalPath(pts: Point[]): string {
+  let d = `M${round(pts[0].x)},${round(pts[0].y)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], p = pts[i], b = pts[i + 1];
+    const l1 = Math.hypot(p.x - a.x, p.y - a.y), l2 = Math.hypot(b.x - p.x, b.y - p.y);
+    const turn = (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x);
+    if (l1 < 0.01 || l2 < 0.01 || Math.abs(turn) < 0.01) { d += `L${round(p.x)},${round(p.y)}`; continue; }
+    const r = Math.min(CORNER, l1 / 2, l2 / 2);
+    d += `L${round(p.x - ((p.x - a.x) / l1) * r)},${round(p.y - ((p.y - a.y) / l1) * r)}`
+      + `Q${round(p.x)},${round(p.y)} ${round(p.x + ((b.x - p.x) / l2) * r)},${round(p.y + ((b.y - p.y) / l2) * r)}`;
+  }
+  const z = pts[pts.length - 1];
+  return `${d}L${round(z.x)},${round(z.y)}`;
 }
 
-function labelPoint(pts: Point[], flat: boolean): Point {
-  if (flat) return { x: (pts[1].x + pts[2].x) / 2, y: pts[1].y };
-  let best = 0;
-  let bestDy = -1;
+/** The middle of the longest straight run, where a weight badge has the most room. */
+function labelPoint(pts: Point[]): Point {
+  let best = 1;
+  let bestLength = -1;
   for (let i = 1; i < pts.length; i++) {
-    const dy = Math.abs(pts[i].y - pts[i - 1].y);
-    if (pts[i].x !== pts[i - 1].x && dy > bestDy) { best = i; bestDy = dy; }
+    const length = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (length > bestLength) { best = i; bestLength = length; }
   }
-  if (bestDy < 0) { const m = Math.floor(pts.length / 2); return { x: pts[m].x, y: (pts[m - 1].y + pts[m].y) / 2 }; }
   return { x: (pts[best - 1].x + pts[best].x) / 2, y: (pts[best - 1].y + pts[best].y) / 2 };
 }
 

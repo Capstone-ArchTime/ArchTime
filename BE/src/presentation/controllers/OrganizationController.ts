@@ -1,8 +1,11 @@
 ﻿import type { Request, Response, NextFunction } from "express";
 import type { OrganizationUseCases } from "../../application/use-cases/organizations/OrganizationUseCases.js";
 import type { OrganizationCredentialUseCases } from "../../application/use-cases/organizations/OrganizationCredentialUseCases.js";
+import { OrganizationAiModelUseCases } from "../../application/use-cases/organizations/OrganizationAiModelUseCases.js";
 import { AuditAction } from "../../domain/entities/AuditLog.js";
 import { AuditService } from "../../infrastructure/services/AuditService.js";
+import { MongoAiModelCatalog } from "../../infrastructure/repositories/MongoAiModelCatalog.js";
+import { MongoOrganizationAiPolicyRepository } from "../../infrastructure/repositories/MongoOrganizationAiPolicyRepository.js";
 import { LlmRunService } from "../../infrastructure/services/LlmRunService.js";
 import { BadRequestError } from "../../shared/errors/AppError.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
@@ -15,15 +18,33 @@ export class OrganizationController {
     private readonly onboardingProgress?: (organizationId: string) => Promise<unknown>,
   ) {}
 
-  /** UC-34: how far every learner has got on every path in the organization's workspaces (owners only). */
+  /** UC-34: how far every learner has got on every path in the organization's workspaces (owners and admins, org:reports). */
   onboarding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.organizations.requireOwner(req.params.orgId, req.user!.userId);
+      await this.organizations.requireAction(req.params.orgId, req.user!.userId, "org:reports");
       if (!this.onboardingProgress) throw new BadRequestError("Onboarding progress is not available.");
       sendSuccess(res, await this.onboardingProgress(req.params.orgId));
     } catch (error) {
       next(error);
     }
+  };
+
+  private aiModelsCache?: OrganizationAiModelUseCases;
+  private get aiModelUseCases() { return (this.aiModelsCache ??= new OrganizationAiModelUseCases(this.organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository())); }
+
+  /** The AI models the organization's projects may use (every member reads; owners change). */
+  aiModels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, await this.aiModelUseCases.get(req.params.orgId, req.user!.userId));
+    } catch (error) { next(error); }
+  };
+
+  setAiModels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { changed, ...data } = await this.aiModelUseCases.set(req.params.orgId, req.user!.userId, req.body);
+      await this.audit(req, AuditAction.ORGANIZATION_AI_MODELS_UPDATE, "organization", req.params.orgId, changed);
+      sendSuccess(res, data);
+    } catch (error) { next(error); }
   };
 
   private audit(req: Request, action: AuditAction, targetType: string, targetId: string, details?: Record<string, unknown>) {
@@ -64,10 +85,10 @@ export class OrganizationController {
     } catch (err) { next(err); }
   };
 
-  /** UC-30: owners see AI tokens and cost per project of the organization for a period; there is no per-member view. */
+  /** UC-30: owners and admins (org:reports) see AI tokens and cost per project of the organization for a period; there is no per-member view. */
   aiCost = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.organizations.requireOwner(req.params.orgId, req.user!.userId);
+      await this.organizations.requireAction(req.params.orgId, req.user!.userId, "org:reports");
       const parse = (v: unknown, name: string) => {
         if (v === undefined || v === "") return undefined;
         const d = new Date(String(v));
@@ -126,7 +147,48 @@ export class OrganizationController {
       const member = await this.organizations.updateMemberRole({
         organizationId: req.params.orgId, userId: req.user!.userId, memberId: req.params.memberId, role: req.body?.role,
       });
+      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ROLE_CHANGE, "organization", req.params.orgId, { memberId: req.params.memberId, role: member.role });
       sendSuccess(res, { member }, { message: "Member role updated." });
+    } catch (err) { next(err); }
+  };
+
+  transferProjectOwnership = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.organizations.transferProjectOwnership({
+        organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, ownerUserId: req.body?.ownerUserId,
+      });
+      await this.audit(req, AuditAction.PROJECT_OWNER_TRANSFER, "project", req.params.projectId, { organizationId: req.params.orgId, ...result });
+      sendSuccess(res, result, { message: "Project ownership transferred." });
+    } catch (err) { next(err); }
+  };
+
+  assignProjectManager = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await this.organizations.assignProjectManager({
+        organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, pmUserId: req.body?.pmUserId,
+      });
+      await this.audit(req, AuditAction.PROJECT_MANAGER_ASSIGN, "project", req.params.projectId, { organizationId: req.params.orgId, pmUserId: member.userId });
+      sendSuccess(res, { member }, { message: "Project manager assigned." });
+    } catch (err) { next(err); }
+  };
+
+  /** BR-ORG-06: suspend (POST …/suspend) or reactivate (POST …/reactivate) a member; owners and admins (org:members). */
+  setMemberSuspended = (suspend: boolean) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await this.organizations.setMemberSuspended({
+        organizationId: req.params.orgId, userId: req.user!.userId, memberId: req.params.memberId, suspend,
+      });
+      await this.audit(req, suspend ? AuditAction.ORGANIZATION_MEMBER_SUSPEND : AuditAction.ORGANIZATION_MEMBER_REACTIVATE,
+        "organization", req.params.orgId, { memberId: member.id, memberUserId: member.userId });
+      sendSuccess(res, { member }, { message: suspend ? "Member suspended." : "Member reactivated." });
+    } catch (err) { next(err); }
+  };
+
+  /** The organization's projects with owner and managers (org:projects); metadata only. */
+  listProjects = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const projects = await this.organizations.listProjects(req.params.orgId, req.user!.userId);
+      sendSuccess(res, { projects });
     } catch (err) { next(err); }
   };
 

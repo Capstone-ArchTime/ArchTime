@@ -4,6 +4,8 @@ import type { OrganizationInvitationNotice } from "./OrganizationUseCases.js";
 
 /** Where the invited person accepts or declines: the Organizations page lists their pending invitations. */
 export const ORGANIZATION_INVITATIONS_PATH = "/organizations";
+/** Where someone invited without an account chooses a password (CF-05); the e-mail links here instead. */
+export const ACCOUNT_ACTIVATION_PATH = "/activate";
 
 /**
  * UC-28: tells the invited person about a new organization invitation, in two ways that do not depend on each other:
@@ -29,7 +31,9 @@ export function organizationInvitationAnnouncer(deps: {
           organizationName: notice.organizationName,
           invitedByName: notice.invitedByName,
           role: notice.role,
-          url: `${deps.appUrl.replace(/\/+$/, "")}${ORGANIZATION_INVITATIONS_PATH}`,
+          url: notice.activationToken
+            ? `${deps.appUrl.replace(/\/+$/, "")}${ACCOUNT_ACTIVATION_PATH}?email=${encodeURIComponent(notice.inviteeEmail)}&token=${notice.activationToken}`
+            : `${deps.appUrl.replace(/\/+$/, "")}${ORGANIZATION_INVITATIONS_PATH}`,
           expiresInDays: notice.expiresInDays,
         }, notice.inviteeLanguage)
         : Promise.resolve(),

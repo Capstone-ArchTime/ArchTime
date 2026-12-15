@@ -5,7 +5,7 @@ import DiagramSvg from './DiagramSvg';
 import type { DiagramSvgProps } from './DiagramSvg';
 import Minimap from './Minimap';
 import { isFrameKey } from '@/features/architecture/panels';
-import { boundsOf, centerOn, fitAll, frame, visibleRect, wheel, zoomAt } from '@/features/architecture/viewport';
+import { boundsOf, centerOn, fitAll, fitReadable, frame, visibleRect, wheel, zoomAt } from '@/features/architecture/viewport';
 import type { Size, Transform } from '@/features/architecture/viewport';
 import { message } from '@/i18n/define';
 import { ARCH } from './messages';
@@ -51,6 +51,8 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   const [manual, setManual] = useState<(Transform & { key: string }) | null>(null);
+  // The layout for which the whole drawing was asked for (0, the fit button); any other opens readable from its top.
+  const [whole, setWhole] = useState<string | null>(null);
   const [minimap, setMinimap] = useState(true);
   const drag = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -66,10 +68,12 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
     return () => observer.disconnect();
   }, []);
 
-  // A manual pan/zoom belongs to the layout it was made for; another diagram (or the inner view) is fitted again.
+  // A manual pan/zoom belongs to the layout it was made for; another diagram (or the inner view) is framed again: at a
+  // readable zoom from its top (fitReadable), or whole once that was asked for. Both follow the artboard's size.
   const key = `${layout.width}x${layout.height}:${layout.nodes.length}`;
-  const t: Transform = manual && manual.key === key ? manual : fitAll(size, layout);
+  const t: Transform = manual && manual.key === key ? manual : whole === key ? fitAll(size, layout) : fitReadable(size, layout);
   const update = (next: Transform) => setManual({ ...next, key });
+  const showWhole = () => { setManual(null); setWhole(key); };
 
   const placed = (ids: Iterable<string>) => {
     const want = new Set(ids);
@@ -81,11 +85,11 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
     width: size.w,
     zoomIn: () => update(zoomAt(t, 1.25, size.w / 2, size.h / 2)),
     zoomOut: () => update(zoomAt(t, 0.8, size.w / 2, size.h / 2)),
-    fit: () => setManual(null),
+    fit: showWhole,
     frameSelection: () => {
       const ids = highlight?.nodes ? [...highlight.nodes] : selectedNode ? [selectedNode] : [];
       const rect = boundsOf(placed(ids));
-      if (rect) update(frame(size, rect)); else setManual(null);
+      if (rect) update(frame(size, rect)); else showWhole();
     },
     reveal: ids => {
       const nodes = placed(ids);
@@ -136,7 +140,7 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.button !== 0 || (event.target as Element).closest('[data-node],[data-edge],[data-overlay]')) return;
+    if (event.button !== 0 || (event.target as Element).closest('[data-node],[data-edge],[data-overlay],[data-tier]')) return;
     drag.current = { x: event.clientX, y: event.clientY, tx: t.tx, ty: t.ty };
     setDragging(true);
     (event.currentTarget as Element).setPointerCapture(event.pointerId);

@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { UserStatus, type IUser } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
-import type { ITokenPair } from "../../domain/interfaces/IAuthService.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
-import type { JwtTokenService } from "../../infrastructure/services/JwtTokenService.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
+import type { ITokenPair, ITokenService } from "../../domain/interfaces/ITokenService.js";
 import {
   ForbiddenError,
   UnauthorizedError,
@@ -15,8 +14,8 @@ export class LoginUseCase {
 
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly hasher: BcryptHasher,
-    private readonly jwtService: JwtTokenService,
+    private readonly hasher: IPasswordHasher,
+    private readonly jwtService: ITokenService,
   ) {}
 
   async execute(input: {
@@ -51,6 +50,10 @@ export class LoginUseCase {
       throw new ForbiddenError(
         "Account has been suspended. Please contact administrator.",
       );
+    }
+    // An invited account has no password to match, but is refused here too in case one was ever set (CF-05).
+    if (user.status === UserStatus.INVITED) {
+      throw new UnauthorizedError("Invalid credentials.", "INVALID_CREDENTIALS");
     }
 
     const tokens = this.jwtService.generateTokens(user.id, user.role, user.tokenVersion ?? 0);

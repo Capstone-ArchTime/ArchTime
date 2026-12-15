@@ -17,7 +17,7 @@ export const ARCH = defineMessages({
   noSnapshots: 'No snapshots yet. Mine the repository first.', noSnapshotMatch: 'No snapshot matches “{query}”.',
   // Issues
   issuesTip: '{label}: {breakdown}. Click to read them.', issuesNone: 'Nothing wrong was found. Click for the details.', consistent: '✓ Consistent with the import graph: {verified}', openList: '{label}. Open the list',
-  setReference: 'Set reference architecture', reviewReference: 'Review reference', regenerate: 'Regenerate components', whatToDo: 'What to do: ', showInDiagram: 'Show in diagram',
+  setReference: 'Set reference architecture', reviewReference: 'Review reference', regenerate: 'Regenerate components', whatToDo: 'What to do: ', meaning: 'What it means: ', codeEvidence: 'Where in the code ({n})', moreRefs: '…and {n} more in the code', howToFix: 'How to fix', lessDetail: 'Less', moreIssues: 'Show {n} more', fewerIssues: 'Show fewer', showInDiagram: 'Show in diagram',
   issues: 'Issues', issuesWhole: 'Issues for the whole map', problems: 'Problems', suggestions: 'Suggestions',
   // Canvas
   minimapLabel: 'Minimap: click or drag to move around the diagram', diagramLabel: 'Architecture diagram. Scroll to pan, Ctrl and scroll to zoom.',
@@ -30,7 +30,7 @@ export const ARCH = defineMessages({
   high: 'High', medium: 'Medium', low: 'Low', tip: 'Tip',
   // Viewer
   exportFailed: 'Could not export the {format} file: {reason}', unknownError: 'unknown error', failedVerification: 'This view failed verification and is not drawn',
-  close: 'Close', allComponents: 'All components', inside: ' · inside {name}', legend: 'Legend', circular: 'circular dependency', upward: 'points upward',
+  close: 'Close', allComponents: 'All components', inside: ' · inside {name}', allFolders: 'All folders', tier: 'Tier {n}', tierRoles: 'Tier {n} · {roles}', tierFolded: 'Tier {n} · folded ({count})', tierFoldedTitle: 'Tier {n} (folded)', tierFoldedSubtitle: '{count} components · click to show', collapseTier: 'Fold tier {n}', expandTier: 'Show tier {n}', folded: 'More than {n} files: grouped by folder. Double-click a folder to open it.', legend: 'Legend', circular: 'circular dependency', upward: 'points upward',
   details: 'Details', issuesCount: 'Issues · {n}', overview: 'Overview', showing: 'Showing: {title}', clearHighlight: 'Clear highlight',
   noPath: 'No dependency path: the first does not depend on the second.', properties: 'Properties', overviewIssues: 'Overview and issues', overviewIssuesN: 'Overview and issues ({n})',
   earlierNames: 'Earlier names', throughSnapshots: 'Through the snapshots', openSnapshot: 'Open snapshot {hash}',
@@ -51,7 +51,7 @@ export const ARCH = defineMessages({
   layers: 'Lớp', snapshots: 'Ảnh chụp', searchLayers: 'Tìm lớp', searchSnapshots: 'Tìm ảnh chụp', searchSnapshotsPlaceholder: 'Tìm theo mã hash hoặc tiêu đề', latest: 'mới nhất',
   noSnapshots: 'Chưa có ảnh chụp nào. Hãy chạy mining repository trước.', noSnapshotMatch: 'Không có ảnh chụp nào khớp “{query}”.',
   issuesTip: '{label}: {breakdown}. Bấm để xem.', issuesNone: 'Không phát hiện vấn đề nào. Bấm để xem chi tiết.', consistent: '✓ Khớp với đồ thị import: {verified}', openList: '{label}. Mở danh sách',
-  setReference: 'Đặt kiến trúc tham chiếu', reviewReference: 'Xem lại tham chiếu', regenerate: 'Tạo lại các thành phần', whatToDo: 'Nên làm gì: ', showInDiagram: 'Hiện trên sơ đồ',
+  setReference: 'Đặt kiến trúc tham chiếu', reviewReference: 'Xem lại tham chiếu', regenerate: 'Tạo lại các thành phần', whatToDo: 'Nên làm gì: ', meaning: 'Nghĩa là gì: ', codeEvidence: 'Ở đâu trong mã ({n})', moreRefs: '…và {n} chỗ khác trong mã', howToFix: 'Cách xử lý', lessDetail: 'Thu gọn', moreIssues: 'Xem thêm {n} vấn đề', fewerIssues: 'Thu gọn danh sách', showInDiagram: 'Hiện trên sơ đồ',
   issues: 'Vấn đề', issuesWhole: 'Vấn đề của toàn bản đồ', problems: 'Vấn đề', suggestions: 'Gợi ý',
   minimapLabel: 'Bản đồ thu nhỏ: bấm hoặc kéo để di chuyển quanh sơ đồ', diagramLabel: 'Sơ đồ kiến trúc. Cuộn để di chuyển, giữ Ctrl và cuộn để thu phóng.',
   recommended: 'Đề xuất', default: 'Mặc định', external: 'Bên ngoài', local: 'Cục bộ', score: 'Điểm {value}', fewRuns: ' (ít lượt chạy)', success: '{pct} thành công', noRuns: 'Chưa có lượt chạy · ',
@@ -61,7 +61,7 @@ export const ARCH = defineMessages({
   model: 'Mô hình', input: 'Vào', output: 'Ra', total: 'Tổng', estimated: ' (ước tính)', time: 'Thời gian', cost: 'Chi phí', attempts: 'Số lần thử', useful: 'Hữu ích?', yesUseful: 'Hữu ích', notUseful: 'Không hữu ích',
   high: 'Cao', medium: 'Trung bình', low: 'Thấp', tip: 'Mẹo',
   exportFailed: 'Không xuất được tệp {format}: {reason}', unknownError: 'lỗi không rõ', failedVerification: 'Sơ đồ này không vượt qua bước kiểm chứng nên không được vẽ',
-  close: 'Đóng', allComponents: 'Mọi thành phần', inside: ' · bên trong {name}', legend: 'Chú giải', circular: 'phụ thuộc vòng', upward: 'đi ngược lên',
+  close: 'Đóng', allComponents: 'Mọi thành phần', inside: ' · bên trong {name}', allFolders: 'Mọi thư mục', tier: 'Tầng {n}', tierRoles: 'Tầng {n} · {roles}', tierFolded: 'Tầng {n} · đã thu gọn ({count})', tierFoldedTitle: 'Tầng {n} (đã thu gọn)', tierFoldedSubtitle: '{count} thành phần · bấm để mở', collapseTier: 'Thu gọn tầng {n}', expandTier: 'Mở tầng {n}', folded: 'Hơn {n} tệp: đã gom theo thư mục. Nhấp đúp một thư mục để mở.', legend: 'Chú giải', circular: 'phụ thuộc vòng', upward: 'đi ngược lên',
   details: 'Chi tiết', issuesCount: 'Vấn đề · {n}', overview: 'Tổng quan', showing: 'Đang hiện: {title}', clearHighlight: 'Bỏ làm nổi bật',
   noPath: 'Không có đường phụ thuộc: nút thứ nhất không phụ thuộc vào nút thứ hai.', properties: 'Thuộc tính', overviewIssues: 'Tổng quan và vấn đề', overviewIssuesN: 'Tổng quan và vấn đề ({n})',
   earlierNames: 'Tên trước đây', throughSnapshots: 'Qua các ảnh chụp', openSnapshot: 'Mở ảnh chụp {hash}',

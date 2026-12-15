@@ -15,6 +15,7 @@ import {
   InviteProjectMemberTokenUseCase,
 } from "../src/application/use-cases/pm/ProjectInvitationUseCases.ts";
 import { ProjectInvitationModel } from "../src/infrastructure/database/models/ProjectInvitationModel.ts";
+import { MongoProjectInvitationRepository } from "../src/infrastructure/repositories/MongoProjectInvitationRepository.ts";
 
 const rejectsWith = (status) => (err) => err instanceof AppError && err.statusCode === status;
 let seq = 0;
@@ -38,17 +39,23 @@ function world() {
     async findByIds(ids) { return orgs.filter((o) => ids.includes(o.id)); },
     async update(id, patch) { const o = orgs.find((x) => x.id === id); if (!o) return null; Object.assign(o, patch); return o; },
     async addMember(d) { const m = { id: nextId("om"), ...d }; orgMembers.push(m); return m; },
-    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited") ?? null; },
+    async findMember(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId && m.status !== "invited" && m.status !== "suspended") ?? null; },
     async findMemberOrInvitation(organizationId, userId) { return orgMembers.find((m) => m.organizationId === organizationId && m.userId === userId) ?? null; },
     async listInvited(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "invited"); },
+    async listSuspended(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status === "suspended"); },
+    async setMemberStatus(id, from, to) {
+      const m = orgMembers.find((x) => x.id === id && (from === "active" ? x.status !== "invited" && x.status !== "suspended" : x.status === from));
+      if (m) m.status = to;
+      return m ?? null;
+    },
     async listInvitationsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status === "invited"); },
     async activateMember(id) { const m = orgMembers.find((x) => x.id === id && x.status === "invited"); if (m) m.status = "active"; return m ?? null; },
     async findMemberById(organizationId, id) { return orgMembers.find((m) => m.organizationId === organizationId && m.id === id) ?? null; },
-    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited"); },
-    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited"); },
+    async listMembers(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.status !== "invited" && m.status !== "suspended"); },
+    async listMembershipsOfUser(userId) { return orgMembers.filter((m) => m.userId === userId && m.status !== "invited" && m.status !== "suspended"); },
     async updateMemberRole(id, role) { const m = orgMembers.find((x) => x.id === id); if (m) m.role = role; return m ?? null; },
     async removeMember(id) { const i = orgMembers.findIndex((m) => m.id === id); if (i < 0) return false; orgMembers.splice(i, 1); return true; },
-    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited").length; },
+    async countOwners(organizationId) { return orgMembers.filter((m) => m.organizationId === organizationId && m.role === OrganizationRole.OWNER && m.status !== "invited" && m.status !== "suspended").length; },
   };
   const credentialRepo = {
     async create(d) {
@@ -106,14 +113,18 @@ function world() {
   };
   memberRepo.findByProjectAndEmail = async (projectId, email) => projectMembers.find((m) => m.projectId === projectId && m.email === email) ?? null;
 
-  const orgUC = new OrganizationUseCases(organizations, userRepo, projectRepo, memberRepo, invitationStore);
+  const leftUnits = [];
+  const orgUC = new OrganizationUseCases(organizations, userRepo, projectRepo, memberRepo, invitationStore,
+    undefined, undefined, undefined, undefined, undefined, undefined,
+    async (organizationId, userId) => { leftUnits.push([organizationId, userId]); return 2; });
   const credUC = new OrganizationCredentialUseCases(orgUC, credentialRepo, projectRepo);
   const register = new RegisterProjectUseCase(projectRepo, memberRepo, userRepo, {
-    requireOwner: (o, u) => orgUC.requireOwner(o, u),
+    requireProjectCreator: (o, u) => orgUC.requireAction(o, u, "org:projects"),
+    activeMembership: (o, u) => orgUC.activeMembership(o, u),
     requireCredential: (o, c) => credUC.requireCredential(o, c),
   });
   const checkRole = createProjectRoleMiddleware(projectRepo, memberRepo, organizations);
-  return { orgs, orgMembers, credentials, projects, projectMembers, pendingInvitations, organizations, projectRepo, memberRepo, userRepo, orgUC, credUC, register, checkRole };
+  return { orgs, orgMembers, credentials, projects, projectMembers, pendingInvitations, organizations, projectRepo, memberRepo, userRepo, orgUC, credUC, register, checkRole, leftUnits };
 }
 
 async function run(middleware, user, projectId) {
@@ -189,11 +200,14 @@ test("FE-11-TC01 (F-10): Organization: the last owner cannot be demoted or remov
   const w = world();
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const self = w.orgMembers.find((m) => m.userId === "owner");
-  await assert.rejects(w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" }), rejectsWith(400));
-  await assert.rejects(w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: self.id }), rejectsWith(400));
+  // BR-ACC-05: nobody changes their own organization role, so the only owner cannot demote themselves either.
+  await assert.rejects(w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" }), (e) => rejectsWith(403)(e) && e.code === "SELF_GRANT_FORBIDDEN");
+  await assert.rejects(w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: self.id }), (e) => rejectsWith(409)(e) && e.code === "LAST_OWNER");
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io", role: "owner" });
-  await w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" });
+  // With a second owner, that owner may demote the first one.
+  await w.orgUC.updateMemberRole({ organizationId: org.id, userId: "dev", memberId: self.id, role: "member" });
   assert.equal(w.orgMembers.find((m) => m.id === dev.id).role, OrganizationRole.OWNER);
+  assert.equal(w.orgMembers.find((m) => m.id === self.id).role, OrganizationRole.MEMBER);
 });
 
 test("FE-11-TC02 (F-10): Organization: removing a member also removes them from every project of the organization", async () => {
@@ -207,6 +221,8 @@ test("FE-11-TC02 (F-10): Organization: removing a member also removes them from 
 
   const result = await w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: dev.id });
   assert.equal(result.removedProjectMemberships, 1);
+  assert.equal(result.removedUnitMemberships, 2, "BR-ORG-07: they also leave the organization's departments and teams");
+  assert.deepEqual(w.leftUnits, [[org.id, "dev"]]);
   assert.ok(w.projectMembers.some((m) => m.id === "pm-dev-2"), "memberships outside the organization are kept");
   const { error } = await run(w.checkRole("read"), as("dev"), project.id);
   assert.equal(error?.statusCode, 404, "N-05: the organization's project is now foreign to them");
@@ -248,7 +264,7 @@ test("Organization projects: a project role is only handed to members of the org
   ProjectInvitationModel.deleteMany = async () => ({ deletedCount: 0 });
   ProjectInvitationModel.create = async (doc) => ({ ...doc, toJSON: () => ({ ...doc }) });
   try {
-    const byLink = new InviteProjectMemberTokenUseCase(w.projectRepo, w.memberRepo, w.userRepo, undefined, undefined, w.organizations);
+    const byLink = new InviteProjectMemberTokenUseCase(new MongoProjectInvitationRepository(), w.projectRepo, w.memberRepo, w.userRepo, undefined, undefined, w.organizations);
     await assert.rejects(byLink.execute({ projectId: project.id, email: "oscar@else.io", invitedBy: "owner" }), rejectsWith(403));
     const sent = await byLink.execute({ projectId: personal.id, email: "nobody@else.io", invitedBy: "owner" });
     assert.equal(sent.email, "nobody@else.io", "personal projects may invite anyone");
@@ -271,7 +287,7 @@ test("Organization projects: an invitation sent before removal can no longer be 
   const originalFindOne = ProjectInvitationModel.findOne;
   ProjectInvitationModel.findOne = async () => invitation;
   try {
-    const accept = new AcceptProjectInvitationUseCase(w.memberRepo, w.userRepo, w.projectRepo, w.organizations);
+    const accept = new AcceptProjectInvitationUseCase(new MongoProjectInvitationRepository(), w.memberRepo, w.userRepo, w.projectRepo, w.organizations);
     await assert.rejects(accept.execute("token", "dev"), rejectsWith(403));
     assert.equal(invitation.status, "pending", "nothing was accepted");
     assert.equal(w.projectMembers.filter((m) => m.projectId === project.id && m.userId === "dev").length, 0, "no dormant role left behind");
@@ -289,8 +305,8 @@ test("Organization: a removed member's open session loses access to the organiza
   const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
-  w.projects.find((p) => p.id === project.id).userId = "dev"; // the removed person owns it: ownership does not outlive membership
-  assert.equal((await run(w.checkRole("write"), as("dev"), project.id)).error, undefined, "before: owner of the project");
+  w.projectMembers.push({ id: "pm-dev-session", projectId: project.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "owner" });
+  assert.equal((await run(w.checkRole("write"), as("dev"), project.id)).error, undefined, "before: maintainer of the project");
   await w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: dev.id });
   // Same token, no new sign-in: access is decided on every request.
   for (const action of ["metadata", "read", "write"]) {
@@ -393,7 +409,9 @@ test("SM-01 -> deleted (BR-20): the project owner may delete; maintainers, membe
   assert.equal((await run(owner, as("other"), p.id)).error?.statusCode, 404, "stranger");
 
   assert.equal((await run(w.checkRole("admin"), as("dev"), p.id)).error, undefined, "maintainers still manage members");
-  assert.equal((await run(w.checkRole("write"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins still operate everything else");
+  // Q-03 (CONFIRMED BY PRODUCT OWNER): a System Administrator sees only the metadata of a customer's personal project.
+  assert.equal((await run(w.checkRole("write"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error?.statusCode, 403, "admins do not operate a customer's project");
+  assert.equal((await run(w.checkRole("metadata"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins see its metadata");
 });
 
 test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and may delete; non-members see nothing (404), public or not", async () => {
@@ -405,7 +423,11 @@ test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and
   const asOrgOwner = await run(w.checkRole("owner"), as("owner"), p.id);
   assert.equal(asOrgOwner.error, undefined);
   assert.equal(asOrgOwner.req.projectMemberRole, ProjectMemberRole.MAINTAINER);
-  assert.equal((await run(w.checkRole("owner"), as("dev"), p.id)).error, undefined, "the project owner, still in the organization");
+  // Review C-01 (BR-ACC-09/11): Project.userId gives an organization project only to an Org Owner. A plain member
+  // recorded as its owner (legacy data, or an Owner who was demoted) gets nothing from it.
+  assert.equal((await run(w.checkRole("read"), as("dev"), p.id)).error?.statusCode, 404, "a member named as owner gets nothing from it");
+  w.projectMembers.push({ id: "pm-dev-tc03", projectId: p.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "owner" });
+  assert.equal((await run(w.checkRole("write"), as("dev"), p.id)).error, undefined, "a granted maintainer works");
   assert.equal((await run(w.checkRole("read"), as("other"), p.id)).error?.statusCode, 404, "public does not leak outside the organization");
 
   // The project's creator leaves the organization: they lose the project too.
