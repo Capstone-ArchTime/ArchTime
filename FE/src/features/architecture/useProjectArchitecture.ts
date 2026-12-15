@@ -8,7 +8,7 @@ import { getMiningOverview } from '@/features/mining-api';
 import { getUserModels, selectedModel } from '@/features/llm-api';
 import type { UserModels } from '@/features/llm-api';
 import { localizeStage } from '@/i18n';
-import { defineMessages, useMessages } from '@/i18n/define';
+import { defineMessages, message as text, useMessages } from '@/i18n/define';
 
 // Asked before file paths leave the server's network (PO decision 14/12/2026), so it must read in the user's language.
 const MSG = defineMessages({
@@ -16,11 +16,15 @@ const MSG = defineMessages({
   sendText: 'ArchTime will send this snapshot\'s file paths and which files import which to {host} (model {model}). It never sends source code, commit messages, or access tokens. The answer is checked before it is used, and the dependency-based result is kept if it fails.',
   sendEstimate: 'Expected use: about {tokens} tokens.',
   sendOk: 'Send and refine', sendCancel: 'Cancel',
+  loadFailed: 'Could not load the architecture.', refineFailed: 'Could not start the refinement.',
+  generated: 'Components generated.', generateFailed: 'Generating the components failed.',
 }, {
   sendTitle: 'Gửi đường dẫn tệp tới dịch vụ AI bên ngoài?',
   sendText: 'ArchTime sẽ gửi tới {host} (model {model}) đường dẫn các tệp của snapshot này và tệp nào import tệp nào. ArchTime không bao giờ gửi mã nguồn, nội dung commit hay token truy cập. Câu trả lời được kiểm tra trước khi dùng; nếu không đạt, kết quả nhóm theo phụ thuộc được giữ nguyên.',
   sendEstimate: 'Dự kiến dùng khoảng {tokens} token.',
   sendOk: 'Gửi và tinh chỉnh', sendCancel: 'Hủy',
+  loadFailed: 'Không tải được kiến trúc.', refineFailed: 'Không bắt đầu được việc tinh chỉnh.',
+  generated: 'Đã tạo các thành phần.', generateFailed: 'Tạo các thành phần không thành công.',
 });
 
 /** The viewer state lives in the URL hash, so a view can be shared and the back button works. */
@@ -82,7 +86,7 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     const mine = ++request.current;
     getArchitecture(projectId, snapshotParam, controller.signal)
       .then(payload => { if (!controller.signal.aborted && mine === request.current) setLoad({ key, status: 'done', payload }); })
-      .catch(cause => { if (!controller.signal.aborted && mine === request.current) setLoad({ key, status: 'error', message: cause instanceof Error ? cause.message : 'Could not load the architecture.' }); });
+      .catch(cause => { if (!controller.signal.aborted && mine === request.current) setLoad({ key, status: 'error', message: cause instanceof Error ? cause.message : text(MSG, 'loadFailed') }); });
     return () => controller.abort();
   }, [projectId, snapshotParam, key]);
 
@@ -112,7 +116,7 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     try {
       await refineArchitecture(projectId, payload.snapshot?.id ?? snapshotParam, models?.allowUserModelChoice ? modelChoice : undefined);
       setRefining({ stage: 'Queued', progress: 0 });
-    } catch (cause) { message.error(cause instanceof Error ? cause.message : 'Could not start the refinement.'); }
+    } catch (cause) { message.error(cause instanceof Error ? cause.message : m('refineFailed')); }
   }
 
   /** What a refinement would use and where its prompts would go. */
@@ -142,8 +146,8 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     try {
       const next = await generateArchitecture(projectId, snapshotParam ?? payload?.snapshot?.id);
       setLoad({ key, status: 'done', payload: next });
-      message.success('Components generated.');
-    } catch (cause) { message.error(cause instanceof Error ? cause.message : 'Generating the components failed.'); }
+      message.success(m('generated'));
+    } catch (cause) { message.error(cause instanceof Error ? cause.message : m('generateFailed')); }
     finally { setGenerating(false); }
   }
 

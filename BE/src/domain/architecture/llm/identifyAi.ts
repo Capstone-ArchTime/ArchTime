@@ -265,8 +265,12 @@ export interface AiSystem {
   /** Files of the system placed in a part, out of all its files. */
   placed: number;
   files: number;
-  /** The rule-based result for the same part of the repository, and whether the two agree (null: the rules found no pattern). */
-  rule: { scope: string; style: Style | null; agrees: boolean | null };
+  /**
+   * The rule-based result for the same part of the repository, and whether the two agree (null: the rules found no
+   * pattern, or split this part into several). `parts` is set when the system covers several rule-based parts (a whole
+   * repository the rules read as a back end and a front end): there is no single result to compare it with.
+   */
+  rule: { scope: string; style: Style | null; agrees: boolean | null; parts?: number };
   flags: AiFlag[];
 }
 
@@ -290,10 +294,17 @@ export function aiConfidence(claimed: AiConfidence, evidence: number, flags: AiF
   return claimed === 'low' || reasons.length === 0 ? { confidence: claimed } : { confidence: 'low', confidenceLowered: { claimed, reasons } };
 }
 
-/** The rule-based scope that covers the same part of the repository as `root`: the most specific one that overlaps it. */
-function ruleScopeFor(root: string, rules: ArchitectureIdentification) {
+/**
+ * The rule-based result to compare a system at `root` with: the most specific rule-based scope that overlaps it. When the
+ * system covers two or more rule-based scopes (the AI read the whole repository, the rules a back end and a front end),
+ * comparing it with any one of them would say nothing about the others, so there is none and the count is given.
+ */
+export function ruleFor(root: string, rules: Pick<ArchitectureIdentification, 'scopes'>): AiSystem['rule'] {
+  const within = rules.scopes.filter(s => s.scope !== root && (root === '' ? s.scope !== '' : s.scope.startsWith(`${root}/`)));
+  if (within.length >= 2) return { scope: root, style: null, agrees: null, parts: within.length };
   const overlapping = rules.scopes.filter(s => s.scope === root || root === '' || s.scope === '' || root.startsWith(`${s.scope}/`) || s.scope.startsWith(`${root}/`));
-  return overlapping.sort((a, b) => b.scope.length - a.scope.length)[0] ?? null;
+  const best = overlapping.sort((a, b) => b.scope.length - a.scope.length)[0];
+  return best ? { scope: best.scope, style: best.primary, agrees: null } : { scope: root, style: null, agrees: null };
 }
 
 /**
@@ -389,12 +400,11 @@ export function verifyIdentifyAnswer(answer: unknown, data: Pick<AiIdentifyData,
     }
     if (pattern && files > 0 && placed / files < LOW_PLACEMENT) flags.push({ code: 'low-placement', count: placed, total: files });
 
-    const ruleScope = ruleScopeFor(root, data.rules as ArchitectureIdentification);
-    const ruleStyle = ruleScope?.primary ?? null;
+    const rule = ruleFor(root, data.rules);
     systems.push({
       root, style, ...aiConfidence((['high', 'medium', 'low'] as const).find(c => c === s.confidence) ?? 'low', evidence.length, flags),
       summary: clip(s.summary, TEXT_LIMIT), evidence, shape: pattern?.shape ?? null, regions, arrows, placed, files,
-      rule: { scope: ruleScope?.scope ?? root, style: ruleStyle, agrees: ruleStyle ? ruleStyle === style : null },
+      rule: { ...rule, agrees: rule.style ? rule.style === style : null },
       flags,
     });
   }

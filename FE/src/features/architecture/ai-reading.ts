@@ -29,7 +29,8 @@ export interface AiSystem {
   arrows: { from: string; to: string; count: number; status: 'ok' | 'against' | 'neutral' }[];
   placed: number;
   files: number;
-  rule: { scope: string; style: Style | null; agrees: boolean | null };
+  /** `parts`: the system covers that many rule-based parts, so there is no single result to compare it with. */
+  rule: { scope: string; style: Style | null; agrees: boolean | null; parts?: number };
   flags: AiFlag[];
 }
 export interface AiReading {

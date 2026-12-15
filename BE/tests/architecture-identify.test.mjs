@@ -2,7 +2,7 @@
 // Folder view (FACT). Product hints over the mined dependencies; the frozen research method is not touched.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { folderDepthFor, folderMapping, identifyArchitecture, layerOf, scopesOf } from "../src/domain/architecture/identify.ts";
+import { coverageShare, folderDepthFor, folderMapping, identifyArchitecture, layerOf, scopesOf } from "../src/domain/architecture/identify.ts";
 import { buildView } from "../src/domain/architecture/buildView.ts";
 import { validateView } from "../src/domain/architecture/validate.ts";
 
@@ -189,4 +189,25 @@ test("An empty snapshot has no scopes and no claim", () => {
   const result = identifyArchitecture({ files: [], edges: [] });
   assert.deepEqual(result.scopes, []);
   assert.equal(result.coverage.ratio, 0);
+});
+
+test('V-09: the coverage threshold is compared with the exact share, not the rounded one', () => {
+  // 5 000 files in four layer folders; pairs of files joined by one import each, every import going the right way.
+  const layers = ['presentation', 'application', 'infrastructure', 'domain'];
+  const files = layers.flatMap(l => Array.from({ length: 1250 }, (_, i) => `src/${l}/f${i}.ts`));
+  const graph = connected => {
+    const edges = [];
+    for (let k = 0; k < connected / 2; k++) {
+      const step = k % 3;
+      edges.push({ source: `src/${layers[step]}/f${k}.ts`, target: `src/${layers[step + 1]}/f${k}.ts` });
+    }
+    return identifyArchitecture({ files, edges });
+  };
+  const below = graph(1998);
+  assert.equal(below.scopes[0].coverage.ratio, 0.4, '1 998 of 5 000 files is shown as 40 %');
+  assert.equal(coverageShare(below.scopes[0].coverage), 0.3996);
+  assert.ok(below.scopes[0].styles.every(s => s.level === 'none' || s.level === 'weak'), 'but it is under the 40 % threshold, so nothing is above weak');
+  assert.equal(below.scopes[0].primary, null);
+  const at = graph(2000);
+  assert.ok(at.scopes[0].styles.some(s => s.level === 'moderate' || s.level === 'strong'), 'exactly 40 % passes');
 });

@@ -79,7 +79,10 @@ const CONTROLLERS = /^(controllers?)$/;
 const VIEWS = /^(views|templates|pages)$/;
 const MODULE_CONTAINERS = /^(modules|features|packages|domains|bounded-contexts|contexts|apps)$/;
 
+/** A share rounded to three decimals, for showing only: thresholds are compared with the exact share (coverageShare). */
 const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 : 0);
+/** The exact share of files with an import. `coverage.ratio` is rounded, so 999 of 2 500 files would read as 0.4. */
+export const coverageShare = (coverage: { connected: number; files: number }) => (coverage.files ? coverage.connected / coverage.files : 0);
 const segmentsOf = (file: string, scope: string) => (scope ? file.slice(scope.length + 1) : file).toLowerCase().split('/').slice(0, -1);
 
 export function layerOf(file: string, scope = ''): Layer {
@@ -270,7 +273,7 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
 
   const styles: StyleResult[] = ([
     ['clean', clean], ['hexagonal', hexagonal], ['layered', layered], ['mvc', mvc], ['modular-monolith', modular], ['frontend-components', frontend],
-  ] as [Style, Criterion[]][]).map(([style, criteria]) => ({ style, criteria, level: levelOf(criteria, coverage.ratio) }));
+  ] as [Style, Criterion[]][]).map(([style, criteria]) => ({ style, criteria, level: levelOf(criteria, coverageShare(coverage)) }));
   const best = [...styles].sort((a, b) => LEVEL_ORDER.indexOf(b.level) - LEVEL_ORDER.indexOf(a.level) || STYLE_ORDER.indexOf(a.style) - STYLE_ORDER.indexOf(b.style))[0];
   const primary = best && (best.level === 'strong' || best.level === 'moderate') ? best.style : null;
   const name = scope ? titleCase(scope.split('/').pop()!) : '';

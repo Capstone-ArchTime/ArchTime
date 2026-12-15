@@ -97,3 +97,33 @@ test('an evolution mark is drawn on its component card, with a readable label fo
   assert.equal((svg.match(/>SPLIT<\/text>/g) ?? []).length, 1, 'only the marked component');
   assert.doesNotMatch(render(undefined), /since the previous snapshot/);
 });
+
+test('V-15: the oldest snapshot of a cut lineage is not called the first one', () => {
+  const cut = parseLineage({ ...JSON.parse(JSON.stringify(lineage)), truncated: { window: 60 } });
+  assert.deepEqual(cut.truncated, { window: 60 });
+  assert.deepEqual(evolutionAt(cut, 's1'), { previous: null, marks: {}, items: [], counts: {}, window: 60 }, 'older snapshots exist, outside the 60 followed');
+  assert.equal(evolutionAt(cut, 's2').window, undefined, 'a snapshot with a previous one is compared as before');
+  assert.equal(parseLineage({ ...JSON.parse(JSON.stringify(lineage)), truncated: { window: 'x' } }).truncated, undefined);
+});
+
+test('V-16: boxes and row toggles of the map show where keyboard focus is', async () => {
+  await import('./register-tsx.mjs');
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { readFileSync } = await import('node:fs');
+  const { getFixture } = await import('../src/features/architecture/fixtures.ts');
+  const { componentScene } = await import('../src/features/architecture/scene.ts');
+  const { layoutGraph } = await import('../src/features/architecture/layout.ts');
+  const { THEMES } = await import('../src/features/architecture/theme.ts');
+  const { default: DiagramSvg } = await import('../src/components/architecture/DiagramSvg.tsx');
+  const scene = componentScene(getFixture('ledger').view);
+  const layout = layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges);
+  const tiers = layout.layers.map(l => ({ index: l.index, collapsed: false, label: `Row ${l.index + 1}`, toggleLabel: `Fold row ${l.index + 1}` }));
+  const svg = renderToStaticMarkup(createElement(DiagramSvg, { scene, layout, theme: THEMES.dark, title: 'Ledger', tiers }));
+  assert.match(svg, /data-node="[^"]+" opacity="1" role="button" tabindex="0"/);
+  assert.match(svg, /data-tier="0" role="button" tabindex="0"/);
+  assert.doesNotMatch(svg, /outline:\s*none/, 'no inline style hides the focus indicator');
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-node\]\[role="button"\]:focus-visible > rect:first-of-type \{ stroke: var\(--at-link-hover\) !important; stroke-width: 3; \}/);
+  assert.match(css, /\[data-tier\]\[role="button"\]:focus-visible > text/);
+});

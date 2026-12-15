@@ -126,6 +126,12 @@ test('V-12: arrows a drawing has no room for are named under it', () => {
   assert.doesNotMatch(html, /Domain → Presentation[^<]*not drawn/, 'the import against the pattern is drawn');
 });
 
+test('V-07: a reading of the whole repository the rules split in parts says so instead of "no pattern"', () => {
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: { ...services, rule: { scope: '', style: null, agrees: null, parts: 2 } } }));
+  assert.match(html, /The rules read this as 2 parts: compare each one below/);
+  assert.doesNotMatch(html, /The rules found no pattern here/);
+});
+
 test('V-06: a confident reading the code does not back is shown as low, with what the AI said and why', () => {
   // Stored before the server checked the confidence: "high" with no evidence left.
   const drawn = drawnAiSystem(hexagon);

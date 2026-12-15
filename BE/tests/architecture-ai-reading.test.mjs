@@ -2,7 +2,7 @@
 // is a fake client; nothing is sent anywhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aiConfidence, buildIdentifyMessages, folderImports, folderTree, identifyWithAi, verifyIdentifyAnswer } from '../src/domain/architecture/llm/identifyAi.ts';
+import { aiConfidence, buildIdentifyMessages, folderImports, ruleFor, folderTree, identifyWithAi, verifyIdentifyAnswer } from '../src/domain/architecture/llm/identifyAi.ts';
 import { identifyArchitecture } from '../src/domain/architecture/identify.ts';
 import { LlmError } from '../src/domain/architecture/llm/types.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
@@ -101,6 +101,17 @@ test('the confidence shown is lowered to low when the code does not back the mod
     { confidence: 'low', confidenceLowered: { claimed: 'medium', reasons: ['low-placement', 'against-imports'] } });
   assert.deepEqual(aiConfidence('high', 1, [{ code: 'against-imports', count: 2, total: 4 }]), { confidence: 'high' }, 'half is not most');
   assert.deepEqual(aiConfidence('low', 0, []), { confidence: 'low' }, 'already low: nothing to lower');
+});
+
+test('V-07: a system covering several rule-based parts is not compared with one of them', () => {
+  const rules = { scopes: [{ scope: 'BE', primary: 'layered' }, { scope: 'FE', primary: 'frontend-components' }] };
+  assert.deepEqual(ruleFor('', rules), { scope: '', style: null, agrees: null, parts: 2 }, 'the whole repository: two results, none picked');
+  assert.deepEqual(ruleFor('BE', rules), { scope: 'BE', style: 'layered', agrees: null });
+  assert.deepEqual(ruleFor('BE/src', rules), { scope: 'BE', style: 'layered', agrees: null }, 'inside one part: that part');
+  assert.deepEqual(ruleFor('', { scopes: [{ scope: '', primary: 'clean' }] }), { scope: '', style: 'clean', agrees: null });
+  assert.deepEqual(ruleFor('docs', rules), { scope: 'docs', style: null, agrees: null }, 'no rule-based part there');
+  const [whole] = verifyIdentifyAnswer({ systems: [{ ...layeredAnswer.systems[0], root: '' }] }, { ...DATA, rules: { ...RULES, scopes: [{ ...RULES.scopes[0], scope: 'a' }, { ...RULES.scopes[0], scope: 'b' }] } }).systems;
+  assert.deepEqual(whole.rule, { scope: '', style: null, agrees: null, parts: 2 });
 });
 
 test('the answer is checked against the repository: unknown folders and parts are dropped, imports are counted from the code', () => {
