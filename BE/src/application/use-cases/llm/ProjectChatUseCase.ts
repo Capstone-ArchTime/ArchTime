@@ -179,7 +179,7 @@ export const RUN_LOG_WAIT_MS = 3_000;
  */
 export class ProjectChatUseCase {
   constructor(
-    private readonly history = new ChatHistoryUseCases(),
+    private readonly history: Pick<ChatHistoryUseCases, "assertCanAppend" | "append">,
     private readonly runs: ChatRunLog = runLog,
     private readonly commits: MinedCommitLookup = minedCommits,
     private readonly viewerCount: ViewerQuestionCount = viewerQuestions,

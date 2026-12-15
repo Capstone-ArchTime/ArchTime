@@ -1,4 +1,5 @@
-import { ProjectReportModel } from "../../../infrastructure/database/models/ProjectReportModel.js";
+import type { IProjectReportRepository } from "../../../domain/interfaces/IProjectReportRepository.js";
+import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
 import {
   ReportStatus,
   ReportType,
@@ -6,7 +7,6 @@ import {
 } from "../../../domain/entities/ProjectReport.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
 import { NotFoundError } from "../../../shared/errors/AppError.js";
 
 export interface GenerateReportInput {
@@ -17,14 +17,13 @@ export interface GenerateReportInput {
 }
 
 export class GetProjectReportsUseCase {
-  constructor(private readonly projectRepository: IProjectRepository) {}
+  constructor(private readonly projectRepository: IProjectRepository, private readonly reports: IProjectReportRepository) {}
 
   async execute(projectId: string): Promise<IProjectReport[]> {
     const project = await this.projectRepository.findById(projectId);
     if (!project) throw new NotFoundError("Workspace not found.");
 
-    const docs = await ProjectReportModel.find({ projectId }).sort({ createdAt: -1 });
-    return docs.map((d) => d.toJSON() as IProjectReport);
+    return this.reports.findByProject(projectId);
   }
 }
 
@@ -32,6 +31,8 @@ export class GenerateProjectReportUseCase {
   constructor(
     private readonly projectRepository: IProjectRepository,
     private readonly workspaceRepository: IWorkspaceRepository,
+    private readonly reports: IProjectReportRepository,
+    private readonly snapshots: ISnapshotRepository,
   ) {}
 
   async execute(input: GenerateReportInput): Promise<IProjectReport> {
@@ -40,10 +41,9 @@ export class GenerateProjectReportUseCase {
 
     const type = input.type ?? ReportType.ARCHITECTURE_SUMMARY;
     const ws = await this.workspaceRepository.findByProjectId(input.projectId);
-    const snapshotCount = await SnapshotModel.countDocuments({ projectId: input.projectId });
+    const snapshotCount = await this.snapshots.countInProject(input.projectId);
     // The oldest and newest mined commits: the stretch of history the report covers.
-    const [first, latest] = await Promise.all([1, -1].map(order =>
-      SnapshotModel.findOne({ projectId: input.projectId }).sort({ date: order as 1 | -1 }).select("hash title date").lean()));
+    const { first, latest } = await this.snapshots.firstAndLatest(input.projectId);
     const commit = (s: { hash?: string; title?: string; date?: Date } | null) =>
       s ? { hash: s.hash ?? "", title: (s.title ?? "").split("\n")[0].slice(0, 200), date: s.date ?? null } : null;
 
@@ -99,7 +99,7 @@ export class GenerateProjectReportUseCase {
 
     const summary = `Architecture report for ${project.name}: contains ${components.length} components, ${dependencies.length} dependencies, ${rules.length} architecture rules, and ${decisions.length} design decisions across ${snapshotCount} mined snapshots.`;
 
-    const report = await ProjectReportModel.create({
+    return this.reports.create({
       projectId: input.projectId,
       title,
       type,
@@ -108,19 +108,16 @@ export class GenerateProjectReportUseCase {
       summary,
       data: reportData,
     });
-
-    return report.toJSON() as IProjectReport;
   }
 }
 
 export class GetProjectReportDetailUseCase {
+  constructor(private readonly reports: IProjectReportRepository) {}
+
   async execute(projectId: string, reportId: string): Promise<IProjectReport> {
-    const report = await ProjectReportModel.findOne({
-      _id: reportId,
-      projectId,
-    });
+    const report = await this.reports.findInProject(reportId, projectId);
     if (!report) throw new NotFoundError("Report not found.");
 
-    return report.toJSON() as IProjectReport;
+    return report;
   }
 }

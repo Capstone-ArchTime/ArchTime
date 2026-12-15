@@ -41,12 +41,16 @@ import {
 } from "../src/application/use-cases/pm/ProjectReportUseCases.js";
 import { GetProjectDashboardUseCase } from "../src/application/use-cases/pm/GetProjectDashboardUseCase.js";
 import { ApprovalRequestModel } from "../src/infrastructure/database/models/ApprovalRequestModel.js";
+import { MongoApprovalRequestRepository } from "../src/infrastructure/repositories/MongoApprovalRequestRepository.ts";
+import { MongoProjectReportRepository } from "../src/infrastructure/repositories/MongoProjectReportRepository.ts";
+import { MongoSnapshotRepository } from "../src/infrastructure/repositories/MongoSnapshotRepository.ts";
 import { ProjectInvitationModel } from "../src/infrastructure/database/models/ProjectInvitationModel.js";
 import { ProjectReportModel } from "../src/infrastructure/database/models/ProjectReportModel.js";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.js";
 import { ApprovalStatus, ApprovalType } from "../src/domain/entities/ApprovalRequest.js";
 import { ProjectMemberRole, MemberStatus } from "../src/domain/entities/ProjectMember.js";
 import { AppError } from "../src/shared/errors/AppError.js";
+import { MongoProjectInvitationRepository } from "../src/infrastructure/repositories/MongoProjectInvitationRepository.ts";
 
 // ────────────────────────────────────────────────────────────
 // In-Memory Repositories for PM Testing
@@ -334,9 +338,9 @@ test("ApprovalQueue: creates request, approves idempotently, rejects with reason
     });
     ApprovalRequestModel.findOne = async () => mockApproval;
 
-    const createAppr = new CreateApprovalRequestUseCase(projectRepo);
-    const approve = new ApproveRequestUseCase();
-    const reject = new RejectRequestUseCase();
+    const createAppr = new CreateApprovalRequestUseCase(projectRepo, new MongoApprovalRequestRepository());
+    const approve = new ApproveRequestUseCase(new MongoApprovalRequestRepository());
+    const reject = new RejectRequestUseCase(new MongoApprovalRequestRepository());
 
     // 1. Create request
     const created = await createAppr.execute({
@@ -403,7 +407,7 @@ test("Architecture change request: approving applies the proposed diagram, confi
   };
   try {
     ApprovalRequestModel.findOne = async () => approval;
-    await new ApproveRequestUseCase(workspaces, async () => "latest99").execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "maintainer-1" });
+    await new ApproveRequestUseCase(new MongoApprovalRequestRepository(), workspaces, async () => "latest99").execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "maintainer-1" });
     assert.equal(saved.diagram.components.length, 2);
     assert.equal(saved.diagram.baselineCommit, "abc1234");
     assert.equal(saved.diagram.confirmedBy, "maintainer-1");
@@ -411,12 +415,12 @@ test("Architecture change request: approving applies the proposed diagram, confi
 
     approval.status = ApprovalStatus.PENDING;
     approval.data = { diagram: approval.data.diagram };
-    await new ApproveRequestUseCase(workspaces, async () => "latest99").execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "maintainer-1" });
+    await new ApproveRequestUseCase(new MongoApprovalRequestRepository(), workspaces, async () => "latest99").execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "maintainer-1" });
     assert.equal(saved.diagram.baselineCommit, "latest99", "without a commit the latest mined commit is the baseline");
 
     approval.status = ApprovalStatus.PENDING;
     approval.data = { diagram: { components: "nope" } };
-    await assert.rejects(new ApproveRequestUseCase(workspaces).execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "m" }),
+    await assert.rejects(new ApproveRequestUseCase(new MongoApprovalRequestRepository(), workspaces).execute({ projectId: "p1", approvalId: "appr-2", reviewerId: "m" }),
       (err) => err instanceof AppError && err.statusCode === 400);
   } finally {
     ApprovalRequestModel.findOne = origFindOne;
@@ -482,8 +486,8 @@ test("ProjectInvitations: generates token, prevents duplicate member, accepts in
     });
     ProjectInvitationModel.findOne = async () => mockInvitation;
 
-    const inviteUC = new InviteProjectMemberTokenUseCase(projectRepo, memberRepo, userRepo);
-    const acceptUC = new AcceptProjectInvitationUseCase(memberRepo, userRepo);
+    const inviteUC = new InviteProjectMemberTokenUseCase(new MongoProjectInvitationRepository(), projectRepo, memberRepo, userRepo);
+    const acceptUC = new AcceptProjectInvitationUseCase(new MongoProjectInvitationRepository(), memberRepo, userRepo);
 
     // 1. Inviting existing member throws Conflict (409)
     await assert.rejects(
@@ -577,7 +581,7 @@ test("ProjectReports: generates report summarizing architecture, rules and ADR",
       return savedReport;
     };
 
-    const generateUC = new GenerateProjectReportUseCase(projectRepo, workspaceRepo);
+    const generateUC = new GenerateProjectReportUseCase(projectRepo, workspaceRepo, new MongoProjectReportRepository(), new MongoSnapshotRepository());
     const report = await generateUC.execute({
       projectId: "p1",
       userId: "u-maintainer",
@@ -644,7 +648,7 @@ test("ProjectDashboard: aggregates health score, rules compliance, and team metr
   ]);
 
   const evaluateRules = new EvaluateProjectRulesUseCase(workspaceRepo, projectRepo);
-  const dashboardUC = new GetProjectDashboardUseCase(projectRepo, workspaceRepo, memberRepo, evaluateRules);
+  const dashboardUC = new GetProjectDashboardUseCase(projectRepo, workspaceRepo, memberRepo, evaluateRules, new MongoSnapshotRepository(), new MongoApprovalRequestRepository());
 
   const origSnapCount = SnapshotModel.countDocuments;
   const origSnapFindOne = SnapshotModel.findOne;
@@ -652,9 +656,10 @@ test("ProjectDashboard: aggregates health score, rules compliance, and team metr
 
   try {
     SnapshotModel.countDocuments = async () => 10;
+    // Answers only a query for the newest snapshot by commit date that keeps the date (Snapshot has no commitDate).
     SnapshotModel.findOne = () => ({
-      sort: () => ({
-        select: async () => ({ date: new Date("2026-10-01") }),
+      sort: (order) => ({
+        select: async (fields) => (order.date === -1 && String(fields).split(" ").includes("date") ? { date: new Date("2026-10-01") } : {}),
       }),
     });
     ApprovalRequestModel.countDocuments = async (filter) => (filter?.status === "pending" ? 2 : 5);
@@ -670,6 +675,7 @@ test("ProjectDashboard: aggregates health score, rules compliance, and team metr
     assert.equal(dashboard.approvals.pendingCount, 2);
     assert.equal(dashboard.approvals.totalCount, 5);
     assert.equal(dashboard.snapshots.total, 10);
+    assert.deepEqual(dashboard.snapshots.latestSnapshotDate, new Date("2026-10-01"), "the newest mined commit's date");
     assert.equal(dashboard.team.totalMembers, 2);
     assert.equal(dashboard.team.maintainersCount, 1);
     assert.equal(dashboard.team.membersCount, 1);
@@ -691,7 +697,7 @@ test("ProjectInvitations: the email links to the frontend's accept page at the c
     ProjectInvitationModel.deleteMany = async () => ({ deletedCount: 0 });
     ProjectInvitationModel.create = async (doc) => ({ ...doc, toJSON: () => ({ ...doc }) });
     const email = { async sendProjectInvitation(to, projectName, role, url) { sent.push({ to, projectName, role, url }); } };
-    const invite = new InviteProjectMemberTokenUseCase(projectRepo, memberRepo, userRepo, email, "https://archtime.example.edu/");
+    const invite = new InviteProjectMemberTokenUseCase(new MongoProjectInvitationRepository(), projectRepo, memberRepo, userRepo, email, "https://archtime.example.edu/");
     const invitation = await invite.execute({ projectId: "p1", email: "New@Archtime.io", invitedBy: "u-owner" });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(sent.length, 1);

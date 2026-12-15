@@ -15,6 +15,8 @@ import { auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { OrganizationAiModelUseCases } from "../src/application/use-cases/organizations/OrganizationAiModelUseCases.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { MongoAiModelCatalog } from "../src/infrastructure/repositories/MongoAiModelCatalog.ts";
+import { MongoOrganizationAiPolicyRepository } from "../src/infrastructure/repositories/MongoOrganizationAiPolicyRepository.ts";
 
 const fails = (status, text) => (err) => err instanceof AppError && err.statusCode === status && (!text || text.test(err.message));
 
@@ -91,7 +93,7 @@ test("an administrator can let only a model on the network read source code; mov
 test("an owner chooses the organization's models; members can read the choice but not change it", async (t) => {
   if (!connected) return t.skip(unavailable);
   const { cloud, local, other } = await setup();
-  const uc = new OrganizationAiModelUseCases(organizations);
+  const uc = new OrganizationAiModelUseCases(organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository());
   const before = await uc.get(ORG, MEMBER);
   assert.deepEqual(before.allowed, []);
   assert.equal(before.canEdit, false);
@@ -115,7 +117,7 @@ test("an owner chooses the organization's models; members can read the choice bu
 test("a project uses only what its organization allows; a personal project keeps the system default", async (t) => {
   if (!connected) return t.skip(unavailable);
   const { cloud, local, other, project, personal } = await setup();
-  const uc = new OrganizationAiModelUseCases(organizations);
+  const uc = new OrganizationAiModelUseCases(organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository());
   // Without a choice: as before, the system default and any offered model.
   assert.equal((await LlmModelRegistry.resolveForProject(project)).modelId, cloud);
   assert.equal((await LlmModelRegistry.resolveForProject(project, other)).modelId, other);

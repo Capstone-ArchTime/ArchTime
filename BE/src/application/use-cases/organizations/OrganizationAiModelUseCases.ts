@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
-import { LlmModelModel } from "../../../infrastructure/database/models/LlmModelModel.js";
-import { OrganizationAiPolicyModel } from "../../../infrastructure/database/models/OrganizationAiPolicyModel.js";
-import { LlmModelRegistry } from "../../../infrastructure/llm/registry.js";
+import type { IAiModelCatalog } from "../../../domain/interfaces/IAiModelCatalog.js";
+import type { IOrganizationAiPolicyRepository } from "../../../domain/interfaces/IOrganizationAiPolicyRepository.js";
 import { OrganizationRole } from "../../../domain/entities/Organization.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
 import type { OrganizationUseCases } from "./OrganizationUseCases.js";
@@ -14,26 +13,27 @@ const MAX_ALLOWED = 50;
  * choice leaves every offered model available.
  */
 export class OrganizationAiModelUseCases {
-  constructor(private readonly organizations: Pick<OrganizationUseCases, "requireMember" | "requireOwner">) {}
+  constructor(
+    private readonly organizations: Pick<OrganizationUseCases, "requireMember" | "requireOwner">,
+    private readonly models: IAiModelCatalog,
+    private readonly policies: IOrganizationAiPolicyRepository,
+  ) {}
 
   /** Every member may see the choice; only an owner may change it. */
   async get(organizationId: string, userId: string) {
     const member = await this.organizations.requireMember(organizationId, userId);
-    const [rows, policy, systemDefault] = await Promise.all([
-      LlmModelModel.find({ enabled: true, visibleToUsers: true }).sort({ displayName: 1 }).lean(),
-      OrganizationAiPolicyModel.findOne({ organizationId }).lean(),
-      LlmModelRegistry.defaultRow(),
+    const [models, policy, systemDefaultModelId] = await Promise.all([
+      this.models.listOffered(),
+      this.policies.find(organizationId),
+      this.models.systemDefaultId(),
     ]);
-    const offered = new Set(rows.map(row => String(row._id)));
+    const offered = new Set(models.map(model => model.id));
     return {
-      models: rows.map(row => ({
-        id: String(row._id), displayName: row.displayName, provider: row.provider, model: row.model,
-        ...LlmModelRegistry.describe(row), dataAccess: LlmModelRegistry.access(row),
-      })),
+      models,
       // A model the administrator stopped offering drops out of the choice without anyone editing it.
       allowed: (policy?.allowed ?? []).filter(id => offered.has(id)),
       defaultModelId: policy?.defaultModelId && offered.has(policy.defaultModelId) ? policy.defaultModelId : null,
-      systemDefaultModelId: systemDefault ? String(systemDefault._id) : null,
+      systemDefaultModelId,
       canEdit: member.role === OrganizationRole.OWNER,
       updatedAt: policy?.updatedAt ?? null,
     };
@@ -48,16 +48,15 @@ export class OrganizationAiModelUseCases {
     if (allowed.length > MAX_ALLOWED) throw new BadRequestError(`At most ${MAX_ALLOWED} models can be allowed.`, "VALIDATION_ERROR");
     if (allowed.some(id => typeof id !== "string" || !mongoose.isValidObjectId(id))) throw new BadRequestError("Invalid model ID in allowed.", "VALIDATION_ERROR");
     const ids = allowed as string[];
-    const offered = await LlmModelModel.find({ _id: { $in: ids }, enabled: true, visibleToUsers: true }).select({ _id: 1 }).lean();
-    const known = new Set(offered.map(row => String(row._id)));
+    const known = new Set(await this.models.offeredAmong(ids));
     const unknown = ids.filter(id => !known.has(id));
     if (unknown.length) throw new BadRequestError(`These models are not offered by the administrator: ${unknown.join(", ")}.`, "VALIDATION_ERROR");
     const defaultModelId = input.defaultModelId === undefined || input.defaultModelId === null || input.defaultModelId === "" ? null : input.defaultModelId;
     if (defaultModelId !== null && (typeof defaultModelId !== "string" || !ids.includes(defaultModelId))) {
       throw new BadRequestError("The default model must be one of the allowed models.", "VALIDATION_ERROR");
     }
-    if (!ids.length) await OrganizationAiPolicyModel.deleteOne({ organizationId });
-    else await OrganizationAiPolicyModel.findOneAndUpdate({ organizationId }, { $set: { allowed: ids, defaultModelId, updatedBy: userId } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+    if (!ids.length) await this.policies.remove(organizationId);
+    else await this.policies.save(organizationId, { allowed: ids, defaultModelId }, userId);
     return { ...(await this.get(organizationId, userId)), changed: { allowed: ids.length, defaultModelId } };
   }
 }

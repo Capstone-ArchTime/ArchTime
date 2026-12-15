@@ -93,6 +93,9 @@ const auditLogs = new MongoAuditLogRepository();
 const snapshots = new MongoSnapshotRepository();
 const evidences = new MongoEvidenceRepository();
 const miningJobs = new MongoMiningJobRepository();
+const approvalRequests = new MongoApprovalRequestRepository();
+const projectReports = new MongoProjectReportRepository();
+const projectInvitations = new MongoProjectInvitationRepository();
 export const memberRepository = new MongoProjectMemberRepository();
 export const organizationRepository = new MongoOrganizationRepository();
 const organizationCredentialRepository = new MongoOrganizationCredentialRepository();
@@ -459,6 +462,9 @@ import { MongoPlatformStatsQuery } from "./infrastructure/repositories/MongoPlat
 import { MongoSnapshotRepository } from "./infrastructure/repositories/MongoSnapshotRepository.js";
 import { MongoEvidenceRepository } from "./infrastructure/repositories/MongoEvidenceRepository.js";
 import { MongoMiningJobRepository } from "./infrastructure/repositories/MongoMiningJobRepository.js";
+import { MongoApprovalRequestRepository } from "./infrastructure/repositories/MongoApprovalRequestRepository.js";
+import { MongoProjectReportRepository } from "./infrastructure/repositories/MongoProjectReportRepository.js";
+import { MongoProjectInvitationRepository } from "./infrastructure/repositories/MongoProjectInvitationRepository.js";
 import { TransferProjectUseCase } from "./application/use-cases/projects/TransferProjectUseCase.js";
 import { MongoConformanceRepository, mongoConformanceSnapshots } from "./infrastructure/repositories/MongoConformanceRepository.js";
 import { ConformanceController } from "./presentation/controllers/ConformanceController.js";
@@ -467,7 +473,8 @@ import { LlmRunService } from "./infrastructure/services/LlmRunService.js";
 import type { LlmUsage } from "./domain/architecture/llm/types.js";
 import { ChatHistoryUseCases } from "./application/use-cases/llm/ChatHistoryUseCases.js";
 import { ProjectChatController } from "./presentation/controllers/ProjectChatController.js";
-const chatHistory = new ChatHistoryUseCases();
+import { MongoChatConversationRepository } from "./infrastructure/repositories/MongoChatConversationRepository.js";
+const chatHistory = new ChatHistoryUseCases(new MongoChatConversationRepository());
 export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory), chatHistory);
 
 // ── Conformance check (RF-08, UC-40, UC-41) ──
@@ -613,6 +620,8 @@ export const projectMaintainerController = new ProjectMaintainerController({
     workspaceRepository,
     memberRepository,
     evaluateRulesUseCase,
+    snapshots,
+    approvalRequests,
   ),
   getDiagramUseCase: new GetProjectDiagramUseCase(workspaceRepository, projectRepository),
   saveDiagramUseCase: new SaveProjectDiagramUseCase(workspaceRepository, projectRepository),
@@ -629,12 +638,13 @@ export const projectMaintainerController = new ProjectMaintainerController({
   getDecisionDetailUseCase: new GetProjectDecisionDetailUseCase(workspaceRepository, projectRepository),
   updateDecisionUseCase: new UpdateProjectDecisionUseCase(workspaceRepository, projectRepository, decisionSourceVerifier),
   deleteDecisionUseCase: new DeleteProjectDecisionUseCase(workspaceRepository, projectRepository),
-  getApprovalsUseCase: new GetProjectApprovalsUseCase(projectRepository),
-  createApprovalUseCase: new CreateApprovalRequestUseCase(projectRepository),
-  getApprovalDetailUseCase: new GetApprovalDetailUseCase(),
-  approveRequestUseCase: new ApproveRequestUseCase(workspaceRepository, latestMinedCommit),
-  rejectRequestUseCase: new RejectRequestUseCase(),
+  getApprovalsUseCase: new GetProjectApprovalsUseCase(projectRepository, approvalRequests),
+  createApprovalUseCase: new CreateApprovalRequestUseCase(projectRepository, approvalRequests),
+  getApprovalDetailUseCase: new GetApprovalDetailUseCase(approvalRequests),
+  approveRequestUseCase: new ApproveRequestUseCase(approvalRequests, workspaceRepository, latestMinedCommit),
+  rejectRequestUseCase: new RejectRequestUseCase(approvalRequests),
   inviteMemberTokenUseCase: new InviteProjectMemberTokenUseCase(
+    projectInvitations,
     projectRepository,
     memberRepository,
     userRepository,
@@ -642,13 +652,13 @@ export const projectMaintainerController = new ProjectMaintainerController({
     env.corsOrigin,
     organizationRepository,
   ),
-  getInvitationsUseCase: new GetProjectInvitationsUseCase(),
-  cancelInvitationUseCase: new CancelProjectInvitationUseCase(),
-  acceptInvitationUseCase: new AcceptProjectInvitationUseCase(memberRepository, userRepository, projectRepository, organizationRepository),
-  declineInvitationUseCase: new DeclineProjectInvitationUseCase(),
-  getReportsUseCase: new GetProjectReportsUseCase(projectRepository),
-  generateReportUseCase: new GenerateProjectReportUseCase(projectRepository, workspaceRepository),
-  getReportDetailUseCase: new GetProjectReportDetailUseCase(),
+  getInvitationsUseCase: new GetProjectInvitationsUseCase(projectInvitations),
+  cancelInvitationUseCase: new CancelProjectInvitationUseCase(projectInvitations),
+  acceptInvitationUseCase: new AcceptProjectInvitationUseCase(projectInvitations, memberRepository, userRepository, projectRepository, organizationRepository),
+  declineInvitationUseCase: new DeclineProjectInvitationUseCase(projectInvitations),
+  getReportsUseCase: new GetProjectReportsUseCase(projectRepository, projectReports),
+  generateReportUseCase: new GenerateProjectReportUseCase(projectRepository, workspaceRepository, projectReports, snapshots),
+  getReportDetailUseCase: new GetProjectReportDetailUseCase(projectReports),
 });
 
 export { jwtTokenService };
