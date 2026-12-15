@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boundsOf, centerOn, clampZoom, fitAll, frame, MAX_ZOOM, MIN_ZOOM, visibleRect, wheel, zoomAt } from '../src/features/architecture/viewport.ts';
+import { boundsOf, centerOn, clampZoom, fitAll, fitReadable, frame, MAX_ZOOM, MIN_ZOOM, READABLE_ZOOM, visibleRect, wheel, zoomAt } from '../src/features/architecture/viewport.ts';
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 const screen = (t, x, y) => ({ x: x * t.k + t.tx, y: y * t.k + t.ty });
@@ -26,6 +26,25 @@ test('a huge diagram is fitted at the minimum zoom, not smaller', () => {
   const t = fitAll({ w: 800, h: 600 }, { width: 100_000, height: 100_000 });
   assert.equal(t.k, MIN_ZOOM);
   assert.equal(clampZoom(99), MAX_ZOOM);
+});
+
+test('a drawing opens whole when that is readable; a deep one opens readable from its top, centred across', () => {
+  const box = { w: 1180, h: 700 };
+  const small = { width: 600, height: 400 };
+  assert.deepEqual(fitReadable(box, small), fitAll(box, small), 'what fits at a readable zoom opens whole, as before');
+  // Eight tiers of one or two components: fitting it all would mean about 0.4, where 13-unit titles are 5 px high.
+  const deep = { width: 560, height: 1400 };
+  assert.ok(fitAll(box, deep).k < 0.5);
+  const t = fitReadable(box, deep);
+  assert.equal(t.k, READABLE_ZOOM);
+  close(screen(t, 0, 0).y, 56, 1e-6); // the first tier sits under the top toolbar
+  close((screen(t, 0, 0).x + screen(t, deep.width, 0).x) / 2, 24 + (box.w - 48) / 2); // centred in the padded room
+  assert.ok(screen(t, 0, deep.height).y > box.h, 'the lower tiers are a scroll away (the minimap shows them)');
+  // A wide drawing that only fits small opens on its middle, also from the top.
+  const wide = fitReadable(box, { width: 4000, height: 500 });
+  assert.equal(wide.k, READABLE_ZOOM);
+  close((screen(wide, 0, 0).x + screen(wide, 4000, 0).x) / 2, 24 + (box.w - 48) / 2);
+  assert.deepEqual(fitReadable({ w: 0, h: 0 }, deep), { k: 1, tx: 0, ty: 0 }, 'an unmeasured box is left as fitAll leaves it');
 });
 
 test('zooming keeps the point under the cursor still', () => {

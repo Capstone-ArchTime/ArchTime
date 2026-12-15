@@ -46,7 +46,7 @@ export default function AiModelsTab({ organization }: { organization: Organizati
     return () => controller.abort();
   }, [organization.id]);
 
-  if (error) return <Alert type="error" showIcon message={error} />;
+  if (error) return <Alert type="error" showIcon title={error} />;
   if (!data || !draft) return <Skeleton active />;
   if (!data.models.length) return <Empty description={m('none')} />;
 
@@ -70,7 +70,7 @@ export default function AiModelsTab({ organization }: { organization: Organizati
   return <section className={`${featurePanel} flex flex-col gap-3 p-4`}>
     <p className="max-w-3xl text-sm text-[var(--at-muted)]">{m('intro')}</p>
     {!data.canEdit && <p className="text-xs text-[var(--at-muted)]">{m('readOnly')}</p>}
-    {!draft.allowed.length && <Alert type="info" showIcon message={m('noLimit')} />}
+    {!draft.allowed.length && <Alert type="info" showIcon title={m('noLimit')} />}
     <table className="w-full text-sm">
       <thead><tr className="text-left text-xs text-[var(--at-muted)]">
         <th className="w-24 py-1.5 font-medium">{m('allowed')}</th><th className="w-24 py-1.5 font-medium">{m('defaultCol')}</th>

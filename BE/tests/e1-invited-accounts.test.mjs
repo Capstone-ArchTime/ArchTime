@@ -191,6 +191,33 @@ test("An existing account is invited as before, without an activation link", asy
   await assert.rejects(w.activation.issue("dan@acme.io"), fails(409), "an activated account never gets an activation link");
 });
 
+test("The member list says when each invitation expires; an expired one is marked, and inviting again replaces it", async () => {
+  const w = world();
+  w.users.users.push({ id: "dan", name: "Dan", email: "dan@acme.io", status: UserStatus.ACTIVE, isVerified: true, role: UserRole.USER });
+  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const invited = await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "dan@acme.io" });
+  const days = (invited.expiresAt.getTime() - Date.now()) / 86_400_000;
+  assert.ok(days > 6.9 && days <= 7, "a new invitation expires after the 7-day lifetime");
+  assert.equal(invited.expired, false);
+
+  let rows = await w.orgUC.listMembers(org.id, "olivia");
+  const owner = rows.find((r) => r.userId === "olivia");
+  assert.equal("expiresAt" in owner, false, "a membership has no expiry");
+  assert.equal(rows.find((r) => r.userId === "dan").expired, false);
+
+  w.orgMembers.find((m) => m.userId === "dan").createdAt = new Date(Date.now() - 8 * 86_400_000);
+  rows = await w.orgUC.listMembers(org.id, "olivia");
+  const late = rows.find((r) => r.userId === "dan");
+  assert.equal(late.status, "invited");
+  assert.equal(late.expired, true, "an invitation past its lifetime is not shown as waiting for an answer");
+  assert.ok(late.expiresAt.getTime() < Date.now());
+
+  const again = await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "dan@acme.io" });
+  assert.equal(again.expired, false);
+  rows = await w.orgUC.listMembers(org.id, "olivia");
+  assert.deepEqual(rows.filter((r) => r.userId === "dan").map((r) => [r.id, r.expired]), [[again.id, false]], "the expired invitation was replaced");
+});
+
 test("The invitation e-mail of a new account links to the activation page; others to the Organizations page", async () => {
   const sent = [];
   const announce = organizationInvitationAnnouncer({ notify: async () => {}, email: { async sendOrganizationInvitation(to, inv) { sent.push(inv.url); } }, appUrl: "https://app.example/" });

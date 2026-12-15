@@ -34,7 +34,14 @@ export type Organization = {
  * no access, no seat. Only Owners and Admins see invited and suspended rows.
  */
 export type MemberStatus = 'invited' | 'active' | 'suspended';
-export type OrganizationMember = { id: string; userId: string; name: string; email: string; role: OrganizationRole; status: MemberStatus; createdAt: string | null };
+/**
+ * `expiresAt` / `expired`: invitations only. An expired invitation holds no seat and can no longer be accepted; inviting
+ * the same email again replaces it.
+ */
+export type OrganizationMember = {
+  id: string; userId: string; name: string; email: string; role: OrganizationRole; status: MemberStatus; createdAt: string | null;
+  expiresAt: string | null; expired: boolean;
+};
 export type OrganizationInvitation = { organizationId: string; organizationName: string; role: OrganizationRole; invitedBy: string | null; invitedAt: string | null };
 export type Credential = {
   id: string; name: string; provider: CredentialProvider; last4: string; usedBy: number;
@@ -84,6 +91,7 @@ export const can = (organization: Pick<Organization, 'myActions'>, action: Organ
 const toMember = (m: any): OrganizationMember => ({
   id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: roleOf(m.role),
   status: m.status === 'invited' || m.status === 'suspended' ? m.status : 'active', createdAt: date(m.createdAt),
+  expiresAt: m.status === 'invited' ? date(m.expiresAt) : null, expired: m.status === 'invited' && m.expired === true,
 });
 const toCredential = (c: any): Credential => ({
   id: str(c.id), name: str(c.name), provider: (PROVIDERS.some(p => p.value === c.provider) ? c.provider : 'other') as CredentialProvider,
@@ -119,7 +127,7 @@ export async function listMembers(orgId: string, signal?: AbortSignal): Promise<
   return (Array.isArray(list) ? list : []).map(toMember);
 }
 
-/** Invites an existing account by email; it becomes a member after accepting. People without an account have to register first. */
+/** Invites by email; the person becomes a member after accepting. Someone without an account gets an activation link (CF-05). */
 export async function addMember(orgId: string, input: { email: string; role: OrganizationRole }): Promise<OrganizationMember> {
   return toMember(pick(await apiRequest(`${base(orgId)}/members`, json('POST', input)), 'member', 'member'));
 }

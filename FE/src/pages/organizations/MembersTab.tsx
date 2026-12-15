@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client';
 import { addMember, can as canDo, checkEmail, listMembers, memberActions, reactivateMember, removeMember, suspendMember, suspensionAction, updateMemberRole } from '@/features/organizations-api';
 import type { Organization, OrganizationMember, OrganizationRole } from '@/features/organizations-api';
 import { Details } from '@/components/PageHeader';
+import { formatDate } from '@/i18n/format';
 import { message as translate, useMessages } from '@/i18n/define';
 import { ORG } from './messages';
 
@@ -107,7 +108,24 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
     }
   }
 
-  /** 409 OWNS_PROJECTS says where to go next: the Owners & managers tab. */
+  /**
+   * An expired invitation holds no seat and cannot be accepted: inviting the same email again replaces it (the server
+   * clears the expired one first). Offered only for a role the caller may invite with.
+   */
+  async function inviteAgain(member: OrganizationMember) {
+    setBusy(member.id);
+    try {
+      const renewed = await addMember(organization.id, { email: member.email, role: member.role });
+      update((members ?? []).map(x => (x.id === member.id ? renewed : x)));
+      message.success(m('invitedAgain', { name: member.name }));
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : m('inviteAgainFailed'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 409 OWNS_PROJECTS says where to go next: the Workspaces tab, where workspaces are given to another owner. */
   const ownsProjects = (cause: unknown) => (cause instanceof ApiError && cause.code === 'OWNS_PROJECTS' ? m('errOwnsProjects') : null);
 
   if (error) return <Alert type="error" showIcon title={error} action={<Button size="small" onClick={() => { setError(null); setMembers(null); setAttempt(a => a + 1); }}>{m('retry')}</Button>} />;
@@ -125,7 +143,7 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
             <Form.Item name="role"><Select options={inviteRoles} aria-label={m('role')} className="w-32" disabled={inviteRoles.length === 1} /></Form.Item>
             <Form.Item><Button type="primary" htmlType="submit" loading={adding}>{m('add')}</Button></Form.Item>
           </Form>
-          <p className="mt-2 text-xs text-[var(--at-muted)]">{m('needsAccount')}</p>
+          <p className="mt-2 text-xs text-[var(--at-muted)]">{m('inviteHint')}</p>
           <Details className="mt-1" bodyClassName="text-xs"><p>{m('membersDetails')}</p></Details>
         </div>
       )}
@@ -140,7 +158,9 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
               <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="font-medium break-words">{member.name}{self && <span className="ml-2 text-xs text-[var(--at-muted)]">{m('you')}</span>}
-                    {member.status === 'invited' && <Tag className="ml-2" color="gold">{m('invited')}</Tag>}
+                    {member.status === 'invited' && (member.expired
+                      ? <Tooltip title={m('invitationExpiredTip')}><Tag className="ml-2" color="red">{m('invitationExpired')}</Tag></Tooltip>
+                      : <Tag className="ml-2" color="gold">{member.expiresAt ? m('invitedUntil', { date: formatDate(member.expiresAt) }) : m('invited')}</Tag>)}
                     {member.status === 'suspended' && <Tag className="ml-2" color="red">{m('suspendedMember')}</Tag>}</p>
                   <p className="text-xs text-[var(--at-muted)] break-all">{member.email}</p>
                 </div>
@@ -158,6 +178,9 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
                     </Popconfirm>
                   )}
                   {suspension === 'reactivate' && <Button size="small" loading={busy === member.id} onClick={() => toggleSuspension(member, 'reactivate')}>{m('reactivate')}</Button>}
+                  {member.status === 'invited' && member.expired && manages && !suspended && member.email && inviteRoles.some(r => r.value === member.role) && (
+                    <Button size="small" loading={busy === member.id} onClick={() => inviteAgain(member)}>{m('inviteAgain')}</Button>
+                  )}
                   {can.remove && (
                     <Popconfirm title={m(member.status === 'invited' ? 'withdrawTitle' : 'removeTitle', { name: member.name })}
                       description={member.status === 'invited' ? m('withdrawBody') : m('removeBody')}
