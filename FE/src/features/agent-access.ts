@@ -4,7 +4,7 @@ import { API_BASE_URL } from '../auth/session.ts';
 
 // Agent access (RF-09, UC-42 Get Architecture Context, UC-43 Generate Task Context Pack, UC-44 Manage Agent Access Tokens): project tokens a coding agent uses to ask ArchTime about the architecture, and
 // the AGENTS.md generated from the confirmed diagram. The server checks requests against a hash of each token and keeps
-// an encrypted copy, so maintainers can see a working token again.
+// an encrypted copy, so project managers can see a working token again.
 
 export interface AgentToken {
   id: string;
@@ -85,7 +85,7 @@ export function mcpSetup(client: AgentClient, input: { url: string; token?: stri
   }
 }
 
-/** Active tokens first, then newest first: what a maintainer looks for when revoking. */
+/** Active tokens first, then newest first: what a project manager looks for when revoking. */
 export function sortTokens(tokens: AgentToken[]): AgentToken[] {
   const rank = { active: 0, expired: 1, revoked: 2 } as const;
   return [...tokens].sort((a, b) => rank[a.status] - rank[b.status] || Date.parse(b.createdAt) - Date.parse(a.createdAt));

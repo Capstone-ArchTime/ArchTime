@@ -45,10 +45,10 @@ test('an empty or total-less answer still counts the rows, and nonsense is rejec
 });
 
 test('a 403 from the server reads as "you do not maintain this workspace"', async t => {
-  serve(t, { success: false, error: { message: 'Forbidden: only project maintainers can perform this action.' } }, 403);
+  serve(t, { success: false, error: { message: 'Forbidden: only project managers can perform this action.' } }, 403);
   const error = await getManagedProjects().catch(e => e);
   assert.ok(error instanceof ApiError);
-  assert.match(describeAccessError(error, 'fallback'), /do not maintain this workspace/);
+  assert.match(describeAccessError(error, 'fallback'), /do not manage this workspace/);
   assert.equal(describeAccessError(new ApiError('Server down', 500), 'fallback'), 'Server down');
   assert.equal(describeAccessError('odd', 'fallback'), 'fallback');
 });

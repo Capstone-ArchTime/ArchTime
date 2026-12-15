@@ -19,7 +19,7 @@ export const analyzeNavItems: readonly NavItem[] = [
 
 /** Pages for the workspaces this account maintains; the server decides which those are. Reports live under Reports. */
 export const maintainNavItems: readonly NavItem[] = [
-  { path: '/project-maintainer', label: 'Maintainer overview', tab: 'Overview', icon: ShieldCheck },
+  { path: '/project-maintainer', label: 'Project manager overview', tab: 'Overview', icon: ShieldCheck },
   { path: '/project-maintainer/approvals', label: 'Approval Queue', icon: GitPullRequest },
   { path: '/project-maintainer/team', label: 'Team', icon: Users },
   { path: '/project-maintainer/component-diagram', label: 'Component Diagram', icon: Network },
@@ -63,14 +63,14 @@ export const navHeadingByRole: Record<Role, string> = {
   'system-administrator': 'Administration',
 };
 
-/** True for the maintainer pages, where the group shows while the server has not yet said whether it applies. */
+/** True for the project manager pages, where the group shows while the server has not yet said whether it applies. */
 export const isMaintainPath = (pathname: string) => pathname === '/project-maintainer' || pathname.startsWith('/project-maintainer/');
 
 /**
  * The sidebar of a role. A developer-analyst gets Dashboard, Workspaces, the folded "Analyze" group, Learning and
  * Reports; one who maintains at least one workspace also gets a folded "Maintain" group, one who maintains none does
  * not, so they never see links to pages with nothing to show. `maintains` is undefined until the server has answered;
- * on a maintainer page the group shows in the meantime, so the page does not open without it.
+ * on a project manager page the group shows in the meantime, so the page does not open without it.
  */
 export function navGroupsFor(role: Role, { maintains, pathname = '' }: { maintains?: boolean; pathname?: string } = {}): NavGroup[] {
   if (role !== 'developer-analyst') return [{ items: adminNavItems }];

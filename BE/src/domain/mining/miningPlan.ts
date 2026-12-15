@@ -143,7 +143,7 @@ export function selectPending(commits: CommitRef[], mined: MinedIndex, request: 
 
 /**
  * What the automatic check mines (a `watch` job): the commits not mined yet that are newer than the newest mined one.
- * Older gaps a maintainer left unmined on purpose stay unmined. Nothing when nothing was ever mined.
+ * Older gaps a project manager left unmined on purpose stay unmined. Nothing when nothing was ever mined.
  */
 export function selectNewCommits(commits: CommitRef[], mined: MinedIndex, newestMined: Date | null): CommitRef[] {
   if (!newestMined) return [];

@@ -5,7 +5,7 @@ import type { ConformanceFindingType, ImportRef } from "../architecture/conforma
 // snapshot again updates its findings instead of adding copies; a decision and an explanation survive the re-check.
 
 /**
- * What a maintainer decided (UC-41):
+ * What a project manager decided (UC-41):
  * - fix:     a real departure; the code is to be changed.
  * - accept:  an intended change; the diagram is to follow (through an architecture change request).
  * - dismiss: not a real problem (a false positive, a generated file).
@@ -51,7 +51,7 @@ export interface IConformanceFinding {
   files: string[];
   decision: FindingDecision | null;
   explanation: FindingExplanation | null;
-  /** When the maintainers were e-mailed about it (D6); never e-mailed twice. */
+  /** When the project managers were e-mailed about it (D6); never e-mailed twice. */
   notifiedAt: Date | null;
   /** The last check of its snapshot no longer found it (the diagram or the rules changed), but it had been decided. */
   outdated: boolean;

@@ -4,9 +4,9 @@ import { unreadMessage, useUnreadFindings } from '@/features/unread-findings';
 import { useMessages } from '@/i18n/define';
 import { MAINT } from './messages';
 
-/** MSG26 on the maintainer overview: new conformance findings, with a link to each workspace that has some. */
+/** MSG26 on the project manager overview: new conformance findings, with a link to each workspace that has some. */
 export function UnreadFindingsNotice() {
-  // Only shown on maintainer pages, so the person maintains at least one workspace.
+  // Only shown on project manager pages, so the person maintains at least one workspace.
   const unread = useUnreadFindings(true);
   const text = unreadMessage(unread);
   const m = useMessages(MAINT);

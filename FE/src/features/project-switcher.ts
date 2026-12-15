@@ -3,7 +3,7 @@ import type { Workspace } from './workspace-summary.ts';
 // CF-11 / design 07 §5: one control in the header to see which workspace is open, what the account is in it, and to
 // move to another one without carrying anything of the first along (MP-1, MP-7).
 
-/** The account's role in a workspace, as the switcher shows it: manager (owner or maintainer), member, or viewer. */
+/** The account's role in a workspace, as the switcher shows it: manager (owner or project manager), member, or viewer. */
 export type RoleBadge = 'pm' | 'member' | 'viewer';
 
 export function roleBadge(w: Pick<Workspace, 'role' | 'canMaintain'>): RoleBadge {
@@ -12,7 +12,7 @@ export function roleBadge(w: Pick<Workspace, 'role' | 'canMaintain'>): RoleBadge
 }
 
 /**
- * Pages that show one workspace and read it from `?projectId=` (maintainer pages also accept `?project=`). The
+ * Pages that show one workspace and read it from `?projectId=` (project manager pages also accept `?project=`). The
  * architecture itself lives at /workspace/:id (its view state is in the hash), so /architecture is not one of them.
  */
 const QUERY_PAGES = ['/compare', '/evidence', '/tasks', '/insights', '/propose-change', '/project'];

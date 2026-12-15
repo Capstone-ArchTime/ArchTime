@@ -7,7 +7,7 @@ import { MemberStatus, ProjectMemberRole } from "../../domain/entities/ProjectMe
 import { OrganizationMemberStatus, OrganizationRole } from "../../domain/entities/Organization.js";
 import { normalizeLanguage, UserStatus } from "../../domain/entities/User.js";
 
-/** Who hears about conformance findings (BR-34): the project owner, its active maintainers and its organization's owners. */
+/** Who hears about conformance findings (BR-34): the project owner, its active project managers and its organization's owners. */
 export const mongoConformanceDirectory: NotifierDirectory = {
   async projectName(projectId) {
     const project = await ProjectModel.findById(projectId).select("name").lean<{ name: string }>().catch(() => null);

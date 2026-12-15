@@ -1,4 +1,4 @@
-// The canonical map: the component diagram a maintainer has confirmed as the project's reference architecture.
+// The canonical map: the component diagram a project manager has confirmed as the project's reference architecture.
 // Who confirmed it, when and at which revision is decided here from the stored diagram, never taken from the client,
 // and a confirmation only holds while the diagram's content is the one that was confirmed. Pure, so unit-testable.
 
@@ -85,7 +85,7 @@ export function settleConfirmation(input: {
 
 /**
  * A confirmed diagram is locked: its content changes only through an approved architecture change request, which moves
- * the baseline too (BR-32). A maintainer who wants to edit it directly unconfirms it first, which is a save of the same
+ * the baseline too (BR-32). A project manager who wants to edit it directly unconfirms it first, which is a save of the same
  * content without a confirmation. True when `incoming` would change the content of a confirmed `stored` diagram.
  */
 export const LOCKED_DIAGRAM_MESSAGE =

@@ -9,7 +9,7 @@ const TEXT = defineMessages({
   inOne: ' trong {name}', inMany: ' trong {n} không gian làm việc', unread: 'Bạn có {count} phát hiện tuân thủ mới{where} cần xem.',
 });
 
-// MSG26: conformance findings a maintainer has not looked at yet, across the workspaces they maintain. One shared copy
+// MSG26: conformance findings a project manager has not looked at yet, across the workspaces they maintain. One shared copy
 // for the sidebar badge and the overview notice; refreshed every two minutes, on focus, and after the findings page
 // marks a workspace as seen.
 

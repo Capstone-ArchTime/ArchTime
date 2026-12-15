@@ -27,7 +27,7 @@ const MSG = defineMessages({
   sameRow: 'Imports between boxes of the same row: {list}.',
   aiTitle: 'AI reading', aiTag: 'INFERENCE', aiRun: 'Identify with AI', aiRerun: 'Ask again', aiRunning: 'The AI is reading the folders. A local model can take a few minutes…',
   aiWhat: 'The AI sees folder names and import counts only, never the source code; a model on this server\'s own network is preferred. It is an inference to compare with the rule-based result below, not a replacement for it.',
-  aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project maintainer can ask for one.', aiNoModel: 'No AI model is available for this workspace. An administrator can add one, preferably on the server\'s own network (for example a model served by Ollama).',
+  aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project manager can ask for one.', aiNoModel: 'No AI model is available for this workspace. An administrator can add one, preferably on the server\'s own network (for example a model served by Ollama).',
   aiBy: '{model} · {time}', aiWillUse: 'Uses {model}', aiLoadError: 'Could not load the AI reading.',
   aiWillUseExternal: 'Uses {model} at {host}, outside this server\'s network: only folder names and import counts are sent.',
   aiSendTitle: 'Send folder names to an external model?', aiSendText: '{model} runs at {host}, outside this server\'s network. ArchTime sends it the folder names, file counts and import counts of this snapshot, never source code.',
@@ -302,7 +302,7 @@ function ScopeCard({ model, m, a, level }: { model: ScopeModel; m: M; a: A; leve
 export interface AiReadingContext {
   projectId: string;
   snapshotId?: string;
-  /** Maintainers may ask; everyone who can read the project sees the stored reading. */
+  /** Project managers may ask; everyone who can read the project sees the stored reading. */
   canRun: boolean;
   /** The model that would be asked (a local one when there is one); null when none is available. */
   model: AiModelChoice | null;

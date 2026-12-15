@@ -29,14 +29,14 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 import { fontFamily } from '@/theme/fonts';
 
 const MSG = defineMessages({
-  pending: 'PENDING', approved: 'APPROVED', rejected: 'REJECTED', title: 'Maintainer overview', loadFailed: 'This workspace could not be loaded.',
-  intro: 'The health of a workspace you maintain, and what waits for you.', selectWorkspace: 'Select workspace', selectPlaceholder: 'Select a workspace', refresh: 'Refresh', loading: 'Loading dashboard...',
+  pending: 'PENDING', approved: 'APPROVED', rejected: 'REJECTED', title: 'Project manager overview', loadFailed: 'This workspace could not be loaded.',
+  intro: 'The health of a workspace you manage, and what waits for you.', selectWorkspace: 'Select workspace', selectPlaceholder: 'Select a workspace', refresh: 'Refresh', loading: 'Loading dashboard...',
   components: 'Components', confirmed: 'Confirmed', draft: 'Draft', rules: 'Rules', violations: '{count} violations', violations_one: '1 violation', decisions: 'Decisions', pendingApprovals: 'Pending Approvals',
   noData: 'Dashboard data not available for this workspace', selectToView: 'Select a workspace to view dashboard', recent: 'Recent architectural change requests.', viewAll: 'View all →',
   noPending: 'No pending approvals', requestedBy: '{project} · requested by {name}', team: 'Team', members: 'Members on this workspace.', manage: 'Manage →', noTeam: 'No team members', invite: 'Invite',
 }, {
-  pending: 'ĐANG CHỜ', approved: 'ĐÃ DUYỆT', rejected: 'BỊ TỪ CHỐI', title: 'Tổng quan người bảo trì', loadFailed: 'Không tải được không gian làm việc này.',
-  intro: 'Tình trạng của không gian làm việc bạn bảo trì, và những việc đang chờ bạn.', selectWorkspace: 'Chọn không gian làm việc', selectPlaceholder: 'Chọn không gian làm việc', refresh: 'Làm mới', loading: 'Đang tải tổng quan...',
+  pending: 'ĐANG CHỜ', approved: 'ĐÃ DUYỆT', rejected: 'BỊ TỪ CHỐI', title: 'Tổng quan quản lý dự án', loadFailed: 'Không tải được không gian làm việc này.',
+  intro: 'Tình trạng của không gian làm việc bạn quản lý, và những việc đang chờ bạn.', selectWorkspace: 'Chọn không gian làm việc', selectPlaceholder: 'Chọn không gian làm việc', refresh: 'Làm mới', loading: 'Đang tải tổng quan...',
   components: 'Thành phần', confirmed: 'Đã xác nhận', draft: 'Nháp', rules: 'Quy tắc', violations: '{count} vi phạm', decisions: 'Quyết định', pendingApprovals: 'Chờ phê duyệt',
   noData: 'Không có dữ liệu tổng quan cho không gian làm việc này', selectToView: 'Chọn một không gian làm việc để xem tổng quan', recent: 'Các yêu cầu thay đổi kiến trúc gần đây.', viewAll: 'Xem tất cả →',
   noPending: 'Không có yêu cầu chờ duyệt', requestedBy: '{project} · do {name} yêu cầu', team: 'Nhóm', members: 'Thành viên của không gian làm việc này.', manage: 'Quản lý →', noTeam: 'Không có thành viên', invite: 'Mời',

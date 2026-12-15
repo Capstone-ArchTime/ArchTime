@@ -11,8 +11,8 @@ import { ForbiddenError, NotFoundError } from "../../shared/errors/AppError.js";
 /**
  * metadata – name, status, mining progress; what a platform operator may see of any project
  * read     – history, snapshots, evidence, maps, ADRs, the mentor
- * propose  – ask the maintainers for an architecture change (an approval request); members, not viewers
- * write    – maintainer work: scan, mine, cluster, refine, ADRs, rules, diagram
+ * propose  – ask the project managers for an architecture change (an approval request); members, not viewers
+ * write    – project manager work: scan, mine, cluster, refine, ADRs, rules, diagram
  * admin    – manage the project's members, invitations and approvals
  * owner    – delete the project
  */
@@ -39,7 +39,7 @@ export interface ProjectAccess {
 const set = (...a: ProjectAction[]): ReadonlySet<ProjectAction> => new Set(a);
 const EVERYTHING = set("metadata", "read", "propose", "write", "admin", "owner");
 const MAINTAINER = set("metadata", "read", "propose", "write", "admin");
-/** A project member: reads, and proposes changes that a maintainer approves or rejects (WF-04, DS-04a). */
+/** A project member: reads, and proposes changes that a project manager approves or rejects (WF-04, DS-04a). */
 const MEMBER = set("metadata", "read", "propose");
 const READER = set("metadata", "read");
 const METADATA = set("metadata");
@@ -54,11 +54,11 @@ export interface AccessUser { userId: string; role: UserRole | string }
  *    work as for anyone else.
  * 2. Organization projects are visible to members of their organization only; leaving the organization ends access,
  *    project ownership included.
- * 3. Organization Owner: maintainer rights on every project of the organization, and may delete them. Organization
+ * 3. Organization Owner: project manager rights on every project of the organization, and may delete them. Organization
  *    Admin: metadata of every project of the organization; anything more only through a project role someone else
  *    granted them (BR-ACC-01/09/10).
  * 4. Project Owner: everything.
- * 5. Project Maintainer: read, propose, write, admin. Project Member: read, propose.
+ * 5. Project Manager (role id "project-maintainer"): read, propose, write, admin. Project Member: read, propose.
  * 6. Public personal projects: read for any signed-in user (viewer), unless the owner turned viewing off (BR-17).
  */
 export class ProjectAccessPolicy {
@@ -178,5 +178,5 @@ export function deniedMessage(access: ProjectAccess, action: ProjectAction): str
   }
   if (action === "owner") return "Forbidden: only the workspace owner or an owner of its organization can delete it.";
   if (action === "propose") return "Forbidden: only members of this workspace can propose a change.";
-  return "Forbidden: only project maintainers can perform this action.";
+  return "Forbidden: only project managers can perform this action.";
 }

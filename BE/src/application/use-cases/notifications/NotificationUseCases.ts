@@ -43,7 +43,7 @@ export class NotificationUseCases {
   }
 }
 
-/** Who answers for a workspace's architecture, with their account ids (owner, maintainers, organization owners). */
+/** Who answers for a workspace's architecture, with their account ids (owner, project managers, organization owners). */
 export interface AlertDirectory {
   projectName(projectId: string): Promise<string | null>;
   recipients(projectId: string): Promise<{ userId?: string }[]>;

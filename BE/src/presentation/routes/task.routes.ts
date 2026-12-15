@@ -21,7 +21,7 @@ export interface TaskUseCases {
  *   name: Tasks
  *   description: Task và sprint của dự án, nhập từ file export của Jira, liên kết với commit (F-13, RF-07, UC-36 – UC-39)
  */
-/** Mounted at /api/projects. Reading needs "read"; importing and re-linking are maintainer work ("write"). */
+/** Mounted at /api/projects. Reading needs "read"; importing and re-linking are project manager work ("write"). */
 export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTokenService, projectRoleMiddleware: (action: ProjectAction) => RequestHandler): Router {
   const router = Router();
   const auth = createAuthenticateMiddleware(jwtTokenService);
@@ -42,7 +42,7 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
     try { sendSuccess(res, await useCases.list.execute(req.params.id)); } catch (error) { next(error); }
   });
 
-  // The Jira connection is maintainer work, reading it included: it names the account the token belongs to.
+  // The Jira connection is project manager work, reading it included: it names the account the token belongs to.
   const jira = () => {
     if (!useCases.jira) throw new Error("The Jira connection is not configured.");
     return useCases.jira;
@@ -58,7 +58,7 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
    *       200: { description: "{ site, email, jql, tokenLast4, lastSyncAt, updatedAt } hoặc null" }
-   *       403: { description: Chỉ maintainer }
+   *       403: { description: Chỉ quản lý dự án }
    *   put:
    *     tags: [Tasks]
    *     summary: Lưu kết nối Jira Cloud sau khi kiểm tra với Jira (site *.atlassian.net, e-mail, API token, JQL)
@@ -149,7 +149,7 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
    *     responses:
    *       200: { description: "{ created, updated, unchanged, removed, restored, sprints, sprintsRemoved, links: { commits, linked, unknownKeys } }" }
    *       400: { description: "MSG22 (task thiếu key) hoặc file không hợp lệ; error.fields.messageId = MSG22" }
-   *       403: { description: Chỉ maintainer được nhập }
+   *       403: { description: Chỉ quản lý dự án được nhập }
    */
   router.post("/:id/tasks/import", auth, projectRoleMiddleware("write"), async (req, res, next) => {
     try {
@@ -169,7 +169,7 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
    *       200: { description: "{ tasks, sprints, links }: số bản ghi đã xoá" }
-   *       403: { description: Chỉ maintainer được xoá }
+   *       403: { description: Chỉ quản lý dự án được xoá }
    */
   router.delete("/:id/tasks", auth, projectRoleMiddleware("write"), async (req, res, next) => {
     try {

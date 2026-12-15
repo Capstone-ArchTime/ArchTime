@@ -51,7 +51,7 @@ function Measure({ label, value, hint }: { label: string; value: number | undefi
  */
 export default function QualityPanel({ projectId, quality, view, onSaved, canEdit = true, openEditorRef }: {
   projectId: string; quality: ViewQuality; view: { components: { name: string; memberIds: string[] }[] }; onSaved: () => void;
-  /** Saving the reference architecture is maintainer work (the server refuses it to members who only read). */
+  /** Saving the reference architecture is project manager work (the server refuses it to members who only read). */
   canEdit?: boolean;
   /** Lets an issue card ("Review reference") open the editor that this panel owns. */
   openEditorRef?: MutableRefObject<(() => void) | null>;

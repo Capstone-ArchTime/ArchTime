@@ -16,7 +16,7 @@ const AgentTokenSchema = new Schema(
     revokedBy: { type: String, default: null },
     lastUsedAt: { type: Date, default: null },
     // The token itself, AES-256-GCM with the key of model API keys (LLM_SECRET_KEY / JWT_SECRET, see llm/secrets.ts),
-    // so maintainers can see it again. Only secretOf decrypts it; it never leaves this file otherwise.
+    // so project managers can see it again. Only secretOf decrypts it; it never leaves this file otherwise.
     secret: { type: new Schema({ ciphertext: String, iv: String, tag: String }, { _id: false }), default: undefined },
   },
   { collection: "agent_tokens" },

@@ -19,7 +19,7 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 const MSG = defineMessages({
   title: 'Team', loadFailed: 'The team could not be loaded.', sent: 'Invitation sent.', sendFailed: 'Failed to send invitation.', roleUpdated: 'Role updated.', roleFailed: 'Failed to update role.',
   revokeTitle: 'Revoke invitation?', removeTitle: 'Remove member?', revokeBody: "This will cancel {email}'s pending invitation to {workspace}.", removeBody: '{name} will no longer have access to {workspace}.',
-  revoked: 'Invitation revoked.', removed: 'Member removed.', failed: 'Operation failed.', allWorkspaces: 'All workspaces', intro: 'Manage members and invitations across your maintained workspaces.',
+  revoked: 'Invitation revoked.', removed: 'Member removed.', failed: 'Operation failed.', allWorkspaces: 'All workspaces', intro: 'Manage members and invitations across the workspaces you manage.',
   refresh: 'Refresh', inviteTo: 'Invite to workspace', inviteToName: 'Invite to {name}', search: 'Search team members', searchPlaceholder: 'Name or email', filter: 'Filter team by workspace',
   loading: 'Loading team...', none: 'No team members found', member: 'Member', workspace: 'Workspace', role: 'Role', roleOf: 'Role of {name} in {workspace}', status: 'Status',
   active: 'active', invited: 'invited', actions: 'Actions', owner: 'Workspace owner', revokeLabel: 'Revoke {name} from {workspace}', removeLabel: 'Remove {name} from {workspace}', revoke: 'Revoke', remove: 'Remove',
@@ -27,7 +27,7 @@ const MSG = defineMessages({
 }, {
   title: 'Nhóm', loadFailed: 'Không tải được nhóm.', sent: 'Đã gửi lời mời.', sendFailed: 'Không gửi được lời mời.', roleUpdated: 'Đã cập nhật vai trò.', roleFailed: 'Không cập nhật được vai trò.',
   revokeTitle: 'Thu hồi lời mời?', removeTitle: 'Xoá thành viên?', revokeBody: 'Lời mời đang chờ của {email} vào {workspace} sẽ bị huỷ.', removeBody: '{name} sẽ không còn quyền truy cập {workspace}.',
-  revoked: 'Đã thu hồi lời mời.', removed: 'Đã xoá thành viên.', failed: 'Thao tác thất bại.', allWorkspaces: 'Mọi không gian làm việc', intro: 'Quản lý thành viên và lời mời trong các không gian làm việc bạn bảo trì.',
+  revoked: 'Đã thu hồi lời mời.', removed: 'Đã xoá thành viên.', failed: 'Thao tác thất bại.', allWorkspaces: 'Mọi không gian làm việc', intro: 'Quản lý thành viên và lời mời trong các không gian làm việc bạn quản lý.',
   refresh: 'Làm mới', inviteTo: 'Mời vào không gian làm việc', inviteToName: 'Mời vào {name}', search: 'Tìm thành viên', searchPlaceholder: 'Tên hoặc email', filter: 'Lọc nhóm theo không gian làm việc',
   loading: 'Đang tải nhóm...', none: 'Không tìm thấy thành viên nào', member: 'Thành viên', workspace: 'Không gian làm việc', role: 'Vai trò', roleOf: 'Vai trò của {name} trong {workspace}', status: 'Trạng thái',
   active: 'đang hoạt động', invited: 'đã mời', actions: 'Thao tác', owner: 'Chủ sở hữu không gian làm việc', revokeLabel: 'Thu hồi lời mời {name} khỏi {workspace}', removeLabel: 'Xoá {name} khỏi {workspace}', revoke: 'Thu hồi', remove: 'Xoá',

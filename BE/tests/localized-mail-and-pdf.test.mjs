@@ -43,7 +43,7 @@ test("e-mails: English by default with the old wording, Vietnamese when asked", 
 test("project invitation: the project name and link are escaped, the role reads as a word", () => {
   const html = projectInvitationHtml("<Shop>", "project-maintainer", "https://app.test/accept?token=a&b", "en");
   assert.match(html, /&lt;Shop&gt;/);
-  assert.match(html, /as a <strong>maintainer<\/strong>/);
+  assert.match(html, /as a <strong>project manager<\/strong>/);
   assert.match(html, /href="https:\/\/app.test\/accept\?token=a&amp;b"/);
   assert.equal(roleName("viewer", "vi"), "người xem");
   assert.equal(roleName("custom-role", "vi"), "custom-role");

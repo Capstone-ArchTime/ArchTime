@@ -4,7 +4,7 @@ import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.
 
 /**
  * Loads a project by id. Who may act on it is decided before this, by the projectRole middleware on the route
- * (owner, organization owner, maintainer, member); this only checks the id and that the project exists.
+ * (owner, organization owner, project manager, member); this only checks the id and that the project exists.
  */
 export async function loadProject(projects: IProjectLookup, projectId: string): Promise<ProjectRef> {
   if (!mongoose.isValidObjectId(projectId)) throw new BadRequestError("Invalid workspace ID");

@@ -8,10 +8,10 @@ import MyPaths from './learning/MyPaths';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
-  title: 'Learning', manageIntro: 'Follow the learning paths your mentors wrote for you, or write them for the workspaces you maintain.', intro: 'Follow the learning paths your mentors wrote for you.',
+  title: 'Learning', manageIntro: 'Follow the learning paths your mentors wrote for you, or write them for the workspaces you manage.', intro: 'Follow the learning paths your mentors wrote for you.',
   mine: 'My learning', manage: 'Manage paths',
 }, {
-  title: 'Học tập', manageIntro: 'Theo các lộ trình học mà mentor viết cho bạn, hoặc viết lộ trình cho các không gian làm việc bạn bảo trì.', intro: 'Theo các lộ trình học mà mentor viết cho bạn.',
+  title: 'Học tập', manageIntro: 'Theo các lộ trình học mà mentor viết cho bạn, hoặc viết lộ trình cho các không gian làm việc bạn quản lý.', intro: 'Theo các lộ trình học mà mentor viết cho bạn.',
   mine: 'Việc học của tôi', manage: 'Quản lý lộ trình',
 });
 

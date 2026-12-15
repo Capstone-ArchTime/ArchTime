@@ -14,7 +14,7 @@ const { default: DashboardLayout } = await import('../src/components/layout/Dash
 test('role ids get plain names', () => {
   assert.equal(systemRoleLabel('developer-analyst'), 'User');
   assert.equal(systemRoleLabel('system-administrator'), 'System administrator');
-  assert.equal(projectRoleLabel('project-maintainer'), 'Maintainer');
+  assert.equal(projectRoleLabel('project-maintainer'), 'Project manager');
   assert.equal(projectRoleLabel('developer-analyst'), 'Member');
   assert.equal(projectRoleLabel('owner'), 'Owner');
   assert.equal(systemRoleLabel('some-new-role'), 'Some new role', 'an unknown id still reads as words');

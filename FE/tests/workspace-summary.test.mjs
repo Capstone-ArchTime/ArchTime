@@ -84,7 +84,7 @@ test('members who only read a workspace are not sent to scan or mine it', () => 
   for (const w of [{ status: 'PENDING', totalCommits: null }, { status: 'PENDING', totalCommits: 37 }, { status: 'FAILED', totalCommits: 37 }]) {
     const step = nextStep({ id: 'p1', ...w, canMaintain: false });
     assert.equal(step.action, 'wait', w.status);
-    assert.match(step.hint, /maintainers/);
+    assert.match(step.hint, /project managers/);
   }
   const open = nextStep({ id: 'p1', status: 'COMPLETED', totalCommits: 37, canMaintain: false });
   assert.equal(open.action, 'open'); assert.doesNotMatch(open.label, /Group/);

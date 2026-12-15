@@ -34,7 +34,7 @@ export class MiningWorkflowUseCase {
     }
   }
 
-  /** Anyone who may mine the job's project (owner, organization owner, maintainer) may cancel its job. */
+  /** Anyone who may mine the job's project (owner, organization owner, project manager) may cancel its job. */
   public async cancel(jobId: string, user: AccessUser) {
     if (!mongoose.isValidObjectId(jobId)) throw new BadRequestError("Invalid job ID");
     const projectId = await this.jobs.projectOf(jobId);

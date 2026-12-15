@@ -15,7 +15,7 @@ export const CONFORMANCE_TEXT = defineMessages({
   otherJob: 'Another job (mining, a scan or a check) is running for this workspace. Mining runs the check by itself when it finishes; otherwise try again then.',
   cannotStart: 'The check could not start.', newFindings: '{count} new findings', newFindings_one: '1 new finding',
   nothingNew: 'Nothing new to e-mail: every open finding was already e-mailed, or has been decided.',
-  nobody: '{findings}, but nobody can receive them: the owner and maintainers need an active account with a verified e-mail. They will be e-mailed once someone can.',
+  nobody: '{findings}, but nobody can receive them: the owner and project managers need an active account with a verified e-mail. They will be e-mailed once someone can.',
   notSent: "The e-mail about {findings} could not be sent. Check the server's e-mail (SMTP) settings; they will be e-mailed on the next try.",
   people: '{count} people', people_one: '1 person', someOf: '{sent} of {count} people', someOf_one: '{sent} of 1 person', mailed: 'E-mailed {findings} to {people}.',
 }, {
@@ -31,7 +31,7 @@ export const CONFORMANCE_TEXT = defineMessages({
   otherJob: 'Đang có việc khác (mining, quét hoặc kiểm tra) chạy cho không gian làm việc này. Mining sẽ tự chạy kiểm tra khi xong; nếu không, hãy thử lại sau.',
   cannotStart: 'Không bắt đầu được việc kiểm tra.', newFindings: '{count} phát hiện mới',
   nothingNew: 'Không có gì mới để gửi: mọi phát hiện mở đều đã được gửi email hoặc đã được quyết định.',
-  nobody: '{findings}, nhưng không ai nhận được: chủ sở hữu và người bảo trì cần tài khoản đang hoạt động với email đã xác minh. Email sẽ được gửi khi có người nhận được.',
+  nobody: '{findings}, nhưng không ai nhận được: chủ sở hữu và quản lý dự án cần tài khoản đang hoạt động với email đã xác minh. Email sẽ được gửi khi có người nhận được.',
   notSent: 'Không gửi được email về {findings}. Hãy kiểm tra cài đặt email (SMTP) của máy chủ; email sẽ được gửi ở lần thử tới.',
   people: '{count} người', someOf: '{sent} / {count} người', mailed: 'Đã gửi email về {findings} tới {people}.',
 });

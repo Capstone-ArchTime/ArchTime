@@ -25,7 +25,7 @@ const MSG = defineMessages({
   pointsCol: 'Points', pointsTip: 'Story points from Jira (Story point estimate).', showCommits: 'Show the commits of {key}', hideCommits: 'Hide the commits of {key}', sprint: 'Sprint', backlog: 'Backlog', commits: 'Commits', notImported: 'The export was not imported',
   tasks: '{count} tasks', tasks_one: '1 task', removedN: ', {n} removed', linkedCommits: ' · {count} linked commits', linkedCommits_one: ' · 1 linked commit', lastImport: ' · last import {date}', noTasks: 'No tasks imported yet.',
   exportFile: 'Jira export file', linkTip: 'Links mined commits to the tasks their messages name (KAN-12).', linkAgain: 'Link commits again', importJira: 'Import Jira export',
-  emptyMaintainer: "Connect Jira, or import a Jira JSON export, to see this workspace's tasks and sprints.", emptyReader: 'No tasks yet. A maintainer of this workspace imports them from Jira.', sprints: 'Sprints',
+  emptyMaintainer: "Connect Jira, or import a Jira JSON export, to see this workspace's tasks and sprints.", emptyReader: 'No tasks yet. A project manager of this workspace imports them from Jira.', sprints: 'Sprints',
   allTasks: 'All tasks', pickSprint: 'Pick a sprint above', searchPlaceholder: 'Key, summary or assignee', searchLabel: 'Search tasks', showRemoved: 'Show removed tasks', noMatch: 'No task matches.',
   workspacesFailed: 'Could not load workspaces.', title: 'Tasks & Sprints', intro: 'Jira tasks, the commits that name them, and sprint progress.',
   workspace: 'Workspace', noWorkspace: 'No workspace yet.',
@@ -42,7 +42,7 @@ const MSG = defineMessages({
   pointsCol: 'Điểm', pointsTip: 'Story point lấy từ Jira (trường Story point estimate).', showCommits: 'Hiện commit của {key}', hideCommits: 'Ẩn commit của {key}', sprint: 'Sprint', backlog: 'Backlog', commits: 'Commit', notImported: 'Bản xuất chưa được nhập',
   tasks: '{count} task', removedN: ', {n} đã xoá', linkedCommits: ' · {count} commit được liên kết', lastImport: ' · lần nhập gần nhất {date}', noTasks: 'Chưa nhập task nào.',
   exportFile: 'Tệp xuất Jira', linkTip: 'Liên kết commit đã mining với task được nhắc trong message (KAN-12).', linkAgain: 'Liên kết commit lại', importJira: 'Nhập bản xuất Jira',
-  emptyMaintainer: 'Hãy kết nối Jira, hoặc nhập bản xuất JSON của Jira, để xem task và sprint của không gian làm việc này.', emptyReader: 'Chưa có task nào. Người bảo trì không gian làm việc này sẽ nhập chúng từ Jira.', sprints: 'Sprint',
+  emptyMaintainer: 'Hãy kết nối Jira, hoặc nhập bản xuất JSON của Jira, để xem task và sprint của không gian làm việc này.', emptyReader: 'Chưa có task nào. Quản lý dự án của không gian làm việc này sẽ nhập chúng từ Jira.', sprints: 'Sprint',
   allTasks: 'Mọi task', pickSprint: 'Chọn một sprint ở trên', searchPlaceholder: 'Mã, tóm tắt hoặc người nhận', searchLabel: 'Tìm task', showRemoved: 'Hiện task đã xoá', noMatch: 'Không có task nào khớp.',
   workspacesFailed: 'Không tải được các không gian làm việc.', title: 'Task & Sprint', intro: 'Task Jira, các commit nhắc tới chúng, và tiến độ sprint.',
   workspace: 'Không gian làm việc', noWorkspace: 'Chưa có không gian làm việc nào.',
@@ -53,7 +53,7 @@ const MSG = defineMessages({
 const tx = (key: Parameters<typeof translate<typeof MSG.en>>[1], params?: Params) => translate(MSG, key, params);
 
 // Tasks & Sprints (F-13, WF-07): the tasks of a workspace imported from Jira, the commits that name them, and sprint
-// progress (Done / total). Everyone who can read the workspace sees it; maintainers import and relink.
+// progress (Done / total). Everyone who can read the workspace sees it; project managers import and relink.
 
 const panel = 'rounded-xl border border-[var(--at-border)] bg-[var(--at-surface)] p-4';
 const day = (iso: string | null) => (iso ? formatDate(iso) : '—');

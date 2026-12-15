@@ -158,7 +158,7 @@ export function createProjectRouter(
    */
   router.get("/jobs", projectController.getMiningJobs); // must be before /:id
 
-  // ── Team Member Routes (for Maintainer dashboard) ──
+  // ── Team Member Routes (for Project manager dashboard) ──
   if (memberController) {
     /**
      * @swagger
@@ -251,7 +251,7 @@ export function createProjectRouter(
    *     tags: [Projects]
    *     summary: Xóa dự án (chỉ Project Owner hoặc Organization Owner)
    *     description: |
-   *       Maintainer, Member và System Administrator không xóa được project (403).
+   *       Quản lý dự án, Member và System Administrator không xóa được project (403).
    *       Project thuộc tổ chức: Organization Owner xóa được; người không còn trong tổ chức bị từ chối kể cả khi là người tạo.
    *     security:
    *       - BearerAuth: []
@@ -347,7 +347,7 @@ export function createProjectRouter(
    * /api/projects/{id}/mine:
    *   post:
    *     tags: [Projects]
-   *     summary: Bắt đầu mining Git history của dự án (Chỉ Maintainer / Admin)
+   *     summary: Bắt đầu mining Git history của dự án (Chỉ Quản lý dự án / Admin)
    *     security:
    *       - BearerAuth: []
    *     parameters:
@@ -628,7 +628,7 @@ export function createProjectRouter(
      *         $ref: '#/components/responses/Forbidden'
      *   post:
      *     tags: [Projects]
-     *     summary: Mời thành viên mới vào dự án (Chỉ Maintainer / Admin)
+     *     summary: Mời thành viên mới vào dự án (Chỉ Quản lý dự án / Admin)
      *     security:
      *       - BearerAuth: []
      *     parameters:
@@ -677,7 +677,7 @@ export function createProjectRouter(
      * /api/projects/{id}/members/{memberId}:
      *   patch:
      *     tags: [Projects]
-     *     summary: Cập nhật vai trò thành viên trong dự án (Chỉ Maintainer / Admin)
+     *     summary: Cập nhật vai trò thành viên trong dự án (Chỉ Quản lý dự án / Admin)
      *     security:
      *       - BearerAuth: []
      *     parameters:
@@ -715,7 +715,7 @@ export function createProjectRouter(
      *         $ref: '#/components/responses/Forbidden'
      *   delete:
      *     tags: [Projects]
-     *     summary: Xóa thành viên hoặc thu hồi lời mời (Chỉ Maintainer / Admin)
+     *     summary: Xóa thành viên hoặc thu hồi lời mời (Chỉ Quản lý dự án / Admin)
      *     security:
      *       - BearerAuth: []
      *     parameters:
@@ -1021,7 +1021,7 @@ export function createProjectRouter(
    * /api/projects/{id}/architecture/runs:
    *   get:
    *     tags: [Projects]
-   *     summary: Lịch sử các lần dùng AI của project, gồm vẽ kiến trúc và câu hỏi ở AI Insights (model, token input/output/total, latency, cost; chất lượng chỉ có ở lần vẽ kiến trúc, mode chat thì quality là null). Chủ project, maintainer và chủ tổ chức thấy của mọi người; thành viên và người xem chỉ thấy các lần của chính mình
+   *     summary: Lịch sử các lần dùng AI của project, gồm vẽ kiến trúc và câu hỏi ở AI Insights (model, token input/output/total, latency, cost; chất lượng chỉ có ở lần vẽ kiến trúc, mode chat thì quality là null). Chủ project, quản lý dự án và chủ tổ chức thấy của mọi người; thành viên và người xem chỉ thấy các lần của chính mình
    *     security:
    *       - BearerAuth: []
    *     parameters:
@@ -1100,7 +1100,7 @@ export function createProjectRouter(
    * /api/projects/{id}/architecture/versions/{snapshotId}:
    *   put:
    *     tags: [Projects]
-   *     summary: PM đánh dấu một commit đã mine là mốc (milestone) và/hoặc xác nhận một version (chỉ maintainer)
+   *     summary: PM đánh dấu một commit đã mine là mốc (milestone) và/hoặc xác nhận một version (chỉ quản lý dự án)
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
@@ -1202,7 +1202,7 @@ export function createProjectRouter(
   router.put("/:id/architecture/reference", checkRole("write"), projectController.saveArchitectureReference);
 
   // ────────────────────────────────────────────────────────────
-  // Project Maintainer Routes (PM-01 to PM-07)
+  // Project manager Routes (PM-01 to PM-07)
   // ────────────────────────────────────────────────────────────
   if (pmController) {
     /**

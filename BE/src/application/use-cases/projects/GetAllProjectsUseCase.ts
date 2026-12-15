@@ -5,7 +5,7 @@ import { UserRole } from "../../../domain/entities/User.js";
 import type { PaginatedResult } from "../../../shared/utils/apiResponse.js";
 import type { ProjectAccess, ProjectAccessPolicy } from "../../services/ProjectAccessPolicy.js";
 
-/** Clients know six role labels; an organization owner works as a maintainer (an organization admin sees metadata only). */
+/** Clients know six role labels; an organization owner works as a project manager (an organization admin sees metadata only). */
 const roleLabel = (access: ProjectAccess): ProjectItemDTO["userRole"] =>
   access.role === "organization-owner" ? "project-maintainer" : access.role ?? "viewer";
 

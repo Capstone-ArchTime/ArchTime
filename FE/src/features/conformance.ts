@@ -129,7 +129,7 @@ export async function notifyFindings(projectId: string): Promise<NotifyResult> {
   return (await apiRequest<{ data: NotifyResult }>(`${base(projectId)}/notify`, { method: 'POST' })).data;
 }
 
-/** What to tell the maintainer after pressing "E-mail new findings". */
+/** What to tell the project manager after pressing "E-mail new findings". */
 export function notifyMessage(r: NotifyResult): { kind: 'success' | 'info' | 'warning' | 'error'; text: string } {
   const n = r.problems ?? r.findings;
   const findings = cx('newFindings', { count: n });

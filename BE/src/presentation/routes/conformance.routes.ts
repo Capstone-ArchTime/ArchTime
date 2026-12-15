@@ -90,7 +90,7 @@ export function createConformanceRouter(
    *     summary: Giải thích finding bằng AI (UC-41)
    *     description: >
    *       Gửi cho model tên, mô tả component, luật, ADR liên quan và đường dẫn file; không gửi source code. Câu trả lời được
-   *       lưu lại; refresh = true (chỉ maintainer) hỏi lại model.
+   *       lưu lại; refresh = true (chỉ quản lý dự án) hỏi lại model.
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
@@ -124,7 +124,7 @@ export function createConformanceRouter(
    *     summary: Gửi e-mail các finding mới ngay (thay vì chờ lần fetch/mine sau)
    *     description: >
    *       Cùng quy tắc với e-mail tự động (RF-29, BR-34): chỉ finding mở, chưa quyết định, chưa từng được báo; mỗi finding
-   *       chỉ gửi một lần, tới chủ workspace, maintainer và chủ tổ chức.
+   *       chỉ gửi một lần, tới chủ workspace, quản lý dự án và chủ tổ chức.
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:

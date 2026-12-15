@@ -5,7 +5,7 @@ import {
 import { AppError, BadRequestError, NotFoundError, ValidationError } from "../../../shared/errors/AppError.js";
 import type { ImportSummary, ImportTasksUseCase } from "./TaskUseCases.js";
 
-// Jira connection of a workspace (F-13): instead of uploading an export, a maintainer stores the site, an account
+// Jira connection of a workspace (F-13): instead of uploading an export, a project manager stores the site, an account
 // e-mail with an API token, and a JQL; a sync reads the matching issues from Jira and imports them exactly as a file
 // would be (same parser, same rules: update by key, never duplicate, mark missing tasks removed).
 

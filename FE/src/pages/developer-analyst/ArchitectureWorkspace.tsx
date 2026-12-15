@@ -44,16 +44,16 @@ const MSG = defineMessages({
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
-  architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a maintainer confirms.', snapshot: 'Snapshot {hash}', generated: ' · generated {date}',
+  architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.', snapshot: 'Snapshot {hash}', generated: ' · generated {date}',
   howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model; the answer was verified, and every arrow still comes from file dependencies.',
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
   backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Snapshot', latest: 'Latest snapshot',
-  readOnlyTip: 'Only maintainers of this workspace can mine it or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan and mine the repository's history", mine: 'Mine',
+  readOnlyTip: 'Only project managers of this workspace can mine it or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan and mine the repository's history", mine: 'Mine',
   regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
-  notGrouped: 'A maintainer of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
+  notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
@@ -61,16 +61,16 @@ const MSG = defineMessages({
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
-  architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do người bảo trì xác nhận.', snapshot: 'Ảnh chụp {hash}', generated: ' · tạo lúc {date}',
+  architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.', snapshot: 'Ảnh chụp {hash}', generated: ' · tạo lúc {date}',
   howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh; câu trả lời đã được kiểm chứng, và mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.',
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
   backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Ảnh chụp', latest: 'Ảnh chụp mới nhất',
-  readOnlyTip: 'Chỉ người bảo trì mới chạy mining hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét và chạy mining lịch sử repository', mine: 'Mining',
+  readOnlyTip: 'Chỉ quản lý dự án mới chạy mining hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét và chạy mining lịch sử repository', mine: 'Mining',
   regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Ảnh chụp', loading: 'Đang tải kiến trúc…',
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Ảnh chụp này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
-  notGrouped: 'Người bảo trì chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
+  notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
@@ -141,7 +141,7 @@ export default function ArchitectureWorkspace() {
   const arch = useProjectArchitecture(projectId, snapshotParam);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
-  // Mining, grouping files and the AI are maintainer work; the server refuses them to members who only read. Hidden until known.
+  // Mining, grouping files and the AI are project manager work; the server refuses them to members who only read. Hidden until known.
   const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
   useEffect(() => {

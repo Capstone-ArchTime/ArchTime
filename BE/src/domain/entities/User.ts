@@ -7,7 +7,7 @@ export enum UserRole {
   SYSTEM_ADMINISTRATOR = "system-administrator",
 }
 
-/** "project-maintainer" used to be a system role; maintainers are now a per-project role. */
+/** "project-maintainer" used to be a system role; project managers are now a per-project role. */
 export const LEGACY_USER_ROLES: readonly string[] = ["project-maintainer"];
 
 export function normalizeUserRole(value: unknown): UserRole {

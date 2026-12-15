@@ -5,7 +5,7 @@ import { createAuthenticateMiddleware } from "../middlewares/authenticate.js";
 import type { ProjectAction } from "../middlewares/projectRole.js";
 
 /**
- * Lộ trình onboarding của một dự án (gắn dưới /api/projects). Soạn và giao lộ trình cần quyền ghi (chủ project, maintainer,
+ * Lộ trình onboarding của một dự án (gắn dưới /api/projects). Soạn và giao lộ trình cần quyền ghi (chủ project, quản lý dự án,
  * chủ tổ chức); học theo lộ trình chỉ cần quyền đọc và chỉ đụng tới tiến độ của chính người gọi.
  */
 export function createOnboardingRouter(
@@ -30,7 +30,7 @@ export function createOnboardingRouter(
    *       200:
    *         description: "{ paths: [{ id, title, description, status, revision, stepCount, assigned, finished, outdatedSteps, missingSteps, updatedAt }] }"
    *       403:
-   *         description: Chỉ chủ project, maintainer và chủ tổ chức mới soạn lộ trình
+   *         description: Chỉ chủ project, quản lý dự án và chủ tổ chức mới soạn lộ trình
    *   post:
    *     tags: [Onboarding]
    *     summary: Soạn một lộ trình mới (bản nháp hoặc công bố ngay)
@@ -203,7 +203,7 @@ export function createOnboardingRouter(
    *       200:
    *         description: "{ path: { id, title, status, steps }, learners: [{ userId, name, email, assignedAt, lastActivityAt, done, total, percent, steps: [{ stepId, completed, completedAt, attempts }] }] }"
    *       403:
-   *         description: Chỉ chủ project, maintainer và chủ tổ chức mới xem tiến độ của người khác
+   *         description: Chỉ chủ project, quản lý dự án và chủ tổ chức mới xem tiến độ của người khác
    *   post:
    *     tags: [Onboarding]
    *     summary: Giao lộ trình đã công bố cho các thành viên của dự án (giao lại cho người đã có thì không đổi gì)

@@ -7,7 +7,7 @@ export async function getProjects(signal?: AbortSignal): Promise<ProjectSummary[
   return body.data.projects;
 }
 const isSummary = (p: unknown): p is ProjectSummary => !!p && typeof (p as ProjectSummary).id === 'string' && typeof (p as ProjectSummary).name === 'string';
-/** Workspaces the signed-in account maintains: its own, those it is a maintainer of, and those of organizations it owns (at most 100). */
+/** Workspaces the signed-in account maintains: its own, those it is a project manager of, and those of organizations it owns (at most 100). */
 export async function getManagedProjects(signal?: AbortSignal): Promise<ProjectSummary[]> {
   const body = await apiRequest<{ data?: { projects?: unknown } }>('/projects?scope=managed&limit=100', { signal });
   const rows = body?.data?.projects;

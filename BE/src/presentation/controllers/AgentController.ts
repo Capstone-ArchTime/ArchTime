@@ -28,7 +28,7 @@ export class AgentController {
     } catch (error) { next(error); }
   };
 
-  // ── For people (maintainers) ──
+  // ── For people (project managers) ──
   listTokens = async (req: Request, res: Response, next: NextFunction) => {
     try { sendSuccess(res, { tokens: await this.tokens.list(req.params.id) }); } catch (error) { next(error); }
   };
@@ -36,7 +36,7 @@ export class AgentController {
   createToken = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const created = await this.tokens.create({ projectId: req.params.id, userId: this.user(req), name: req.body?.name, expiresInDays: req.body?.expiresInDays });
-      sendSuccess(res, created, { message: "Token created. Maintainers of this workspace can see it again while it works." });
+      sendSuccess(res, created, { message: "Token created. Project managers of this workspace can see it again while it works." });
     } catch (error) { next(error); }
   };
 

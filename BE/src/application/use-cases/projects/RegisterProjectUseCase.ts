@@ -114,21 +114,21 @@ export class RegisterProjectUseCase {
       ...(credentialId ? { credentialId } : {}),
     });
 
-    // The owner is recorded as an active maintainer in project_members. The creator is the owner unless an Organization
+    // The owner is recorded as an active project manager in project_members. The creator is the owner unless an Organization
     // Admin registered the project, and that Admin is deliberately not added (BR-ACC-09): creating a project grants no
     // access to its content.
-    // The project and its maintainers are one unit (BR-ACC-09): if a maintainer cannot be recorded, the project is taken
+    // The project and its project managers are one unit (BR-ACC-09): if a project manager cannot be recorded, the project is taken
     // back, so no project is left without a manager (review C-04). Only "already a member" (duplicate key) is harmless.
     if (this.memberRepository && this.userRepository) {
       for (const maintainerId of managerId && managerId !== ownerId ? [ownerId, managerId] : [ownerId]) {
         try {
           await this.addMaintainer(project.id, maintainerId, maintainerId === ownerId, req.userId);
         } catch (error) {
-          // A duplicate is fine only when the row already stored is the maintainer membership asked for.
+          // A duplicate is fine only when the row already stored is the project manager membership asked for.
           if ((error as { code?: number })?.code === 11000
             && isActiveMaintainer(await this.memberRepository!.findByProjectAndUserId(project.id, maintainerId).catch(() => null))) continue;
           await this.projectRepository.delete(project.id).catch(cleanup => {
-            console.error(`[projects] could not take back project ${project.id} after a failed maintainer write:`, cleanup instanceof Error ? cleanup.message : cleanup);
+            console.error(`[projects] could not take back project ${project.id} after a failed project manager write:`, cleanup instanceof Error ? cleanup.message : cleanup);
           });
           throw error;
         }
@@ -186,7 +186,7 @@ export class RegisterProjectUseCase {
   }
 }
 
-/** A duplicate row counts only when it is the active maintainer membership asked for (review C-04). */
+/** A duplicate row counts only when it is the active project manager membership asked for (review C-04). */
 function isActiveMaintainer(member: { role?: string; status?: string } | null): boolean {
   return member?.role === ProjectMemberRole.MAINTAINER && member.status === MemberStatus.ACTIVE;
 }

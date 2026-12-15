@@ -1,7 +1,7 @@
 /**
  * A project token a coding agent uses to read the architecture context of one project (RF-09, UC-42–44, BR-30).
  * A request is checked against the SHA-256 hash of the token. ArchTime also keeps the token encrypted (AES-256-GCM),
- * so the workspace's maintainers can see it again while it works; every look is audited. It expires at most 90 days
+ * so the workspace's project managers can see it again while it works; every look is audited. It expires at most 90 days
  * after creation and can be revoked at any time.
  */
 export interface IAgentToken {

@@ -152,7 +152,7 @@ export type WorkspaceRefs = {
   components: { id: string; name: string; kind: string; description: string }[];
   dependencies: { id: string; source: string; target: string; label: string }[];
   decisions: WorkspaceDecision[];
-  /** Whether these components are the canonical map (confirmed by a maintainer) or still a draft. */
+  /** Whether these components are the canonical map (confirmed by a project manager) or still a draft. */
   canonical?: CanonicalStatus;
 };
 type RawWorkspace = { diagram?: { components?: WorkspaceRefs['components']; dependencies?: WorkspaceRefs['dependencies'] } & Record<string, unknown>; decisions?: Partial<WorkspaceDecision>[] };

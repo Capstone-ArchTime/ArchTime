@@ -5,7 +5,7 @@ import { ConflictError } from "../../../shared/errors/AppError.js";
 import type { CheckConformanceUseCase } from "./ConformanceUseCases.js";
 
 // After every fetch or mine the conformance check runs on its own, and the people who answer for the architecture hear
-// about what is new: one e-mail per project and run, to its maintainers and the owner of its organization (RF-29,
+// about what is new: one e-mail per project and run, to its project managers and the owner of its organization (RF-29,
 // BR-34). A finding is e-mailed once: notifiedAt is set when it is taken for an e-mail and never cleared after a send.
 
 /** `userId` is the account, for the in-app notification (the bell) that goes with the e-mail. */
@@ -13,7 +13,7 @@ export interface Recipient { email: string; name: string; language?: UserLanguag
 
 export interface NotifierDirectory {
   projectName(projectId: string): Promise<string | null>;
-  /** Active, verified people with write access who must hear about findings: owner, maintainers, organization owner. */
+  /** Active, verified people with write access who must hear about findings: owner, project managers, organization owner. */
   recipients(projectId: string): Promise<Recipient[]>;
 }
 
@@ -53,7 +53,7 @@ const MAIL_TEXT = {
     intro: (project: string, n: number, errors: number) => `The conformance check of ${project} found ${plural(n, "new problem")} (${plural(errors, "error")}) where the code departs from the confirmed component diagram.`,
     review: "Review and decide",
     reviewLink: "Review and decide in ArchTime",
-    why: (project: string) => `You get this because you maintain ${project}. Each finding is e-mailed once.`,
+    why: (project: string) => `You get this because you manage ${project}. Each finding is e-mailed once.`,
     yourProject: "your project",
   },
   vi: {
@@ -70,7 +70,7 @@ const MAIL_TEXT = {
     intro: (project: string, n: number, errors: number) => `Kiểm tra tuân thủ của ${project} phát hiện ${n} vấn đề mới (${errors} lỗi) ở những chỗ mã nguồn lệch khỏi sơ đồ thành phần đã xác nhận.`,
     review: "Xem và quyết định",
     reviewLink: "Xem và quyết định trong ArchTime",
-    why: (project: string) => `Bạn nhận email này vì bạn bảo trì ${project}. Mỗi phát hiện chỉ được gửi một lần.`,
+    why: (project: string) => `Bạn nhận email này vì bạn quản lý ${project}. Mỗi phát hiện chỉ được gửi một lần.`,
     yourProject: "dự án của bạn",
   },
 } as const;
@@ -147,7 +147,7 @@ export class FindingNotifier {
     // What the e-mail lists: the same finding in several commits is one problem.
     const problems = summarize(findings).length;
     const [name, recipients] = await Promise.all([this.directory.projectName(projectId), this.directory.recipients(projectId)]);
-    // Nobody to tell: give them back, so they go out once someone can receive them (a maintainer added, an account
+    // Nobody to tell: give them back, so they go out once someone can receive them (a project manager added, an account
     // verified); the app shows them as unread meanwhile (MSG26).
     if (!recipients.length) {
       await this.store.releaseClaim(projectId, at);

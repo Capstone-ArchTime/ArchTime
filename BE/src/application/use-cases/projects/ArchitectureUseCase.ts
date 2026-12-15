@@ -121,7 +121,7 @@ export class ArchitectureUseCase {
     return this.deps.reviews.versions(projectId);
   }
 
-  /** CF-07: a manager marks a milestone or confirms a version (maintainers only, checked by the route). */
+  /** CF-07: a manager marks a milestone or confirms a version (project managers only, checked by the route). */
   public async setVersion(projectId: string, userId: string, snapshotId: unknown, body: unknown) {
     await loadProject(this.deps.projects, projectId);
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
@@ -134,7 +134,7 @@ export class ArchitectureUseCase {
     return this.deps.reviews.reviews(projectId, query.before, query.after);
   }
 
-  /** CF-07: a manager confirms or rejects one detected change (maintainers only, checked by the route). */
+  /** CF-07: a manager confirms or rejects one detected change (project managers only, checked by the route). */
   public async reviewChange(projectId: string, userId: string, body: unknown) {
     await loadProject(this.deps.projects, projectId);
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
@@ -181,8 +181,8 @@ export class ArchitectureUseCase {
 
   /**
    * The project's AI runs, newest first, with tokens and cost (and quality for the ones that drew an architecture; chat runs have
-   * none). Owners and maintainers see everyone's. Anyone else who can read the project sees only their own, as in the system
-   * overview: AI cost is shown project-wide to the owner and maintainers, and a member sees theirs.
+   * none). Owners and project managers see everyone's. Anyone else who can read the project sees only their own, as in the system
+   * overview: AI cost is shown project-wide to the owner and project managers, and a member sees theirs.
    */
   public async runs(projectId: string, userId: string, query: { page?: unknown; limit?: unknown }, seeEveryone = false) {
     await loadProject(this.deps.projects, projectId);

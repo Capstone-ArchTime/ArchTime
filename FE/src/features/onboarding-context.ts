@@ -44,7 +44,7 @@ export type SourceItem = {
   label: string;
   title: string;
   date: string | null;
-  /** Only commits link anywhere: the approval queue is for maintainers, and evidence and snapshots have no page by id. */
+  /** Only commits link anywhere: the approval queue is for project managers, and evidence and snapshots have no page by id. */
   href: string | null;
 };
 

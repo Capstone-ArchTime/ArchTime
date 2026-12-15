@@ -3,7 +3,7 @@
 //
 // - Clustered map: computed from file dependencies; components are named from folder names.
 // - Refined map:   the clustered map, regrouped and named by an AI model (checked, but still a model's proposal).
-// - Canonical map: the component diagram a maintainer confirmed as the reference architecture of the workspace.
+// - Canonical map: the component diagram a project manager confirmed as the reference architecture of the workspace.
 
 import { defineMessages, message } from '../i18n/define.ts';
 import { formatDate as formatLocalDate } from '../i18n/format.ts';
@@ -13,13 +13,13 @@ export type MapKind = 'clustered' | 'refined' | 'canonical';
 const TEXT = defineMessages({
   clustered: 'Clustered map', clusteredHelp: 'Computed from file dependencies and named from folder names. A starting point, not the reference.',
   refined: 'Refined map', refinedHelp: 'The clustered map, regrouped and named by an AI model. Its arrows still come from file dependencies, but the grouping is a proposal, not the reference.',
-  canonical: 'Canonical map', canonicalHelp: 'The component diagram a maintainer confirmed as the reference architecture of this workspace.',
-  none: 'No canonical map yet: a maintainer has not confirmed the component diagram.', by: ' by {name}', revision: ' (revision {n})', confirmed: 'Confirmed{by} on {date}{revision}.',
+  canonical: 'Canonical map', canonicalHelp: 'The component diagram a project manager confirmed as the reference architecture of this workspace.',
+  none: 'No canonical map yet: a project manager has not confirmed the component diagram.', by: ' by {name}', revision: ' (revision {n})', confirmed: 'Confirmed{by} on {date}{revision}.',
 }, {
   clustered: 'Bản đồ phân cụm', clusteredHelp: 'Tính từ phụ thuộc giữa các tệp và đặt tên theo thư mục. Là điểm khởi đầu, chưa phải tham chiếu.',
   refined: 'Bản đồ tinh chỉnh', refinedHelp: 'Bản đồ phân cụm được mô hình AI nhóm lại và đặt tên. Mũi tên vẫn lấy từ phụ thuộc giữa các tệp, nhưng cách nhóm chỉ là đề xuất, chưa phải tham chiếu.',
-  canonical: 'Bản đồ chính thức', canonicalHelp: 'Sơ đồ thành phần mà người bảo trì đã xác nhận là kiến trúc tham chiếu của không gian làm việc này.',
-  none: 'Chưa có bản đồ chính thức: người bảo trì chưa xác nhận sơ đồ thành phần.', by: ' bởi {name}', revision: ' (phiên bản {n})', confirmed: 'Được xác nhận{by} ngày {date}{revision}.',
+  canonical: 'Bản đồ chính thức', canonicalHelp: 'Sơ đồ thành phần mà quản lý dự án đã xác nhận là kiến trúc tham chiếu của không gian làm việc này.',
+  none: 'Chưa có bản đồ chính thức: quản lý dự án chưa xác nhận sơ đồ thành phần.', by: ' bởi {name}', revision: ' (phiên bản {n})', confirmed: 'Được xác nhận{by} ngày {date}{revision}.',
 });
 
 // Labels are read when shown, so they follow the chosen language.
