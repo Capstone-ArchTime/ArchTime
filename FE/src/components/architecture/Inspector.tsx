@@ -17,6 +17,8 @@ const MSG = defineMessages({
   helpFACT: 'Set by hand, as in the samples. ArchTime does not give this label to components it computes.',
   helpINFERENCE: 'The role was decided from folder names that matched a known pattern, or by an AI model reading file paths. It is a best guess, not read from the code.',
   helpUNKNOWN: 'No role could be decided from the folder names or file paths.',
+  helpFolder: 'FACT: this box is a folder of the repository, exactly as it is in the code. Its role is only a hint from the folder and file names.',
+  roleHint: '{role} (hint)',
   loadFailed: 'Could not load the commits ({message}).', tryAgain: 'Try again', looking: 'Looking through the recent commits…',
   notGrouped: 'This snapshot is not grouped into components yet, so commits cannot be matched to this one.',
   noChanges: 'No recorded changes to this component in the {n} most recent commits.', openEvidence: 'Open the evidence for commit {hash}', untitled: 'Untitled change',
@@ -40,11 +42,15 @@ const MSG = defineMessages({
   how3: 'Dashed arrows point upward, against the tier order; red arrows are circular dependencies.',
   how4: 'FACT / INFERENCE / UNKNOWN shows how a component\'s role was decided: folder names matched, or an AI model reading file paths. It does not say how well the component is proven.',
   how5: 'The grouping into components is computed from import dependencies, so it is an inference. The dependencies and the commits behind it are the facts.',
+  how4Folder: 'In the folder view every box is a folder of the repository (FACT). The role on a box is only a hint from folder and file names.',
+  how5Folder: 'The boxes are not computed: they are the repository\'s own folders. The arrows are counted from the file-level imports between them.',
   none: 'None', showDeps: 'Show {n} dependencies to {label}',
 }, {
   helpFACT: 'Được đặt thủ công, như trong các bản mẫu. ArchTime không gắn nhãn này cho thành phần do nó tự tính.',
   helpINFERENCE: 'Vai trò được suy ra từ tên thư mục khớp một mẫu đã biết, hoặc do mô hình AI đọc đường dẫn tệp. Đây là phỏng đoán tốt nhất, không đọc từ mã.',
   helpUNKNOWN: 'Không suy ra được vai trò từ tên thư mục hay đường dẫn tệp.',
+  helpFolder: 'FACT: hộp này là một thư mục của repository, đúng như trong mã nguồn. Vai trò chỉ là gợi ý từ tên thư mục và tên tệp.',
+  roleHint: '{role} (gợi ý)',
   loadFailed: 'Không tải được các commit ({message}).', tryAgain: 'Thử lại', looking: 'Đang xem các commit gần đây…',
   notGrouped: 'Ảnh chụp này chưa được nhóm thành các thành phần, nên chưa đối chiếu commit với thành phần này được.',
   noChanges: 'Không có thay đổi nào được ghi nhận cho thành phần này trong {n} commit gần nhất.', openEvidence: 'Mở bằng chứng của commit {hash}', untitled: 'Thay đổi không có tiêu đề',
@@ -68,6 +74,8 @@ const MSG = defineMessages({
   how3: 'Mũi tên nét đứt đi ngược lên, trái thứ tự tầng; mũi tên đỏ là phụ thuộc vòng.',
   how4: 'FACT / INFERENCE / UNKNOWN cho biết vai trò của thành phần được quyết định thế nào: khớp tên thư mục, hay do mô hình AI đọc đường dẫn tệp. Nhãn này không nói thành phần được chứng minh tốt đến đâu.',
   how5: 'Việc nhóm thành các thành phần được tính từ phụ thuộc import, nên đó là suy luận. Các phụ thuộc và commit đứng sau mới là sự thật.',
+  how4Folder: 'Ở chế độ theo thư mục, mỗi hộp là một thư mục của repository (FACT). Vai trò ghi trên hộp chỉ là gợi ý từ tên thư mục và tên tệp.',
+  how5Folder: 'Các hộp không do ArchTime tính ra: đó chính là các thư mục của repository. Mũi tên được đếm từ các import mức tệp giữa chúng.',
   none: 'Không có', showDeps: 'Xem {n} phụ thuộc tới {label}',
 });
 
@@ -132,6 +140,8 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
   const component = scene.mode === 'components' ? view.components.find(c => c.id === selectedNode) : undefined;
   const classNode = scene.mode === 'classes' ? scene.nodes.find(n => n.id === selectedNode) : undefined;
   const fileUnit = view.unit === 'file';
+  // In the folder view a box is a folder of the repository (FACT); only its role is guessed from names.
+  const folderView = view.generator === 'folder';
 
   if (highlight.routes.length) {
     return <aside aria-label={m('routeDetails')} className="space-y-4">
@@ -164,8 +174,8 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
       <div>
         <h3 className={heading}>{m('component')}</h3>
         <p className="text-base font-semibold" style={{ color: theme.role[component.role] }}>{component.name}</p>
-        <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
-        <p className="text-xs text-[var(--at-muted)] mt-1">{m(`help${component.label}`)}</p>
+        <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{folderView ? m('roleHint', { role: roleName(component.role) }) : roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
+        <p className="text-xs text-[var(--at-muted)] mt-1">{folderView ? m('helpFolder') : m(`help${component.label}`)}</p>
         <p className="text-sm mt-3 leading-relaxed">{component.description}</p>
       </div>
       <button type="button" onClick={() => onOpen(component.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m(fileUnit ? 'showFiles' : 'showClasses', { count: members.length })}</button>
@@ -196,7 +206,7 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
     <details className="group text-xs">
       <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">
-        {(['how1', 'how2', 'how3', 'how4', 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
+        {(['how1', 'how2', 'how3', folderView ? 'how4Folder' : 'how4', folderView ? 'how5Folder' : 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
       </ul>
     </details>
   </aside>;

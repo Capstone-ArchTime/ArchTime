@@ -4,7 +4,7 @@ import { FolderTree, Sparkles } from 'lucide-react';
 import type { ArchitectureOverview, Level } from '@/features/architecture/overview';
 import { architectureModels } from '@/features/architecture/model-view';
 import type { ArrowStatus, ModelArrow, ModelRegion, ModelShape, PatternStyle, RegionId, ScopeModel } from '@/features/architecture/model-view';
-import { aiScopeModel } from '@/features/architecture/ai-reading';
+import { aiScopeModel, drawnAiSystem } from '@/features/architecture/ai-reading';
 import type { AiModelChoice, AiReading, AiSystem } from '@/features/architecture/ai-reading';
 import { getAiReading, runAiReading } from '@/features/architecture/api';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -143,7 +143,8 @@ function Rings({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A 
 function Hexagon({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A }) {
   const w = 720, h = 400, cx = w / 2, cy = h / 2, R = 150, r = 82;
   const hex = (s: number) => [0, 60, 120, 180, 240, 300].map(d => `${cx + s * Math.cos((d * Math.PI) / 180)},${cy + s * Math.sin((d * Math.PI) / 180)}`).join(' ');
-  const region = (rid: RegionId) => model.regions.find(x => x.id === rid)!;
+  // A part with no folder is drawn empty (dashed, saying so) rather than breaking the drawing.
+  const region = (rid: RegionId): ModelRegion => model.regions.find(x => x.id === rid) ?? { id: rid, layers: [], files: 0, folders: [], rank: 0 };
   const box = { driving: { x: 10, y: cy - 45, w: 130, h: 90 }, driven: { x: w - 140, y: cy - 45, w: 130, h: 90 } };
   // Where an arrow meets each part: adapters on their inner side, the hexagon on the side facing the other end.
   const point = (rid: RegionId, other: RegionId, dy: number): { x: number; y: number } => {
@@ -309,7 +310,9 @@ export interface AiReadingContext {
 
 const CONFIDENCE_COLOR = { high: 'green', medium: 'blue', low: 'gold' } as const;
 
-function AiSystemCard({ system, m, a, index }: { system: AiSystem; m: M; a: A; index: number }) {
+function AiSystemCard({ system: stored, m, a, index }: { system: AiSystem; m: M; a: A; index: number }) {
+  // Every part of a fixed shape, and arrows judged by the drawing's own ranks (see drawnAiSystem).
+  const system = drawnAiSystem(stored);
   const model = aiScopeModel(system);
   const Shape = model ? SHAPES[model.shape] : null;
   const agreement = system.rule.agrees === true ? <Tag color="green">{m('agree')}</Tag>
@@ -332,7 +335,7 @@ function AiSystemCard({ system, m, a, index }: { system: AiSystem; m: M; a: A; i
       <ul className="mt-1 space-y-0.5 text-xs">{system.evidence.map(e => <li key={e.folder}><code className="font-mono text-[var(--at-text-strong)]">{e.folder}</code>{e.reason ? <span className="text-[var(--at-muted)]"> · {e.reason}</span> : null}</li>)}</ul>
     </div>}
     {system.flags.length > 0 && <ul className="space-y-0.5 text-xs text-[var(--at-warn)]">{system.flags.map(f => <li key={f.code}>{flagText(f)}</li>)}</ul>}
-    {model && Shape && model.regions.length > 0 && <details open className="mt-1">
+    {model && Shape && model.regions.some(r => r.folders.length > 0) && <details open className="mt-1">
       <summary className="cursor-pointer text-xs font-semibold text-[var(--at-muted)]">{m('drawing')}</summary>
       <div className="mt-2 flex justify-center"><Shape model={model} id={`ai-${index}`} m={m} a={a} /></div>
       <p className="mt-1 text-xs text-[var(--at-muted)]">{m('placed', { placed: model.placed, files: model.files })}</p>

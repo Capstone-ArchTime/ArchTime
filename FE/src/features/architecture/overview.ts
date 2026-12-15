@@ -108,6 +108,16 @@ export function defaultSource(input: { chosen?: ViewSource; hasComponents: boole
   return 'components';
 }
 
+/**
+ * The overview to show, or null while it is loading: the one asked for this page (`key`), and never one of another snapshot
+ * than the page's data (after mining, the data can name the new snapshot before its overview arrives; exports and file
+ * links would then name a commit the drawing is not of). A refinement of the same snapshot keeps the overview shown.
+ */
+export function shownOverview<T extends { snapshot: { id: string } }>(load: { key: string; data: T | null } | null, key: string, snapshotId: string | null | undefined): T | null {
+  if (!load || load.key !== key || !load.data) return null;
+  return snapshotId && load.data.snapshot.id !== snapshotId ? null : load.data;
+}
+
 const ORDER: Layer[] = ['ui-page', 'presentation', 'ui-component', 'application', 'ui-state', 'model', 'domain', 'infrastructure', 'shared', 'config', 'other'];
 
 /**

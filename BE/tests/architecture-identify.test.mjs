@@ -60,6 +60,39 @@ test("A clean back end is Clean (Strong); each criterion carries its evidence", 
   assert.deepEqual(scope.layerEdges.find((e) => e.from === "presentation" && e.to === "application"), { from: "presentation", to: "application", count: 2 });
 });
 
+test("A layered back end whose services call the repositories is Layered, not Clean, though the folder names are the same", () => {
+  // The same folders as the clean back end; the services import the repositories instead of an interface.
+  const f = (p) => `src/${p}`;
+  const files = [
+    "presentation/controllers/OrderController.ts", "presentation/routes/order.routes.ts",
+    "application/services/OrderService.ts", "application/services/CustomerService.ts",
+    "domain/entities/Order.ts", "domain/entities/Customer.ts",
+    "infrastructure/repositories/OrderRepository.ts", "infrastructure/repositories/CustomerRepository.ts",
+  ].map(f);
+  const edges = edgesOf([
+    ["presentation/routes/order.routes.ts", "presentation/controllers/OrderController.ts"],
+    ["presentation/controllers/OrderController.ts", "application/services/OrderService.ts"],
+    ["presentation/controllers/OrderController.ts", "application/services/CustomerService.ts"],
+    ["application/services/OrderService.ts", "infrastructure/repositories/OrderRepository.ts"],
+    ["application/services/CustomerService.ts", "infrastructure/repositories/CustomerRepository.ts"],
+    ["application/services/OrderService.ts", "domain/entities/Order.ts"],
+    ["infrastructure/repositories/OrderRepository.ts", "domain/entities/Order.ts"],
+    ["infrastructure/repositories/CustomerRepository.ts", "domain/entities/Customer.ts"],
+  ].map(([a, b]) => [f(a), f(b)]));
+  const [scope] = identifyArchitecture({ files, edges }).scopes;
+  assert.equal(scope.primary, "layered");
+  const clean = style(scope, "clean");
+  assert.equal(clean.level, "weak");
+  const inversion = criterion(clean, "dependency-inversion");
+  assert.equal(inversion.required, true);
+  assert.equal(inversion.met, false);
+  assert.deepEqual([inversion.evidence.count, inversion.evidence.total], [2, 3]);
+  // The clean back end, with the same folders, stays Clean and is not Layered.
+  const [cleanScope] = identifyArchitecture(cleanBackend()).scopes;
+  assert.equal(cleanScope.primary, "clean");
+  assert.equal(criterion(style(cleanScope, "clean"), "dependency-inversion").met, true);
+});
+
 test("A domain that imports infrastructure is not Clean, and the offending import is shown", () => {
   const repo = cleanBackend();
   repo.edges.push({ source: "src/domain/entities/Order.ts", target: "src/infrastructure/database/OrderModel.ts" });

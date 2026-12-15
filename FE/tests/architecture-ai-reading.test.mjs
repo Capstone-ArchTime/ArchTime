@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { aiScopeModel, aiReadingModelFor, parseAiReading } from '../src/features/architecture/ai-reading.ts';
+import { aiScopeModel, aiReadingModelFor, drawnAiSystem, parseAiReading } from '../src/features/architecture/ai-reading.ts';
 import { resultLabel, runKindNote } from '../src/features/llm-run-view.ts';
 const { default: ModelView, AiReadingSystem } = await import('../src/components/architecture/ModelView.tsx');
 
@@ -60,6 +60,59 @@ test('a microservice reading is drawn as rows of boxes, with the import between 
   assert.match(html, /Imports between boxes of the same row: orders → billing \(1, against the pattern\)/);
   assert.match(html, /1 of 2 imports between the parts go against this pattern, e\.g\. orders → billing/);
   assert.match(html, /svc\/orders/);
+});
+
+// The AI named no driving adapters: the server keeps only the parts that hold a folder.
+const hexagon = {
+  root: 'src', style: 'hexagonal', confidence: 'high', summary: 'Ports and adapters.', evidence: [], shape: 'hexagon',
+  regions: [
+    { id: 'driven', part: 'driven', rank: 0, tier: 0, files: 2, folders: ['src/db'] },
+    { id: 'ports', part: 'ports', rank: 1, tier: 1, files: 1, folders: ['src/ports'] },
+    { id: 'core', part: 'core', rank: 2, tier: 2, files: 2, folders: ['src/core'] },
+  ],
+  arrows: [{ from: 'driven', to: 'ports', count: 1, status: 'ok' }], placed: 5, files: 5,
+  rule: { scope: 'src', style: null, agrees: null }, flags: [],
+};
+
+test('a reading that names only some parts of a hexagon is drawn, the missing part empty instead of breaking the page', () => {
+  assert.deepEqual(aiScopeModel(hexagon).regions.map(r => [r.id, r.files]), [['driving', 0], ['driven', 2], ['ports', 1], ['core', 2]]);
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: hexagon }));
+  assert.match(html, /Drawn as the AI reads it/);
+  assert.match(html, /Driving adapters/);
+  assert.match(html, /none found/);
+  const nothing = renderToStaticMarkup(createElement(AiReadingSystem, { system: { ...hexagon, regions: [], arrows: [], placed: 0 } }));
+  assert.doesNotMatch(nothing, /Drawn as the AI reads it/, 'a reading that placed no folder has no drawing');
+});
+
+test('a layered reading stored before the layers were reordered is drawn and flagged as the rules judge it', () => {
+  // Stored with the domain above infrastructure, so infrastructure -> domain was called "against the pattern".
+  const old = {
+    root: 'BE', style: 'layered', confidence: 'medium', summary: '', evidence: [], shape: 'stack',
+    regions: [
+      { id: 'presentation', part: 'presentation', rank: 0, tier: 0, files: 2, folders: ['BE/routes'] },
+      { id: 'domain', part: 'domain', rank: 2, tier: 2, files: 3, folders: ['BE/domain'] },
+      { id: 'infrastructure', part: 'infrastructure', rank: 3, tier: 3, files: 4, folders: ['BE/db'] },
+    ],
+    arrows: [
+      { from: 'infrastructure', to: 'domain', count: 5, status: 'against' },
+      { from: 'presentation', to: 'domain', count: 2, status: 'ok' },
+      { from: 'domain', to: 'infrastructure', count: 1, status: 'ok' },
+    ],
+    placed: 9, files: 20, rule: { scope: 'BE', style: 'layered', agrees: true },
+    flags: [{ code: 'dropped-folders', count: 1, examples: ['BE/x'] }, { code: 'against-imports', count: 5, total: 8, examples: ['infrastructure → domain'] }, { code: 'low-placement', count: 9, total: 20 }],
+  };
+  const drawn = drawnAiSystem(old);
+  assert.deepEqual(drawn.regions.map(r => [r.id, r.rank, r.files]), [['presentation', 0, 2], ['application', 1, 0], ['infrastructure', 2, 4], ['domain', 3, 3]]);
+  assert.deepEqual(drawn.arrows.map(a => [a.from, a.to, a.status]), [['infrastructure', 'domain', 'ok'], ['presentation', 'domain', 'ok'], ['domain', 'infrastructure', 'against']]);
+  assert.deepEqual(drawn.flags, [
+    { code: 'dropped-folders', count: 1, examples: ['BE/x'] },
+    { code: 'against-imports', count: 1, total: 8, examples: ['domain → infrastructure'] },
+    { code: 'low-placement', count: 9, total: 20 },
+  ]);
+  assert.deepEqual(drawnAiSystem(drawn), drawn, 'drawing it again changes nothing');
+  assert.equal(drawnAiSystem(services), services, 'rows of boxes are kept as the server sent them');
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: old }));
+  assert.match(html, /1 of 8 imports between the parts go against this pattern, e\.g\. domain → infrastructure/);
 });
 
 test('the model view shows the AI panel as an inference, with the button only for maintainers', () => {

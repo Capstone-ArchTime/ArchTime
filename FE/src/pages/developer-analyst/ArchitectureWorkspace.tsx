@@ -15,7 +15,7 @@ import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
-import { defaultSource, isExperimental } from '@/features/architecture/overview';
+import { defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
 import { hasModel } from '@/features/architecture/model-view';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
@@ -171,6 +171,8 @@ export default function ArchitectureWorkspace() {
   // What architecture this is, and the Folder view (FACT), for the snapshot shown (council feedback CF-02/CF-03).
   const [overviewLoad, setOverviewLoad] = useState<{ key: string; data: ArchitectureOverview | null } | null>(null);
   const overviewKey = projectId ? `${projectId}:${snapshotParam ?? 'latest'}` : '';
+  // Asked again when the grouping changes and whenever the page reloads its data: after mining, "latest" may be a new
+  // snapshot. The one shown stays until the new one arrives, so a refinement does not blank the drawing.
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
@@ -179,8 +181,8 @@ export default function ArchitectureWorkspace() {
       .then(data => setOverviewLoad({ key, data }))
       .catch(() => { if (!controller.signal.aborted) setOverviewLoad({ key, data: null }); /* the components view still works without it */ });
     return () => controller.abort();
-  }, [projectId, snapshotParam, mappingVersion]);
-  const archOverview = overviewLoad && overviewLoad.key === overviewKey ? overviewLoad.data : null;
+  }, [projectId, snapshotParam, mappingVersion, arch.reloads]);
+  const archOverview = shownOverview(overviewLoad, overviewKey, arch.payload?.snapshot?.id);
 
   const project = projects.find(p => p.id === projectId);
   const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');

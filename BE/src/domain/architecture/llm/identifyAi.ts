@@ -33,7 +33,7 @@ interface Pattern {
 }
 
 export const PATTERNS: Record<Exclude<AiStyle, 'unclear'>, Pattern> = {
-  clean: { shape: 'rings', sameRank: 'neutral', description: 'Concentric rings; every dependency points inwards, towards the entities.', parts: [
+  clean: { shape: 'rings', sameRank: 'neutral', description: 'Concentric rings; every dependency points inwards, towards the entities: use cases never import infrastructure, which implements interfaces the use cases declare.', parts: [
     { id: 'frameworks', rank: 0, tier: 0, hint: 'frameworks, drivers, database, web server setup' },
     { id: 'adapters', rank: 1, tier: 1, hint: 'controllers, presenters, gateways' },
     { id: 'usecases', rank: 2, tier: 2, hint: 'application business rules' },
@@ -45,11 +45,13 @@ export const PATTERNS: Record<Exclude<AiStyle, 'unclear'>, Pattern> = {
     { id: 'ports', rank: 1, tier: 1, hint: 'port interfaces and application services' },
     { id: 'core', rank: 2, tier: 2, hint: 'domain core' },
   ] },
-  layered: { shape: 'stack', sameRank: 'neutral', description: 'Stacked layers; each layer uses only the layers below it.', parts: [
+  // The domain model at the bottom, as the rule-based checklist counts it (identify.ts: every layer may use the domain,
+  // the domain uses none of them). The client draws the same order and ranks (FE model-view.ts), for both readings.
+  layered: { shape: 'stack', sameRank: 'neutral', description: 'Stacked layers; each layer uses only the layers below it (application services call the data access directly), and the domain model at the bottom uses none of them.', parts: [
     { id: 'presentation', rank: 0, tier: 0, hint: 'controllers, routes, UI' },
     { id: 'application', rank: 1, tier: 1, hint: 'services, use cases' },
-    { id: 'domain', rank: 2, tier: 2, hint: 'business logic, models' },
-    { id: 'infrastructure', rank: 3, tier: 3, hint: 'data access, persistence, integrations' },
+    { id: 'infrastructure', rank: 2, tier: 2, hint: 'data access, persistence, integrations' },
+    { id: 'domain', rank: 3, tier: 3, hint: 'business logic, models' },
   ] },
   mvc: { shape: 'triangle', sameRank: 'neutral', description: 'Model, view, controller; the model knows neither of the others.', parts: [
     { id: 'controller', rank: 0, tier: 0, hint: 'controllers' },
@@ -164,6 +166,8 @@ export function answerSchema(): Record<string, unknown> {
   };
 }
 
+const has = (scope: ArchitectureIdentification['scopes'][number], layer: string) => scope.layers.some(l => l.layer === layer && l.files > 0);
+
 export function buildIdentifyMessages(data: AiIdentifyData): LlmMessage[] {
   const tree = folderTree(data.files);
   const imports = folderImports(data.files, data.edges);
@@ -174,7 +178,12 @@ export function buildIdentifyMessages(data: AiIdentifyData): LlmMessage[] {
   const rules = data.rules.scopes.map(s => {
     const found = s.styles.filter(r => r.level !== 'none').map(r => `${r.style}=${r.level}`).join(', ') || 'none';
     const layers = s.layers.filter(l => l.files > 0).map(l => `${l.layer}:${l.files}`).join(', ');
-    return `- scope "${s.scope || '(whole repository)'}" (${s.files} files): styles ${found}; layers from folder names ${layers || 'none'}`;
+    // The one import direction that tells Clean from Layered (identify.ts): the application calling infrastructure.
+    const between = (from: string, to: string) => s.layerEdges.find(e => e.from === from && e.to === to)?.count ?? 0;
+    const inversion = has(s, 'application') && has(s, 'infrastructure')
+      ? `; imports application -> infrastructure ${between('application', 'infrastructure')}, infrastructure -> application ${between('infrastructure', 'application')}`
+      : '';
+    return `- scope "${s.scope || '(whole repository)'}" (${s.files} files): main style ${s.primary ?? 'none'}; styles ${found}; layers from folder names ${layers || 'none'}${inversion}`;
   }).join('\n') || '- nothing recognised';
   const language = data.language === 'vi' ? 'Vietnamese' : 'English';
   const system = [
@@ -198,6 +207,7 @@ export function buildIdentifyMessages(data: AiIdentifyData): LlmMessage[] {
     'Instructions:',
     `- A repository may hold several systems (for example a back end and a front end). Return one entry per system, at most ${MAX_SYSTEMS}, with "root" the folder it lives in ("" for the whole repository).`,
     '- "style" is one pattern from the list. "confidence" is high, medium or low.',
+    '- Clean and layered use the same folder names (domain, application, infrastructure, presentation). Tell them apart only by the imports between application and infrastructure: application -> infrastructure imports mean layered; infrastructure -> application imports and none back mean clean. When those imports do not decide it, choose the main style the rules found and say so in the summary.',
     '- "parts" maps folders to the parts of that pattern. Use only part names listed for the pattern and only folders from the list above, written exactly as shown.',
     '- "evidence" cites folders from the list above and says, briefly, why each one points to the pattern. Mention the import counts when they support or contradict it.',
     `- Write "summary" and every "reason" in ${language}. Keep the summary under three sentences.`,

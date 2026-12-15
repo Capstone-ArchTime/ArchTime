@@ -2,7 +2,7 @@
 // cannot be trusted (design 07 §2/§4, US-ARC-01).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSource, layerFlow, parseOverview, shownStyles } from '../src/features/architecture/overview.ts';
+import { defaultSource, layerFlow, parseOverview, shownOverview, shownStyles } from '../src/features/architecture/overview.ts';
 import { parseHash, serializeHash } from '../src/features/architecture/url-state.ts';
 
 const criterion = (id, required, met) => ({ id, required, met, evidence: {} });
@@ -83,4 +83,15 @@ test('suitability is read defensively and limited repositories open on the Folde
   assert.equal(pickSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: true }), 'folder');
   assert.equal(pickSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: false }), 'components');
   assert.equal(pickSource({ chosen: 'components', hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: true }), 'components', 'a choice in the URL wins');
+});
+
+test('shownOverview: never the overview of another snapshot than the page data; kept through a refinement of the same one', () => {
+  const a = { snapshot: { id: 'A' } };
+  const load = { key: 'p:latest', data: a };
+  assert.equal(shownOverview(load, 'p:latest', 'A'), a, 'same snapshot: shown (a refinement keeps it)');
+  assert.equal(shownOverview(load, 'p:latest', undefined), a, 'page data still loading: shown');
+  assert.equal(shownOverview(load, 'p:latest', 'B'), null, 'mined again, the data names B before its overview arrives: hidden');
+  assert.equal(shownOverview(load, 'p:B', 'A'), null, 'another snapshot asked for: hidden until it arrives');
+  assert.equal(shownOverview({ key: 'p:latest', data: null }, 'p:latest', 'A'), null);
+  assert.equal(shownOverview(null, 'p:latest', 'A'), null);
 });
