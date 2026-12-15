@@ -7,6 +7,7 @@ import { ProjectModel } from '../database/models/ProjectModel.js';
 import { MiningJobModel, JobStatus, JobKind } from '../database/models/MiningJobModel.js';
 import { SnapshotModel } from '../database/models/SnapshotModel.js';
 import { EvidenceModel } from '../database/models/EvidenceModel.js';
+import { CommitChangeModel } from '../database/models/CommitChangeModel.js';
 import { ProjectStatus } from '../../domain/entities/Project.js';
 import {
   DEFAULT_BATCH_SIZE,
@@ -49,8 +50,21 @@ const RECENT_GRAPHS = 64;
  */
 const SNAPSHOTS_PER_INSERT = 5;
 const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
+/** Commits per `git log --no-walk` call when recording changed files: their hashes must fit on one command line. */
+const COMMITS_PER_LOG = 300;
+/** A commit touching more files than this (a vendored folder, a mass rename) keeps the first ones only. */
+const FILES_PER_COMMIT = 5_000;
 
 class CancelledError extends Error {}
+
+/** Parses `git log --name-only --format=%x01%H%x09%cI%x09%P`: one block per commit, its changed paths below. */
+export function parseChangedFiles(out: string): { hash: string; date: Date; parents: string[]; files: string[] }[] {
+  return out.split('\x01').slice(1).map(block => {
+    const [head, ...rest] = block.split('\n');
+    const [hash, date, parents = ''] = head.split('\t');
+    return { hash: hash.trim(), date: new Date(date), parents: parents.trim().split(' ').filter(Boolean), files: rest.map(f => f.trim()).filter(Boolean) };
+  }).filter(c => c.hash);
+}
 
 // simple-git guards every GIT_* variable and the ones that make git run another program (EDITOR, PAGER, askpass...):
 // passed explicitly they reject the command unless allowed. The server's own (an IDE's GIT_ASKPASS, for instance) are
@@ -261,6 +275,7 @@ export class MiningService {
       SnapshotModel.deleteMany({ projectId }),
       EvidenceModel.deleteMany({ projectId }),
       MiningJobModel.deleteMany({ projectId, status: { $nin: [JobStatus.RUNNING] } }),
+      CommitChangeModel.deleteMany({ projectId }),
     ]);
     // A running worker stops at its next cancellation check; its directory is removed here regardless.
     fs.rmSync(this.repoDir(projectId), { recursive: true, force: true });
@@ -392,6 +407,7 @@ export class MiningService {
         scannedAt: new Date(),
       } } });
       await this.markVanishedCommits(String(project._id), git);
+      await this.recordChangedFiles(String(project._id), git, commits, async (stage) => { checkCancel(); await set({ stage }); });
       const tags = await this.listTags(git);
       await this.labelMilestones(String(project._id), tags);
       await this.assessRepository(String(project._id), git, tags.size);
@@ -633,6 +649,37 @@ export class MiningService {
     } catch (error) {
       // Best effort: a failed check must not fail the scan or mine it runs in.
       console.warn(`[mining] project ${projectId}: vanished-commit check failed`, error);
+    }
+  }
+
+  /**
+   * Records the files each commit changed, for the commits of the history not recorded yet (every commit, mined or not),
+   * so the onboarding hotspots can count changes without the clone (OnboardingGuideService). The same rules as the
+   * clone's `git log --no-renames --name-only`: a rename is a delete plus an add, a merge lists no file. A failure is
+   * logged and never fails the job: the hotspots then fall back to the clone.
+   */
+  private static async recordChangedFiles(projectId: string, git: SimpleGit, commits: CommitRef[], onStage: (stage: string) => Promise<void>): Promise<void> {
+    try {
+      const known = new Set((await CommitChangeModel.find({ projectId }).select('hash -_id').lean()).map(r => r.hash));
+      const missing = commits.filter(c => !known.has(c.hash));
+      if (!missing.length) return;
+      const parts = chunk(missing, COMMITS_PER_LOG);
+      for (let i = 0; i < parts.length; i++) {
+        await onStage(`Recording changed files (${Math.min((i + 1) * COMMITS_PER_LOG, missing.length)} of ${missing.length} commits)`);
+        const out = await git.raw([
+          'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x01%H%x09%cI%x09%P', ...parts[i].map(c => c.hash), '--',
+        ]);
+        const docs = parseChangedFiles(out).map(c => ({
+          projectId, hash: c.hash, parents: c.parents, date: c.date,
+          files: c.files.slice(0, FILES_PER_COMMIT), ...(c.files.length > FILES_PER_COMMIT ? { filesTruncated: true } : {}),
+        }));
+        if (docs.length) {
+          await CommitChangeModel.bulkWrite(docs.map(doc => ({ updateOne: { filter: { projectId, hash: doc.hash }, update: { $setOnInsert: doc }, upsert: true } })), { ordered: false });
+        }
+      }
+    } catch (error) {
+      if (error instanceof CancelledError) throw error;
+      console.warn(`[mining] project ${projectId}: recording changed files failed, hotspots will read the clone`, error);
     }
   }
 

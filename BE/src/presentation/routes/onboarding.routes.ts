@@ -87,8 +87,9 @@ export function createOnboardingRouter(
    *     description: >
    *       Không dùng AI. Component lấy từ mapping kiến trúc của snapshot (không có thì theo thư mục). Thứ tự đọc: component
    *       đứng sau mọi thứ nó import; các component import lẫn nhau (vòng) đọc cùng một bước. Hotspot: số commit trong
-   *       `days` ngày trước snapshot (mặc định 90), đọc từ bản clone của workspace; không có clone thì `hotspots` là null
-   *       và `hotspotsUnavailable` = "no-clone".
+   *       `days` ngày trước snapshot (mặc định 90), đọc từ danh sách tệp thay đổi được lưu mỗi lần scan/mine (mọi commit,
+   *       kể cả chưa mine); lịch sử đọc trước khi có dữ liệu này thì đọc từ bản clone. Không có cả hai thì `hotspots` là
+   *       null và `hotspotsUnavailable` = "no-clone".
    *     security: [{ bearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }

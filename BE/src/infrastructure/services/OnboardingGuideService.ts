@@ -7,7 +7,9 @@ import {
   HOTSPOT_WINDOW_DAYS, componentDependencies, hotspots, readingOrder,
   type FileChange, type GuideComponent,
 } from "../../domain/onboarding/guide.js";
+import { commitsInWindow } from "../../domain/onboarding/history.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
+import { CommitChangeModel } from "../database/models/CommitChangeModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import { componentOf } from "../../domain/architecture/conformance.js";
@@ -25,9 +27,29 @@ export type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft };
 
 /**
  * Facts for a newcomer's guide, without an AI: the reading order of the components and where the code changed most
- * in the HOTSPOT_WINDOW_DAYS days before the snapshot. Reads the mapping and the clone; changes nothing.
+ * in the HOTSPOT_WINDOW_DAYS days before the snapshot. Reads the mapping and the recorded history (the clone for a
+ * history recorded before changed files were kept); changes nothing.
  */
 export class OnboardingGuideService {
+  /**
+   * The files each commit touched, newest first, from the changes recorded when the history was read (MiningService
+   * recordChangedFiles): the same commits as changesFromClone. Null when the snapshot's commit is not recorded yet.
+   */
+  static async changesFromHistory(projectId: string, rev: string, since: Date, until: Date): Promise<{ changes: FileChange[]; truncated: boolean } | null> {
+    const records = await CommitChangeModel.find({ projectId }).select("hash parents date -_id").lean();
+    if (!records.length) return null;
+    const hashes = commitsInWindow(records, rev, since, until);
+    if (!hashes) return null;
+    const kept = hashes.slice(0, MAX_COMMITS);
+    const rows = await CommitChangeModel.find({ projectId, hash: { $in: kept } }).select("hash date files -_id").lean();
+    const byHash = new Map(rows.map(row => [row.hash, row]));
+    const changes = kept.flatMap(hash => {
+      const row = byHash.get(hash);
+      return row ? [{ hash, date: new Date(row.date).toISOString(), files: row.files ?? [] }] : [];
+    });
+    return { changes, truncated: hashes.length > MAX_COMMITS };
+  }
+
   /** The files each commit touched, newest first, from the workspace's clone; null when there is no clone. */
   static async changesFromClone(projectId: string, rev: string, since: Date, until: Date): Promise<{ changes: FileChange[]; truncated: boolean } | null> {
     const dir = MiningService.cloneDir(projectId);
@@ -61,7 +83,9 @@ export class OnboardingGuideService {
   private static async hotspotsFor(projectId: string, snapshot: any, components: GuideComponent[], days: number) {
     const until = new Date(snapshot.date);
     try {
-      const read = await this.changesFromClone(projectId, snapshot.fullHash || snapshot.hash, new Date(until.getTime() - days * 86_400_000), until);
+      const rev = snapshot.fullHash || snapshot.hash, since = new Date(until.getTime() - days * 86_400_000);
+      // The recorded history first; the clone only for a history read before changes were recorded.
+      const read = await this.changesFromHistory(projectId, rev, since, until) ?? await this.changesFromClone(projectId, rev, since, until);
       if (!read) return { report: null, unavailable: "no-clone" as HotspotsUnavailable };
       return { report: { ...hotspots(components, read.changes, { until, days }), truncated: read.truncated }, unavailable: undefined };
     } catch (error) {

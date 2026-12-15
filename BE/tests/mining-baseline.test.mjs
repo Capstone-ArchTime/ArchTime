@@ -84,6 +84,9 @@ Object.assign(ProjectModel, { findById: fakes.project.findById, findOne: fakes.p
 Object.assign(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
 Object.assign(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
 Object.assign(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
+// The changed files recorded for the onboarding hotspots (J1) are not what this file checks: nothing is recorded.
+const { CommitChangeModel } = await import(src('infrastructure/database/models/CommitChangeModel.ts'));
+Object.assign(CommitChangeModel, { find: () => ({ select: () => ({ lean: async () => [] }) }), bulkWrite: async () => ({}) });
 
 // --- a repository with a feature branch, as in the case that showed the bug ---
 // main:    c0 ── c1 ─────────── m2 ── merge

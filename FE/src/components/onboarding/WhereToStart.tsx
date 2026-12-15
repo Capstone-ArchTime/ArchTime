@@ -15,7 +15,7 @@ const MSG = defineMessages({
   hotTip: 'Among the most changed parts in the last {days} days: read it carefully and ask before changing it.',
   activeTip: 'Changed now and then in the last {days} days.', stableTip: 'Hardly changed in the last {days} days: a calm place to start.',
   commits: '{count} commits in {days} days', commits_one: '1 commit in {days} days',
-  busiest: 'Files changed most in the last {days} days', noHotspots: 'How often the code changes is not shown: the server no longer has this workspace\'s clone. Scanning the repository again brings it back.',
+  busiest: 'Files changed most in the last {days} days', noHotspots: 'How often the code changes is not shown yet: this workspace\'s history was read before changed files were recorded, and the server no longer has its clone. Scanning the repository again records it.',
   gitFailed: 'How often the code changes could not be read from the Git history.', truncated: 'Only the latest commits of the window were counted.',
   showAll: 'Show all {count} steps', showLess: 'Show fewer', failed: 'Could not load where to start.', retry: 'Retry',
 }, {
@@ -28,7 +28,7 @@ const MSG = defineMessages({
   hotTip: 'Thuộc nhóm thay đổi nhiều nhất trong {days} ngày gần đây: đọc kỹ và hỏi trước khi sửa.',
   activeTip: 'Có thay đổi trong {days} ngày gần đây.', stableTip: 'Hầu như không đổi trong {days} ngày gần đây: chỗ dễ bắt đầu.',
   commits: '{count} commit trong {days} ngày',
-  busiest: 'Các tệp thay đổi nhiều nhất trong {days} ngày gần đây', noHotspots: 'Chưa hiển thị mức độ thay đổi: máy chủ không còn bản clone của không gian làm việc này. Quét lại repository để có lại.',
+  busiest: 'Các tệp thay đổi nhiều nhất trong {days} ngày gần đây', noHotspots: 'Chưa hiển thị mức độ thay đổi: lịch sử của không gian làm việc này được đọc trước khi ArchTime lưu danh sách tệp thay đổi, và máy chủ không còn bản clone. Quét lại repository để lưu.',
   gitFailed: 'Không đọc được mức độ thay đổi từ lịch sử Git.', truncated: 'Chỉ đếm các commit mới nhất trong khoảng thời gian.',
   showAll: 'Xem cả {count} bước', showLess: 'Thu gọn', failed: 'Không tải được phần bắt đầu từ đâu.', retry: 'Thử lại',
 });
