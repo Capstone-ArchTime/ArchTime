@@ -19,6 +19,7 @@ const { SnapshotModel } = await import('../src/infrastructure/database/models/Sn
 const { ArchitectureMappingModel } = await import('../src/infrastructure/database/models/ArchitectureMappingModel.ts');
 const { WorkspaceModel } = await import('../src/infrastructure/database/models/WorkspaceModel.ts');
 const { ProjectModel } = await import('../src/infrastructure/database/models/ProjectModel.ts');
+const { CommitChangeModel } = await import('../src/infrastructure/database/models/CommitChangeModel.ts');
 
 const PROJECT = '6b0000000000000000000001', NO_CLONE = '6b0000000000000000000002', SNAP = '6b00000000000000000000aa';
 const repo = path.join(tmp, 'mining-cache', PROJECT);
@@ -54,6 +55,9 @@ let workspace = null;
 const sel = value => ({ select: () => q(value) });
 WorkspaceModel.findOne = () => sel(workspace);
 ProjectModel.findById = () => sel({ name: 'acme-api' });
+// No changed files recorded (a history read before J1): the hotspots are read from the clone, as this file checks.
+// onboarding-hotspot-history.test.mjs checks the recorded history.
+CommitChangeModel.find = () => sel([]);
 
 test('with a mapping: the reading order follows the imports, and the hotspots count the window before the snapshot', async () => {
   mapping = { components: [

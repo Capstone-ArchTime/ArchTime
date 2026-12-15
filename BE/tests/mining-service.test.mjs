@@ -71,14 +71,23 @@ const { ProjectModel } = await import(src('infrastructure/database/models/Projec
 const { MiningJobModel } = await import(src('infrastructure/database/models/MiningJobModel.ts'));
 const { SnapshotModel } = await import(src('infrastructure/database/models/SnapshotModel.ts'));
 const { EvidenceModel } = await import(src('infrastructure/database/models/EvidenceModel.ts'));
+const { CommitChangeModel } = await import(src('infrastructure/database/models/CommitChangeModel.ts'));
 const { MiningService } = await import(src('infrastructure/services/MiningService.ts'));
 
-const fakes = { project: collection(), job: collection(), snap: collection(), evid: collection() };
+const fakes = { project: collection(), job: collection(), snap: collection(), evid: collection(), changes: collection() };
 const patch = (model, fake) => Object.assign(model, fake);
 patch(ProjectModel, { findById: fakes.project.findById, findOne: fakes.project.findOne, updateOne: fakes.project.updateOne });
 patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
 patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
 patch(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
+// The changed files recorded for the onboarding hotspots (J1): upserts keyed by hash.
+patch(CommitChangeModel, {
+  find: fakes.changes.find,
+  deleteMany: fakes.changes.deleteMany,
+  bulkWrite: async (ops) => {
+    for (const { updateOne } of ops) if (!fakes.changes.rows.some((r) => r.hash === updateOne.filter.hash)) await fakes.changes.create(updateOne.update.$setOnInsert);
+  },
+});
 
 // --- a real git repo with 6 commits over 3 months; every commit adds an import edge ---
 const repo = path.join(tmp, 'origin');
@@ -109,6 +118,7 @@ test('scan records history without analyzing any commit', async () => {
   assert.equal(project.history.totalCommits, 6);
   assert.deepEqual(project.history.monthly.map((m) => m.commits), [2, 2, 2]);
   assert.equal(fakes.snap.rows.length, 0);
+  assert.equal(fakes.changes.rows.length, 6, 'the changed files of every commit are recorded');
 });
 
 test('FE-03-TC01 (F-03), DS-01b, SM-01 forbidden second job (MSG04): a single job per project at a time', async () => {
