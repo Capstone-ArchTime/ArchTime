@@ -72,6 +72,21 @@ export class MongoUserRepository implements IUserRepository {
     return !!(await UserModel.exists({ email }));
   }
 
+  async findByGithubId(githubId: string): Promise<Pick<IUser, "id" | "status"> | null> {
+    const doc = await UserModel.findOne({ githubId });
+    return doc ? { id: String(doc.id ?? doc._id), status: (doc.status as UserStatus) ?? UserStatus.ACTIVE } : null;
+  }
+
+  async createGitHubUser(data: { githubId: string; email: string; name: string; passwordHash: string; role: UserRole }): Promise<Pick<IUser, "id"> | null> {
+    try {
+      const user = await UserModel.create({ ...data, isVerified: true });
+      return { id: String(user.id ?? user._id) };
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return null; // duplicate GitHub id or e-mail
+      throw error;
+    }
+  }
+
   async findPaginated(filter: UserFilter): Promise<PaginatedResult<IUser>> {
     const page = Math.max(1, filter.page ?? 1);
     const limit = Math.max(1, Math.min(100, filter.limit ?? 10));

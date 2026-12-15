@@ -3,7 +3,7 @@ import { MiningService } from "../../../infrastructure/services/MiningService.js
 import { LlmModelRegistry } from "../../../infrastructure/llm/registry.js";
 import { ArchitectureService } from "../../../infrastructure/services/ArchitectureService.js";
 import { LlmRunService } from "../../../infrastructure/services/LlmRunService.js";
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import { BadRequestError, ForbiddenError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "./loadOwnedProject.js";
 import { ArchitectureAiReadingService } from "../../../infrastructure/services/ArchitectureAiReadingService.js";
@@ -23,6 +23,8 @@ function modelIdOf(value: unknown): string | undefined {
 }
 
 export class ArchitectureUseCase {
+  constructor(private readonly settings: ISystemSettingsRepository) {}
+
   public async get(projectId: string, userId: string, snapshotId?: unknown) {
     await loadProject(projectId);
     return ArchitectureService.get(projectId, snapshotIdOf(snapshotId));
@@ -50,7 +52,7 @@ export class ArchitectureUseCase {
     const snapshotId = snapshotIdOf(input.snapshotId);
     const modelId = modelIdOf(input.modelId);
     if (modelId) {
-      const settings = await SystemSettingsModel.findOne().lean();
+      const settings = await this.settings.find();
       if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
     }
     // Fails here, before queueing, when the model is unknown, turned off, hidden from users or nothing is configured.
@@ -73,7 +75,7 @@ export class ArchitectureUseCase {
     const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
     const modelId = modelIdOf(input.modelId);
     if (modelId) {
-      const settings = await SystemSettingsModel.findOne().lean();
+      const settings = await this.settings.find();
       if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
     }
     return ArchitectureAiReadingService.read(projectId, userId, { snapshotId: snapshotIdOf(input.snapshotId), modelId, language: input.language === "vi" ? "vi" : "en" });

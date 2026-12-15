@@ -4,6 +4,7 @@ import express from 'express';
 import { createGitHubRouter } from '../src/presentation/routes/github.routes.ts';
 import { GitHubIdentityService } from '../src/infrastructure/services/GitHubIdentityService.ts';
 import { GitHubLoginUseCase } from '../src/application/use-cases/GitHubLoginUseCase.ts';
+import { MongoUserRepository } from '../src/infrastructure/repositories/MongoUserRepository.ts';
 import { UserModel } from '../src/infrastructure/database/models/UserModel.ts';
 
 test('OAuth binds state and one-use exchange to the initiating browser', async () => {
@@ -117,7 +118,7 @@ test('GitHub accounts keep their identity and never silently take over an existi
     assert.equal(data.githubId, '42');
     return { id: 'new-user' };
   });
-  const login = new GitHubLoginUseCase();
+  const login = new GitHubLoginUseCase(new MongoUserRepository());
   assert.equal(await login.execute(identity), 'existing');
   assert.equal(exists.mock.callCount(), 0);
   find.mock.mockImplementation(async () => null);

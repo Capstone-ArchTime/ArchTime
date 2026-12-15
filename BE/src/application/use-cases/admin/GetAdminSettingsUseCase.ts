@@ -1,20 +1,10 @@
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 
 export class GetAdminSettingsUseCase {
-  async execute(): Promise<Record<string, unknown>> {
-    let settings = await SystemSettingsModel.findOne();
-    if (!settings) {
-      settings = await SystemSettingsModel.create({
-        maxConcurrentJobs: 5,
-        maxRepoSizeMb: 500,
-        miningTimeoutMinutes: 60,
-        defaultLlmProvider: "none",
-        maintenanceMode: false,
-        allowPublicRegistration: true,
-        apiKeys: [],
-      });
-    }
+  constructor(private readonly settings: ISystemSettingsRepository) {}
 
-    return settings.toJSON();
+  /** The settings as shown to administrators, created with the defaults the first time. */
+  async execute(): Promise<Record<string, unknown>> {
+    return this.settings.getOrCreate();
   }
 }

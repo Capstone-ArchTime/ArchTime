@@ -1,40 +1,26 @@
 import os from "node:os";
-import { UserModel } from "../../../infrastructure/database/models/UserModel.js";
-import { ProjectModel } from "../../../infrastructure/database/models/ProjectModel.js";
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
-import { JobStatus, MiningJobModel } from "../../../infrastructure/database/models/MiningJobModel.js";
-import { UserStatus } from "../../../domain/entities/User.js";
+import { JobStatus } from "../../../domain/entities/MiningJob.js";
+import type { IPlatformStatsQuery } from "../../../domain/interfaces/IPlatformStatsQuery.js";
 
 export class GetAdminMetricsUseCase {
+  constructor(private readonly stats: IPlatformStatsQuery) {}
+
   async execute(): Promise<Record<string, unknown>> {
     const memory = process.memoryUsage();
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
     const cpus = os.cpus();
 
-    const [
-      totalProjects,
-      totalUsers,
-      activeUsers,
-      suspendedUsers,
-      totalSnapshots,
-      queuedJobs,
-      runningJobs,
-      completedJobs,
-      failedJobs,
-      cancelledJobs,
-    ] = await Promise.all([
-      ProjectModel.countDocuments(),
-      UserModel.countDocuments(),
-      UserModel.countDocuments({ status: UserStatus.ACTIVE }),
-      UserModel.countDocuments({ status: UserStatus.SUSPENDED }),
-      SnapshotModel.countDocuments(),
-      MiningJobModel.countDocuments({ status: JobStatus.QUEUED }),
-      MiningJobModel.countDocuments({ status: JobStatus.RUNNING }),
-      MiningJobModel.countDocuments({ status: JobStatus.COMPLETED }),
-      MiningJobModel.countDocuments({ status: JobStatus.FAILED }),
-      MiningJobModel.countDocuments({ status: JobStatus.CANCELLED }),
-    ]);
+    const counts = await this.stats.counts();
+    const totalProjects = counts.projects;
+    const totalUsers = counts.users;
+    const { activeUsers, suspendedUsers } = counts;
+    const totalSnapshots = counts.snapshots;
+    const queuedJobs = counts.jobs[JobStatus.QUEUED];
+    const runningJobs = counts.jobs[JobStatus.RUNNING];
+    const completedJobs = counts.jobs[JobStatus.COMPLETED];
+    const failedJobs = counts.jobs[JobStatus.FAILED];
+    const cancelledJobs = counts.jobs[JobStatus.CANCELLED];
 
     return {
       system: {

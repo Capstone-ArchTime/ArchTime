@@ -5,6 +5,7 @@ import { ArchitectureMappingModel } from '../src/infrastructure/database/models/
 import { ProjectModel } from '../src/infrastructure/database/models/ProjectModel.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
 import { ArchitectureUseCase } from '../src/application/use-cases/projects/ArchitectureUseCase.ts';
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
 
 const OWNER = '64b000000000000000000001';
 const PROJECT = '64b000000000000000000002';
@@ -80,7 +81,7 @@ test('another snapshot can be chosen, and unknown ones are rejected', async () =
 });
 
 test('unknown workspaces are rejected and ids are validated (permissions are checked on the route)', async () => {
-  const useCase = new ArchitectureUseCase();
+  const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository());
   await assert.rejects(useCase.get('64b0000000000000000000aa', OWNER), /Workspace not found/);
   await assert.rejects(useCase.generate('64b0000000000000000000aa', OWNER, {}), /Workspace not found/);
   await assert.rejects(useCase.get('not-an-id', OWNER), /Invalid workspace ID/);

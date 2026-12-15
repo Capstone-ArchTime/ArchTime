@@ -23,6 +23,10 @@ export interface IUserRepository {
     language?: UserLanguage;
   }): Promise<IUser>;
   existsByEmail(email: string): Promise<boolean>;
+  /** The account signed in with this GitHub account, or null. */
+  findByGithubId(githubId: string): Promise<Pick<IUser, "id" | "status"> | null>;
+  /** Creates a verified account that signs in with GitHub only; null when the GitHub id or e-mail is already taken. */
+  createGitHubUser(data: { githubId: string; email: string; name: string; passwordHash: string; role: UserRole }): Promise<Pick<IUser, "id"> | null>;
   findPaginated(filter: UserFilter): Promise<PaginatedResult<IUser>>;
   updateRole(userId: string, role: UserRole): Promise<IUser | null>;
   updateStatus(userId: string, status: UserStatus): Promise<IUser | null>;

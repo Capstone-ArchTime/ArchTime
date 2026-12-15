@@ -68,7 +68,7 @@ setupSwagger(app);
 
 // ── Routes ──
 app.use("/api/health", healthRouter);
-app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl), new GitHubLoginUseCase(), new MongoUserRepository(), jwtTokenService,
+app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl), new GitHubLoginUseCase(new MongoUserRepository()), new MongoUserRepository(), jwtTokenService,
   new GitHubLinkUseCase(new MongoUserRepository(), entry => AuditService.log({ ...entry, targetType: 'user', targetId: entry.userId }))));
 app.use("/api/auth", createAuthRouter(authController, jwtTokenService, rateLimiter));
 app.use("/api/projects", createProjectChatRouter(projectChatController, jwtTokenService, projectRoleMiddleware));

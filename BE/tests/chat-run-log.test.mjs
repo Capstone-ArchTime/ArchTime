@@ -15,6 +15,7 @@ import { ArchitectureUseCase } from "../src/application/use-cases/projects/Archi
 import { ProjectController } from "../src/presentation/controllers/ProjectController.ts";
 import { LlmError } from "../src/domain/architecture/llm/types.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
 
 const PROJECT = "66f000000000000000000001";
 const CONVERSATION = "64b7f0c2a1b2c3d4e5f60718";
@@ -177,7 +178,7 @@ test("a person sees only their own runs in a project unless they are allowed to 
   const asked = [];
   t.mock.method(ProjectModel, "findOne", async () => ({ id: PROJECT }));
   t.mock.method(LlmRunService, "listForProject", async (projectId, q) => { asked.push({ projectId, ...q }); return { runs: [], totals: {}, meta: {} }; });
-  const useCase = new ArchitectureUseCase();
+  const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository());
   await useCase.runs(PROJECT, "member-1", {});
   await useCase.runs(PROJECT, "member-1", {}, false);
   await useCase.runs(PROJECT, "maintainer-1", {}, true);

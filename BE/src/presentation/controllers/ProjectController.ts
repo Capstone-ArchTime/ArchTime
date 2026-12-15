@@ -16,6 +16,7 @@ import { BadRequestError, NotFoundError, UnauthorizedError } from "../../shared/
 import { AuditAction } from "../../domain/entities/AuditLog.js";
 import { AuditService } from "../../infrastructure/services/AuditService.js";
 import { sendSuccess, parsePaginationParams, buildPaginationMeta } from "../../shared/utils/apiResponse.js";
+import { MongoSystemSettingsRepository } from "../../infrastructure/repositories/MongoSystemSettingsRepository.js";
 
 export class ProjectController {
   constructor(
@@ -29,7 +30,7 @@ export class ProjectController {
     private readonly getEvidencesUseCase: GetEvidencesUseCase,
     private readonly getProjectByIdUseCase: GetProjectByIdUseCase | undefined,
     private readonly miningWorkflowUseCase: MiningWorkflowUseCase = new MiningWorkflowUseCase(),
-    private readonly architectureUseCase: ArchitectureUseCase = new ArchitectureUseCase(),
+    private readonly architectureUseCase: ArchitectureUseCase = new ArchitectureUseCase(new MongoSystemSettingsRepository()),
     private readonly viewerAccessUseCase?: ViewerAccessUseCase,
   ) {}
 

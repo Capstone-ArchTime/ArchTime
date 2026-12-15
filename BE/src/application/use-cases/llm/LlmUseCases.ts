@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { LLM_DATA_ACCESS, LlmModelModel, LLM_PROVIDERS, WITH_SECRET } from "../../../infrastructure/database/models/LlmModelModel.js";
 import type { ILlmModel, LlmDataAccess, LlmProvider } from "../../../infrastructure/database/models/LlmModelModel.js";
 import { LlmRunModel } from "../../../infrastructure/database/models/LlmRunModel.js";
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
 import { ProjectModel } from "../../../infrastructure/database/models/ProjectModel.js";
 import { LlmModelRegistry } from "../../../infrastructure/llm/registry.js";
@@ -39,14 +39,14 @@ const TYPICAL_TOKENS_PER_100_FILES = { input: 6_000, output: 2_500 };
 // ────────────────────────────────────────────────────────────
 
 export class UserLlmUseCases {
-  constructor(private readonly projectAccess?: Pick<ProjectAccessPolicy, "require">) {}
+  constructor(private readonly settings: ISystemSettingsRepository, private readonly projectAccess?: Pick<ProjectAccessPolicy, "require">) {}
 
   /**
    * The models a user may pick for drawing an architecture, with the recommended one for the snapshot's size.
    * Without registered models, the server's configured model is offered as the only (default) choice.
    */
   async listModels(userId: string, query: { projectId?: unknown; snapshotId?: unknown }, role: UserRole | string = UserRole.USER) {
-    const settings = await SystemSettingsModel.findOne().lean();
+    const settings = await this.settings.find();
     let files: number | null = null;
     let policy: Awaited<ReturnType<typeof LlmModelRegistry.policyFor>> = null;
     if (query.projectId) {
@@ -214,12 +214,12 @@ const present = (doc: { toJSON?: () => unknown } | Record<string, unknown>) =>
   (typeof (doc as { toJSON?: unknown }).toJSON === "function" ? (doc as { toJSON: () => unknown }).toJSON() : doc) as Record<string, unknown>;
 
 export class AdminLlmUseCases {
-  constructor(private readonly audit: IAuditLogger) {}
+  constructor(private readonly audit: IAuditLogger, private readonly settings: ISystemSettingsRepository) {}
 
   async list() {
     const [rows, settings, usage] = await Promise.all([
       LlmModelModel.find().sort({ createdAt: 1 }),
-      SystemSettingsModel.findOne().lean(),
+      this.settings.find(),
       LlmRunModel.aggregate([
         { $match: { createdAt: { $gte: new Date(Date.now() - 30 * 86_400_000) } } },
         { $group: { _id: "$modelId", runs: { $sum: 1 }, totalTokens: { $sum: "$usage.totalTokens" }, cost: { $sum: "$cost.amount" }, lastRunAt: { $max: "$createdAt" } } },
@@ -308,14 +308,14 @@ export class AdminLlmUseCases {
     await LlmModelModel.updateMany({ _id: { $ne: id }, isDefault: true }, { $set: { isDefault: false } });
     doc.isDefault = true;
     await doc.save();
-    await SystemSettingsModel.findOneAndUpdate({}, { $set: { defaultModelId: id, updatedBy: adminId } }, { upsert: true, setDefaultsOnInsert: true });
+    await this.settings.setDefaultModel(id, adminId);
     if (audit) await this.audit.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed: ["isDefault"] } });
     return present(doc);
   }
 
   private async clearDefault() {
     await LlmModelModel.updateMany({ isDefault: true }, { $set: { isDefault: false } });
-    await SystemSettingsModel.updateOne({}, { $set: { defaultModelId: null } });
+    await this.settings.clearDefaultModel();
   }
 
   /**

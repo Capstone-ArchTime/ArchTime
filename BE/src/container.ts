@@ -88,6 +88,11 @@ export const otpRepository = new MongoOtpRepository();
 export const rateLimiter = new MongoRateLimiter();
 const otpCodes = new OtpCodeService(env.otpPepper);
 export const projectRepository = new MongoProjectRepository();
+const systemSettings = new MongoSystemSettingsRepository();
+const auditLogs = new MongoAuditLogRepository();
+const snapshots = new MongoSnapshotRepository();
+const evidences = new MongoEvidenceRepository();
+const miningJobs = new MongoMiningJobRepository();
 export const memberRepository = new MongoProjectMemberRepository();
 export const organizationRepository = new MongoOrganizationRepository();
 const organizationCredentialRepository = new MongoOrganizationCredentialRepository();
@@ -255,10 +260,10 @@ const getProjectByIdUseCase = new GetProjectByIdUseCase(
 );
 const deleteProjectUseCase = new DeleteProjectUseCase(projectRepository);
 const mineProjectUseCase = new MineProjectUseCase();
-const getSnapshotsUseCase = new GetSnapshotsUseCase();
-const getMiningJobsUseCase = new GetMiningJobsUseCase(projectAccessPolicy);
-const compareSnapshotsUseCase = new CompareSnapshotsUseCase();
-const getEvidencesUseCase = new GetEvidencesUseCase();
+const getSnapshotsUseCase = new GetSnapshotsUseCase(snapshots);
+const getMiningJobsUseCase = new GetMiningJobsUseCase(miningJobs, projectAccessPolicy);
+const compareSnapshotsUseCase = new CompareSnapshotsUseCase(snapshots);
+const getEvidencesUseCase = new GetEvidencesUseCase(evidences);
 
 const inviteProjectMemberUseCase = new InviteProjectMemberUseCase(
   memberRepository,
@@ -314,7 +319,7 @@ export const projectController = new ProjectController(
   getEvidencesUseCase,
   getProjectByIdUseCase,
   new MiningWorkflowUseCase(projectAccessPolicy),
-  new ArchitectureUseCase(),
+  new ArchitectureUseCase(systemSettings),
   new ViewerAccessUseCase(projectRepository),
 );
 
@@ -405,32 +410,32 @@ export const adminUserController = new AdminUserController(
 );
 
 export const adminJobController = new AdminJobController(
-  new GetAdminJobsUseCase(),
+  new GetAdminJobsUseCase(new MongoAdminJobQuery()),
   new CancelAdminJobUseCase(auditLogger),
 );
 
 export const adminAuditController = new AdminAuditController(
-  new GetAdminAuditLogsUseCase(),
+  new GetAdminAuditLogsUseCase(auditLogs),
 );
 
 export const adminSettingsController = new AdminSettingsController(
-  new GetAdminSettingsUseCase(),
-  new UpdateAdminSettingsUseCase(auditLogger),
-  new CreateAdminApiKeyUseCase(auditLogger),
-  new RevokeAdminApiKeyUseCase(auditLogger),
+  new GetAdminSettingsUseCase(systemSettings),
+  new UpdateAdminSettingsUseCase(auditLogger, systemSettings),
+  new CreateAdminApiKeyUseCase(auditLogger, systemSettings),
+  new RevokeAdminApiKeyUseCase(auditLogger, systemSettings),
 );
 
 export const adminMetricsController = new AdminMetricsController(
-  new GetAdminMetricsUseCase(),
+  new GetAdminMetricsUseCase(new MongoPlatformStatsQuery()),
   new GetAdminServicesStatusUseCase(),
-  new GetAdminLogsUseCase(),
+  new GetAdminLogsUseCase(auditLogs),
 );
 
 // ── AI models (registry, usage, metrics) ──
 import { AdminLlmUseCases, UserLlmUseCases } from "./application/use-cases/llm/LlmUseCases.js";
 import { AdminLlmController, LlmController } from "./presentation/controllers/LlmController.js";
 
-export const llmController = new LlmController(new UserLlmUseCases(projectAccessPolicy));
+export const llmController = new LlmController(new UserLlmUseCases(systemSettings, projectAccessPolicy));
 import { ProjectChatUseCase } from "./application/use-cases/llm/ProjectChatUseCase.js";
 import { CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, UnreadFindingsUseCase } from "./application/use-cases/conformance/ConformanceUseCases.js";
 import { FindingNotifier, conformanceAfterMining, newFindingsOf } from "./application/use-cases/conformance/FindingNotifier.js";
@@ -447,6 +452,13 @@ import { AgentContextUseCases, AgentTokenUseCases } from "./application/use-case
 import { MongoAgentTokenRepository } from "./infrastructure/repositories/MongoAgentTokenRepository.js";
 import { AgentController } from "./presentation/controllers/AgentController.js";
 import { AuditService, auditLogger } from "./infrastructure/services/AuditService.js";
+import { MongoSystemSettingsRepository } from "./infrastructure/repositories/MongoSystemSettingsRepository.js";
+import { MongoAuditLogRepository } from "./infrastructure/repositories/MongoAuditLogRepository.js";
+import { MongoAdminJobQuery } from "./infrastructure/repositories/MongoAdminJobQuery.js";
+import { MongoPlatformStatsQuery } from "./infrastructure/repositories/MongoPlatformStatsQuery.js";
+import { MongoSnapshotRepository } from "./infrastructure/repositories/MongoSnapshotRepository.js";
+import { MongoEvidenceRepository } from "./infrastructure/repositories/MongoEvidenceRepository.js";
+import { MongoMiningJobRepository } from "./infrastructure/repositories/MongoMiningJobRepository.js";
 import { TransferProjectUseCase } from "./application/use-cases/projects/TransferProjectUseCase.js";
 import { MongoConformanceRepository, mongoConformanceSnapshots } from "./infrastructure/repositories/MongoConformanceRepository.js";
 import { ConformanceController } from "./presentation/controllers/ConformanceController.js";
@@ -528,7 +540,7 @@ export const agentController = new AgentController(
   new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository,
     { tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture }),
 );
-export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger));
+export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger, systemSettings));
 
 // RF-14, UC-25: organizations for System Administrators (metadata only) and their temporary suspension.
 const adminOrganizationsUseCase = new GetAdminOrganizationsUseCase(organizationRepository, projectRepository, userRepository);

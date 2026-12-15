@@ -20,6 +20,10 @@ import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotMod
 import { AuditService, auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { AuditAction } from "../src/domain/entities/AuditLog.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { MongoAuditLogRepository } from "../src/infrastructure/repositories/MongoAuditLogRepository.ts";
+import { MongoAdminJobQuery } from "../src/infrastructure/repositories/MongoAdminJobQuery.ts";
+import { MongoPlatformStatsQuery } from "../src/infrastructure/repositories/MongoPlatformStatsQuery.ts";
 
 // ────────────────────────────────────────────────────────────
 // SA-03: Mining Jobs Monitor
@@ -152,7 +156,7 @@ test("GetAdminJobsUseCase: returns enriched jobs with project and requester deta
       lean: async () => [{ _id: "user-1", email: "dev@archtime.io" }],
     });
 
-    const useCase = new GetAdminJobsUseCase();
+    const useCase = new GetAdminJobsUseCase(new MongoAdminJobQuery());
     const result = await useCase.execute({ page: 1, limit: 10 });
 
     assert.equal(result.jobs.length, 1);
@@ -172,7 +176,7 @@ test("GetAdminJobsUseCase: returns enriched jobs with project and requester deta
 // ────────────────────────────────────────────────────────────
 
 test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
-  const useCase = new UpdateAdminSettingsUseCase(auditLogger);
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
 
   await assert.rejects(
     async () => {
@@ -196,7 +200,7 @@ test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
 });
 
 test("UpdateAdminSettingsUseCase: a value of the wrong type is a 400 naming the field, not a database error", async () => {
-  const useCase = new UpdateAdminSettingsUseCase(auditLogger);
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
   for (const [field, value] of [
     ["maxRepoSizeMb", "abc"], ["maxRepoSizeMb", 1.5], ["maxConcurrentJobs", "4"], ["miningTimeoutMinutes", null],
     ["maintenanceMode", "yes"], ["allowPublicRegistration", 1],
@@ -240,7 +244,7 @@ test("UpdateAdminSettingsUseCase: updates valid configuration and logs audit eve
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new UpdateAdminSettingsUseCase(auditLogger);
+    const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
     const result = await useCase.execute({
       maxConcurrentJobs: 10,
       maintenanceMode: true,
@@ -276,7 +280,7 @@ test("CreateAdminApiKeyUseCase: creates hashed API key with arch_live_ prefix", 
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new CreateAdminApiKeyUseCase(auditLogger);
+    const useCase = new CreateAdminApiKeyUseCase(auditLogger, new MongoSystemSettingsRepository());
     const result = await useCase.execute({
       name: "CI Key",
       adminUserId: "admin-1",
@@ -320,7 +324,7 @@ test("RevokeAdminApiKeyUseCase: removes key and logs audit event", async () => {
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new RevokeAdminApiKeyUseCase(auditLogger);
+    const useCase = new RevokeAdminApiKeyUseCase(auditLogger, new MongoSystemSettingsRepository());
     await useCase.execute({
       keyId: "key-1",
       adminUserId: "admin-1",
@@ -364,7 +368,7 @@ test("GetAdminAuditLogsUseCase: filters and paginates audit trail", async () => 
     });
     AuditLogModel.countDocuments = async () => 1;
 
-    const useCase = new GetAdminAuditLogsUseCase();
+    const useCase = new GetAdminAuditLogsUseCase(new MongoAuditLogRepository());
     const result = await useCase.execute({
       action: AuditAction.USER_INVITE,
       page: 1,
@@ -407,7 +411,7 @@ test("GetAdminMetricsUseCase: returns system and database metrics", async () => 
       return 19;
     };
 
-    const useCase = new GetAdminMetricsUseCase();
+    const useCase = new GetAdminMetricsUseCase(new MongoPlatformStatsQuery());
     const result = await useCase.execute();
 
     assert.ok(result.system.platform);
@@ -479,7 +483,7 @@ test("GetAdminLogsUseCase: maps audit events to log levels correctly", async () 
     });
     AuditLogModel.countDocuments = async () => 2;
 
-    const useCase = new GetAdminLogsUseCase();
+    const useCase = new GetAdminLogsUseCase(new MongoAuditLogRepository());
     const result = await useCase.execute({ page: 1, limit: 10 });
 
     assert.equal(result.logs.length, 2);

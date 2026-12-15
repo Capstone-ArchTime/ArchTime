@@ -1,8 +1,10 @@
 import mongoose from "mongoose";
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
+import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
 
 export class CompareSnapshotsUseCase {
+  constructor(private readonly snapshots: ISnapshotRepository) {}
+
   /** Both snapshots must belong to `projectId`: the route only checked access to that project. */
   public async execute(baseSnapshotId: string, targetSnapshotId: string, projectId: string) {
     if (!mongoose.isValidObjectId(baseSnapshotId) || !mongoose.isValidObjectId(targetSnapshotId)) {
@@ -10,8 +12,8 @@ export class CompareSnapshotsUseCase {
     }
 
     const [baseSnapshot, targetSnapshot] = await Promise.all([
-      SnapshotModel.findOne({ _id: baseSnapshotId, projectId }),
-      SnapshotModel.findOne({ _id: targetSnapshotId, projectId }),
+      this.snapshots.findInProject(baseSnapshotId, projectId),
+      this.snapshots.findInProject(targetSnapshotId, projectId),
     ]);
 
     if (!baseSnapshot || !targetSnapshot) {
