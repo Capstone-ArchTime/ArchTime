@@ -1,4 +1,5 @@
 import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
+import type { IProjectLookup } from "../../../domain/interfaces/IProjectLookup.js";
 import { loadProject } from "./loadOwnedProject.js";
 import type { PaginatedResult } from "../../../shared/utils/apiResponse.js";
 
@@ -9,7 +10,7 @@ export interface GetSnapshotsOptions {
 }
 
 export class GetSnapshotsUseCase {
-  constructor(private readonly snapshots: ISnapshotRepository) {}
+  constructor(private readonly snapshots: ISnapshotRepository, private readonly projects: IProjectLookup) {}
 
   /** `summary` leaves out the dependency graph, which is most of a snapshot's size. */
   public async execute(
@@ -39,7 +40,7 @@ export class GetSnapshotsUseCase {
     }
 
     if (userId) {
-      await loadProject(projectId);
+      await loadProject(this.projects, projectId);
     }
 
     const { items, total } = await this.snapshots.findPage(projectId, { summary, skip, limit });

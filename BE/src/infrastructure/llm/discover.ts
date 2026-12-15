@@ -3,19 +3,8 @@ import { redactApiKeys } from '../../domain/architecture/llm/types.js';
 
 // Lists the models a provider offers for a key, so administrators pick from real ids instead of typing them.
 
-export interface DiscoveredModel {
-  id: string;
-  name?: string;
-  ownedBy?: string;
-  contextWindow?: number;
-  /** False for models that cannot answer a chat prompt (guards, speech, embeddings, images...). */
-  chat: boolean;
-  /** Why a model is not usable for drawing architectures. */
-  reason?: string;
-  free: boolean;
-  /** USD per million tokens, when the provider publishes it (OpenRouter does). */
-  pricing?: { inputPerMTok: number; outputPerMTok: number };
-}
+import type { DiscoveredAiModel as DiscoveredModel } from '../../domain/interfaces/IAiModelRegistry.js';
+export type { DiscoveredModel };
 
 /** Below this a model cannot take the architecture prompt of a mid-sized repository. */
 export const MIN_CONTEXT = 16_000;

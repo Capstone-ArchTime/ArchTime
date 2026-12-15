@@ -1,12 +1,13 @@
 import mongoose from "mongoose";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import { OnboardingGuideService, type OnboardingGuide } from "../../../infrastructure/services/OnboardingGuideService.js";
+import type { OnboardingGuideDrafter, OnboardingGuideLoader } from "../../../domain/interfaces/IOnboardingGuideSource.js";
+import type { OnboardingGuide } from "../../../domain/onboarding/guideView.js";
 
 /** Reading order and hotspots for a newcomer (read access, checked by the route). Facts only: no AI is asked. */
 export class OnboardingGuideUseCase {
   constructor(
-    private readonly load: typeof OnboardingGuideService.get = (...args) => OnboardingGuideService.get(...args),
-    private readonly drafter: typeof OnboardingGuideService.draft = (...args) => OnboardingGuideService.draft(...args),
+    private readonly load: OnboardingGuideLoader,
+    private readonly drafter: OnboardingGuideDrafter,
   ) {}
 
   /** A first draft of a learning path for a mentor to edit (write access, checked by the route); nothing is saved. */

@@ -12,6 +12,7 @@ import { ProjectModel } from '../src/infrastructure/database/models/ProjectModel
 import { ArchitectureUseCase } from '../src/application/use-cases/projects/ArchitectureUseCase.ts';
 import { setLlmRuntime } from '../src/infrastructure/llm/runtime.ts';
 import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { architectureDependencies } from "../src/infrastructure/services/architecturePorts.ts";
 
 // A layered back end: routes -> services -> repositories, with one import going the wrong way.
 const FILES = [
@@ -129,7 +130,7 @@ const runtime = (external, complete) => setLlmRuntime({
 test('a model outside the network may read, and is sent folder paths and import counts only', async () => {
   let sent = null;
   runtime(true, async messages => { sent = messages; return JSON.stringify(layeredAnswer); });
-  const reading = await new ArchitectureUseCase(new MongoSystemSettingsRepository()).readWithAi(PROJECT, OWNER, {});
+  const reading = await new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, {});
   assert.equal(reading.model.external, true);
   assert.equal(reading.model.host, 'api.example.com');
   const prompt = sent.map(x => x.content).join('\n');
@@ -139,20 +140,20 @@ test('a model outside the network may read, and is sent folder paths and import 
 
 test('a local model\'s reading is verified, stored per snapshot and accounted as an identify run', async () => {
   runtime(false, async () => JSON.stringify(layeredAnswer));
-  const reading = await new ArchitectureUseCase(new MongoSystemSettingsRepository()).readWithAi(PROJECT, OWNER, { language: 'vi' });
+  const reading = await new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, { language: 'vi' });
   assert.equal(reading.snapshotId, SNAP);
   assert.equal(reading.language, 'vi');
   assert.equal(reading.model.external, false);
   assert.equal(reading.systems[0].style, 'layered');
-  assert.deepEqual(await new ArchitectureUseCase(new MongoSystemSettingsRepository()).aiReading(PROJECT, OWNER, SNAP), reading);
+  assert.deepEqual(await new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).aiReading(PROJECT, OWNER, SNAP), reading);
   assert.equal(runs.at(-1).mode, 'identify');
   assert.equal(runs.at(-1).status, 'accepted');
   assert.equal(runs.at(-1).snapshotId, SNAP);
 
   runtime(false, async () => 'no idea');
-  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository()).readWithAi(PROJECT, OWNER, {}), /no usable answer/);
+  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, {}), /no usable answer/);
   assert.equal(runs.at(-1).status, 'failed');
   assert.equal(stored.systems[0].style, 'layered');
-  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository()).readWithAi(PROJECT, OWNER, { snapshotId: 'nope' }), /Invalid snapshot ID/);
+  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, { snapshotId: 'nope' }), /Invalid snapshot ID/);
   setLlmRuntime(null);
 });

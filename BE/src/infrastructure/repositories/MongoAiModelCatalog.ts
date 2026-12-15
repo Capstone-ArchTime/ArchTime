@@ -1,6 +1,7 @@
-import type { IAiModelCatalog, OfferedAiModel } from "../../domain/interfaces/IAiModelCatalog.js";
+import type { AiModelHealthRow, IAiModelCatalog, OfferedAiModel } from "../../domain/interfaces/IAiModelCatalog.js";
 import { LlmModelModel } from "../database/models/LlmModelModel.js";
 import { LlmModelRegistry } from "../llm/registry.js";
+import { getLlmRuntime } from "../llm/runtime.js";
 
 const OFFERED = { enabled: true, visibleToUsers: true };
 
@@ -21,5 +22,14 @@ export class MongoAiModelCatalog implements IAiModelCatalog {
   async systemDefaultId(): Promise<string | null> {
     const row = await LlmModelRegistry.defaultRow();
     return row ? String(row._id) : null;
+  }
+
+  async enabledWithHealth(): Promise<AiModelHealthRow[]> {
+    return LlmModelModel.find({ enabled: true }, { displayName: 1, provider: 1, isDefault: 1, health: 1 }).lean();
+  }
+
+  environmentModel(): { enabled: boolean; model: string | null } {
+    const { enabled, model } = getLlmRuntime().capability;
+    return { enabled, model };
   }
 }

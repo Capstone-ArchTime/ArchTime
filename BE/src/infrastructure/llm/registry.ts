@@ -11,19 +11,14 @@ import { createLlmClient, envClientConfig, getLlmRuntime, refineOptionsFromEnv, 
 import type { LlmCapability, LlmRuntime } from './runtime.js';
 import { seal, unseal } from './secrets.js';
 import { isPrivateHost } from './ClaudeClient.js';
+import type { ResolvedModel } from '../../domain/architecture/llm/models.js';
+import type { ProjectModelPolicy } from '../../domain/architecture/llm/models.js';
 
 /** A model ready to be asked, with what is needed to account for the run. */
-export interface ResolvedModel extends LlmRuntime {
-  client: LlmClient;
-  modelId: string | null;
-  modelKey: string;
-  pricing: Pricing | null;
-  /** What the model may be shown of a repository (see LlmModelRegistry.access). */
-  access: LlmDataAccess;
-}
+export type { ResolvedModel };
 
 /** An organization's choice of models, limited to those that can be used now. */
-export interface ProjectModelPolicy { organizationId: string; allowed: string[]; defaultModelId: string | null }
+export type { ProjectModelPolicy };
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const cache = new Map<string, { stamp: number; client: LlmClient }>();

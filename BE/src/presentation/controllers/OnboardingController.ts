@@ -3,13 +3,17 @@ import type { OnboardingPathUseCases } from "../../application/use-cases/onboard
 import type { OnboardingLearningUseCases } from "../../application/use-cases/onboarding/OnboardingLearningUseCases.js";
 import { OnboardingGuideUseCase } from "../../application/use-cases/onboarding/OnboardingGuideUseCase.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
+import { OnboardingGuideService } from "../../infrastructure/services/OnboardingGuideService.js";
 import { NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 
 export class OnboardingController {
   constructor(
     private readonly mentors: OnboardingPathUseCases,
     private readonly learners: OnboardingLearningUseCases,
-    private readonly guide: OnboardingGuideUseCase = new OnboardingGuideUseCase(),
+    private readonly guide: OnboardingGuideUseCase = new OnboardingGuideUseCase(
+      (...args) => OnboardingGuideService.get(...args),
+      (...args) => OnboardingGuideService.draft(...args),
+    ),
   ) {}
 
   /** The signed-in user and the project the route guard has already checked. */

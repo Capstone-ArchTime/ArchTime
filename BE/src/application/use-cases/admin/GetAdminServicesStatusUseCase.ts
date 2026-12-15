@@ -1,8 +1,7 @@
 import { execSync } from "node:child_process";
 import mongoose from "mongoose";
 import { env } from "../../../config/env.js";
-import { LlmModelModel } from "../../../infrastructure/database/models/LlmModelModel.js";
-import { getLlmRuntime } from "../../../infrastructure/llm/runtime.js";
+import type { IAiModelCatalog } from "../../../domain/interfaces/IAiModelCatalog.js";
 
 export interface ServiceStatusItem {
   name: string;
@@ -12,6 +11,8 @@ export interface ServiceStatusItem {
 }
 
 export class GetAdminServicesStatusUseCase {
+  constructor(private readonly models: Pick<IAiModelCatalog, "enabledWithHealth" | "environmentModel">) {}
+
   async execute(): Promise<Record<string, unknown>> {
     const services: Record<string, ServiceStatusItem> = {};
 
@@ -77,8 +78,8 @@ export class GetAdminServicesStatusUseCase {
 
     // 4. AI models: the registry's last health checks (see /api/admin/llm-models/:id/test), else the server's configured model.
     try {
-      const models = await LlmModelModel.find({ enabled: true }, { displayName: 1, provider: 1, isDefault: 1, health: 1 }).lean();
-      const env = getLlmRuntime().capability;
+      const models = await this.models.enabledWithHealth();
+      const env = this.models.environmentModel();
       const down = models.filter(m => m.health?.status === "down");
       const degraded = models.filter(m => m.health?.status === "degraded");
       const defaultModel = models.find(m => m.isDefault);

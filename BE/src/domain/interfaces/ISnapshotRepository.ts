@@ -17,6 +17,8 @@ export interface ISnapshotRepository {
   countInProject(projectId: string): Promise<number>;
   /** The date of the project's newest mined commit, or null without snapshots. */
   latestDate(projectId: string): Promise<Date | null>;
+  /** The import graph of a snapshot of the project (default: the latest), or null. */
+  latestGraph(projectId: string, snapshotId?: string): Promise<{ nodes?: unknown[]; edges?: unknown[] } | null>;
   /** The oldest and the newest mined commit of the project: the stretch of history it covers. */
   firstAndLatest(projectId: string): Promise<{ first: SnapshotCommit | null; latest: SnapshotCommit | null }>;
 }

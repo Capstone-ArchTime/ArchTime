@@ -20,6 +20,7 @@ import { MongoUserRepository } from '../src/infrastructure/repositories/MongoUse
 import { MemberStatus, ProjectMemberRole } from '../src/domain/entities/ProjectMember.ts';
 import { RepoVisibility } from '../src/domain/entities/Project.ts';
 import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { architectureDependencies } from "../src/infrastructure/services/architecturePorts.ts";
 
 // The model statics are replaced by an in-memory store that understands just the queries the bridge makes (equality, $in, $lt,
 // $lte, sort, limit, select, lean) and records what was loaded, so the tests can show what is read and what is never written.
@@ -123,7 +124,7 @@ for (const name of ['findOneAndUpdate', 'create', 'updateOne', 'insertMany']) Ar
 ProjectModel.findOne = async filter => ([PROJECT, OTHER].includes(String(filter._id)) ? { _id: filter._id } : null);
 
 const reset = () => { log.graphLoads = []; log.evidenceFinds = 0; log.evidenceLimits = []; };
-const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository());
+const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies());
 const impact = (query = {}) => useCase.commitImpacts(PROJECT, OWNER, { snapshotId: S(5), ...query });
 const evidenceImpact = evidenceId => useCase.evidenceImpact(PROJECT, OWNER, evidenceId);
 

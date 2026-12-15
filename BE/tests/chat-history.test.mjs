@@ -11,6 +11,7 @@ import {
 import { ProjectChatUseCase } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 import { MongoChatConversationRepository } from "../src/infrastructure/repositories/MongoChatConversationRepository.ts";
+import { chatSources, minedCommits, viewerQuestions } from "../src/infrastructure/services/projectChatSources.ts";
 
 const ID = "64b7f0c2a1b2c3d4e5f60718";
 const OTHER_ID = "64b7f0c2a1b2c3d4e5f60719";
@@ -146,7 +147,7 @@ function chatSetup(t, { historyOverrides = {}, reply = "[FACT] `a1b2c3d` split b
   };
   // The run log is stood in for here; chat-run-log.test.mjs tests it. Without this each test would wait for a database.
   const runs = [];
-  return { useCase: new ProjectChatUseCase(history, { record: async input => { runs.push(input); } }), asked, appended, checked, runs };
+  return { useCase: new ProjectChatUseCase(history, { record: async input => { runs.push(input); } }, minedCommits, viewerQuestions, chatSources), asked, appended, checked, runs };
 }
 const project = { id: PROJECT, name: "Shop", description: "d", repoUrl: "https://github.com/org/shop.git" };
 const ask = (useCase, extra = {}) => useCase.execute({ project, userId: `u-${Math.random()}`, messages: [{ role: "user", content: "Why?" }], ...extra });

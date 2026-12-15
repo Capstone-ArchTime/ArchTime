@@ -88,11 +88,21 @@ export const otpRepository = new MongoOtpRepository();
 export const rateLimiter = new MongoRateLimiter();
 const otpCodes = new OtpCodeService(env.otpPepper);
 export const projectRepository = new MongoProjectRepository();
+import { MongoProjectLookup } from "./infrastructure/repositories/MongoProjectLookup.js";
+import { architectureDependencies } from "./infrastructure/services/architecturePorts.js";
+import { llmDependencies } from "./infrastructure/services/llmPorts.js";
+
+import { MongoAiModelCatalog } from "./infrastructure/repositories/MongoAiModelCatalog.js";
+
+import { miningJobQueue } from "./infrastructure/services/MiningService.js";
+
 const systemSettings = new MongoSystemSettingsRepository();
 const auditLogs = new MongoAuditLogRepository();
 const snapshots = new MongoSnapshotRepository();
 const evidences = new MongoEvidenceRepository();
 const miningJobs = new MongoMiningJobRepository();
+
+const projectLookup = new MongoProjectLookup();
 const approvalRequests = new MongoApprovalRequestRepository();
 const projectReports = new MongoProjectReportRepository();
 const projectInvitations = new MongoProjectInvitationRepository();
@@ -261,9 +271,9 @@ const getProjectByIdUseCase = new GetProjectByIdUseCase(
   projectRepository,
   memberRepository,
 );
-const deleteProjectUseCase = new DeleteProjectUseCase(projectRepository);
-const mineProjectUseCase = new MineProjectUseCase();
-const getSnapshotsUseCase = new GetSnapshotsUseCase(snapshots);
+const deleteProjectUseCase = new DeleteProjectUseCase(projectRepository, miningJobQueue);
+const mineProjectUseCase = new MineProjectUseCase(projectLookup, miningJobQueue);
+const getSnapshotsUseCase = new GetSnapshotsUseCase(snapshots, projectLookup);
 const getMiningJobsUseCase = new GetMiningJobsUseCase(miningJobs, projectAccessPolicy);
 const compareSnapshotsUseCase = new CompareSnapshotsUseCase(snapshots);
 const getEvidencesUseCase = new GetEvidencesUseCase(evidences);
@@ -321,8 +331,8 @@ export const projectController = new ProjectController(
   compareSnapshotsUseCase,
   getEvidencesUseCase,
   getProjectByIdUseCase,
-  new MiningWorkflowUseCase(projectAccessPolicy),
-  new ArchitectureUseCase(systemSettings),
+  new MiningWorkflowUseCase(projectLookup, miningJobQueue, miningJobs, projectAccessPolicy),
+  new ArchitectureUseCase(systemSettings, architectureDependencies()),
   new ViewerAccessUseCase(projectRepository),
 );
 
@@ -414,7 +424,7 @@ export const adminUserController = new AdminUserController(
 
 export const adminJobController = new AdminJobController(
   new GetAdminJobsUseCase(new MongoAdminJobQuery()),
-  new CancelAdminJobUseCase(auditLogger),
+  new CancelAdminJobUseCase(auditLogger, miningJobs, miningJobQueue),
 );
 
 export const adminAuditController = new AdminAuditController(
@@ -430,7 +440,7 @@ export const adminSettingsController = new AdminSettingsController(
 
 export const adminMetricsController = new AdminMetricsController(
   new GetAdminMetricsUseCase(new MongoPlatformStatsQuery()),
-  new GetAdminServicesStatusUseCase(),
+  new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()),
   new GetAdminLogsUseCase(auditLogs),
 );
 
@@ -438,7 +448,7 @@ export const adminMetricsController = new AdminMetricsController(
 import { AdminLlmUseCases, UserLlmUseCases } from "./application/use-cases/llm/LlmUseCases.js";
 import { AdminLlmController, LlmController } from "./presentation/controllers/LlmController.js";
 
-export const llmController = new LlmController(new UserLlmUseCases(systemSettings, projectAccessPolicy));
+export const llmController = new LlmController(new UserLlmUseCases(systemSettings, llmDependencies(), projectAccessPolicy));
 import { ProjectChatUseCase } from "./application/use-cases/llm/ProjectChatUseCase.js";
 import { CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, UnreadFindingsUseCase } from "./application/use-cases/conformance/ConformanceUseCases.js";
 import { FindingNotifier, conformanceAfterMining, newFindingsOf } from "./application/use-cases/conformance/FindingNotifier.js";
@@ -474,8 +484,9 @@ import type { LlmUsage } from "./domain/architecture/llm/types.js";
 import { ChatHistoryUseCases } from "./application/use-cases/llm/ChatHistoryUseCases.js";
 import { ProjectChatController } from "./presentation/controllers/ProjectChatController.js";
 import { MongoChatConversationRepository } from "./infrastructure/repositories/MongoChatConversationRepository.js";
+import { chatRunLog, chatSources, minedCommits, viewerQuestions } from "./infrastructure/services/projectChatSources.js";
 const chatHistory = new ChatHistoryUseCases(new MongoChatConversationRepository());
-export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory), chatHistory);
+export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory, chatRunLog, minedCommits, viewerQuestions, chatSources), chatHistory);
 
 // ── Conformance check (RF-08, UC-40, UC-41) ──
 const conformanceRepository = new MongoConformanceRepository();
@@ -547,7 +558,7 @@ export const agentController = new AgentController(
   new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository,
     { tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture }),
 );
-export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger, systemSettings));
+export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger, systemSettings, llmDependencies()));
 
 // RF-14, UC-25: organizations for System Administrators (metadata only) and their temporary suspension.
 const adminOrganizationsUseCase = new GetAdminOrganizationsUseCase(organizationRepository, projectRepository, userRepository);

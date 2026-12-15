@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
-import { JobStatus, MiningJobModel } from "../../../infrastructure/database/models/MiningJobModel.js";
-import { MiningService } from "../../../infrastructure/services/MiningService.js";
+import { JobStatus } from "../../../domain/entities/MiningJob.js";
+import type { IMiningJobQueue } from "../../../domain/interfaces/IMiningJobQueue.js";
+import type { IMiningJobRepository } from "../../../domain/interfaces/IMiningJobRepository.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
 import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
@@ -11,13 +12,17 @@ export interface CancelAdminJobInput {
 }
 
 export class CancelAdminJobUseCase {
-  constructor(private readonly audit: IAuditLogger) {}
+  constructor(
+    private readonly audit: IAuditLogger,
+    private readonly jobs: Pick<IMiningJobRepository, "findById">,
+    private readonly mining: Pick<IMiningJobQueue, "cancel">,
+  ) {}
 
   async execute(input: CancelAdminJobInput): Promise<Record<string, unknown>> {
     if (!mongoose.isValidObjectId(input.jobId)) {
       throw new NotFoundError("Mining job not found.");
     }
-    const existing = await MiningJobModel.findById(input.jobId);
+    const existing = await this.jobs.findById(input.jobId);
     if (!existing) {
       throw new NotFoundError("Mining job not found.");
     }
@@ -27,11 +32,11 @@ export class CancelAdminJobUseCase {
     }
 
     if (existing.status === JobStatus.CANCELLED) {
-      return existing.toJSON();
+      return existing;
     }
 
     // Through the mining queue, so a running worker actually stops instead of finishing and overwriting the status.
-    const job = await MiningService.cancelJob(input.jobId, { by: input.adminUserId, stage: "Cancelled by administrator" });
+    const job = await this.mining.cancel(input.jobId, { by: input.adminUserId, stage: "Cancelled by administrator" });
 
     await this.audit.log({
       action: AuditAction.JOB_CANCEL,
@@ -41,6 +46,6 @@ export class CancelAdminJobUseCase {
       details: { projectId: job.projectId },
     });
 
-    return job.toJSON();
+    return job;
   }
 }

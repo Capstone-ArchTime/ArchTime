@@ -1,14 +1,10 @@
-﻿import { AiCreditService } from "../../../infrastructure/services/AiCreditService.js";
-import { LlmRunModel } from "../../../infrastructure/database/models/LlmRunModel.js";
-import { viewerAccessOf } from "../../../domain/entities/Project.js";
+﻿import { viewerAccessOf } from "../../../domain/entities/Project.js";
 import { ForbiddenError } from "../../../shared/errors/AppError.js";
 import type { IProject } from "../../../domain/entities/Project.js";
 import { LlmError, sumUsage } from "../../../domain/architecture/llm/types.js";
 import type { LlmMessage, LlmUsage } from "../../../domain/architecture/llm/types.js";
-import { EvidenceModel } from "../../../infrastructure/database/models/EvidenceModel.js";
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
-import { LlmModelRegistry } from "../../../infrastructure/llm/registry.js";
-import { LlmRunService, type RecordChatRunInput } from "../../../infrastructure/services/LlmRunService.js";
+import type { RecordChatRunInput } from "../../../domain/architecture/llm/models.js";
+import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.js";
 import { AppError, BadRequestError } from "../../../shared/errors/AppError.js";
 import {
   buildProjectContext, CHAT_LIMITS, citedEvidence, parseChatMessages,
@@ -22,7 +18,6 @@ import {
 } from "../../../domain/mentor/architectureContext.js";
 import { isTestSetRepo, testSetLocked } from "../../../domain/evaluation/testSet.js";
 import { fileDependencies, type SnapshotGraph } from "../../../domain/architecture/buildView.js";
-import { ArchitectureMappingModel } from "../../../infrastructure/database/models/ArchitectureMappingModel.js";
 import { MENTOR_CONTEXT_VERSION, type MentorContextVersion } from "./ProjectChatContext.js";
 
 /** The mentor's instructions; exported so the RQ2 evaluation runs exactly the mentor people use (scripts/rq2.ts, C2). */
@@ -39,18 +34,41 @@ Rules:
  * What the mentor knows about a project: its latest snapshots, change evidence and structure, as the plain-text
  * PROJECT DATA of the prompt. Shared by the mentor and the RQ2 evaluation (scripts/rq2.ts) so both see the same data.
  */
+/** A snapshot's graph as the mentor reads it. */
+export interface MentorSnapshotGraph { hash: string; title: string; nodes?: { name: string; type: string }[]; edges?: unknown[] }
+/** A snapshot that has a stored grouping, with its import graph. */
+export interface MentorMappedSnapshot { _id: unknown; hash: string; date: Date; version?: string; nodes: SnapshotGraph["nodes"]; edges: SnapshotGraph["edges"] }
+
+/** Where the mentor reads a project's history from (infrastructure/services/projectChatSources.ts in production). */
+export interface MentorDataSource {
+  /** The most recent snapshots without their graphs, and how many there are. */
+  recentSnapshots(projectId: string, limit: number): Promise<ChatSnapshot[]>;
+  countSnapshots(projectId: string): Promise<number>;
+  /** The most recent change evidence without the diffs, and how many there are. */
+  recentEvidences(projectId: string, limit: number): Promise<ChatEvidence[]>;
+  countEvidences(projectId: string): Promise<number>;
+  latestGraph(projectId: string): Promise<MentorSnapshotGraph | null>;
+  /** The stored groupings of the project's snapshots. */
+  mappings(projectId: string): Promise<{ snapshotId: string; generator?: string; components: ContextComponent[] }[]>;
+  /** These snapshots of the project with their graphs, oldest first. */
+  mappedSnapshots(projectId: string, snapshotIds: string[]): Promise<MentorMappedSnapshot[]>;
+  /** The largest dependency changes of the mined history, commits still in the repository only. */
+  topChanges(projectId: string, limit: number): Promise<TopChange[]>;
+}
+
 export async function mentorProjectData(
   project: Pick<IProject, "id" | "name" | "description" | "repoUrl">,
+  data: MentorDataSource,
   options: { version?: MentorContextVersion; env?: Record<string, string | undefined> } = {},
 ) {
   const version = options.version ?? MENTOR_CONTEXT_VERSION;
   const projectId = project.id;
   const [snapshots, snapshotTotal, evidences, evidenceTotal, latest] = await Promise.all([
-    SnapshotModel.find({ projectId }).sort({ date: -1 }).limit(CHAT_LIMITS.snapshots).select("-nodes -edges").lean<ChatSnapshot[]>(),
-    SnapshotModel.countDocuments({ projectId }),
-    EvidenceModel.find({ projectId }).sort({ date: -1 }).limit(CHAT_LIMITS.evidences).select("-diffBefore -diffAfter").lean<ChatEvidence[]>(),
-    EvidenceModel.countDocuments({ projectId }),
-    SnapshotModel.findOne({ projectId }).sort({ date: -1 }).select("hash title nodes edges").lean<{ hash: string; title: string; nodes?: { name: string; type: string }[]; edges?: unknown[] } | null>(),
+    data.recentSnapshots(projectId, CHAT_LIMITS.snapshots),
+    data.countSnapshots(projectId),
+    data.recentEvidences(projectId, CHAT_LIMITS.evidences),
+    data.countEvidences(projectId),
+    data.latestGraph(projectId),
   ]);
   const structure: ChatStructure | null = latest && latest.nodes?.length
     ? { hash: latest.hash, title: latest.title, nodeCount: latest.nodes.length, edgeCount: latest.edges?.length ?? 0, nodes: latest.nodes }
@@ -62,7 +80,7 @@ export async function mentorProjectData(
   if (version === "1.2") return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots, evidences };
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
-  const architecture = withheld ? null : await architectureForMentor(projectId, latest);
+  const architecture = withheld ? null : await architectureForMentor(data, projectId, latest);
   return { context: assembleMentorContext({ version, base, architecture, withheld }), snapshots, evidences };
 }
 
@@ -71,26 +89,17 @@ export async function mentorProjectData(
  * first) with their snapshots' import edges, the folders of the latest snapshot, and the ten largest dependency changes of
  * the whole mined history (commits still in the repository). Null when no grouping is stored.
  */
-async function architectureForMentor(projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<ArchitectureContext | null> {
-  type Mapping = { snapshotId: string; generator?: string; components: ContextComponent[] };
-  const mappings = await ArchitectureMappingModel.find({ projectId }).select("snapshotId generator components").lean<Mapping[]>();
+async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<ArchitectureContext | null> {
+  const mappings = await data.mappings(projectId);
   if (!mappings.length) return null;
-  const snaps = await SnapshotModel.find({ projectId, _id: { $in: mappings.map(m => m.snapshotId) } }).select("hash date version nodes edges").sort({ date: 1 })
-    .lean<{ _id: unknown; hash: string; date: Date; version?: string; nodes: SnapshotGraph["nodes"]; edges: SnapshotGraph["edges"] }[]>();
+  const snaps = await data.mappedSnapshots(projectId, mappings.map(m => m.snapshotId));
   const bySnapshot = new Map(mappings.map(m => [m.snapshotId, m]));
   const milestones: ContextMilestone[] = pickMilestones(snaps).map(s => {
     const m = bySnapshot.get(String(s._id))!;
     return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges: fileDependencies({ nodes: s.nodes, edges: s.edges }).edges, components: m.components };
   });
   if (!milestones.length) return null;
-  const topChanges = await SnapshotModel.aggregate<TopChange>([
-    { $match: { projectId, missingSince: null } },
-    { $addFields: { total: { $add: [{ $ifNull: ["$depAdded", 0] }, { $ifNull: ["$depRemoved", 0] }] } } },
-    { $match: { total: { $gt: 0 } } },
-    { $sort: { total: -1, date: -1 } },
-    { $limit: DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges },
-    { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: 1, depRemoved: 1, files: 1 } },
-  ]);
+  const topChanges = await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges);
   const latestFiles = latest?.nodes?.length ? fileDependencies({ nodes: latest.nodes as SnapshotGraph["nodes"], edges: (latest.edges ?? []) as SnapshotGraph["edges"] }).files : [];
   return buildArchitectureContext(milestones, latestFiles, {}, topChanges);
 }
@@ -143,31 +152,24 @@ export interface ProjectChatResult {
 export interface ChatRunLog {
   record(input: RecordChatRunInput): Promise<unknown>;
 }
-const runLog: ChatRunLog = { record: input => LlmRunService.recordChat(input) };
 
 /** The mined commits of a project among some cited hashes; vanished commits (no longer in the repository) are left out. */
 export interface MinedCommitLookup {
   among(projectId: string, hashes: string[]): Promise<{ hash: string; fullHash?: string | null }[]>;
 }
-const minedCommits: MinedCommitLookup = {
-  async among(projectId, hashes) {
-    if (!hashes.length) return [];
-    const shorts = [...new Set(hashes.map(h => h.slice(0, 7)))];
-    return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash").lean<{ hash: string; fullHash?: string }[]>();
-  },
-};
 
 /** How many mentor questions a viewer asked in a workspace today (UTC); viewers have a daily limit set by the owner (BR-17). */
 export interface ViewerQuestionCount {
   today(projectId: string, userId: string): Promise<number>;
 }
-const viewerQuestions: ViewerQuestionCount = {
-  async today(projectId, userId) {
-    const start = new Date();
-    start.setUTCHours(0, 0, 0, 0);
-    return LlmRunModel.countDocuments({ projectId, userId, mode: "chat", createdAt: { $gte: start } });
-  },
-};
+
+/** What answering needs besides the history and the accounting: the project's data, the AI credit and the model. */
+export interface ChatSources {
+  data: MentorDataSource;
+  /** FE-17: fails when the project's space has no AI credit left. */
+  credits: { assertAvailable(projectId: string): Promise<void> };
+  models: Pick<IAiModelAccess, "resolveForProject">;
+}
 
 /** How long the user may be kept waiting for the accounting record; a slower write carries on in the background. */
 export const RUN_LOG_WAIT_MS = 3_000;
@@ -180,9 +182,10 @@ export const RUN_LOG_WAIT_MS = 3_000;
 export class ProjectChatUseCase {
   constructor(
     private readonly history: Pick<ChatHistoryUseCases, "assertCanAppend" | "append">,
-    private readonly runs: ChatRunLog = runLog,
-    private readonly commits: MinedCommitLookup = minedCommits,
-    private readonly viewerCount: ViewerQuestionCount = viewerQuestions,
+    private readonly runs: ChatRunLog,
+    private readonly commits: MinedCommitLookup,
+    private readonly viewerCount: ViewerQuestionCount,
+    private readonly sources: ChatSources,
   ) {}
 
   /** Applies the FACT / citation rules (domain/mentor/claimLabels.ts) against the project's mined commits. */
@@ -231,15 +234,15 @@ export class ProjectChatUseCase {
 
     const projectId = input.project.id;
     if (conversationId) await this.history.assertCanAppend(conversationId, projectId, input.userId);
-    const { context, snapshots, evidences } = await mentorProjectData(input.project);
+    const { context, snapshots, evidences } = await mentorProjectData(input.project, this.sources.data);
 
     const messages: LlmMessage[] = [
       { role: "system", content: `${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---\n${context.text}\n--- END PROJECT DATA ---` },
       ...turns,
     ];
 
-    await AiCreditService.assertAvailable(projectId); // FE-17: no AI credit left, no answer
-    const resolved = await LlmModelRegistry.resolveForProject(projectId);
+    await this.sources.credits.assertAvailable(projectId); // FE-17: no AI credit left, no answer
+    const resolved = await this.sources.models.resolveForProject(projectId);
     // One answer can take more than one provider request (a retry, a dropped option) and each one that got through is billed.
     const usages: LlmUsage[] = [];
     let providerMs = 0;

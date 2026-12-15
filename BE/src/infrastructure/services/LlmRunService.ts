@@ -13,6 +13,8 @@ import { SystemSettingsModel } from "../database/models/SystemSettingsModel.js";
 import type { ResolvedModel } from "../llm/registry.js";
 import { NotFoundError } from "../../shared/errors/AppError.js";
 import { AiCreditService } from "./AiCreditService.js";
+import type { RecordChatRunInput } from "../../domain/architecture/llm/models.js";
+import type { LeaderboardQuery } from "../../domain/interfaces/IAiRunLog.js";
 
 export interface RecordRunInput {
   projectId: string;
@@ -95,24 +97,7 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
   };
 }
 
-export interface RecordChatRunInput {
-  projectId: string;
-  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern. */
-  mode?: "chat" | "identify";
-  snapshotId?: string;
-  userId: string;
-  /** The saved conversation the question went into; absent when the question failed before one existed. */
-  conversationId?: string | null;
-  model: Pick<ResolvedModel, "modelId" | "modelKey" | "pricing" | "client">;
-  status: "accepted" | "failed";
-  /** Why the provider gave no answer (LlmErrorKind); only kept for a failed run. */
-  errorKind?: string;
-  /** What the provider reported, when it got as far as answering. */
-  usage: LlmUsage | null;
-  /** How long the provider took, and how long the whole call took, in milliseconds. */
-  latencyMs: number;
-  wallMs: number;
-}
+export type { RecordChatRunInput };
 
 /**
  * Builds the stored record of one question to the mentor: who asked, about which workspace, which model, tokens, cost and
@@ -151,7 +136,7 @@ const toSample = (r: Pick<ILlmRun, "status" | "errorKind" | "quality" | "filesSe
   ...(typeof r.quality?.stability === "number" ? { stability: r.quality.stability } : {}),
 });
 
-export interface LeaderboardQuery { mode?: "refine" | "name-only"; windowDays?: number; purpose?: "user" | "benchmark" | "all"; preset?: ScorePreset | "custom"; benchmarkId?: string }
+export type { LeaderboardQuery };
 
 /** The organization owning a project now; the run is charged to it (UC-30). */
 async function owningOrganization(projectId: string): Promise<string | null> {

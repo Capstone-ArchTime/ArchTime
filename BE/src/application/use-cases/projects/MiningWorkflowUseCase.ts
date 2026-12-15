@@ -1,27 +1,33 @@
 import mongoose from "mongoose";
-import { MiningService } from "../../../infrastructure/services/MiningService.js";
+import type { IMiningJobQueue } from "../../../domain/interfaces/IMiningJobQueue.js";
+import type { IMiningJobRepository } from "../../../domain/interfaces/IMiningJobRepository.js";
+import type { IProjectLookup } from "../../../domain/interfaces/IProjectLookup.js";
 import { parseMineRequest } from "../../../domain/mining/miningPlan.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
-import { MiningJobModel } from "../../../infrastructure/database/models/MiningJobModel.js";
 import { deniedMessage, type AccessUser, type ProjectAccessPolicy } from "../../services/ProjectAccessPolicy.js";
 import { loadProject } from "./loadOwnedProject.js";
 
 export class MiningWorkflowUseCase {
-  constructor(private readonly projectAccess?: Pick<ProjectAccessPolicy, "accessTo">) {}
+  constructor(
+    private readonly projects: IProjectLookup,
+    private readonly mining: IMiningJobQueue,
+    private readonly jobs: Pick<IMiningJobRepository, "projectOf">,
+    private readonly projectAccess?: Pick<ProjectAccessPolicy, "accessTo">,
+  ) {}
 
   public async scan(projectId: string, userId: string): Promise<string> {
-    await loadProject(projectId);
-    return MiningService.startScanJob(projectId, userId);
+    await loadProject(this.projects, projectId);
+    return this.mining.startScan(projectId, userId);
   }
 
   public async overview(projectId: string, userId: string) {
-    return MiningService.overview(await loadProject(projectId));
+    return this.mining.overview(await loadProject(this.projects, projectId));
   }
 
   public async estimate(projectId: string, userId: string, query: { since?: unknown; until?: unknown }) {
-    const project = await loadProject(projectId);
+    const project = await loadProject(this.projects, projectId);
     try {
-      return await MiningService.estimate(project, parseMineRequest({ mode: "range", ...query }));
+      return await this.mining.estimate(project, parseMineRequest({ mode: "range", ...query }));
     } catch (error: any) {
       if (error?.statusCode) throw error;
       throw new BadRequestError(error.message);
@@ -31,16 +37,16 @@ export class MiningWorkflowUseCase {
   /** Anyone who may mine the job's project (owner, organization owner, maintainer) may cancel its job. */
   public async cancel(jobId: string, user: AccessUser) {
     if (!mongoose.isValidObjectId(jobId)) throw new BadRequestError("Invalid job ID");
-    const job = await MiningJobModel.findById(jobId).select("projectId").lean();
-    if (!job) throw new NotFoundError("Job not found");
+    const projectId = await this.jobs.projectOf(jobId);
+    if (!projectId) throw new NotFoundError("Job not found");
     if (this.projectAccess) {
-      const found = await this.projectAccess.accessTo(String(job.projectId), user);
+      const found = await this.projectAccess.accessTo(projectId, user);
       // Someone who cannot see the project does not learn that the job exists.
       if (!found || !found.access.actions.has("metadata")) throw new NotFoundError("Job not found");
       if (!found.access.actions.has("write")) throw new ForbiddenError(deniedMessage(found.access, "write"));
     } else {
-      await loadProject(String(job.projectId));
+      await loadProject(this.projects, projectId);
     }
-    return MiningService.cancelJob(jobId, { by: user.userId });
+    return this.mining.cancel(jobId, { by: user.userId });
   }
 }

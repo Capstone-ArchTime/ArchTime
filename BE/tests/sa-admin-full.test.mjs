@@ -24,6 +24,9 @@ import { MongoSystemSettingsRepository } from "../src/infrastructure/repositorie
 import { MongoAuditLogRepository } from "../src/infrastructure/repositories/MongoAuditLogRepository.ts";
 import { MongoAdminJobQuery } from "../src/infrastructure/repositories/MongoAdminJobQuery.ts";
 import { MongoPlatformStatsQuery } from "../src/infrastructure/repositories/MongoPlatformStatsQuery.ts";
+import { MongoMiningJobRepository } from "../src/infrastructure/repositories/MongoMiningJobRepository.ts";
+import { MongoAiModelCatalog } from "../src/infrastructure/repositories/MongoAiModelCatalog.ts";
+import { miningJobQueue } from "../src/infrastructure/services/MiningService.ts";
 
 // ────────────────────────────────────────────────────────────
 // SA-03: Mining Jobs Monitor
@@ -63,7 +66,7 @@ test("CancelAdminJobUseCase: successfully cancels queued or running job", async 
 
     MiningJobModel.findById = async () => mockJob;
 
-    const useCase = new CancelAdminJobUseCase(auditLogger);
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     const result = await useCase.execute({
       jobId: "64b0000000000000000000a1",
       adminUserId: "admin-1",
@@ -87,9 +90,10 @@ test("CancelAdminJobUseCase: throws 400 when job is already completed or failed"
     MiningJobModel.findById = async () => ({
       _id: "64b0000000000000000000a2",
       status: JobStatus.COMPLETED,
+      toJSON() { return { id: this._id, status: this.status }; },
     });
 
-    const useCase = new CancelAdminJobUseCase(auditLogger);
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "64b0000000000000000000a2", adminUserId: "admin-1" });
@@ -107,7 +111,7 @@ test("CancelAdminJobUseCase: throws 404 when job does not exist", async () => {
   try {
     MiningJobModel.findById = async () => null;
 
-    const useCase = new CancelAdminJobUseCase(auditLogger);
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "nonexistent", adminUserId: "admin-1" });
@@ -438,7 +442,7 @@ test("GetAdminServicesStatusUseCase: reports services health and config", async 
   const originalFind = LlmModelModel.find;
   LlmModelModel.find = () => ({ lean: async () => [] });
   try {
-    const status = await new GetAdminServicesStatusUseCase().execute();
+    const status = await new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()).execute();
 
     assert.equal(status.services.database.status, "unhealthy"); // tests never connect
     assert.ok(["healthy", "degraded"].includes(status.services.git.status));

@@ -2,8 +2,6 @@
 // - domain imports nothing from application, infrastructure or presentation;
 // - application imports nothing from infrastructure or presentation; it uses the interfaces in domain/interfaces, and
 //   container.ts hands it the implementations.
-// The application files that still import infrastructure are listed below, with exactly what they import. The list only
-// shrinks: a new import fails the test, and so does a listed one that is gone (remove it from the list when it is fixed).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -11,20 +9,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
-
-/** Application file (below application/) -> infrastructure modules (below infrastructure/) it still imports. */
-const KNOWN_APPLICATION_TO_INFRASTRUCTURE = {
-  "use-cases/admin/CancelAdminJobUseCase.ts": ["database/models/MiningJobModel", "services/MiningService"],
-  "use-cases/admin/GetAdminServicesStatusUseCase.ts": ["database/models/LlmModelModel", "llm/runtime"],
-  "use-cases/llm/LlmUseCases.ts": ["database/models/LlmModelModel", "database/models/LlmRunModel", "database/models/ProjectModel", "database/models/SnapshotModel", "llm/discover", "llm/registry", "llm/runtime", "llm/secrets", "services/LlmHealthService", "services/LlmRunService", "services/MiningService"],
-  "use-cases/llm/ProjectChatUseCase.ts": ["database/models/ArchitectureMappingModel", "database/models/EvidenceModel", "database/models/LlmRunModel", "database/models/SnapshotModel", "llm/registry", "services/AiCreditService", "services/LlmRunService"],
-  "use-cases/onboarding/OnboardingGuideUseCase.ts": ["services/OnboardingGuideService"],
-  "use-cases/projects/ArchitectureUseCase.ts": ["llm/registry", "services/ArchitectureAiReadingService", "services/ArchitectureReviewService", "services/ArchitectureService", "services/LlmRunService", "services/MiningService"],
-  "use-cases/projects/DeleteProjectUseCase.ts": ["services/MiningService"],
-  "use-cases/projects/loadOwnedProject.ts": ["database/models/ProjectModel"],
-  "use-cases/projects/MineProjectUseCase.ts": ["services/MiningService"],
-  "use-cases/projects/MiningWorkflowUseCase.ts": ["database/models/MiningJobModel", "services/MiningService"],
-};
 
 const walk = (dir) => readdirSync(dir, { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
@@ -54,19 +38,8 @@ test("the application layer never imports presentation", () => {
   assert.deepEqual(offending, []);
 });
 
-test("the application layer imports infrastructure only where already listed, and the list holds nothing that is fixed", () => {
-  const actual = {};
-  for (const { rel, targets } of layerFiles("application")) {
-    const infra = targets.filter((t) => t.startsWith("infrastructure/")).map((t) => t.slice("infrastructure/".length));
-    if (infra.length) actual[rel.slice("application/".length)] = infra;
-  }
-  const added = [], fixed = [];
-  for (const [file, modules] of Object.entries(actual)) {
-    for (const m of modules) if (!(KNOWN_APPLICATION_TO_INFRASTRUCTURE[file] ?? []).includes(m)) added.push(`${file} -> ${m}`);
-  }
-  for (const [file, modules] of Object.entries(KNOWN_APPLICATION_TO_INFRASTRUCTURE)) {
-    for (const m of modules) if (!(actual[file] ?? []).includes(m)) fixed.push(`${file} -> ${m}`);
-  }
-  assert.deepEqual(added, [], "New imports of infrastructure from the application layer: depend on an interface in domain/interfaces instead.");
-  assert.deepEqual(fixed, [], "These imports are gone: remove them from KNOWN_APPLICATION_TO_INFRASTRUCTURE.");
+test("the application layer never imports infrastructure", () => {
+  const offending = layerFiles("application").flatMap(({ rel, targets }) =>
+    targets.filter((t) => t.startsWith("infrastructure/")).map((t) => `${rel} -> ${t}`));
+  assert.deepEqual(offending, [], "Depend on an interface in domain/interfaces (or a port the use case declares) instead.");
 });

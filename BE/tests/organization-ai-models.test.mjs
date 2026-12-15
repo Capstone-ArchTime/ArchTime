@@ -16,6 +16,7 @@ import { OrganizationAiModelUseCases } from "../src/application/use-cases/organi
 import { AppError } from "../src/shared/errors/AppError.ts";
 import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
 import { MongoAiModelCatalog } from "../src/infrastructure/repositories/MongoAiModelCatalog.ts";
+import { llmDependencies } from "../src/infrastructure/services/llmPorts.ts";
 import { MongoOrganizationAiPolicyRepository } from "../src/infrastructure/repositories/MongoOrganizationAiPolicyRepository.ts";
 
 const fails = (status, text) => (err) => err instanceof AppError && err.statusCode === status && (!text || text.test(err.message));
@@ -66,7 +67,7 @@ const organizations = {
 async function setup() {
   setLlmRuntime(null);
   await Promise.all([LlmModelModel.deleteMany({}), OrganizationAiPolicyModel.deleteMany({}), ProjectModel.collection.deleteMany({})]);
-  const admin = new AdminLlmUseCases(auditLogger, new MongoSystemSettingsRepository());
+  const admin = new AdminLlmUseCases(auditLogger, new MongoSystemSettingsRepository(), llmDependencies());
   const cloud = await admin.create({ displayName: "Cloud", provider: "openai-compatible", model: "big", baseUrl: "https://api.example.com/v1", apiKey: "sk-test-12345678", isDefault: true }, "admin");
   const local = await admin.create({ displayName: "Local", provider: "openai-compatible", model: "qwen", baseUrl: "http://127.0.0.1:11434/v1", dataAccess: "source" }, "admin");
   const other = await admin.create({ displayName: "Other local", provider: "openai-compatible", model: "llama", baseUrl: "http://127.0.0.1:11434/v1" }, "admin");
@@ -132,7 +133,7 @@ test("a project uses only what its organization allows; a personal project keeps
   assert.equal((await LlmModelRegistry.resolveForProject(personal)).modelId, cloud, "no organization, no limit");
 
   // The picker offers the organization's choice, with its default.
-  const picker = await new UserLlmUseCases(new MongoSystemSettingsRepository()).listModels("u", { projectId: project });
+  const picker = await new UserLlmUseCases(new MongoSystemSettingsRepository(), llmDependencies()).listModels("u", { projectId: project });
   assert.deepEqual(picker.models.map(m => m.id).sort(), [local, other].sort());
   assert.equal(picker.defaultModelId, local);
   assert.equal(picker.organizationChoice, true);

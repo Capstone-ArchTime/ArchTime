@@ -26,6 +26,11 @@ export class MongoSnapshotRepository implements ISnapshotRepository {
     return latest?.date ?? null;
   }
 
+  async latestGraph(projectId: string, snapshotId?: string): Promise<{ nodes?: unknown[]; edges?: unknown[] } | null> {
+    const filter = snapshotId ? { _id: snapshotId, projectId } : { projectId };
+    return SnapshotModel.findOne(filter).sort({ date: -1 }).select({ nodes: 1, edges: 1 }).lean<{ nodes?: unknown[]; edges?: unknown[] } | null>();
+  }
+
   async firstAndLatest(projectId: string): Promise<{ first: SnapshotCommit | null; latest: SnapshotCommit | null }> {
     const [first, latest] = await Promise.all([1, -1].map((order) =>
       SnapshotModel.findOne({ projectId }).sort({ date: order as 1 | -1 }).select("hash title date").lean()));
