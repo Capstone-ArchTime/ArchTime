@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/ArchitectureReviewModels.js";
+import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { REVIEW_NOTE_MAX, isReviewStatus, timelineOf, type ArchitectureVersion, type ReviewStatus } from "../../domain/architecture/versions.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 
@@ -14,6 +15,21 @@ const snapshotId = (value: unknown, name: string): string => {
   if (typeof value !== "string" || !mongoose.isValidObjectId(value)) throw new BadRequestError(`Invalid ${name}.`, "VALIDATION_ERROR");
   return value;
 };
+
+type Groupings = { before: Date | null; after: Date | null };
+
+/** The grouping each snapshot has now: when its mapping was last written (a regrouping, an AI refinement, an edit); null when not grouped. */
+async function groupingsOf(projectId: string, before: string, after: string): Promise<Groupings> {
+  const rows = await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: [before, after] } }).select("snapshotId createdAt updatedAt")
+    .lean<{ snapshotId: string; createdAt?: Date; updatedAt?: Date }[]>();
+  const at = (id: string) => { const row = rows.find(r => r.snapshotId === id); return row ? new Date(row.updatedAt ?? row.createdAt ?? 0) : null; };
+  return { before: at(before), after: at(after) };
+}
+
+const sameTime = (a: Date | null | undefined, b: Date | null) => (a ? new Date(a).getTime() : null) === (b ? b.getTime() : null);
+/** Null for a decision saved before groupings were recorded: nothing says whether they changed. */
+const staleness = (saved: Partial<Groupings> | undefined, now: Groupings): boolean | null =>
+  saved ? !(sameTime(saved.before, now.before) && sameTime(saved.after, now.after)) : null;
 
 /**
  * CF-07 (design 09): the architecture timeline of a workspace and what its managers decided about it. Reading is open
@@ -64,8 +80,8 @@ export class ArchitectureReviewService {
   /** The decisions on the changes between two snapshots. */
   static async reviews(projectId: string, before: unknown, after: unknown) {
     const b = snapshotId(before, "before"), a = snapshotId(after, "after");
-    const rows = await ChangeReviewModel.find({ projectId, beforeSnapshotId: b, afterSnapshotId: a }).lean();
-    return rows.map(r => ({ changeKey: r.changeKey, status: r.status, note: r.note ?? "", reviewedBy: r.reviewedBy, reviewedAt: r.updatedAt }));
+    const [rows, now] = await Promise.all([ChangeReviewModel.find({ projectId, beforeSnapshotId: b, afterSnapshotId: a }).lean(), groupingsOf(projectId, b, a)]);
+    return rows.map(r => ({ changeKey: r.changeKey, status: r.status, note: r.note ?? "", reviewedBy: r.reviewedBy, reviewedAt: r.updatedAt, stale: staleness(r.groupings, now) }));
   }
 
   /** Confirms or rejects one change; `detected` takes the decision back. */
@@ -80,10 +96,12 @@ export class ArchitectureReviewService {
     const key = { projectId, beforeSnapshotId: b, afterSnapshotId: a, changeKey: input.changeKey };
     if (status === "detected") {
       await ChangeReviewModel.deleteOne(key);
-      return { changeKey: input.changeKey, status, note: "", reviewedBy: null, reviewedAt: null };
+      return { changeKey: input.changeKey, status, note: "", reviewedBy: null, reviewedAt: null, stale: null };
     }
     const note = parseNote(input.note);
-    const row = await ChangeReviewModel.findOneAndUpdate(key, { $set: { status, note, reviewedBy: userId } }, { upsert: true, new: true }).lean();
-    return { changeKey: row!.changeKey, status: row!.status, note: row!.note ?? "", reviewedBy: row!.reviewedBy, reviewedAt: row!.updatedAt };
+    // The decision is about these two groupings: recorded, so a later regrouping shows it as made on an older one.
+    const groupings = await groupingsOf(projectId, b, a);
+    const row = await ChangeReviewModel.findOneAndUpdate(key, { $set: { status, note, reviewedBy: userId, groupings } }, { upsert: true, new: true }).lean();
+    return { changeKey: row!.changeKey, status: row!.status, note: row!.note ?? "", reviewedBy: row!.reviewedBy, reviewedAt: row!.updatedAt, stale: false };
   }
 }

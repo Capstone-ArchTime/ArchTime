@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareModeFor, defaultPairFor, isRelease, releaseTag, revisionsFor } from '../src/features/compare-revisions.ts';
-import { compareOverviews } from '../src/features/architecture/overview.ts';
+import { compareOverviews, partsChanged } from '../src/features/architecture/overview.ts';
 
 const rev = (id, date, tags) => ({ id, date, ...(tags ? { tags } : {}) });
 const newestFirst = [rev('c5', '2026-12-05'), rev('c4', '2026-12-04', ['v1.2.0']), rev('c3', '2026-12-03'), rev('c2', '2026-12-02', ['v1.1.0', 'stable']), rev('c1', '2026-12-01', ['v1.0.0'])];
@@ -45,7 +45,19 @@ test('compareOverviews: the main style and level per part, and the layers that g
   assert.deepEqual(be.layers, [{ layer: 'application', before: 4, after: 6 }, { layer: 'infrastructure', before: 0, after: 2 }]);
   assert.equal(fe.before, null, 'a part that is new in the later version');
   assert.deepEqual(fe.files, [0, 8]);
+  assert.equal(fe.presence, 'after');
+  assert.equal(fe.styleChanged, false, 'a part in one version only is not an architecture change');
+  assert.equal(be.presence, 'both');
   const same = compareOverviews(before, before)[0];
   assert.equal(same.styleChanged, false);
   assert.deepEqual(same.layers, []);
+});
+
+test('V-08: when the parts are split differently, Compare says so instead of reporting an architecture change', () => {
+  const whole = overview([scope('', 48, 'clean', 'strong', { presentation: 12, application: 12, domain: 12, infrastructure: 12 })]);
+  const split = overview([scope('src/domain', 12, null, null, { other: 12 }), scope('src/application', 12, null, null, { other: 12 })]);
+  assert.equal(partsChanged(whole, split), true);
+  assert.equal(partsChanged(whole, whole), false);
+  const changes = compareOverviews(whole, split);
+  assert.ok(changes.every((c) => c.presence !== 'both' && c.styleChanged === false));
 });

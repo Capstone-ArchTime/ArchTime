@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Modal, Segmented, Tag, Tooltip } from 'antd';
 import { ArrowRight, Check, ChevronDown, ChevronUp, CircleHelp, X } from 'lucide-react';
 import type { ArchitectureOverview, Criterion, Layer, Level, ScopeResult, Style, StyleResult, ViewSource } from '@/features/architecture/overview';
-import { layerFlow, shownStyles } from '@/features/architecture/overview';
+import { coverageShare, layerFlow, shownStyles } from '@/features/architecture/overview';
 import { formatDate } from '@/i18n/format';
 import { useMessages } from '@/i18n/define';
 import { ARCH_MSG } from './architecture-messages';
@@ -87,7 +87,7 @@ function ScopeSummary({ scope, multiple, threshold }: { scope: ScopeResult; mult
     </div>
     <p className={`max-w-3xl text-xs leading-relaxed text-[var(--at-muted)] ${detail ? '' : 'line-clamp-2'}`}>{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
     {detail && others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
-    {scope.coverage.ratio < threshold && <p className="text-xs text-amber-600">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
+    {coverageShare(scope.coverage) < threshold && <p className="text-xs text-amber-600">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
     {detail && <LayerFlow scope={scope} />}
     <button type="button" className="flex items-center gap-1 text-xs text-[var(--at-link)] hover:underline" aria-expanded={detail} onClick={() => setDetail(v => !v)}>
       {detail ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{detail ? m('lessDetail') : m('moreDetail')}

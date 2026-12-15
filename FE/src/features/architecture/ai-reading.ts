@@ -11,12 +11,17 @@ export const AI_STYLES = [
 export type AiStyle = typeof AI_STYLES[number];
 export type AiShape = 'rings' | 'hexagon' | 'stack' | 'triangle' | 'tiers';
 export type AiFlagCode = 'dropped-folders' | 'against-imports' | 'low-placement' | 'overlap';
+export type AiConfidence = 'high' | 'medium' | 'low';
+export type AiConfidenceReason = 'no-evidence' | 'low-placement' | 'against-imports';
+type AiFlag = { code: AiFlagCode; count: number; total?: number; examples?: string[] };
 
 export interface AiRegion { id: string; part: string; label?: string; rank: number; tier: number; files: number; folders: string[] }
 export interface AiSystem {
   root: string;
   style: AiStyle;
-  confidence: 'high' | 'medium' | 'low';
+  confidence: AiConfidence;
+  /** Set when the confidence shown was lowered: what the model said and why (see aiConfidence). */
+  confidenceLowered?: { claimed: AiConfidence; reasons: AiConfidenceReason[] };
   summary: string;
   evidence: { folder: string; reason: string }[];
   shape: AiShape | null;
@@ -24,8 +29,9 @@ export interface AiSystem {
   arrows: { from: string; to: string; count: number; status: 'ok' | 'against' | 'neutral' }[];
   placed: number;
   files: number;
-  rule: { scope: string; style: Style | null; agrees: boolean | null };
-  flags: { code: AiFlagCode; count: number; total?: number; examples?: string[] }[];
+  /** `parts`: the system covers that many rule-based parts, so there is no single result to compare it with. */
+  rule: { scope: string; style: Style | null; agrees: boolean | null; parts?: number };
+  flags: AiFlag[];
 }
 export interface AiReading {
   snapshotId: string;
@@ -86,6 +92,29 @@ export function aiReadingModelFor(
 const total = (arrows: readonly { count: number }[]) => arrows.reduce((n, a) => n + a.count, 0);
 
 /**
+ * The confidence a reading is shown with, as the server decides it (BE identifyAi.ts aiConfidence): the model's own word
+ * is shown as "low" when no cited folder is left as evidence, when it placed less than half of the files, or when most
+ * imports between the parts go against the pattern. Applied again here so a reading stored before this check, or judged
+ * again by the drawing's ranks, is shown the same way.
+ */
+export function aiConfidence(claimed: AiConfidence, evidence: number, flags: readonly AiFlag[]): Pick<AiSystem, 'confidence' | 'confidenceLowered'> {
+  const reasons: AiConfidenceReason[] = [];
+  if (evidence === 0) reasons.push('no-evidence');
+  if (flags.some(f => f.code === 'low-placement')) reasons.push('low-placement');
+  const against = flags.find(f => f.code === 'against-imports');
+  if (against && against.total && against.count * 2 > against.total) reasons.push('against-imports');
+  return claimed === 'low' || reasons.length === 0 ? { confidence: claimed } : { confidence: 'low', confidenceLowered: { claimed, reasons } };
+}
+
+/** `system` with its confidence checked again against its own evidence and flags; the same object when nothing changes. */
+const checked = (system: AiSystem): AiSystem => {
+  const next = aiConfidence(system.confidenceLowered?.claimed ?? system.confidence, system.evidence.length, system.flags);
+  if (next.confidence === system.confidence && JSON.stringify(next.confidenceLowered) === JSON.stringify(system.confidenceLowered)) return system;
+  const { confidenceLowered: _, ...rest } = system;
+  return { ...rest, ...next };
+};
+
+/**
  * A reading as the page shows it. A pattern drawn in a fixed shape (rings, hexagon, stack, triangle) gets every one of its
  * parts, an empty one drawn as such, in the order and with the ranks of the rule-based drawing; its arrows, and the flag
  * that counts those going against the pattern, are judged again by those ranks. So a reading that names only some parts
@@ -94,7 +123,7 @@ const total = (arrows: readonly { count: number }[]) => arrows.reduce((n, a) => 
  */
 export function drawnAiSystem(system: AiSystem): AiSystem {
   const parts = system.style === 'unclear' || system.shape === 'tiers' ? null : patternRegions(system.style);
-  if (!parts) return system;
+  if (!parts) return checked(system);
   const rank = new Map<string, number>(parts.map(p => [p.id, p.rank]));
   const given = new Map(system.regions.map(r => [r.id, r]));
   // The server only sends parts of the pattern, so every region it sent has a place here.
@@ -111,7 +140,7 @@ export function drawnAiSystem(system: AiSystem): AiSystem {
     ...(against.length ? [{ code: 'against-imports' as const, count: total(against), total: total(arrows), examples: against.slice(0, 3).map(a => `${a.from} → ${a.to}`) }] : []),
     ...system.flags.filter(f => f.code === 'low-placement'),
   ];
-  return { ...system, regions, arrows, flags };
+  return checked({ ...system, regions, arrows, flags });
 }
 
 /** The AI's reading as a drawing: the same shapes as the rule-based model view, plus rows of boxes for services and modules. */

@@ -7,6 +7,12 @@ export interface ChangeReview {
   note: string;
   reviewedBy: string | null;
   reviewedAt: Date | null;
+  /**
+   * True when either snapshot was grouped again since the decision (its components may hold other files now, or have
+   * other names), false when both groupings are the ones decided on, null for a decision saved before groupings were
+   * recorded with it.
+   */
+  stale: boolean | null;
 }
 
 /** CF-07: releases and milestones with the managers' confirmations, and their decisions on detected changes. */

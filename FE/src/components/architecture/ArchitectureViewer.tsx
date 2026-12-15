@@ -10,12 +10,12 @@ import IssuesPanel, { IssuesChip } from './IssuesPanel';
 import LayersPanel from './LayersPanel';
 import { exportDiagram } from './export';
 import type { ExportFormat } from './export';
-import { validateView } from '@/features/architecture/validate';
+import { validateView, validationOptionsFor } from '@/features/architecture/validate';
 import { layoutGraph } from '@/features/architecture/layout';
 import { validateLayout } from '@/features/architecture/layout-validate';
 import { componentScene, ROLE_LABEL } from '@/features/architecture/scene';
 import { CLASS_NODE_LIMIT, FOLDER_PREFIX, detailScene, searchOptions } from '@/features/architecture/navigation';
-import { TIER_PREFIX, collapseTiers, tierBands, tierOf } from '@/features/architecture/tiers';
+import { TIER_PREFIX, collapseTiers, isFoldedEdgeId, tierBands, tierOf } from '@/features/architecture/tiers';
 import { computeHighlight } from '@/features/architecture/highlight';
 import type { Highlight } from '@/features/architecture/highlight';
 import { exportCaption, exportFileBase } from '@/features/architecture/export-file';
@@ -24,7 +24,7 @@ import { issuesFor, planShow, summarize } from '@/features/architecture/issues';
 import type { Issue, IssueAction, IssueInput } from '@/features/architecture/issues';
 import { escapeAction, escapeTaken, isFocusKey, loadPanelChoice, resolvePanels, savePanelChoice, setPanel, togglePanels } from '@/features/architecture/panels';
 import type { PanelChoice, PanelInput, Side } from '@/features/architecture/panels';
-import { parseHash, serializeHash } from '@/features/architecture/url-state';
+import { parseHash, routeAfter, serializeHash } from '@/features/architecture/url-state';
 import type { ViewerState } from '@/features/architecture/url-state';
 import { useThemeDefinition } from '@/features/ui-theme';
 import { COMPONENT_ROLES } from '@/features/architecture/types';
@@ -130,11 +130,18 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const folder = openedFolder && openedFolder.detail === detailId ? openedFolder.folder : null;
   const scene = useMemo(() => (detailId ? detailScene(view, detailId, folder) : { ...componentScene(view), folded: false }), [view, detailId, folder]);
   const state = useMemo<ViewerState>(() => {
-    const known = { components: new Set([...scene.nodes.map(n => n.id), ...(detailId ? [detailId] : [])]), edges: new Set(scene.edges.map(e => e.id)) };
+    const components = new Set([...scene.nodes.map(n => n.id), ...(detailId ? [detailId] : [])]);
+    const edges = new Set(scene.edges.map(e => e.id));
+    // An arrow into a folded row exists only in the drawn scene (collapseTiers), so it is accepted while its row is folded.
+    const foldedRows = scene.mode === 'components' && folds.view === view ? folds.rows : [];
+    const known = { components, edges: { has: (id: string) => edges.has(id) || isFoldedEdgeId(id, foldedRows, components) } };
     return { ...parseHash(hash, known), ...base };
-  }, [hash, scene, detailId, base]);
+  }, [hash, scene, detailId, base, folds, view]);
+  // A route end chosen before the other one: kept here, since only a route with both ends goes in the URL.
+  const [routeDraft, setRouteDraft] = useState<[string, string] | null>(null);
+  const draftRoute = !state.route && routeDraft && routeDraft.every(id => !id || scene.nodes.some(n => n.id === id)) ? routeDraft : undefined;
 
-  const verification = useMemo(() => validateView(view), [view]);
+  const verification = useMemo(() => validateView(view, validationOptionsFor(view)), [view]);
   const fullLayout = useMemo(() => layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges), [scene]);
   const layoutIssues = useMemo(() => validateLayout(fullLayout), [fullLayout]);
   // Folded rows: a row holding the selection stays open, so what is selected is always on screen.
@@ -183,7 +190,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   }, [scene.mode, layoutIssues, view]);
   const issues = useMemo(() => issuesFor({ ...issueContext, view, warnings, layoutIssues: mapLayoutIssues }), [issueContext, view, warnings, mapLayoutIssues]);
   const summary = useMemo(() => summarize(issues), [issues]);
-  const verified = `${view.components.length} components · ${view.edges.length} dependencies`;
+  const verified = t(view.generator === 'folder' ? 'verifiedFolders' : 'verifiedCount', { components: view.components.length, edges: view.edges.length });
   // "Changed in commits" is asked for once per snapshot, the first time a component is selected; see useCommitImpacts.
   const componentSelected = scene.mode === 'components' && !!state.focus && !state.edge && !state.route && view.components.some(c => c.id === state.focus);
   const commitImpacts = useCommitImpacts(projectId, snapshotId, componentSelected, mappingVersion);
@@ -191,6 +198,12 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const go = useCallback((next: ViewerState, push = false) => commit({ ...base, ...(detailId ? { detail: detailId } : {}), ...next }, push), [commit, base, detailId]);
   const clearSelection = useCallback(() => { setPin(null); commit({ ...base, ...(detailId ? { detail: detailId } : {}), ...(state.lens ? { lens: state.lens } : {}) }); }, [commit, base, detailId, state.lens]);
 
+  const changeRoute = (end: 0 | 1, id: string | undefined) => {
+    const next = routeAfter(state.route ?? draftRoute, end, id, state.focus);
+    setRouteDraft(next.draft ?? null);
+    if (next.route) go({ route: next.route });
+    else if (state.route) clearSelection(); // the route in the URL lost an end
+  };
   const toggleTier = (row: number) => {
     const current = folds.view === view ? folds.rows : [];
     const folding = !current.includes(row);
@@ -335,9 +348,9 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         <FloatingToolbar viewport={vp} options={options} searchRef={searchRef} focus={state.focus}
           onFind={id => { if (id) { go({ focus: id }); vp.reveal([id]); } else clearSelection(); }}
           reach={state.reach ?? 'direct'} onReach={value => state.focus && go({ focus: state.focus, ...(value === 'direct' ? {} : { reach: value }) })}
-          route={state.route}
-          onRouteFrom={id => go(id ? { route: [id, state.route?.[1] ?? ''] as [string, string] } : {})}
-          onRouteTo={id => (id && state.route?.[0] ? go({ route: [state.route[0], id] }) : id ? go({ route: [state.focus ?? '', id] }) : clearSelection())}
+          route={state.route ?? draftRoute}
+          onRouteFrom={id => changeRoute(0, id)}
+          onRouteTo={id => changeRoute(1, id)}
           roleOptions={scene.mode === 'components' ? roleOptions : undefined} lens={state.lens}
           onLens={roles => commit({ ...base, ...state, lens: roles.length ? roles : undefined })}
           weights={weights} onWeights={() => setWeights(v => !v)} light={themeName === 'light'} onTheme={() => setThemeName(v => (v === 'dark' ? 'light' : 'dark'))}
@@ -370,7 +383,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         </button>}
         {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} view={view} sourceLink={sourceLink} />}
         {!hasSelection && lead}
-        <Inspector view={view} scene={scene} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={selectionLight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
+        <Inspector view={view} scene={scene} drawn={shown} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={selectionLight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
           commits={projectId && snapshotId ? { projectId, state: commitImpacts, onRetry: commitImpacts.retry } : undefined} />
         {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono text-[11px] font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>
           {EVOLUTION_MARK[marks[state.focus].kind].help}{marks[state.focus].from.length ? `: ${marks[state.focus].from.join(', ')}` : ''}.</p>}

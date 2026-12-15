@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { aiScopeModel, aiReadingModelFor, drawnAiSystem, parseAiReading } from '../src/features/architecture/ai-reading.ts';
+import { aiConfidence, aiScopeModel, aiReadingModelFor, drawnAiSystem, parseAiReading } from '../src/features/architecture/ai-reading.ts';
 import { resultLabel, runKindNote } from '../src/features/llm-run-view.ts';
 const { default: ModelView, AiReadingSystem } = await import('../src/components/architecture/ModelView.tsx');
 
@@ -113,6 +113,40 @@ test('a layered reading stored before the layers were reordered is drawn and fla
   assert.equal(drawnAiSystem(services), services, 'rows of boxes are kept as the server sent them');
   const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: old }));
   assert.match(html, /1 of 8 imports between the parts go against this pattern, e\.g\. domain → infrastructure/);
+});
+
+test('V-12: arrows a drawing has no room for are named under it', () => {
+  const regions = ['presentation', 'application', 'infrastructure', 'domain'].map((id, rank) => ({ id, part: id, rank, tier: rank, files: 1, folders: [`src/${id}`] }));
+  const pairs = [['presentation', 'application', 9], ['presentation', 'infrastructure', 8], ['presentation', 'domain', 7], ['application', 'infrastructure', 6],
+    ['application', 'domain', 5], ['infrastructure', 'domain', 4], ['domain', 'presentation', 1]];
+  const system = { root: 'src', style: 'layered', confidence: 'medium', summary: '', evidence: [{ folder: 'src/domain', reason: '' }], shape: 'stack', regions,
+    arrows: pairs.map(([from, to, count]) => ({ from, to, count, status: 'ok' })), placed: 4, files: 4, rule: { scope: 'src', style: 'layered', agrees: true }, flags: [] };
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system }));
+  assert.match(html, /1 more arrow is not drawn: Infrastructure → Domain: 4 imports \(allowed direction\)\./);
+  assert.doesNotMatch(html, /Domain → Presentation[^<]*not drawn/, 'the import against the pattern is drawn');
+});
+
+test('V-07: a reading of the whole repository the rules split in parts says so instead of "no pattern"', () => {
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: { ...services, rule: { scope: '', style: null, agrees: null, parts: 2 } } }));
+  assert.match(html, /The rules read this as 2 parts: compare each one below/);
+  assert.doesNotMatch(html, /The rules found no pattern here/);
+});
+
+test('V-06: a confident reading the code does not back is shown as low, with what the AI said and why', () => {
+  // Stored before the server checked the confidence: "high" with no evidence left.
+  const drawn = drawnAiSystem(hexagon);
+  assert.equal(drawn.confidence, 'low');
+  assert.deepEqual(drawn.confidenceLowered, { claimed: 'high', reasons: ['no-evidence'] });
+  assert.deepEqual(drawnAiSystem(drawn), drawn, 'checking it again changes nothing');
+  const html = renderToStaticMarkup(createElement(AiReadingSystem, { system: hexagon }));
+  assert.match(html, /Confidence: low \(checked by ArchTime\)/);
+  assert.match(html, /The AI said &quot;high&quot;, but none of the folders it gave as evidence is in the code\./);
+  assert.doesNotMatch(html, /AI confidence: high/);
+  const backed = { ...hexagon, evidence: [{ folder: 'src/ports', reason: 'Ports.' }] };
+  assert.equal(drawnAiSystem(backed).confidence, 'high', 'backed by evidence, every file placed, no import against');
+  // Judged by the drawing's ranks: most imports go against the pattern.
+  assert.deepEqual(aiConfidence('medium', 1, [{ code: 'against-imports', count: 5, total: 8 }]), { confidence: 'low', confidenceLowered: { claimed: 'medium', reasons: ['against-imports'] } });
+  assert.deepEqual(aiConfidence('medium', 1, [{ code: 'against-imports', count: 4, total: 8 }]), { confidence: 'medium' });
 });
 
 test('the model view shows the AI panel as an inference, with the button only for maintainers', () => {

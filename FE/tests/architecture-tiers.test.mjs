@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { wrapTitle, mainFolder, tierOf, tierBands, collapseTiers, TIER_PREFIX } = await import('../src/features/architecture/tiers.ts');
+const { wrapTitle, mainFolder, tierOf, tierBands, collapseTiers, isFoldedEdgeId, TIER_PREFIX } = await import('../src/features/architecture/tiers.ts');
 const { layoutGraph } = await import('../src/features/architecture/layout.ts');
 const { componentScene } = await import('../src/features/architecture/scene.ts');
 
@@ -71,4 +71,20 @@ test('collapseTiers folds a row into one box, merges its edges and keeps the oth
   // Untouched edges keep their ids, so a selected edge stays valid.
   const kept = collapseTiers(scene, rows, new Set([2]), text);
   assert.ok(kept.edges.some(e => e.id === 'a->b'));
+});
+
+test('V-13: an arrow into a folded row can be selected while the row is folded, and lapses once it opens', () => {
+  const scene = componentScene(view());
+  const layout = layoutGraph(scene.nodes.map(n => ({ id: n.id, width: n.width, height: n.height, layer: n.layer })), scene.edges);
+  const rows = tierOf(layout);
+  const shown = collapseTiers(scene, rows, new Set([1]), () => ({ title: '', subtitle: '', aria: '', hint: '' }));
+  const components = new Set(scene.nodes.map(n => n.id));
+  const merged = shown.edges.filter(e => !scene.edges.some(x => x.id === e.id)).map(e => e.id);
+  assert.equal(merged.length, 2);
+  for (const id of merged) assert.ok(isFoldedEdgeId(id, [1], components), `${id} is accepted while row 1 is folded`);
+  for (const id of merged) assert.equal(isFoldedEdgeId(id, [], components), false, 'not once the row is open');
+  assert.equal(isFoldedEdgeId(`a->${TIER_PREFIX}2`, [1], components), false, 'a row that is not folded');
+  assert.equal(isFoldedEdgeId(`nobody->${TIER_PREFIX}1`, [1], components), false, 'an end that is not a component');
+  assert.equal(isFoldedEdgeId('a->b', [1], components), false, 'an arrow between components is checked against the scene, not here');
+  assert.equal(isFoldedEdgeId(`${TIER_PREFIX}1->${TIER_PREFIX}1`, [1], components), false);
 });

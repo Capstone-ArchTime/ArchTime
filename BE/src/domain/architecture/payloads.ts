@@ -54,6 +54,8 @@ export interface ArchitectureLineagePayload {
   lineages: Lineage[];
   byComponent: Record<string, Record<string, string>>;
   steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"] }[];
+  /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
+  truncated?: { window: number };
 }
 
 export interface ArchitectureEvaluationPayload extends Omit<EvolutionEvaluation, "snapshots"> {

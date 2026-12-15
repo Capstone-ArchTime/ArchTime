@@ -13,8 +13,8 @@ import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/
 import { refineMapping } from "../../domain/architecture/llm/refine.js";
 import { DEFAULT_REFINE_OPTIONS } from "../../domain/architecture/llm/types.js";
 import type { RefineReceipt } from "../../domain/architecture/llm/types.js";
-import { validateView } from "../../domain/architecture/validate.js";
-import { folderDepthFor, folderMapping, identifyArchitecture } from "../../domain/architecture/identify.js";
+import { validateView, validationOptionsFor } from "../../domain/architecture/validate.js";
+import { coverageShare, folderDepthFor, folderMapping, identifyArchitecture } from "../../domain/architecture/identify.js";
 import type { ArchitectureIdentification } from "../../domain/architecture/identify.js";
 import { refineWithCoverage, type RepositorySuitability } from "../../domain/mining/suitability.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
@@ -147,10 +147,10 @@ export class ArchitectureService {
       snapshot: this.summary(snapshot),
       identification,
       suitability: scanned
-        ? { ...scanned, scanLevel: scanned.level, level: refineWithCoverage(scanned.level, files.length ? identification.coverage.ratio : null) }
+        ? { ...scanned, scanLevel: scanned.level, level: refineWithCoverage(scanned.level, files.length ? coverageShare(identification.coverage) : null) }
         : null,
       // Folders are the repository's own structure, so the 8-15 component range of a grouping does not apply.
-      folder: { depth, view, validation: view ? validateView(view, { minComponents: 1, maxComponents: Math.max(1, view.components.length) }) : null },
+      folder: { depth, view, validation: view ? validateView(view, validationOptionsFor(view)) : null },
     };
   }
 
@@ -277,7 +277,10 @@ export class ArchitectureService {
     const snapshots = bySnapshot.size
       ? await SnapshotModel.find({ projectId, _id: { $in: [...bySnapshot.keys()] } }).sort({ date: -1 }).limit(MAX_LINEAGE_SNAPSHOTS).lean()
       : [];
-    return { snapshots: snapshots.reverse(), bySnapshot };
+    // A full window may hide older snapshots with components (a mapping can outlive its snapshot, so they are counted).
+    const truncated = snapshots.length === MAX_LINEAGE_SNAPSHOTS
+      && await SnapshotModel.countDocuments({ projectId, _id: { $in: [...bySnapshot.keys()] } }) > MAX_LINEAGE_SNAPSHOTS;
+    return { snapshots: snapshots.reverse(), bySnapshot, truncated };
   }
 
   /**
@@ -285,13 +288,14 @@ export class ArchitectureService {
    * of Compare, so the Architecture Map shows the same split, merge and restructuring as Compare does for the same pair.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
-    const { snapshots, bySnapshot } = await this.mappedSnapshots(projectId);
+    const { snapshots, bySnapshot, truncated } = await this.mappedSnapshots(projectId);
     const tracked = trackLineages(snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components })), { evidence: EVIDENCE_RULE });
     return {
       snapshots: snapshots.map(s => this.summary(s)),
       lineages: tracked.lineages,
       byComponent: tracked.byComponent,
       steps: tracked.steps.map(st => ({ from: st.from, to: st.to, summary: st.matching.summary, changes: st.matching.changes })),
+      ...(truncated ? { truncated: { window: MAX_LINEAGE_SNAPSHOTS } } : {}),
     };
   }
 

@@ -45,6 +45,12 @@ export interface IChangeReview {
   status: "confirmed" | "rejected";
   note?: string;
   reviewedBy: string;
+  /**
+   * The grouping of each snapshot the decision was made on (its mapping's last update; null: not grouped). A component id
+   * is a slug of its name, so after a regrouping the same key can name other files. Absent on decisions saved before this
+   * was recorded; optional, so older records need no migration.
+   */
+  groupings?: { before: Date | null; after: Date | null };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -58,6 +64,7 @@ const ChangeReviewSchema = new Schema<IChangeReview>(
     status: { type: String, enum: ["confirmed", "rejected"], required: true },
     note: { type: String, default: "" },
     reviewedBy: { type: String, required: true },
+    groupings: { type: { _id: false, before: { type: Date, default: null }, after: { type: Date, default: null } }, required: false },
   },
   { timestamps: true, collection: "change_reviews" },
 );

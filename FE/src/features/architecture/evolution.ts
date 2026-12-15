@@ -33,6 +33,8 @@ export interface LineagePayload {
   /** snapshotId -> componentId -> lineage id */
   byComponent: Record<string, Record<string, string>>;
   steps: { from: string; to: string; changes: LineageChange[] }[];
+  /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
+  truncated?: { window: number };
 }
 
 /** What is drawn on a component of the map. Kept components carry no mark. */
@@ -52,6 +54,8 @@ export interface EvolutionItem { kind: EvolutionKind; text: string; componentIds
 export interface Evolution {
   /** The snapshot compared with; null when this is the first snapshot with components (nothing to compare). */
   previous: SnapshotSummary | null;
+  /** With no previous one: the lineage was cut to this many recent snapshots, so older ones exist but are not compared. */
+  window?: number;
   marks: Record<string, EvolutionMark>;
   items: EvolutionItem[];
   counts: Partial<Record<EvolutionKind, number>>;
@@ -77,6 +81,7 @@ export function parseLineage(raw: unknown): LineagePayload {
       members: arr(l.members).map(obj).map(m => ({ snapshotId: str(m.snapshotId), componentId: str(m.componentId), name: str(m.name) })),
     })),
     byComponent,
+    ...(Number(obj(r.truncated).window) > 0 ? { truncated: { window: Number(obj(r.truncated).window) } } : {}),
     steps: arr(r.steps).map(obj).filter(s => str(s.from) && str(s.to)).map(s => ({
       from: str(s.from), to: str(s.to),
       changes: arr(s.changes).map(obj).filter(c => KINDS.has(c.kind as EvolutionKind)).map(c => ({
@@ -92,7 +97,7 @@ const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names
 export function evolutionAt(lineage: LineagePayload | null, snapshotId: string | undefined): Evolution | null {
   if (!lineage || !snapshotId || !lineage.byComponent[snapshotId]) return null;
   const step = lineage.steps.find(s => s.to === snapshotId);
-  if (!step) return { previous: null, marks: {}, items: [], counts: {} };
+  if (!step) return { previous: null, marks: {}, items: [], counts: {}, ...(lineage.truncated ? { window: lineage.truncated.window } : {}) };
 
   const names = new Map<string, string>();
   for (const l of lineage.lineages) for (const m of l.members) names.set(`${m.snapshotId}:${m.componentId}`, m.name);

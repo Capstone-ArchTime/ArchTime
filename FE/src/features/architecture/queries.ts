@@ -57,21 +57,32 @@ export function cycles(edges: GraphEdge[]): string[][] {
   const onStack = new Set<string>();
   const groups: string[][] = [];
   let counter = 0;
-  const connect = (v: string) => {
-    index.set(v, counter); low.set(v, counter); counter++;
-    stack.push(v); onStack.add(v);
-    for (const w of out.get(v)!) {
-      if (!index.has(w)) { connect(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)); }
-      else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+  const open = (v: string) => { index.set(v, counter); low.set(v, counter); counter++; stack.push(v); onStack.add(v); };
+  // Tarjan with an explicit stack, in the order of the recursive version: a long chain cannot overflow the call stack.
+  for (const id of ids) {
+    if (index.has(id)) continue;
+    open(id);
+    const work: { v: string; next: number }[] = [{ v: id, next: 0 }];
+    while (work.length) {
+      const top = work[work.length - 1];
+      const list = out.get(top.v)!;
+      if (top.next < list.length) {
+        const w = list[top.next++];
+        if (!index.has(w)) { open(w); work.push({ v: w, next: 0 }); }
+        else if (onStack.has(w)) low.set(top.v, Math.min(low.get(top.v)!, index.get(w)!));
+        continue;
+      }
+      work.pop();
+      const v = top.v;
+      if (low.get(v) === index.get(v)) {
+        const group: string[] = [];
+        let w: string;
+        do { w = stack.pop()!; onStack.delete(w); group.push(w); } while (w !== v);
+        if (group.length > 1) groups.push(group.sort());
+      }
+      if (work.length) { const parent = work[work.length - 1].v; low.set(parent, Math.min(low.get(parent)!, low.get(v)!)); }
     }
-    if (low.get(v) === index.get(v)) {
-      const group: string[] = [];
-      let w: string;
-      do { w = stack.pop()!; onStack.delete(w); group.push(w); } while (w !== v);
-      if (group.length > 1) groups.push(group.sort());
-    }
-  };
-  for (const id of ids) if (!index.has(id)) connect(id);
+  }
   return groups.sort((a, b) => a[0].localeCompare(b[0]));
 }
 

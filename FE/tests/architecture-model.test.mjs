@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveComponentEdges } from '../src/features/architecture/derive.ts';
-import { validateView } from '../src/features/architecture/validate.ts';
+import { validateView, validationOptionsFor } from '../src/features/architecture/validate.ts';
 import { FIXTURES, getFixture } from '../src/features/architecture/fixtures.ts';
 import { cycles, reach, routes } from '../src/features/architecture/queries.ts';
-import { parseHash, serializeHash } from '../src/features/architecture/url-state.ts';
+import { parseHash, routeAfter, serializeHash } from '../src/features/architecture/url-state.ts';
 import { layoutGraph } from '../src/features/architecture/layout.ts';
 import { validateLayout } from '../src/features/architecture/layout-validate.ts';
 
@@ -131,4 +131,48 @@ test('server projects travel in the hash and are ignored when a sample is chosen
 test('unit must be class or file', () => {
   assert.ok(codes({ ...shop, unit: 'file' }).length === 0);
   assert.ok(codes({ ...shop, unit: 'method' }).includes('S001'));
+});
+
+test('V-13: the route probe keeps the end chosen first until the other one is chosen', () => {
+  assert.deepEqual(routeAfter(undefined, 0, 'web'), { draft: ['web', ''] }, '"From" alone stays as a draft instead of emptying');
+  assert.deepEqual(parseHash(serializeHash({ route: ['web', ''] })), {}, 'a one-ended route never goes in the URL');
+  assert.deepEqual(routeAfter(['web', ''], 1, 'payment'), { route: ['web', 'payment'] });
+  assert.deepEqual(routeAfter(undefined, 1, 'payment', 'order'), { route: ['order', 'payment'] }, '"To" first starts from the focused component');
+  assert.deepEqual(routeAfter(undefined, 1, 'payment'), { draft: ['', 'payment'] });
+  assert.deepEqual(routeAfter(['web', 'payment'], 1, undefined), { draft: ['web', ''] }, 'clearing one end keeps the other');
+  assert.deepEqual(routeAfter(['web', ''], 0, undefined), {});
+  assert.deepEqual(routeAfter(['web', ''], 1, 'web'), { draft: ['web', 'web'] }, 'the same component at both ends is not a route');
+});
+
+test('V-11: the Folder view is not held to the 8-15 components of a grouping', () => {
+  const keep = new Set(shop.components.slice(0, 5).map(c => c.id));
+  const small = { ...shop, components: shop.components.filter(c => keep.has(c.id)), classes: shop.classes.filter(c => keep.has(c.componentId)),
+    edges: shop.edges.filter(e => keep.has(e.source) && keep.has(e.target)) };
+  const codes = view => validateView(view, validationOptionsFor(view)).issues.map(i => i.code);
+  assert.ok(codes(small).includes('V002'), 'five suggested components: fewer than a grouping should have');
+  assert.ok(!codes({ ...small, generator: 'folder' }).includes('V002'), 'five folders are the repository as it is');
+  assert.deepEqual(validationOptionsFor({ generator: 'folder', components: [] }), { minComponents: 1, maxComponents: 1 });
+});
+
+test('V-17: the inner view names boxes outside the component, and folder boxes, in the chosen language', async () => {
+  const { setLanguage } = await import('../src/i18n/index.ts');
+  const { classScene, folderAria } = await import('../src/features/architecture/scene.ts');
+  const values = new Map();
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, String(v)), removeItem: k => values.delete(k) }, configurable: true, writable: true });
+  try {
+    const owner = shop.components.find(c => classScene(shop, c.id).nodes.some(n => n.kind === 'neighbour'));
+    const outsideOf = () => classScene(shop, owner.id).nodes.find(n => n.kind === 'neighbour');
+    assert.match(outsideOf().subtitle, /\(outside\)$/);
+    assert.match(outsideOf().aria, new RegExp(`a component outside ${owner.name}\\.$`));
+    await setLanguage('vi');
+    assert.match(outsideOf().subtitle, /\(bên ngoài\)$/);
+    assert.match(outsideOf().aria, new RegExp(`thành phần nằm ngoài ${owner.name}\\.$`));
+    assert.equal(folderAria({ unit: 'file' }, 'src/api', 3), 'src/api, 3 tệp.');
+    await setLanguage('en');
+    assert.equal(folderAria({ unit: 'file' }, 'src/api', 1), 'src/api, 1 file.');
+  } finally {
+    await setLanguage('en');
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage;
+  }
 });

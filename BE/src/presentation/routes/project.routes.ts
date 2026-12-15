@@ -994,7 +994,7 @@ export function createProjectRouter(
    *       200: { description: "{ reading: { snapshotId, language, model, systems, attempts, usage, latencyMs, createdAt } | null }" }
    *   post:
    *     tags: [Projects]
-   *     summary: Nhờ AI nhận diện mô hình kiến trúc (chỉ model nội bộ; gửi đường dẫn thư mục và số lượng import, không gửi mã nguồn). Câu trả lời được kiểm chứng với code rồi lưu theo snapshot
+   *     summary: Nhờ AI nhận diện mô hình kiến trúc. Dùng được mọi model tổ chức cho phép, kể cả model ngoài mạng (quyết định PO 14/12/2026); giao diện ưu tiên model nội bộ và hỏi người dùng trước khi gửi cho model bên ngoài. Chỉ gửi đường dẫn thư mục, số tệp và số lượng import, không gửi mã nguồn. Câu trả lời được kiểm chứng với code rồi lưu theo snapshot
    *     security:
    *       - BearerAuth: []
    *     parameters:
@@ -1010,7 +1010,7 @@ export function createProjectRouter(
    *               language: { type: string, enum: [en, vi] }
    *     responses:
    *       200: { description: "{ reading }" }
-   *       400: { description: "Model gửi dữ liệu ra ngoài mạng, không có model, hoặc model không trả lời được" }
+   *       400: { description: "Không có model dùng được, snapshot không có tệp nguồn hoặc quá nhiều tệp, hoặc model không đưa ra câu trả lời dùng được" }
    *       409: { description: "AI đang đọc snapshot này" }
    */
   router.get("/:id/architecture/ai-reading", checkRole("read"), projectController.getArchitectureAiReading);

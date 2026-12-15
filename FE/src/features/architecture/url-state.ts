@@ -18,7 +18,8 @@ export interface ViewerState {
   edge?: string;
 }
 const SERVER_ID = /^[A-Za-z0-9_-]{1,64}$/;
-export interface KnownIds { views: ReadonlySet<string>; components: ReadonlySet<string>; edges: ReadonlySet<string> }
+type IdSet = Pick<ReadonlySet<string>, 'has'>;
+export interface KnownIds { views: IdSet; components: IdSet; edges: IdSet }
 
 export function parseHash(hash: string, known?: Partial<KnownIds>): ViewerState {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
@@ -49,6 +50,19 @@ export function parseHash(hash: string, known?: Partial<KnownIds>): ViewerState 
   const edge = params.get('edge');
   if (edge && (!known?.edges || known.edges.has(edge))) state.edge = edge;
   return state;
+}
+
+/**
+ * The route probe after one of its ends is chosen or cleared. Only a route with both ends goes in the URL; until then the
+ * end chosen is kept as a draft, so the "From" box keeps what was picked instead of emptying itself. Choosing "To" with
+ * no start starts from the focused component, as before.
+ */
+export function routeAfter(current: readonly [string, string] | undefined, end: 0 | 1, id: string | undefined, focus?: string): { route?: [string, string]; draft?: [string, string] } {
+  const next: [string, string] = [current?.[0] ?? '', current?.[1] ?? ''];
+  next[end] = id ?? '';
+  if (end === 1 && id && !next[0] && focus && focus !== id) next[0] = focus;
+  if (next[0] && next[1] && next[0] !== next[1]) return { route: next };
+  return next[0] || next[1] ? { draft: next } : {};
 }
 
 export function serializeHash(state: ViewerState): string {

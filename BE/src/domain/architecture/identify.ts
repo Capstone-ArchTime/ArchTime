@@ -79,7 +79,10 @@ const CONTROLLERS = /^(controllers?)$/;
 const VIEWS = /^(views|templates|pages)$/;
 const MODULE_CONTAINERS = /^(modules|features|packages|domains|bounded-contexts|contexts|apps)$/;
 
+/** A share rounded to three decimals, for showing only: thresholds are compared with the exact share (coverageShare). */
 const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 : 0);
+/** The exact share of files with an import. `coverage.ratio` is rounded, so 999 of 2 500 files would read as 0.4. */
+export const coverageShare = (coverage: { connected: number; files: number }) => (coverage.files ? coverage.connected / coverage.files : 0);
 const segmentsOf = (file: string, scope: string) => (scope ? file.slice(scope.length + 1) : file).toLowerCase().split('/').slice(0, -1);
 
 export function layerOf(file: string, scope = ''): Layer {
@@ -101,6 +104,8 @@ function layerFolder(file: string, scope: string): string {
 /**
  * Parts of a repository analysed on their own: first-level folders (below a chain of single folders) holding at least
  * 20 % of the files and 10 files, when there are two or more of them (a back end and a front end). Else the whole repository.
+ * Large folders named after layers (domain, application, infrastructure...) are layers of one part, not parts: when two
+ * or more of them are large, their parent is analysed as one part, so the layers and the imports between them are kept.
  */
 export function scopesOf(files: string[]): string[] {
   let prefix: string[] = [];
@@ -118,6 +123,8 @@ export function scopesOf(files: string[]): string[] {
     counts.set(top, (counts.get(top) ?? 0) + 1);
   }
   const big = [...counts].filter(([, n]) => n >= 10 && n >= files.length * 0.2).map(([folder]) => folder).sort();
+  const namesLayer = (folder: string) => layerOf(`${folder.split('/').pop()}/file`) !== 'other';
+  if (big.filter(namesLayer).length >= 2) return [prefix.join('/')];
   return big.length >= 2 ? big : [prefix.join('/')];
 }
 
@@ -266,7 +273,7 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
 
   const styles: StyleResult[] = ([
     ['clean', clean], ['hexagonal', hexagonal], ['layered', layered], ['mvc', mvc], ['modular-monolith', modular], ['frontend-components', frontend],
-  ] as [Style, Criterion[]][]).map(([style, criteria]) => ({ style, criteria, level: levelOf(criteria, coverage.ratio) }));
+  ] as [Style, Criterion[]][]).map(([style, criteria]) => ({ style, criteria, level: levelOf(criteria, coverageShare(coverage)) }));
   const best = [...styles].sort((a, b) => LEVEL_ORDER.indexOf(b.level) - LEVEL_ORDER.indexOf(a.level) || STYLE_ORDER.indexOf(a.style) - STYLE_ORDER.indexOf(b.style))[0];
   const primary = best && (best.level === 'strong' || best.level === 'moderate') ? best.style : null;
   const name = scope ? titleCase(scope.split('/').pop()!) : '';

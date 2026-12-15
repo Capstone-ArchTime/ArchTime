@@ -15,7 +15,7 @@ import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
-import { defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
+import { coverageShare, defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
 import { hasModel } from '@/features/architecture/model-view';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
@@ -40,7 +40,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
-  evolution: 'Evolution', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  evolution: 'Evolution', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
@@ -57,7 +57,7 @@ const MSG = defineMessages({
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
-  evolution: 'Tiến hoá', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  evolution: 'Tiến hoá', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Ảnh chụp cũ nhất trong {n} ảnh chụp gần nhất có thành phần: các ảnh chụp cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
@@ -103,13 +103,13 @@ function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
 
 /** What changed in the components since the previous snapshot that has them; the names focus the component on the map. */
 function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocus: (componentId: string) => void }) {
-  const { previous, items } = evolution;
+  const { previous, items, window } = evolution;
   const m = useMessages(MSG);
   const [all, setAll] = useState(false);
   const listed = all ? items : items.slice(0, 4);
   return <section className="space-y-2 text-xs" aria-label={m('evolution')}>
     <h3 className={sectionTitle}>{m('evolution')}</h3>
-    {!previous && <p className="text-[var(--at-muted)]">{m('firstSnapshot')}</p>}
+    {!previous && <p className="text-[var(--at-muted)]">{window ? m('oldestInWindow', { n: window }) : m('firstSnapshot')}</p>}
     {previous && <p className="text-[var(--at-muted)]">{m.rich('since', { hash: <code key="h">{previous.hash.slice(0, 7)}</code> })}{previous.date ? ` (${formatDate(previous.date)})` : ''}{items.length ? '' : m('noChange')}</p>}
     {items.length > 0 && <ul className="space-y-1">{listed.map((item, i) => {
       const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];
@@ -194,7 +194,7 @@ export default function ArchitectureWorkspace() {
   // The Folder view opens first when there are no components or too few dependencies to trust them (design 07 §4).
   const source: ViewSource = defaultSource({
     chosen: parsed.source, hasComponents,
-    coverage: archOverview?.identification.coverage.ratio ?? null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
+    coverage: archOverview ? coverageShare(archOverview.identification.coverage) : null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
     experimental: isExperimental(archOverview?.suitability),
     model: !!archOverview && hasModel(archOverview.identification.scopes),
   });

@@ -101,6 +101,22 @@ test('lineage applies the evidence rule: the same files grouped differently are 
   assert.deepEqual(res.steps[0].changes.find(c => c.before.includes('shop')), { kind: 'kept', before: ['shop'], after: ['cart', 'catalog'], reason: 'regrouped' });
 });
 
+test('V-15: lineage says when older snapshots with components were left out of its window', async t => {
+  if (unavailable) return t.skip(unavailable);
+  await SnapshotModel.deleteMany({ projectId });
+  await ArchitectureMappingModel.deleteMany({ projectId });
+  const day = k => new Date(Date.UTC(2025, 0, 1 + k)).toISOString();
+  for (let k = 0; k < 60; k++) await snapshot(`w${k}`, day(k), { Shop: shop, Users: user });
+  let res = await ArchitectureService.lineage(projectId);
+  assert.equal(res.snapshots.length, 60);
+  assert.equal(res.truncated, undefined, 'exactly 60: nothing left out');
+  await snapshot('w60', day(60), { Shop: shop, Users: user });
+  res = await ArchitectureService.lineage(projectId);
+  assert.equal(res.snapshots.length, 60);
+  assert.equal(res.snapshots[0].hash, 'w1', 'the oldest one is outside the window');
+  assert.deepEqual(res.truncated, { window: 60 });
+});
+
 test('evaluation compares the recovered architecture with the directory baseline over the mapped snapshots', async t => {
   if (unavailable) return t.skip(unavailable);
   const pid = 'p-eval';

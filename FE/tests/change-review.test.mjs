@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined });
-const { changeKey, isLowEvidence, reviewCounts, withMilestones } = await import('../src/features/change-review.ts');
+const { changeKey, isLowEvidence, parseChangeReview, reviewCounts, withMilestones } = await import('../src/features/change-review.ts');
 
 const c = (id, files = 10) => ({ id, files });
 
@@ -38,4 +38,11 @@ test('withMilestones names an untagged marked commit and leaves releases and unm
   const out = withMilestones(revisions, versions, h => `M ${h.slice(0, 7)}`);
   assert.deepEqual(out.map(r => r.tags), [['v1.0'], ['M bbbbbbb'], undefined]);
   assert.equal(revisions[1].tags.length, 0, 'the input is not changed');
+});
+
+test('V-10: a decision says whether it was made on the groupings shown now; an older record says nothing', () => {
+  const base = { changeKey: 'added:>n', status: 'confirmed', note: '', reviewedBy: 'pm', reviewedAt: '2026-12-15T00:00:00Z' };
+  assert.equal(parseChangeReview({ ...base, stale: true }).stale, true);
+  assert.equal(parseChangeReview({ ...base, stale: false }).stale, false);
+  assert.equal(parseChangeReview(base).stale, null, 'a server or record from before this check');
 });

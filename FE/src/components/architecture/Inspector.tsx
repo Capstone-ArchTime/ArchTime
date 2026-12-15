@@ -18,6 +18,7 @@ const MSG = defineMessages({
   helpINFERENCE: 'The role was decided from folder names that matched a known pattern, or by an AI model reading file paths. It is a best guess, not read from the code.',
   helpUNKNOWN: 'No role could be decided from the folder names or file paths.',
   helpFolder: 'FACT: this box is a folder of the repository, exactly as it is in the code. Its role is only a hint from the folder and file names.',
+  folderDescription: '{count} files in the folder {folder}.', folderDescription_one: '1 file in the folder {folder}.',
   roleHint: '{role} (hint)',
   loadFailed: 'Could not load the commits ({message}).', tryAgain: 'Try again', looking: 'Looking through the recent commits…',
   notGrouped: 'This snapshot is not grouped into components yet, so commits cannot be matched to this one.',
@@ -50,6 +51,7 @@ const MSG = defineMessages({
   helpINFERENCE: 'Vai trò được suy ra từ tên thư mục khớp một mẫu đã biết, hoặc do mô hình AI đọc đường dẫn tệp. Đây là phỏng đoán tốt nhất, không đọc từ mã.',
   helpUNKNOWN: 'Không suy ra được vai trò từ tên thư mục hay đường dẫn tệp.',
   helpFolder: 'FACT: hộp này là một thư mục của repository, đúng như trong mã nguồn. Vai trò chỉ là gợi ý từ tên thư mục và tên tệp.',
+  folderDescription: '{count} tệp trong thư mục {folder}.',
   roleHint: '{role} (gợi ý)',
   loadFailed: 'Không tải được các commit ({message}).', tryAgain: 'Thử lại', looking: 'Đang xem các commit gần đây…',
   notGrouped: 'Ảnh chụp này chưa được nhóm thành các thành phần, nên chưa đối chiếu commit với thành phần này được.',
@@ -127,16 +129,19 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
 }
 
 
-export default function Inspector({ view, scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
-  view: ArchitectureView; scene: Scene; theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;
+export default function Inspector({ view, scene, drawn = scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
+  view: ArchitectureView; scene: Scene;
+  /** The scene as drawn, with folded rows as one box each: an arrow into a folded row is found there. */
+  drawn?: Scene;
+  theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;
   onSelectNode: (id: string) => void; onSelectEdge: (id: string) => void; onOpen: (componentId: string) => void;
   commits?: CommitSource;
   /** The file at the shown commit on the Git host (navigation.ts sourceUrl), when the host is known. */
   sourceLink?: (path: string, line?: number) => string | null;
 }) {
   const m = useMessages(MSG);
-  const nameOf = (id: string) => scene.nodes.find(n => n.id === id)?.title ?? id;
-  const edge = scene.edges.find(e => e.id === selectedEdge);
+  const nameOf = (id: string) => (scene.nodes.find(n => n.id === id) ?? drawn.nodes.find(n => n.id === id))?.title ?? id;
+  const edge = scene.edges.find(e => e.id === selectedEdge) ?? drawn.edges.find(e => e.id === selectedEdge);
   const component = scene.mode === 'components' ? view.components.find(c => c.id === selectedNode) : undefined;
   const classNode = scene.mode === 'classes' ? scene.nodes.find(n => n.id === selectedNode) : undefined;
   const fileUnit = view.unit === 'file';
@@ -176,7 +181,8 @@ export default function Inspector({ view, scene, theme, selectedNode, selectedEd
         <p className="text-base font-semibold" style={{ color: theme.role[component.role] }}>{component.name}</p>
         <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{folderView ? m('roleHint', { role: roleName(component.role) }) : roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
         <p className="text-xs text-[var(--at-muted)] mt-1">{folderView ? m('helpFolder') : m(`help${component.label}`)}</p>
-        <p className="text-sm mt-3 leading-relaxed">{component.description}</p>
+        {/* A folder's description is written here from its file count, so it reads in the chosen language. */}
+        <p className="text-sm mt-3 leading-relaxed">{folderView ? m('folderDescription', { count: component.memberIds.length, folder: component.name }) : component.description}</p>
       </div>
       <button type="button" onClick={() => onOpen(component.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m(fileUnit ? 'showFiles' : 'showClasses', { count: members.length })}</button>
       <List title={m('dependsOn', { n: outgoing.length })} items={outgoing.map(e => ({ id: e.target, label: nameOf(e.target), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />

@@ -51,6 +51,13 @@ const TRACK_BOTTOM = 34;
 const TRACK_CLEARANCE = 8;
 /** Radius of the rounded bends. */
 const CORNER = 6;
+/**
+ * Above this many items (boxes plus the slots reserved for long edges) the ordering and placement passes run only twice:
+ * each pass touches every item, and a graph this big (hundreds of folders with long edges) would otherwise keep the page
+ * busy for seconds. Smaller graphs are laid out exactly as before.
+ */
+export const HEAVY_LAYOUT_ITEMS = 20_000;
+const HEAVY_PASSES = 2;
 const DEFAULTS: Required<LayoutOptions> = { layerGap: 96, nodeGap: 28, edgeGap: 14, padding: 28, portMargin: 16, laneStep: 12, sweeps: 8 };
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
@@ -67,28 +74,41 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   for (const e of edges) out.get(e.source)!.push(e);
   for (const list of out.values()) list.sort((a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : byId(a, b)));
 
-  // --- cycles: strongly connected components (Tarjan), then DFS to choose which edges point "backwards"
-  const index = new Map<string, number>();
-  const low = new Map<string, number>();
-  const onStack = new Set<string>();
-  const stack: string[] = [];
+  // --- cycles: strongly connected components (Tarjan), then DFS to choose which edges point "backwards". Both walk with
+  // an explicit stack in the order a recursive walk would take, so a long chain of files cannot overflow the call stack.
   const component = new Map<string, number>();
-  let counter = 0;
-  let componentCount = 0;
-  const connect = (v: string) => {
-    index.set(v, counter); low.set(v, counter); counter++;
-    stack.push(v); onStack.add(v);
-    for (const e of out.get(v)!) {
-      if (!index.has(e.target)) { connect(e.target); low.set(v, Math.min(low.get(v)!, low.get(e.target)!)); }
-      else if (onStack.has(e.target)) low.set(v, Math.min(low.get(v)!, index.get(e.target)!));
+  {
+    const index = new Map<string, number>();
+    const low = new Map<string, number>();
+    const onStack = new Set<string>();
+    const stack: string[] = [];
+    let counter = 0;
+    let componentCount = 0;
+    const open = (v: string) => { index.set(v, counter); low.set(v, counter); counter++; stack.push(v); onStack.add(v); };
+    for (const n of nodes) {
+      if (index.has(n.id)) continue;
+      open(n.id);
+      const work: { v: string; next: number }[] = [{ v: n.id, next: 0 }];
+      while (work.length) {
+        const top = work[work.length - 1];
+        const list = out.get(top.v)!;
+        if (top.next < list.length) {
+          const w = list[top.next++].target;
+          if (!index.has(w)) { open(w); work.push({ v: w, next: 0 }); }
+          else if (onStack.has(w)) low.set(top.v, Math.min(low.get(top.v)!, index.get(w)!));
+          continue;
+        }
+        work.pop();
+        const v = top.v;
+        if (low.get(v) === index.get(v)) {
+          let w: string;
+          do { w = stack.pop()!; onStack.delete(w); component.set(w, componentCount); } while (w !== v);
+          componentCount++;
+        }
+        if (work.length) { const parent = work[work.length - 1].v; low.set(parent, Math.min(low.get(parent)!, low.get(v)!)); }
+      }
     }
-    if (low.get(v) === index.get(v)) {
-      let w: string;
-      do { w = stack.pop()!; onStack.delete(w); component.set(w, componentCount); } while (w !== v);
-      componentCount++;
-    }
-  };
-  for (const n of nodes) if (!index.has(n.id)) connect(n.id);
+  }
   const componentSize = new Map<number, number>();
   for (const c of component.values()) componentSize.set(c, (componentSize.get(c) ?? 0) + 1);
   const inCycle = (e: LayoutEdgeInput) => component.get(e.source) === component.get(e.target) && (componentSize.get(component.get(e.source)!) ?? 0) > 1;
@@ -96,14 +116,22 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   const back = new Set<string>();
   {
     const state = new Map<string, 0 | 1 | 2>();
-    const visit = (v: string) => {
-      state.set(v, 1);
-      for (const e of out.get(v)!) {
-        const s = state.get(e.target) ?? 0;
-        if (s === 1) back.add(e.id);
-        else if (s === 0) visit(e.target);
+    const visit = (root: string) => {
+      state.set(root, 1);
+      const work: { v: string; next: number }[] = [{ v: root, next: 0 }];
+      while (work.length) {
+        const top = work[work.length - 1];
+        const list = out.get(top.v)!;
+        if (top.next < list.length) {
+          const e = list[top.next++];
+          const s = state.get(e.target) ?? 0;
+          if (s === 1) back.add(e.id);
+          else if (s === 0) { state.set(e.target, 1); work.push({ v: e.target, next: 0 }); }
+          continue;
+        }
+        state.set(top.v, 2);
+        work.pop();
       }
-      state.set(v, 2);
     };
     const starts = [...nodes].sort((a, b) => (a.layer ?? Infinity) - (b.layer ?? Infinity) || byId(a, b));
     for (const n of starts) if (!state.has(n.id)) visit(n.id);
@@ -177,7 +205,8 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
     layers[k].sort((a, b) => key.get(a)! - key.get(b)! || position.get(a)! - position.get(b)! || (a < b ? -1 : 1));
     layers[k].forEach((id, i) => position.set(id, i));
   };
-  for (let s = 0; s < o.sweeps; s++) {
+  const heavy = itemLayer.size > HEAVY_LAYOUT_ITEMS;
+  for (let s = 0; s < (heavy ? Math.min(o.sweeps, HEAVY_PASSES) : o.sweeps); s++) {
     if (s % 2 === 0) for (let k = 1; k < layerCount; k++) reorder(k, up);
     else for (let k = layerCount - 2; k >= 0; k--) reorder(k, down);
   }
@@ -205,14 +234,19 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   };
   for (let k = 0; k < layerCount; k++) settle(k, new Map(layers[k].map(id => [id, 0] as const)));
   const pull = (k: number, neighbours: Map<string, string[]>) => {
-    // Items with nothing to follow drift towards the middle of the drawing instead of staying where they started.
-    const middle = mean([...cx.values()]);
+    // Items with nothing to follow drift towards the middle of the drawing instead of staying where they started. The
+    // middle is summed only for a row that has such an item (most rows have none, and a long edge adds many items).
+    let middle = NaN;
+    const centre = () => {
+      if (Number.isNaN(middle)) { let sum = 0; for (const x of cx.values()) sum += x; middle = sum / cx.size; }
+      return middle;
+    };
     settle(k, new Map(layers[k].map(id => {
       const ns = neighbours.get(id)!;
-      return [id, ns.length ? mean(ns.map(n => cx.get(n)!)) : middle] as const;
+      return [id, ns.length ? mean(ns.map(n => cx.get(n)!)) : centre()] as const;
     })));
   };
-  for (let pass = 0; pass < 10; pass++) {
+  for (let pass = 0; pass < (heavy ? HEAVY_PASSES : 10); pass++) {
     for (let k = 1; k < layerCount; k++) pull(k, up);
     for (let k = layerCount - 2; k >= 0; k--) pull(k, down);
   }
@@ -239,7 +273,11 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   }
   const portX = new Map<string, number>(); // `${edgeId}|${node}|${side}`
   const groups = new Map<string, End[]>();
-  for (const e of ends) { const key = `${e.node}|${e.side}`; groups.set(key, [...(groups.get(key) ?? []), e]); }
+  for (const e of ends) {
+    const key = `${e.node}|${e.side}`;
+    const list = groups.get(key);
+    if (list) list.push(e); else groups.set(key, [e]);
+  }
   for (const list of groups.values()) {
     list.sort((a, b) => a.neighbourX - b.neighbourX || (a.chain.edge.id < b.chain.edge.id ? -1 : 1));
     const node = list[0].node;
@@ -284,7 +322,7 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   // --- vertical coordinates
   const flatByLayer = new Array<number>(layerCount).fill(0);
   for (const c of chains) if (c.flat) flatByLayer[layerOf.get(c.edge.source)!]++;
-  const bandHeight = layers.map(row => Math.max(0, ...row.filter(id => !isDummy(id)).map(id => nodeById.get(id)!.height)));
+  const bandHeight = layers.map(row => row.reduce((h, id) => (isDummy(id) ? h : Math.max(h, nodeById.get(id)!.height)), 0));
   const bandTop: number[] = [];
   const bandBottom: number[] = [];
   let cursor = o.padding;
@@ -341,7 +379,11 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
     return { id: e.id, source: e.source, target: e.target, points: pts, segments, path: orthogonalPath(pts), reversed: c.reversed, flat: c.flat, inCycle: inCycle(e), labelAt: labelPoint(pts) };
   });
 
-  const width = Math.max(...placed.map(p => p.x + p.width), ...[...cx].map(([id, x]) => x + itemWidth.get(id)! / 2)) + o.padding;
+  // A loop, not Math.max(...): a big graph has more reserved slots than a call may take arguments.
+  let right = -Infinity;
+  for (const p of placed) right = Math.max(right, p.x + p.width);
+  for (const [id, x] of cx) right = Math.max(right, x + itemWidth.get(id)! / 2);
+  const width = right + o.padding;
   const height = bandBottom[layerCount - 1] + o.padding;
   return { width, height, nodes: placed, edges: routed.sort(byId), layers: bandTop.map((top, index) => ({ index, top, bottom: bandBottom[index] })) };
 }

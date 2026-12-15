@@ -99,6 +99,9 @@ export function shownStyles(scope: ScopeResult): { confirmed: StyleResult[]; pos
  * Which view opens first (design 07 §4, US-ARC-01): the Folder view (FACT) when there are no components yet or when too
  * few files have dependencies to trust a grouping; else the suggested components. A choice in the URL always wins.
  */
+/** The exact share of files with an import, for comparing with a threshold; `coverage.ratio` is rounded for showing. */
+export const coverageShare = (coverage: { connected: number; files: number }) => (coverage.files ? coverage.connected / coverage.files : 0);
+
 export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean; model?: boolean }): ViewSource {
   if (input.chosen) return input.chosen;
   // A recognised pattern, drawn as itself, is the easiest first picture; the two diagrams stay one click away.
@@ -137,7 +140,9 @@ export interface ScopeChange {
   name: string;
   before: StyleSide | null;
   after: StyleSide | null;
-  /** The main style or its level differs between the two versions. */
+  /** Whether the part exists in both versions, or only in the earlier or the later one (the parts were split differently). */
+  presence: 'both' | 'before' | 'after';
+  /** The main style or its level differs between the two versions; never for a part that exists in one version only. */
   styleChanged: boolean;
   files: [number, number];
   /** Layers whose file count changed, outside first. */
@@ -168,9 +173,19 @@ export function compareOverviews(before: ArchitectureOverview, after: Architectu
     return {
       scope, name: (a ?? b)!.name,
       before: bs, after: as,
-      styleChanged: bs?.style !== as?.style || bs?.level !== as?.level,
+      presence: b && a ? 'both' : b ? 'before' : 'after',
+      styleChanged: !!b && !!a && (bs?.style !== as?.style || bs?.level !== as?.level),
       files: [b?.files ?? 0, a?.files ?? 0],
       layers,
     };
   });
+}
+
+/**
+ * The two versions were split into different parts (V-08): a folder grew past or fell below the size that makes it a part
+ * of its own. The architecture of the code may be the same; comparing part by part then says little.
+ */
+export function partsChanged(before: ArchitectureOverview, after: ArchitectureOverview): boolean {
+  const key = (o: ArchitectureOverview) => o.identification.scopes.map(s => s.scope).sort().join('\n');
+  return key(before) !== key(after);
 }

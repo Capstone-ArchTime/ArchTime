@@ -104,7 +104,9 @@ export function issuesFor(input: IssueInput): Issue[] {
     const names = group.map(name);
     // A loop of two is one loop; more components form a tangle, and no single arrow is "the" weak link. What ends
     // every loop is a set of arrows, the lightest first; that set is what the card names and shows the code of.
-    const cut = loopCut(inside);
+    // Finding the cut redoes the loop search after each arrow it takes out; on a very big tangle it is skipped (the card
+    // still names the loop and its arrows, only not which ones to cut).
+    const cut = inside.length <= LOOP_CUT_MAX_EDGES ? loopCut(inside) : [];
     const cutWeight = cut.reduce((n, e) => n + e.weight, 0);
     const deps = (n: number) => plural(n, 'dependency', 'dependencies');
     const how = cut.length === 1
@@ -329,6 +331,9 @@ export function issueEvidence(issue: Pick<Issue, 'edges' | 'evidenceEdges'>, vie
   }
   return out;
 }
+
+/** The most arrows in one loop for which the card works out which to cut (about a tenth of a second at this size). */
+export const LOOP_CUT_MAX_EDGES = 600;
 
 /**
  * Arrows whose removal ends every loop among the given ones: the lightest arrow still on a loop is cut until none is
