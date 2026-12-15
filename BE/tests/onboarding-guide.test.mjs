@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { componentDependencies, hotspots, readingOrder } from '../src/domain/onboarding/guide.ts';
+
+const components = [
+  { id: 'api', name: 'API', files: ['src/api/a.ts', 'src/api/b.ts'] },
+  { id: 'svc', name: 'Services', files: ['src/svc/s.ts'] },
+  { id: 'dom', name: 'Domain', files: ['src/dom/d.ts', 'src/dom/e.ts'] },
+  { id: 'util', name: 'Utils', files: ['src/util/u.ts'] },
+];
+const edges = [
+  { source: 'src/api/a.ts', target: 'src/svc/s.ts' }, { source: 'src/api/b.ts', target: 'src/svc/s.ts' },
+  { source: 'src/svc/s.ts', target: 'src/dom/d.ts' }, { source: 'src/dom/d.ts', target: 'src/dom/e.ts' },
+  { source: 'src/svc/s.ts', target: 'src/util/u.ts' }, { source: 'src/api/a.ts', target: 'gone.ts' },
+];
+
+test('imports between components are counted from file imports, without internal or unknown ones', () => {
+  assert.deepEqual(componentDependencies(components, edges), [
+    { from: 'api', to: 'svc', imports: 2 }, { from: 'svc', to: 'dom', imports: 1 }, { from: 'svc', to: 'util', imports: 1 },
+  ]);
+});
+
+test('the reading order puts what is used before what uses it, the most used first among equals', () => {
+  const steps = readingOrder(components, componentDependencies(components, edges));
+  assert.deepEqual(steps.map(s => s.componentIds), [['dom'], ['util'], ['svc'], ['api']]);
+  assert.deepEqual(steps.map(s => s.reason), ['foundation', 'foundation', 'builds-on', 'builds-on']);
+  assert.deepEqual(steps[2].buildsOn, ['dom', 'util']);
+  assert.equal(steps[2].usedBy, 2);
+  assert.deepEqual(steps.map(s => s.order), [1, 2, 3, 4]);
+});
+
+test('components that import each other are read together, as one step', () => {
+  const deps = [{ from: 'api', to: 'svc', imports: 1 }, { from: 'svc', to: 'api', imports: 1 }, { from: 'svc', to: 'dom', imports: 3 }];
+  const steps = readingOrder(components, deps);
+  const cycle = steps.find(s => s.reason === 'cycle');
+  assert.deepEqual(cycle.componentIds, ['api', 'svc']);
+  assert.deepEqual(cycle.buildsOn, ['dom']);
+  assert.ok(steps.findIndex(s => s.componentIds.includes('dom')) < steps.indexOf(cycle));
+  assert.equal(steps.flatMap(s => s.componentIds).length, components.length, 'every component appears once');
+});
+
+test('a long chain does not overflow the stack', () => {
+  const many = Array.from({ length: 20000 }, (_, i) => ({ id: `c${i}`, name: `C${String(i).padStart(5, '0')}`, files: [] }));
+  const deps = many.slice(1).map((c, i) => ({ from: c.id, to: `c${i}`, imports: 1 }));
+  const steps = readingOrder(many, deps);
+  assert.equal(steps.length, 20000);
+  assert.equal(steps[0].componentIds[0], 'c0');
+});
+
+const day = d => new Date(Date.UTC(2026, 9, d)).toISOString();
+
+test('hotspots count commits per component inside the window that ends at the latest commit', () => {
+  const changes = [
+    ...[1, 2, 3, 4, 5].map(d => ({ date: day(d + 20), files: ['src/api/a.ts'] })),
+    { date: day(26), files: ['src/api/b.ts', 'src/api/a.ts', 'src/svc/s.ts'] },
+    { date: day(27), files: ['src/svc/s.ts'] },
+    { date: day(28), files: ['src/dom/d.ts'] },
+    { date: day(29), files: ['deleted.ts'] },
+    { date: '2026-01-01T00:00:00Z', files: ['src/util/u.ts', 'src/util/u.ts'] },
+  ];
+  const report = hotspots(components, changes, { until: day(30), days: 30 });
+  assert.equal(report.window.days, 30);
+  assert.equal(report.commits, 8, 'the old commit and the one touching only a deleted file are out');
+  const level = Object.fromEntries(report.components.map(c => [c.componentId, c.level]));
+  assert.deepEqual(level, { api: 'hot', svc: 'active', dom: 'stable', util: 'stable' });
+  const api = report.components[0];
+  assert.equal(api.commits, 6);
+  assert.equal(api.changedFiles, 2);
+  assert.deepEqual(api.topFiles[0], { file: 'src/api/a.ts', componentId: 'api', commits: 6 });
+  assert.deepEqual(report.files.map(f => f.file), ['src/api/a.ts', 'src/svc/s.ts', 'src/api/b.ts', 'src/dom/d.ts']);
+});
+
+test('a quiet repository has no hot component, even in its top quarter', () => {
+  const report = hotspots(components, [{ date: day(10), files: ['src/api/a.ts'] }, { date: day(11), files: ['src/api/a.ts'] }], { until: day(12) });
+  assert.deepEqual(report.components.map(c => c.level), ['active', 'stable', 'stable', 'stable']);
+  assert.deepEqual(hotspots(components, [], { until: day(12) }).components.map(c => c.level), ['stable', 'stable', 'stable', 'stable']);
+});

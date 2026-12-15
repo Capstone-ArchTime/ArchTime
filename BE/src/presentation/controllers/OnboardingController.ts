@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import type { OnboardingPathUseCases } from "../../application/use-cases/onboarding/OnboardingPathUseCases.js";
 import type { OnboardingLearningUseCases } from "../../application/use-cases/onboarding/OnboardingLearningUseCases.js";
+import { OnboardingGuideUseCase } from "../../application/use-cases/onboarding/OnboardingGuideUseCase.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
 import { NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 
@@ -8,6 +9,7 @@ export class OnboardingController {
   constructor(
     private readonly mentors: OnboardingPathUseCases,
     private readonly learners: OnboardingLearningUseCases,
+    private readonly guide: OnboardingGuideUseCase = new OnboardingGuideUseCase(),
   ) {}
 
   /** The signed-in user and the project the route guard has already checked. */
@@ -28,7 +30,19 @@ export class OnboardingController {
     };
   }
 
+  // ── Everyone who can read the workspace: facts for a guide ──
+
+  public guideFacts = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { guide: await this.guide.get(projectId, { snapshotId: req.query.snapshotId, days: req.query.days }) });
+  });
+
   // ── Mentors: the project's paths ──
+
+  public pathDraft = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { draft: await this.guide.draft(projectId, { language: req.query.language }) });
+  });
 
   public list = this.handle(async (req, res) => {
     const { projectId } = this.scope(req);

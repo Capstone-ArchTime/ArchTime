@@ -42,6 +42,10 @@ const OWNS_PROJECTS_MESSAGE = "This owner still owns projects of the organizatio
 export interface OrganizationMemberView extends IOrganizationMember {
   name: string;
   email: string;
+  /** Invitations only: when it stops holding a seat and can no longer be accepted. */
+  expiresAt?: Date;
+  /** Invitations only: true once expiresAt has passed (the person has to be invited again). */
+  expired?: boolean;
 }
 
 /** A project of the organization as Owners and Admins manage it: who owns it and who manages it, nothing inside it. */
@@ -221,7 +225,11 @@ export class OrganizationUseCases {
     return updated;
   }
 
-  /** Active members; those who manage members (Owners, Admins) also see invitations still waiting for an answer. */
+  /**
+   * Active members; those who manage members (Owners, Admins) also see invitations and suspended members. Each
+   * invitation says when it expires: an expired one holds no seat and cannot be accepted (seat count, activation),
+   * so it must not read as "waiting for an answer"; inviting the same email again replaces it.
+   */
   async listMembers(organizationId: string, userId: string): Promise<OrganizationMemberView[]> {
     const caller = await this.requireMember(organizationId, userId);
     const members = [
@@ -232,8 +240,14 @@ export class OrganizationUseCases {
     ];
     return Promise.all(members.map(async m => {
       const user = await this.users.findById(m.userId);
-      return { ...m, name: user?.name ?? "(deleted account)", email: user?.email ?? "" };
+      return { ...m, name: user?.name ?? "(deleted account)", email: user?.email ?? "", ...this.invitationExpiry(m) };
     }));
+  }
+
+  /** When an invitation expires, and whether it has; nothing for a membership. */
+  private invitationExpiry(member: IOrganizationMember): { expiresAt?: Date; expired?: boolean } {
+    if (member.status !== OrganizationMemberStatus.INVITED || !member.createdAt) return {};
+    return { expiresAt: new Date(new Date(member.createdAt).getTime() + this.invitationTtlMs), expired: this.isExpired(member) };
   }
 
   /**
@@ -311,7 +325,7 @@ export class OrganizationUseCases {
     const person = invitee as Invitee | null; // set before the insert, or by it
     if (!person) throw new NotFoundError("No account uses this email. Ask the person to register first.");
     if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken);
-    return { ...member, name: person.name, email: person.email };
+    return { ...member, name: person.name, email: person.email, ...this.invitationExpiry(member) };
   }
 
   /** An expired invitation is cleared so the person can be invited again; a live one, or a membership, is a 409. */

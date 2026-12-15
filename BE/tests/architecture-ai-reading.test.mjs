@@ -109,7 +109,7 @@ const OWNER = '64b000000000000000000001';
 const PROJECT = '64b000000000000000000002';
 const SNAP = '64b000000000000000000011';
 const snapshot = { _id: SNAP, projectId: PROJECT, hash: 'abc1234', date: new Date('2024-03-01'),
-  nodes: FILES.map(id => ({ id, name: id, type: 'module' })), edges: EDGES.map(e => ({ ...e, type: 'imports' })) };
+  nodes: FILES.map(id => ({ id, name: id, type: 'module', content: `SECRET_SOURCE_${id}`, code: `SECRET_SOURCE_${id}` })), edges: EDGES.map(e => ({ ...e, type: 'imports' })) };
 const q = value => ({ sort: () => q(value), lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) });
 let stored = null;
 const runs = [];
@@ -125,12 +125,15 @@ const runtime = (external, complete) => setLlmRuntime({
   options: {}, capability: { enabled: true, provider: 'test', model: 'local-model', host: 'gpu.local', external },
 });
 
-test('a model outside the network is refused before anything is sent', async () => {
-  let called = false;
-  runtime(true, async () => { called = true; return '{}'; });
-  await assert.rejects(new ArchitectureUseCase().readWithAi(PROJECT, OWNER, {}), /only uses a model on this server's own network/);
-  assert.equal(called, false);
-  assert.equal(await new ArchitectureUseCase().aiReading(PROJECT, OWNER), null);
+test('a model outside the network may read, and is sent folder paths and import counts only', async () => {
+  let sent = null;
+  runtime(true, async messages => { sent = messages; return JSON.stringify(layeredAnswer); });
+  const reading = await new ArchitectureUseCase().readWithAi(PROJECT, OWNER, {});
+  assert.equal(reading.model.external, true);
+  assert.equal(reading.model.host, 'api.example.com');
+  const prompt = sent.map(x => x.content).join('\n');
+  assert.match(prompt, /never source code/);
+  assert.doesNotMatch(prompt, /SECRET_SOURCE/, 'whatever a snapshot node carries besides its path stays out of the prompt');
 });
 
 test('a local model\'s reading is verified, stored per snapshot and accounted as an identify run', async () => {

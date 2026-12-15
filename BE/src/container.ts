@@ -463,7 +463,7 @@ const conformanceRepository = new MongoConformanceRepository();
 /** The configured model; each explanation is logged as an AI run of the project, as a mentor answer is. */
 const explainModel = async (projectId: string, userId: string) => {
   await AiCreditService.assertAvailable(projectId);
-  const resolved = await LlmModelRegistry.resolve();
+  const resolved = await LlmModelRegistry.resolveForProject(projectId);
   return {
     client: resolved.client,
     record: async (run: { usage: LlmUsage | null; status: "accepted" | "failed"; errorKind?: string; latencyMs: number; wallMs: number }) => {

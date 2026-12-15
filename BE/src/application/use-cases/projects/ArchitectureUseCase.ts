@@ -54,7 +54,7 @@ export class ArchitectureUseCase {
       if (settings && settings.allowUserModelChoice === false) throw new ForbiddenError("Choosing a model is turned off; the default model is used.");
     }
     // Fails here, before queueing, when the model is unknown, turned off, hidden from users or nothing is configured.
-    await LlmModelRegistry.resolve(modelId, { forUser: true });
+    await LlmModelRegistry.resolveForProject(projectId, modelId, { forUser: true });
     return MiningService.startAbstractJob(projectId, userId, snapshotId, modelId);
   }
 

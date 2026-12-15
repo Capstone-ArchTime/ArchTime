@@ -1,6 +1,7 @@
 ﻿import type { Request, Response, NextFunction } from "express";
 import type { OrganizationUseCases } from "../../application/use-cases/organizations/OrganizationUseCases.js";
 import type { OrganizationCredentialUseCases } from "../../application/use-cases/organizations/OrganizationCredentialUseCases.js";
+import { OrganizationAiModelUseCases } from "../../application/use-cases/organizations/OrganizationAiModelUseCases.js";
 import { AuditAction } from "../../domain/entities/AuditLog.js";
 import { AuditService } from "../../infrastructure/services/AuditService.js";
 import { LlmRunService } from "../../infrastructure/services/LlmRunService.js";
@@ -24,6 +25,24 @@ export class OrganizationController {
     } catch (error) {
       next(error);
     }
+  };
+
+  private aiModelsCache?: OrganizationAiModelUseCases;
+  private get aiModelUseCases() { return (this.aiModelsCache ??= new OrganizationAiModelUseCases(this.organizations)); }
+
+  /** The AI models the organization's projects may use (every member reads; owners change). */
+  aiModels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, await this.aiModelUseCases.get(req.params.orgId, req.user!.userId));
+    } catch (error) { next(error); }
+  };
+
+  setAiModels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { changed, ...data } = await this.aiModelUseCases.set(req.params.orgId, req.user!.userId, req.body);
+      await this.audit(req, AuditAction.ORGANIZATION_AI_MODELS_UPDATE, "organization", req.params.orgId, changed);
+      sendSuccess(res, data);
+    } catch (error) { next(error); }
   };
 
   private audit(req: Request, action: AuditAction, targetType: string, targetId: string, details?: Record<string, unknown>) {

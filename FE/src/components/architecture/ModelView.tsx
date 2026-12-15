@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Tag, Tooltip } from 'antd';
+import { Alert, Button, Popconfirm, Tag, Tooltip } from 'antd';
 import { FolderTree, Sparkles } from 'lucide-react';
 import type { ArchitectureOverview, Level } from '@/features/architecture/overview';
 import { architectureModels } from '@/features/architecture/model-view';
 import type { ArrowStatus, ModelArrow, ModelRegion, ModelShape, PatternStyle, RegionId, ScopeModel } from '@/features/architecture/model-view';
 import { aiScopeModel } from '@/features/architecture/ai-reading';
-import type { AiReading, AiSystem, LocalModelChoice } from '@/features/architecture/ai-reading';
+import type { AiModelChoice, AiReading, AiSystem } from '@/features/architecture/ai-reading';
 import { getAiReading, runAiReading } from '@/features/architecture/api';
 import { defineMessages, useMessages } from '@/i18n/define';
 import { ARCH_MSG } from './architecture-messages';
@@ -26,10 +26,12 @@ const MSG = defineMessages({
   s_microservices: 'Microservices', 's_event-driven': 'Event-driven', s_microkernel: 'Microkernel (plug-ins)', s_unclear: 'No clear pattern',
   sameRow: 'Imports between boxes of the same row: {list}.',
   aiTitle: 'AI reading', aiTag: 'INFERENCE', aiRun: 'Identify with AI', aiRerun: 'Ask again', aiRunning: 'The AI is reading the folders. A local model can take a few minutes…',
-  aiWhat: 'The AI sees folder names and import counts only, never the source code, and only a model on this server\'s own network is used. It is an inference to compare with the rule-based result below, not a replacement for it.',
-  aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project maintainer can ask for one.', aiNoModel: 'No model on the server\'s own network is available. An administrator can add one (for example a model served by Ollama).',
+  aiWhat: 'The AI sees folder names and import counts only, never the source code; a model on this server\'s own network is preferred. It is an inference to compare with the rule-based result below, not a replacement for it.',
+  aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project maintainer can ask for one.', aiNoModel: 'No AI model is available for this workspace. An administrator can add one, preferably on the server\'s own network (for example a model served by Ollama).',
   aiBy: '{model} · {time}', aiWillUse: 'Uses {model}', aiLoadError: 'Could not load the AI reading.',
-  aiExternal: 'The chosen model sends data outside the network; the AI reading only uses a local model.', aiNoAnswer: 'The model gave no usable answer. Try again or choose another local model.', aiBusy: 'The AI is already reading this snapshot.',
+  aiWillUseExternal: 'Uses {model} at {host}, outside this server\'s network: only folder names and import counts are sent.',
+  aiSendTitle: 'Send folder names to an external model?', aiSendText: '{model} runs at {host}, outside this server\'s network. ArchTime sends it the folder names, file counts and import counts of this snapshot, never source code.',
+  aiSendOk: 'Send', aiSendCancel: 'Cancel', aiNoAnswer: 'The model gave no usable answer. Try again or choose another model.', aiBusy: 'The AI is already reading this snapshot.',
   conf_high: 'AI confidence: high', conf_medium: 'AI confidence: medium', conf_low: 'AI confidence: low',
   agree: 'Matches the rule-based result', disagree: 'Differs from the rules ({rule})', noRule: 'The rules found no pattern here',
   evidence: 'Why the AI thinks so', drawing: 'Drawn as the AI reads it',
@@ -50,10 +52,12 @@ const MSG = defineMessages({
   s_microservices: 'Microservices', 's_event-driven': 'Hướng sự kiện (event-driven)', s_microkernel: 'Microkernel (plug-in)', s_unclear: 'Không rõ mô hình',
   sameRow: 'Import giữa các hộp cùng hàng: {list}.',
   aiTitle: 'Nhận định của AI', aiTag: 'SUY LUẬN', aiRun: 'Nhận diện bằng AI', aiRerun: 'Hỏi lại', aiRunning: 'AI đang đọc cấu trúc thư mục. Model nội bộ có thể mất vài phút…',
-  aiWhat: 'AI chỉ thấy tên thư mục và số lượng import, không thấy mã nguồn, và chỉ dùng model chạy trong mạng nội bộ của máy chủ. Đây là suy luận để đối chiếu với kết quả theo quy tắc bên dưới, không thay thế kết quả đó.',
-  aiNone: 'Chưa có nhận định AI cho snapshot này.', aiNoneReader: 'Người quản lý dự án có thể chạy nhận diện.', aiNoModel: 'Chưa có model nào chạy trong mạng nội bộ. Quản trị viên có thể thêm một model (ví dụ model chạy bằng Ollama).',
+  aiWhat: 'AI chỉ thấy tên thư mục và số lượng import, không thấy mã nguồn; model chạy trong mạng nội bộ của máy chủ được ưu tiên. Đây là suy luận để đối chiếu với kết quả theo quy tắc bên dưới, không thay thế kết quả đó.',
+  aiNone: 'Chưa có nhận định AI cho snapshot này.', aiNoneReader: 'Người quản lý dự án có thể chạy nhận diện.', aiNoModel: 'Không gian làm việc này chưa có model AI nào dùng được. Quản trị viên có thể thêm một model, tốt nhất là chạy trong mạng nội bộ (ví dụ model chạy bằng Ollama).',
   aiBy: '{model} · {time}', aiWillUse: 'Dùng {model}', aiLoadError: 'Không tải được nhận định AI.',
-  aiExternal: 'Model đang chọn gửi dữ liệu ra ngoài mạng; nhận diện bằng AI chỉ dùng model nội bộ.', aiNoAnswer: 'Model không đưa ra câu trả lời dùng được. Hãy thử lại hoặc chọn model nội bộ khác.', aiBusy: 'AI đang đọc snapshot này rồi.',
+  aiWillUseExternal: 'Dùng {model} tại {host}, ngoài mạng của máy chủ: chỉ gửi tên thư mục và số lượng import.',
+  aiSendTitle: 'Gửi tên thư mục cho model bên ngoài?', aiSendText: '{model} chạy tại {host}, ngoài mạng của máy chủ. ArchTime gửi cho model này tên thư mục, số tệp và số lượng import của snapshot, không gửi mã nguồn.',
+  aiSendOk: 'Gửi', aiSendCancel: 'Hủy', aiNoAnswer: 'Model không đưa ra câu trả lời dùng được. Hãy thử lại hoặc chọn model khác.', aiBusy: 'AI đang đọc snapshot này rồi.',
   conf_high: 'AI tự đánh giá: chắc chắn', conf_medium: 'AI tự đánh giá: khá chắc', conf_low: 'AI tự đánh giá: chưa chắc',
   agree: 'Khớp với kết quả theo quy tắc', disagree: 'Khác quy tắc ({rule})', noRule: 'Quy tắc chưa nhận ra mô hình ở phần này',
   evidence: 'Vì sao AI cho là vậy', drawing: 'Hình theo nhận định của AI',
@@ -299,8 +303,8 @@ export interface AiReadingContext {
   snapshotId?: string;
   /** Maintainers may ask; everyone who can read the project sees the stored reading. */
   canRun: boolean;
-  /** The local model that would be asked; null when the server has none. */
-  model: LocalModelChoice | null;
+  /** The model that would be asked (a local one when there is one); null when none is available. */
+  model: AiModelChoice | null;
 }
 
 const CONFIDENCE_COLOR = { high: 'green', medium: 'blue', low: 'gold' } as const;
@@ -369,16 +373,25 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
       const text = e instanceof Error ? e.message : '';
       // The server's English sentence tells the known refusals apart; anything else is shown as the client translated it.
       const raw = (e as { raw?: string }).raw ?? text;
-      setError({ key, text: status === 409 ? m('aiBusy') : /own network/.test(raw) ? m('aiExternal') : /no usable answer/.test(raw) ? m('aiNoAnswer') : text || m('aiNoAnswer') });
+      setError({ key, text: status === 409 ? m('aiBusy') : /no usable answer/.test(raw) ? m('aiNoAnswer') : text || m('aiNoAnswer') });
     } finally {
       setRunning(r => (r === key ? null : r));
     }
   };
   const when = reading?.createdAt ? new Date(reading.createdAt).toLocaleString(m.language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-  const button = ctx.canRun && <Tooltip title={ctx.model ? m('aiWillUse', { model: ctx.model.name }) : m('aiNoModel')}>
-    <Button size="small" type={reading ? 'default' : 'primary'} icon={<Sparkles size={13} />} loading={busy} disabled={!ctx.model} onClick={run} className="ml-auto">
-      {reading ? m('aiRerun') : m('aiRun')}
-    </Button>
+  const target = ctx.model;
+  const host = target?.host || '?';
+  const external = !!target?.external;
+  const runButton = <Button size="small" type={reading ? 'default' : 'primary'} icon={<Sparkles size={13} />} loading={busy} disabled={!target} onClick={external ? undefined : run} className="ml-auto">
+    {reading ? m('aiRerun') : m('aiRun')}
+  </Button>;
+  // An external model is asked only after the user agrees to send it the folder names (PO decision 14/12/2026).
+  const button = ctx.canRun && <Tooltip title={!target ? m('aiNoModel') : external ? m('aiWillUseExternal', { model: target.name, host }) : m('aiWillUse', { model: target.name })}>
+    {external && target
+      ? <Popconfirm title={m('aiSendTitle')} description={<span className="block max-w-xs">{m('aiSendText', { model: target.name, host })}</span>} okText={m('aiSendOk')} cancelText={m('aiSendCancel')} onConfirm={run} disabled={busy}>
+          {runButton}
+        </Popconfirm>
+      : runButton}
   </Tooltip>;
   return <section aria-label={m('aiTitle')} className="mb-4 flex flex-col gap-2 rounded-lg border border-dashed border-[var(--at-line-strong,var(--at-line))] bg-[var(--at-panel-2)] p-3">
     <header className="flex flex-wrap items-center gap-2">

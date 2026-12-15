@@ -52,28 +52,34 @@ export function parseAiReading(raw: unknown): AiReading | null {
   };
 }
 
-export interface ModelOptionLike { id: string; displayName: string; external: boolean }
-export interface LocalModelChoice { id?: string; name: string }
+export interface ModelOptionLike { id: string; displayName: string; external: boolean; host?: string }
+/** The model the AI reading would ask; `external` when it runs outside the server's network (the page asks first). */
+export interface AiModelChoice { id?: string; name: string; external: boolean; host?: string }
 
 /**
- * The model the AI reading will use: only one on the server's own network. The model chosen for drawing when it is local,
- * else the first local one the user may pick, else the server default when that is local; null when there is none.
+ * The model the AI reading will use. A model on the server's own network is preferred: the model chosen for drawing when
+ * it is local, else the first local one the user may pick. Without one, the chosen model (or the default) is used even when
+ * it is external (PO decision 14/12/2026): the reading only sends folder paths and import counts. Null when there is none.
  */
-export function localModelFor(
+export function aiReadingModelFor(
   models: { models: ModelOptionLike[]; defaultModelId: string | null; allowUserModelChoice: boolean } | null,
   choice: string | undefined,
-  fallback: { enabled: boolean; external: boolean; name: string | null } | null,
-): LocalModelChoice | null {
+  fallback: { enabled: boolean; external: boolean; name: string | null; host?: string | null } | null,
+): AiModelChoice | null {
   if (models && models.models.length) {
+    const pick = (x: ModelOptionLike): AiModelChoice => ({
+      ...(x.id !== models.defaultModelId ? { id: x.id } : {}), name: x.displayName, external: x.external, ...(x.host ? { host: x.host } : {}),
+    });
     const current = models.models.find(m => m.id === (choice ?? models.defaultModelId ?? undefined));
-    if (current && !current.external) return { ...(current.id !== models.defaultModelId ? { id: current.id } : {}), name: current.displayName };
+    if (current && !current.external) return pick(current);
     if (models.allowUserModelChoice) {
       const local = models.models.find(m => !m.external);
-      if (local) return { ...(local.id !== models.defaultModelId ? { id: local.id } : {}), name: local.displayName };
+      if (local) return pick(local);
     }
-    if (current) return null;
+    if (current) return pick(current);
+    return models.allowUserModelChoice ? pick(models.models[0]) : null;
   }
-  return fallback?.enabled && !fallback.external ? { name: fallback.name ?? 'AI' } : null;
+  return fallback?.enabled ? { name: fallback.name ?? 'AI', external: fallback.external, ...(fallback.host ? { host: fallback.host } : {}) } : null;
 }
 
 /** The AI's reading as a drawing: the same shapes as the rule-based model view, plus rows of boxes for services and modules. */

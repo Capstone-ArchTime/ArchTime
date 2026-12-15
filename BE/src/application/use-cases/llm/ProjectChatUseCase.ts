@@ -239,7 +239,7 @@ export class ProjectChatUseCase {
     ];
 
     await AiCreditService.assertAvailable(projectId); // FE-17: no AI credit left, no answer
-    const resolved = await LlmModelRegistry.resolve();
+    const resolved = await LlmModelRegistry.resolveForProject(projectId);
     // One answer can take more than one provider request (a retry, a dropped option) and each one that got through is billed.
     const usages: LlmUsage[] = [];
     let providerMs = 0;
