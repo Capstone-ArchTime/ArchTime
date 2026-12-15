@@ -11,6 +11,7 @@ import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.ts";
 import { setLlmRuntime } from "../src/infrastructure/llm/runtime.ts";
 import { AdminLlmUseCases, UserLlmUseCases } from "../src/application/use-cases/llm/LlmUseCases.ts";
+import { auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { OrganizationAiModelUseCases } from "../src/application/use-cases/organizations/OrganizationAiModelUseCases.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
@@ -62,7 +63,7 @@ const organizations = {
 async function setup() {
   setLlmRuntime(null);
   await Promise.all([LlmModelModel.deleteMany({}), OrganizationAiPolicyModel.deleteMany({}), ProjectModel.collection.deleteMany({})]);
-  const admin = new AdminLlmUseCases();
+  const admin = new AdminLlmUseCases(auditLogger);
   const cloud = await admin.create({ displayName: "Cloud", provider: "openai-compatible", model: "big", baseUrl: "https://api.example.com/v1", apiKey: "sk-test-12345678", isDefault: true }, "admin");
   const local = await admin.create({ displayName: "Local", provider: "openai-compatible", model: "qwen", baseUrl: "http://127.0.0.1:11434/v1", dataAccess: "source" }, "admin");
   const other = await admin.create({ displayName: "Other local", provider: "openai-compatible", model: "llama", baseUrl: "http://127.0.0.1:11434/v1" }, "admin");

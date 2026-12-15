@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import type { IAuthService, ITokenPair } from "../../domain/interfaces/IAuthService.js";
+import type { ITokenPair, ITokenService } from "../../domain/interfaces/ITokenService.js";
 import { UnauthorizedError } from "../../shared/errors/AppError.js";
 
 interface AccessTokenPayload {
@@ -15,23 +15,12 @@ interface RefreshTokenPayload {
   type: "refresh";
 }
 
-export class JwtTokenService implements IAuthService {
+export class JwtTokenService implements ITokenService {
   constructor(
     private readonly secret: string,
     private readonly accessExpiresIn: string,
     private readonly refreshExpiresIn: string,
   ) {}
-
-  // ── These methods are delegated to BcryptHasher via container ──
-  // JwtTokenService only handles JWT; hashing is in BcryptHasher.
-  // The IAuthService interface is split at runtime through the container.
-  async hashPassword(_password: string): Promise<string> {
-    throw new Error("Use BcryptHasher for password hashing");
-  }
-
-  async comparePassword(_password: string, _hash: string): Promise<boolean> {
-    throw new Error("Use BcryptHasher for password comparison");
-  }
 
   generateTokens(userId: string, role: string, version = 0): ITokenPair {
     return {

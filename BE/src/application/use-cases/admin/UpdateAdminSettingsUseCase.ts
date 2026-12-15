@@ -1,6 +1,6 @@
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 import { normalizeWeights } from "../../../domain/architecture/llm/metrics.js";
 import type { ScoreWeights } from "../../../domain/architecture/llm/metrics.js";
@@ -20,6 +20,8 @@ export interface UpdateAdminSettingsInput {
 }
 
 export class UpdateAdminSettingsUseCase {
+  constructor(private readonly audit: IAuditLogger) {}
+
   async execute(input: UpdateAdminSettingsInput): Promise<Record<string, unknown>> {
     // Checked here so a wrong value is a 400 that names the field, not a database cast error (500).
     for (const field of ["maxConcurrentJobs", "maxRepoSizeMb", "miningTimeoutMinutes"] as const) {
@@ -85,7 +87,7 @@ export class UpdateAdminSettingsUseCase {
 
     await settings.save();
 
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.SETTINGS_UPDATE,
       userId: input.adminUserId,
       targetType: "settings",

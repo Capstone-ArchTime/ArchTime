@@ -13,7 +13,7 @@ import { probeModel } from "../../../infrastructure/services/LlmHealthService.js
 import { LlmRunService } from "../../../infrastructure/services/LlmRunService.js";
 import type { LeaderboardQuery } from "../../../infrastructure/services/LlmRunService.js";
 import { MiningService } from "../../../infrastructure/services/MiningService.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 import { fileDependencies } from "../../../domain/architecture/buildView.js";
 import type { SnapshotGraph } from "../../../domain/architecture/buildView.js";
@@ -214,6 +214,8 @@ const present = (doc: { toJSON?: () => unknown } | Record<string, unknown>) =>
   (typeof (doc as { toJSON?: unknown }).toJSON === "function" ? (doc as { toJSON: () => unknown }).toJSON() : doc) as Record<string, unknown>;
 
 export class AdminLlmUseCases {
+  constructor(private readonly audit: IAuditLogger) {}
+
   async list() {
     const [rows, settings, usage] = await Promise.all([
       LlmModelModel.find().sort({ createdAt: 1 }),
@@ -251,7 +253,7 @@ export class AdminLlmUseCases {
     const first = (await LlmModelModel.estimatedDocumentCount()) === 0;
     const doc = await LlmModelModel.create({ ...set, createdBy: adminId, updatedBy: adminId, isDefault: false });
     if (first || input.isDefault === true) await this.setDefault(doc.id, adminId, { audit: false });
-    await AuditService.log({ action: AuditAction.LLM_MODEL_CREATE, userId: adminId, targetType: "llm_model", targetId: doc.id, details: { key: set.key, provider: set.provider, model: set.model } });
+    await this.audit.log({ action: AuditAction.LLM_MODEL_CREATE, userId: adminId, targetType: "llm_model", targetId: doc.id, details: { key: set.key, provider: set.provider, model: set.model } });
     return present(await LlmModelModel.findById(doc.id) ?? doc);
   }
 
@@ -273,7 +275,7 @@ export class AdminLlmUseCases {
     if (doc.isDefault && doc.enabled === false) await this.clearDefault();
     LlmModelRegistry.invalidate(id);
     const changed = Object.keys(set).map(k => (k === "apiKey" ? "apiKey(replaced)" : k));
-    await AuditService.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed } });
+    await this.audit.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed } });
     return present(doc);
   }
 
@@ -294,7 +296,7 @@ export class AdminLlmUseCases {
       await doc.deleteOne();
     }
     LlmModelRegistry.invalidate(id);
-    await AuditService.log({ action: AuditAction.LLM_MODEL_DELETE, userId: adminId, targetType: "llm_model", targetId: id, details: { key: doc.key, archived: Boolean(used) } });
+    await this.audit.log({ action: AuditAction.LLM_MODEL_DELETE, userId: adminId, targetType: "llm_model", targetId: id, details: { key: doc.key, archived: Boolean(used) } });
     return { deleted: !used, archived: Boolean(used) };
   }
 
@@ -307,7 +309,7 @@ export class AdminLlmUseCases {
     doc.isDefault = true;
     await doc.save();
     await SystemSettingsModel.findOneAndUpdate({}, { $set: { defaultModelId: id, updatedBy: adminId } }, { upsert: true, setDefaultsOnInsert: true });
-    if (audit) await AuditService.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed: ["isDefault"] } });
+    if (audit) await this.audit.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed: ["isDefault"] } });
     return present(doc);
   }
 
@@ -361,7 +363,7 @@ export class AdminLlmUseCases {
     const health = { status: result.status, checkedAt: new Date(), latencyMs: result.latencyMs, ...(result.error ? { lastError: result.error } : {}) };
     // Replaces the whole object, so an earlier error does not linger after a successful check.
     await LlmModelModel.updateOne({ _id: id }, { $set: { health } });
-    await AuditService.log({ action: AuditAction.LLM_MODEL_TEST, userId: adminId, targetType: "llm_model", targetId: id, details: { status: result.status, latencyMs: result.latencyMs } });
+    await this.audit.log({ action: AuditAction.LLM_MODEL_TEST, userId: adminId, targetType: "llm_model", targetId: id, details: { status: result.status, latencyMs: result.latencyMs } });
     return { ...result, checkedAt: health.checkedAt };
   }
 
@@ -427,7 +429,7 @@ export class AdminLlmUseCases {
     if (!await SnapshotModel.exists({ _id: snapshotId, projectId })) throw new NotFoundError("Snapshot not found in this workspace");
     const benchmarkId = new mongoose.Types.ObjectId().toString();
     const jobId = await MiningService.startBenchmarkJob(projectId, adminId, snapshotId, ids, benchmarkId);
-    await AuditService.log({ action: AuditAction.LLM_BENCHMARK_START, userId: adminId, targetType: "project", targetId: projectId, details: { snapshotId, modelIds: ids, benchmarkId, jobId } });
+    await this.audit.log({ action: AuditAction.LLM_BENCHMARK_START, userId: adminId, targetType: "project", targetId: projectId, details: { snapshotId, modelIds: ids, benchmarkId, jobId } });
     return { jobId, benchmarkId };
   }
 

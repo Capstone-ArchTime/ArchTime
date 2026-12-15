@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { JobStatus, MiningJobModel } from "../../../infrastructure/database/models/MiningJobModel.js";
 import { MiningService } from "../../../infrastructure/services/MiningService.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 
 export interface CancelAdminJobInput {
@@ -11,6 +11,8 @@ export interface CancelAdminJobInput {
 }
 
 export class CancelAdminJobUseCase {
+  constructor(private readonly audit: IAuditLogger) {}
+
   async execute(input: CancelAdminJobInput): Promise<Record<string, unknown>> {
     if (!mongoose.isValidObjectId(input.jobId)) {
       throw new NotFoundError("Mining job not found.");
@@ -31,7 +33,7 @@ export class CancelAdminJobUseCase {
     // Through the mining queue, so a running worker actually stops instead of finishing and overwriting the status.
     const job = await MiningService.cancelJob(input.jobId, { by: input.adminUserId, stage: "Cancelled by administrator" });
 
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.JOB_CANCEL,
       userId: input.adminUserId,
       targetType: "job",

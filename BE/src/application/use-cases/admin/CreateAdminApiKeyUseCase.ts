@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 
 export interface CreateAdminApiKeyInput {
@@ -18,6 +18,8 @@ export interface CreateAdminApiKeyResult {
 }
 
 export class CreateAdminApiKeyUseCase {
+  constructor(private readonly audit: IAuditLogger) {}
+
   async execute(input: CreateAdminApiKeyInput): Promise<CreateAdminApiKeyResult> {
     const name = input.name?.trim();
     if (!name) {
@@ -48,7 +50,7 @@ export class CreateAdminApiKeyUseCase {
     const created = settings.apiKeys[settings.apiKeys.length - 1];
     const keyId = (created as any)._id?.toString() || (created as any).id;
 
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.API_KEY_CREATE,
       userId: input.adminUserId,
       targetType: "api_key",

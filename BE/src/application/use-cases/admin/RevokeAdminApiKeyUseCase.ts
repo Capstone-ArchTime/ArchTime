@@ -1,6 +1,6 @@
 import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
 import { NotFoundError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 
 export interface RevokeAdminApiKeyInput {
@@ -9,6 +9,8 @@ export interface RevokeAdminApiKeyInput {
 }
 
 export class RevokeAdminApiKeyUseCase {
+  constructor(private readonly audit: IAuditLogger) {}
+
   async execute(input: RevokeAdminApiKeyInput): Promise<void> {
     const settings = await SystemSettingsModel.findOne();
     if (!settings) {
@@ -26,7 +28,7 @@ export class RevokeAdminApiKeyUseCase {
     const [removed] = settings.apiKeys.splice(index, 1);
     await settings.save();
 
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.API_KEY_REVOKE,
       userId: input.adminUserId,
       targetType: "api_key",

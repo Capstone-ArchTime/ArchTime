@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { UserStatus, type IUser } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
-import type { ITokenPair } from "../../domain/interfaces/IAuthService.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
-import type { JwtTokenService } from "../../infrastructure/services/JwtTokenService.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
+import type { ITokenPair, ITokenService } from "../../domain/interfaces/ITokenService.js";
 import {
   ForbiddenError,
   UnauthorizedError,
@@ -15,8 +14,8 @@ export class LoginUseCase {
 
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly hasher: BcryptHasher,
-    private readonly jwtService: JwtTokenService,
+    private readonly hasher: IPasswordHasher,
+    private readonly jwtService: ITokenService,
   ) {}
 
   async execute(input: {

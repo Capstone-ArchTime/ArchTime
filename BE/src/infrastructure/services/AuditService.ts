@@ -1,19 +1,10 @@
 import { AuditLogModel } from "../database/models/AuditLogModel.js";
-import type { AuditAction } from "../../domain/entities/AuditLog.js";
+import type { AuditEventInput, IAuditLogger } from "../../domain/interfaces/IAuditLogger.js";
 
-export interface LogAuditEventInput {
-  action: AuditAction | string;
-  userId?: string;
-  userEmail?: string;
-  targetType?: string;
-  targetId?: string;
-  details?: Record<string, unknown>;
-  ipAddress?: string;
-  userAgent?: string;
-}
+export type LogAuditEventInput = AuditEventInput;
 
 export class AuditService {
-  public static async log(input: LogAuditEventInput): Promise<void> {
+  public static async log(input: AuditEventInput): Promise<void> {
     try {
       await AuditLogModel.create({
         action: input.action,
@@ -30,3 +21,6 @@ export class AuditService {
     }
   }
 }
+
+/** The audit log as the application layer sees it (IAuditLogger); writes through AuditService.log. */
+export const auditLogger: IAuditLogger = { log: (input) => AuditService.log(input) };

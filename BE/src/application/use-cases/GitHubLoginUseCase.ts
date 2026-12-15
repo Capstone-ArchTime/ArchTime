@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { UserRole, UserStatus } from '../../domain/entities/User.js';
 import { UserModel } from '../../infrastructure/database/models/UserModel.js';
-import type { GitHubIdentity } from '../../infrastructure/services/GitHubIdentityService.js';
+import type { GitHubIdentity } from '../../domain/interfaces/IGitHubIdentityProvider.js';
 import { ConflictError, ForbiddenError } from '../../shared/errors/AppError.js';
 
 export class GitHubLoginUseCase {

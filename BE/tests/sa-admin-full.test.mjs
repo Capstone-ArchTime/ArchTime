@@ -17,7 +17,7 @@ import { AuditLogModel } from "../src/infrastructure/database/models/AuditLogMod
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.ts";
 import { UserModel } from "../src/infrastructure/database/models/UserModel.ts";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.ts";
-import { AuditService } from "../src/infrastructure/services/AuditService.ts";
+import { AuditService, auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { AuditAction } from "../src/domain/entities/AuditLog.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
@@ -59,7 +59,7 @@ test("CancelAdminJobUseCase: successfully cancels queued or running job", async 
 
     MiningJobModel.findById = async () => mockJob;
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger);
     const result = await useCase.execute({
       jobId: "64b0000000000000000000a1",
       adminUserId: "admin-1",
@@ -85,7 +85,7 @@ test("CancelAdminJobUseCase: throws 400 when job is already completed or failed"
       status: JobStatus.COMPLETED,
     });
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "64b0000000000000000000a2", adminUserId: "admin-1" });
@@ -103,7 +103,7 @@ test("CancelAdminJobUseCase: throws 404 when job does not exist", async () => {
   try {
     MiningJobModel.findById = async () => null;
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "nonexistent", adminUserId: "admin-1" });
@@ -172,7 +172,7 @@ test("GetAdminJobsUseCase: returns enriched jobs with project and requester deta
 // ────────────────────────────────────────────────────────────
 
 test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
-  const useCase = new UpdateAdminSettingsUseCase();
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger);
 
   await assert.rejects(
     async () => {
@@ -196,7 +196,7 @@ test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
 });
 
 test("UpdateAdminSettingsUseCase: a value of the wrong type is a 400 naming the field, not a database error", async () => {
-  const useCase = new UpdateAdminSettingsUseCase();
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger);
   for (const [field, value] of [
     ["maxRepoSizeMb", "abc"], ["maxRepoSizeMb", 1.5], ["maxConcurrentJobs", "4"], ["miningTimeoutMinutes", null],
     ["maintenanceMode", "yes"], ["allowPublicRegistration", 1],
@@ -240,7 +240,7 @@ test("UpdateAdminSettingsUseCase: updates valid configuration and logs audit eve
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new UpdateAdminSettingsUseCase();
+    const useCase = new UpdateAdminSettingsUseCase(auditLogger);
     const result = await useCase.execute({
       maxConcurrentJobs: 10,
       maintenanceMode: true,
@@ -276,7 +276,7 @@ test("CreateAdminApiKeyUseCase: creates hashed API key with arch_live_ prefix", 
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new CreateAdminApiKeyUseCase();
+    const useCase = new CreateAdminApiKeyUseCase(auditLogger);
     const result = await useCase.execute({
       name: "CI Key",
       adminUserId: "admin-1",
@@ -320,7 +320,7 @@ test("RevokeAdminApiKeyUseCase: removes key and logs audit event", async () => {
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new RevokeAdminApiKeyUseCase();
+    const useCase = new RevokeAdminApiKeyUseCase(auditLogger);
     await useCase.execute({
       keyId: "key-1",
       adminUserId: "admin-1",

@@ -406,7 +406,7 @@ export const adminUserController = new AdminUserController(
 
 export const adminJobController = new AdminJobController(
   new GetAdminJobsUseCase(),
-  new CancelAdminJobUseCase(),
+  new CancelAdminJobUseCase(auditLogger),
 );
 
 export const adminAuditController = new AdminAuditController(
@@ -415,9 +415,9 @@ export const adminAuditController = new AdminAuditController(
 
 export const adminSettingsController = new AdminSettingsController(
   new GetAdminSettingsUseCase(),
-  new UpdateAdminSettingsUseCase(),
-  new CreateAdminApiKeyUseCase(),
-  new RevokeAdminApiKeyUseCase(),
+  new UpdateAdminSettingsUseCase(auditLogger),
+  new CreateAdminApiKeyUseCase(auditLogger),
+  new RevokeAdminApiKeyUseCase(auditLogger),
 );
 
 export const adminMetricsController = new AdminMetricsController(
@@ -446,7 +446,7 @@ import { JobKind, MiningJobModel } from "./infrastructure/database/models/Mining
 import { AgentContextUseCases, AgentTokenUseCases } from "./application/use-cases/agent/AgentUseCases.js";
 import { MongoAgentTokenRepository } from "./infrastructure/repositories/MongoAgentTokenRepository.js";
 import { AgentController } from "./presentation/controllers/AgentController.js";
-import { AuditService } from "./infrastructure/services/AuditService.js";
+import { AuditService, auditLogger } from "./infrastructure/services/AuditService.js";
 import { TransferProjectUseCase } from "./application/use-cases/projects/TransferProjectUseCase.js";
 import { MongoConformanceRepository, mongoConformanceSnapshots } from "./infrastructure/repositories/MongoConformanceRepository.js";
 import { ConformanceController } from "./presentation/controllers/ConformanceController.js";
@@ -528,7 +528,7 @@ export const agentController = new AgentController(
   new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository,
     { tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture }),
 );
-export const adminLlmController = new AdminLlmController(new AdminLlmUseCases());
+export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger));
 
 // RF-14, UC-25: organizations for System Administrators (metadata only) and their temporary suspension.
 const adminOrganizationsUseCase = new GetAdminOrganizationsUseCase(organizationRepository, projectRepository, userRepository);
