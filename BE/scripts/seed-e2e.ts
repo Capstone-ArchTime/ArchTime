@@ -30,10 +30,11 @@ const FILES = [
   "src/core/orderService.ts", "src/core/billing.ts",
   "src/db/client.ts", "src/db/orderRepo.ts",
 ];
+// As the miner stores them: the imported file's path in the repository, not the specifier written in the code.
 const IMPORTS: [string, string][] = [
-  ["src/api/routes.ts", "./orders"], ["src/api/orders.ts", "../core/orderService"],
-  ["src/core/orderService.ts", "./billing"], ["src/core/orderService.ts", "../db/orderRepo"],
-  ["src/db/orderRepo.ts", "./client"],
+  ["src/api/routes.ts", "src/api/orders.ts"], ["src/api/orders.ts", "src/core/orderService.ts"],
+  ["src/core/orderService.ts", "src/core/billing.ts"], ["src/core/orderService.ts", "src/db/orderRepo.ts"],
+  ["src/db/orderRepo.ts", "src/db/client.ts"],
 ];
 
 function databaseName(uri: string): string {
