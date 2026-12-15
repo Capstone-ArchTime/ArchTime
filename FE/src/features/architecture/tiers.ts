@@ -10,6 +10,19 @@ export const TIER_PREFIX = 'tier:';
 const BREAK_AFTER = /[\s/_\-.]/;
 
 /**
+ * True for the id of an arrow drawn into or out of a folded row (collapseTiers names it `source->target`, one or both
+ * ends a row's box) while that row is folded. Such an arrow is not in the unfolded scene, so the viewer accepts it from
+ * the URL through this check; once its row opens, the id no longer passes and the selection lapses.
+ */
+export function isFoldedEdgeId(id: string, folded: Iterable<number>, components: Pick<ReadonlySet<string>, 'has'>): boolean {
+  const rows = new Set([...folded].map(r => `${TIER_PREFIX}${r}`));
+  const cut = id.indexOf('->');
+  if (cut < 0 || !rows.size) return false;
+  const ends = [id.slice(0, cut), id.slice(cut + 2)];
+  return ends[0] !== ends[1] && ends.some(e => rows.has(e)) && ends.every(e => rows.has(e) || components.has(e));
+}
+
+/**
  * A title on at most two lines of `max` characters. It breaks after a space or separator, or between a lower-case
  * letter and an upper-case one (OrderController -> Order / Controller); without such a point it cuts at `max`. Only the
  * second line is shortened with "…".

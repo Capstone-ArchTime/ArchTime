@@ -4,7 +4,7 @@ import { deriveComponentEdges } from '../src/features/architecture/derive.ts';
 import { validateView } from '../src/features/architecture/validate.ts';
 import { FIXTURES, getFixture } from '../src/features/architecture/fixtures.ts';
 import { cycles, reach, routes } from '../src/features/architecture/queries.ts';
-import { parseHash, serializeHash } from '../src/features/architecture/url-state.ts';
+import { parseHash, routeAfter, serializeHash } from '../src/features/architecture/url-state.ts';
 import { layoutGraph } from '../src/features/architecture/layout.ts';
 import { validateLayout } from '../src/features/architecture/layout-validate.ts';
 
@@ -131,4 +131,15 @@ test('server projects travel in the hash and are ignored when a sample is chosen
 test('unit must be class or file', () => {
   assert.ok(codes({ ...shop, unit: 'file' }).length === 0);
   assert.ok(codes({ ...shop, unit: 'method' }).includes('S001'));
+});
+
+test('V-13: the route probe keeps the end chosen first until the other one is chosen', () => {
+  assert.deepEqual(routeAfter(undefined, 0, 'web'), { draft: ['web', ''] }, '"From" alone stays as a draft instead of emptying');
+  assert.deepEqual(parseHash(serializeHash({ route: ['web', ''] })), {}, 'a one-ended route never goes in the URL');
+  assert.deepEqual(routeAfter(['web', ''], 1, 'payment'), { route: ['web', 'payment'] });
+  assert.deepEqual(routeAfter(undefined, 1, 'payment', 'order'), { route: ['order', 'payment'] }, '"To" first starts from the focused component');
+  assert.deepEqual(routeAfter(undefined, 1, 'payment'), { draft: ['', 'payment'] });
+  assert.deepEqual(routeAfter(['web', 'payment'], 1, undefined), { draft: ['web', ''] }, 'clearing one end keeps the other');
+  assert.deepEqual(routeAfter(['web', ''], 0, undefined), {});
+  assert.deepEqual(routeAfter(['web', ''], 1, 'web'), { draft: ['web', 'web'] }, 'the same component at both ends is not a route');
 });

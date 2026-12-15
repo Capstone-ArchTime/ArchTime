@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { architectureModels, hasModel, modelStyle, patternRegions, scopeModel } from '../src/features/architecture/model-view.ts';
+import { architectureModels, drawnArrows, hasModel, modelStyle, patternRegions, scopeModel } from '../src/features/architecture/model-view.ts';
 import { defaultSource } from '../src/features/architecture/overview.ts';
 
 const L = (layer, files) => ({ layer, files, folders: [`src/${layer}`] });
@@ -50,6 +50,34 @@ test('a layered system is drawn as the rule-based checklist judges it: the domai
   assert.deepEqual(patternRegions('hexagonal').map(r => r.id), ['driving', 'driven', 'ports', 'core']);
   assert.equal(patternRegions('microservices'), null);
   assert.equal(patternRegions('constructor'), null);
+});
+
+test('V-12: a drawing with no room for every arrow draws those against the pattern first and lists the rest', () => {
+  // Layered, four layers: every downward pair (6 arrows, many imports) plus two upward ones of a single import each.
+  const m = scopeModel(scope('layered', [L('presentation', 2), L('application', 3), L('infrastructure', 5), L('domain', 4)], [
+    { from: 'presentation', to: 'application', count: 30 }, { from: 'presentation', to: 'infrastructure', count: 25 }, { from: 'presentation', to: 'domain', count: 20 },
+    { from: 'application', to: 'infrastructure', count: 15 }, { from: 'application', to: 'domain', count: 10 }, { from: 'infrastructure', to: 'domain', count: 5 },
+    { from: 'domain', to: 'infrastructure', count: 1 }, { from: 'infrastructure', to: 'application', count: 1 },
+  ]));
+  assert.equal(m.shape, 'stack');
+  const { shown, hidden } = drawnArrows(m);
+  assert.equal(shown.length, 6);
+  assert.deepEqual(shown.slice(0, 2).map(a => [a.from, a.to, a.status]), [['domain', 'infrastructure', 'against'], ['infrastructure', 'application', 'against']],
+    'the two imports that break the pattern are drawn, not cut for being small');
+  assert.deepEqual(hidden.map(a => [a.from, a.to, a.count]), [['application', 'domain', 10], ['infrastructure', 'domain', 5]], 'the least used arrows that follow it are left out');
+  // Rings: four each way.
+  const clean = { shape: 'rings', regions: [], arrows: [
+    ...Array.from({ length: 6 }, (_, k) => ({ from: `in${k}`, to: 'x', count: 10 - k, status: 'ok' })),
+    ...Array.from({ length: 5 }, (_, k) => ({ from: `out${k}`, to: 'y', count: 5 - k, status: 'against' })),
+  ] };
+  const rings = drawnArrows(clean);
+  assert.equal(rings.shown.filter(a => a.status === 'against').length, 4);
+  assert.deepEqual(rings.hidden.map(a => a.from), ['out4', 'in4', 'in5']);
+  // Rows of boxes: imports inside a row are listed apart, never counted as cut.
+  const tiers = drawnArrows({ shape: 'tiers', regions: [{ id: 'a', tier: 1 }, { id: 'b', tier: 1 }, { id: 'c', tier: 2 }], arrows: [
+    { from: 'a', to: 'c', count: 3, status: 'ok' }, { from: 'a', to: 'b', count: 1, status: 'against' },
+  ] });
+  assert.deepEqual([tiers.shown.length, tiers.hidden.length, tiers.sameRow.map(a => a.to)], [1, 0, ['b']]);
 });
 
 test('without a drawable pattern the layers are stacked in reading order and no arrow is judged', () => {

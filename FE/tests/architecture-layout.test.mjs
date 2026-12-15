@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutGraph } from '../src/features/architecture/layout.ts';
+import { HEAVY_LAYOUT_ITEMS, layoutGraph } from '../src/features/architecture/layout.ts';
+import { cycles } from '../src/features/architecture/queries.ts';
 import { validateLayout } from '../src/features/architecture/layout-validate.ts';
 
 const W = 196, H = 76;
@@ -122,4 +123,31 @@ test('edges run straight down, across on their own track, and straight down agai
     if (a.lo < b.hi && b.lo < a.hi) assert.notEqual(a.y, b.y);
   }
   assert.deepEqual(validateLayout(layout), []);
+});
+
+test('V-14: a long chain is laid out and searched for loops without overflowing the call stack', () => {
+  const n = 6000;
+  const nodes = Array.from({ length: n }, (_, i) => ({ id: `f${String(i).padStart(5, '0')}`, width: 80, height: 30 }));
+  const edges = nodes.slice(1).map((node, i) => ({ id: `${nodes[i].id}->${node.id}`, source: nodes[i].id, target: node.id }));
+  const layout = layoutGraph(nodes, [...edges, { id: 'back', source: nodes[n - 1].id, target: nodes[0].id }]);
+  assert.equal(layout.nodes.length, n);
+  assert.ok(layout.edges.find(e => e.id === 'back').inCycle, 'the loop through the whole chain is found');
+  assert.equal(cycles([...edges, { id: 'back', source: nodes[n - 1].id, target: nodes[0].id }])[0].length, n);
+  assert.deepEqual(cycles(edges), []);
+});
+
+test('V-14: a graph with more reserved slots than a call takes arguments is laid out, with fewer passes', () => {
+  // A chain of 300 rows and 90 arrows from the top to the bottom: about 27 000 reserved slots.
+  const n = 300;
+  const nodes = Array.from({ length: n }, (_, i) => ({ id: `r${String(i).padStart(3, '0')}`, width: 100, height: 30 }));
+  const edges = nodes.slice(1).map((node, i) => ({ id: `${nodes[i].id}->${node.id}`, source: nodes[i].id, target: node.id }));
+  for (let k = 0; k < 90; k++) edges.push({ id: `long${k}`, source: nodes[k % 3].id, target: nodes[n - 1 - (k % 3)].id });
+  const slots = 90 * (n - 3);
+  assert.ok(slots > HEAVY_LAYOUT_ITEMS);
+  const started = performance.now();
+  const layout = layoutGraph(nodes, edges);
+  assert.ok(performance.now() - started < 15_000);
+  assert.equal(layout.nodes.length, n);
+  assert.ok(Number.isFinite(layout.width) && layout.width > 0);
+  assert.ok(layout.edges.every(e => e.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))));
 });
