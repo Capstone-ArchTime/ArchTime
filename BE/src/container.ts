@@ -55,6 +55,9 @@ import { GetTeamMembersUseCase } from "./application/use-cases/members/GetTeamMe
 import { MemberController } from "./presentation/controllers/MemberController.js";
 import { createProjectRoleMiddleware } from "./presentation/middlewares/projectRole.js";
 import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.js";
+import { OrganizationAccessPolicy } from "./application/services/OrganizationAccessPolicy.js";
+import { GetMyContextUseCase } from "./application/use-cases/GetMyContextUseCase.js";
+import { MeController } from "./presentation/controllers/MeController.js";
 
 // ── Organizations ──
 import { MongoOrganizationRepository } from "./infrastructure/repositories/MongoOrganizationRepository.js";
@@ -111,6 +114,10 @@ export const organizationRepository = new MongoOrganizationRepository();
 const organizationCredentialRepository = new MongoOrganizationCredentialRepository();
 /** One set of project permission rules (system overview §4) for every route that is not guarded by checkRole. */
 export const projectAccessPolicy = new ProjectAccessPolicy(projectRepository, memberRepository, organizationRepository);
+/** GET /api/me/context: the caller's organizations and projects, as the two access policies see them. */
+export const meController = new MeController(new GetMyContextUseCase(
+  userRepository, organizationRepository, projectRepository, new OrganizationAccessPolicy(organizationRepository), projectAccessPolicy,
+));
 const bcryptHasher = new BcryptHasher();
 
 // ── Organizations ──

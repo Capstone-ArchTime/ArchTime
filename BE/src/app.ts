@@ -21,6 +21,7 @@ import {
   projectChatController,
   conformanceController,
   notificationController,
+  meController,
   agentController,
   transferProjectUseCase,
   organizationController,
@@ -39,6 +40,7 @@ import { createLlmRouter } from "./presentation/routes/llm.routes.js";
 import { createProjectChatRouter } from "./presentation/routes/projectChat.routes.js";
 import { createConformanceInboxRouter, createConformanceRouter } from "./presentation/routes/conformance.routes.js";
 import { createNotificationRouter } from "./presentation/routes/notification.routes.js";
+import { createMeRouter } from "./presentation/routes/me.routes.js";
 import { createAgentRouter, createAgentTokenRouter } from "./presentation/routes/agent.routes.js";
 import { createProjectTransferRouter } from "./presentation/routes/projectTransfer.routes.js";
 import { createGitHubRouter } from './presentation/routes/github.routes.js';
@@ -75,6 +77,7 @@ app.use("/api/projects", createProjectChatRouter(projectChatController, jwtToken
 app.use("/api/projects", createConformanceRouter(conformanceController, jwtTokenService, projectRoleMiddleware));
 app.use("/api/conformance", createConformanceInboxRouter(conformanceController, jwtTokenService));
 app.use("/api/notifications", createNotificationRouter(notificationController, jwtTokenService));
+app.use("/api/me", createMeRouter(meController, jwtTokenService));
 app.use("/api/agent", createAgentRouter(agentController));
 app.use("/api/projects", createAgentTokenRouter(agentController, jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createTaskRouter(taskUseCases, jwtTokenService, projectRoleMiddleware));
