@@ -2,16 +2,18 @@ import fs from "fs";
 import path from "path";
 import { simpleGit } from "simple-git";
 import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/buildView.js";
-import { folderDepthFor, folderMapping } from "../../domain/architecture/identify.js";
 import {
-  HOTSPOT_WINDOW_DAYS, componentDependencies, hotspots, readingOrder,
+  HOTSPOT_WINDOW_DAYS, componentDependencies, folderGroups, hotspots, readingOrder,
   type FileChange, type GuideComponent, type HotspotReport, type ReadingStep,
 } from "../../domain/onboarding/guide.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import { componentOf } from "../../domain/architecture/conformance.js";
-import { draftPath, type DraftLanguage, type PathDraftOut } from "../../domain/onboarding/draft.js";
+import { draftPath, type DraftChange, type DraftLanguage, type PathDraftOut } from "../../domain/onboarding/draft.js";
+import type { ChangeKindName } from "../../domain/architecture/versions.js";
+import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/ArchitectureReviewModels.js";
+import { ArchitectureService } from "./ArchitectureService.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { MiningService } from "./MiningService.js";
@@ -120,6 +122,67 @@ export class OnboardingGuideService {
     };
   }
 
+  /** Most confirmed changes looked at when drafting; each costs a comparison of two snapshots. */
+  private static readonly MAX_REVIEWED_CHANGES = 40;
+
+  /**
+   * J3: the changes a manager confirmed, with their sizes and names from Compare and the diagram components their files
+   * fall under. A pair of snapshots that can no longer be compared (its components were removed) is left out.
+   */
+  private static async confirmedChanges(projectId: string, diagram: { id: string; name: string; pathPrefixes?: string[] }[]): Promise<DraftChange[]> {
+    const reviews = await ChangeReviewModel.find({ projectId, status: "confirmed" }).sort({ updatedAt: -1 }).limit(this.MAX_REVIEWED_CHANGES).lean();
+    if (!reviews.length) return [];
+    const afterIds = [...new Set(reviews.map(r => r.afterSnapshotId))];
+    const snapshotIds = [...new Set(reviews.flatMap(r => [r.beforeSnapshotId, r.afterSnapshotId]))];
+    const [versions, mappings] = await Promise.all([
+      ArchitectureVersionModel.find({ projectId, snapshotId: { $in: afterIds }, confirmedAt: { $ne: null } }, { snapshotId: 1 }).lean(),
+      ArchitectureMappingModel.find({ projectId, snapshotId: { $in: snapshotIds } }, { snapshotId: 1, "components.id": 1, "components.memberIds": 1 }).lean() as Promise<any[]>,
+    ]);
+    const confirmedVersions = new Set(versions.map(v => String(v.snapshotId)));
+    const members = new Map<string, string[]>();
+    for (const m of mappings) for (const c of m.components ?? []) members.set(`${m.snapshotId}|${c.id}`, c.memberIds ?? []);
+    const matches = new Map<string, Awaited<ReturnType<typeof ArchitectureService.match>> | null>();
+    const out: DraftChange[] = [];
+    for (const review of reviews) {
+      const parsed = /^([a-z]+):([^>]*)>(.*)$/.exec(review.changeKey);
+      if (!parsed) continue;
+      const pair = `${review.beforeSnapshotId}|${review.afterSnapshotId}`;
+      if (!matches.has(pair)) {
+        matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId).catch(() => null));
+      }
+      const match = matches.get(pair);
+      if (!match) continue;
+      const split = (ids: string) => ids.split(",").filter(Boolean);
+      const sides = (ids: string[], side: typeof match.before) => ids.map(id => {
+        const c = side.components.find(x => x.id === id);
+        return { id, name: c?.name ?? id, files: c?.files ?? 0 };
+      });
+      const beforeIds = split(parsed[2]), afterList = split(parsed[3]);
+      const sideOf = (snapshotId: string) => (match.before.snapshot.id === snapshotId ? match.before : match.after);
+      const touched = new Map<string, number>();
+      const count = (snapshotId: string, ids: string[]) => {
+        for (const id of ids) for (const file of members.get(`${snapshotId}|${id}`) ?? []) {
+          const component = componentOf(file, diagram);
+          if (component) touched.set(component, (touched.get(component) ?? 0) + 1);
+        }
+      };
+      count(review.beforeSnapshotId, beforeIds);
+      count(review.afterSnapshotId, afterList);
+      const after = await SnapshotModel.findOne({ _id: review.afterSnapshotId, projectId }, { hash: 1, fullHash: 1, title: 1, date: 1 }).lean() as any;
+      if (!after) continue;
+      out.push({
+        kind: parsed[1] as ChangeKindName,
+        status: "confirmed",
+        before: sides(beforeIds, sideOf(review.beforeSnapshotId)),
+        after: sides(afterList, sideOf(review.afterSnapshotId)),
+        commit: { hash: after.hash, fullHash: after.fullHash ?? after.hash, title: after.title, date: after.date },
+        componentIds: [...touched.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id),
+        confirmedVersion: confirmedVersions.has(review.afterSnapshotId),
+      });
+    }
+    return out;
+  }
+
   static async get(projectId: string, snapshotId?: string, options: { days?: number } = {}): Promise<OnboardingGuide> {
     const { snapshot, files, edges } = await this.snapshotFiles(projectId, snapshotId);
 
@@ -131,7 +194,7 @@ export class OnboardingGuideService {
     const source = mapped.length ? "mapping" : "folders";
     const components: GuideComponent[] = mapped.length
       ? mapped
-      : folderMapping(files, folderDepthFor(files)).map(c => ({ id: c.id, name: c.name, files: c.memberIds }));
+      : folderGroups(files);
 
     const dependencies = componentDependencies(components, edges);
     const days = options.days ?? HOTSPOT_WINDOW_DAYS;

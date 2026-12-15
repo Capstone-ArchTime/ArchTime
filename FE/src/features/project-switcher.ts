@@ -12,6 +12,15 @@ export function roleBadge(w: Pick<Workspace, 'role' | 'canMaintain'>): RoleBadge
 }
 
 /**
+ * C3: the workspaces where the account is still a newcomer, that is, has a learning path assigned there that is not
+ * finished. The list comes from GET /onboarding/me, which already keeps only published paths of workspaces the account
+ * is still a member of; a finished path has no next step. The badge therefore goes once every path there is learnt.
+ */
+export function newcomerProjects(paths: readonly { projectId: string; nextStep: unknown }[]): Set<string> {
+  return new Set(paths.filter(p => p.nextStep != null).map(p => p.projectId));
+}
+
+/**
  * Pages that show one workspace and read it from `?projectId=` (maintainer pages also accept `?project=`). The
  * architecture itself lives at /workspace/:id (its view state is in the hash), so /architecture is not one of them.
  */

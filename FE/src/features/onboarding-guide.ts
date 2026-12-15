@@ -80,7 +80,8 @@ export function busiestFiles(guide: OnboardingGuide, limit = 5, min = 2): GuideF
 
 // ---------- a first draft of a learning path (mentors) ----------
 
-export interface PathDraftStep { kind: 'component' | 'adr'; title: string; body: string; componentId?: string; adrId?: string }
+/** A drafted step; a "commit" step is a confirmed architecture change and carries the full hash of its commit. */
+export interface PathDraftStep { kind: 'component' | 'adr' | 'commit'; title: string; body: string; componentId?: string; adrId?: string; commit?: string }
 export interface ServerPathDraft {
   title: string;
   description: string;
@@ -112,7 +113,7 @@ export function applyPathDraft(current: PathDraft, draft: ServerPathDraft, keyOf
     status: 'draft',
     steps: draft.steps.map(step => ({
       ...newStep(step.kind, keyOf()),
-      title: step.title, body: step.body, componentId: step.componentId ?? '', adrId: step.adrId ?? '',
+      title: step.title, body: step.body, componentId: step.componentId ?? '', adrId: step.adrId ?? '', commit: step.commit ?? '',
     })),
   };
 }

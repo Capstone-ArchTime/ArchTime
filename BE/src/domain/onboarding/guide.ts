@@ -23,6 +23,76 @@ export function componentDependencies(components: readonly GuideComponent[], edg
     .sort((x, y) => y.imports - x.imports || x.from.localeCompare(y.from) || x.to.localeCompare(y.to));
 }
 
+// ---------- folder groups (no mapping yet) ----------
+
+/** A folder is split into its subfolders when it holds more than this share of the repository's files... */
+export const FOLDER_GROUP_MAX_SHARE = 0.25;
+/** ...and more than this many files (a small repository is not cut into single files). */
+export const FOLDER_GROUP_MIN_LIMIT = 12;
+/** A subfolder with fewer files than this is kept with the files of its parent rather than shown as a group of its own. */
+export const FOLDER_GROUP_MIN_FILES = 3;
+const FOLDER_GROUP_MAX_DEPTH = 8;
+
+/**
+ * J5: the groups "where to start" reads when the snapshot has no architecture mapping. A fixed folder depth gave a few
+ * coarse groups (all of BE/src as one) beside groups of a single root file. Here the files at the root form one group,
+ * a folder that is too large is split into its subfolders (going straight down a folder that has only one subfolder),
+ * and subfolders too small to stand alone stay with their parent. Each group is a folder: a FACT about the repository,
+ * not an inferred component. The frozen Folder view of the architecture (identify.ts) is not used nor changed.
+ */
+export function folderGroups(files: readonly string[]): GuideComponent[] {
+  const all = [...new Set(files.map(f => f.replace(/\\/g, '/').replace(/^\.\//, '')))].filter(Boolean).sort();
+  const limit = Math.max(FOLDER_GROUP_MIN_LIMIT, Math.ceil(all.length * FOLDER_GROUP_MAX_SHARE));
+  const atRoot = all.filter(f => !f.includes('/'));
+  const inFolders = all.filter(f => f.includes('/'));
+  // One group holding every file in a folder tells a newcomer nothing, however small the repository.
+  const tooLarge = (count: number) => count > limit || (count > FOLDER_GROUP_MIN_LIMIT && count > all.length / 2)
+    || (count > 1 && count === inFolders.length);
+  const groups: GuideComponent[] = [];
+  // A group is named after the deepest folder all its files share (docs/samples, not docs, when docs holds nothing else).
+  const add = (folder: string, members: string[]) => {
+    let name = folder;
+    for (;;) {
+      const next = members[0].slice(name.length + 1).split('/')[0];
+      const deeper = `${name}/${next}`;
+      if (!next || !members.every(f => f.startsWith(`${deeper}/`))) break;
+      name = deeper;
+    }
+    groups.push({ id: `folder:${name}`, name, files: [...members].sort() });
+  };
+
+  if (atRoot.length) groups.push({ id: 'folder:(root)', name: '(root)', files: atRoot });
+
+  const split = (prefix: string, members: string[], depth: number): void => {
+    if (prefix && (!tooLarge(members.length) || depth >= FOLDER_GROUP_MAX_DEPTH)) { add(prefix, members); return; }
+    const start = prefix ? prefix.length + 1 : 0;
+    const direct: string[] = [];
+    const children = new Map<string, string[]>();
+    for (const f of members) {
+      const slash = f.indexOf('/', start);
+      if (slash < 0) { direct.push(f); continue; }
+      const child = f.slice(0, slash);
+      children.set(child, [...(children.get(child) ?? []), f]);
+    }
+    if (!direct.length && children.size === 1) {
+      const [[child, inside]] = [...children];
+      split(child, inside, depth + 1);
+      return;
+    }
+    // Tiny subfolders join their parent's own files, unless every subfolder is tiny (then each is still worth a line).
+    const big = [...children].filter(([, inside]) => inside.length >= FOLDER_GROUP_MIN_FILES);
+    const pooled = [...direct];
+    for (const [child, inside] of children) {
+      if (prefix && big.length && inside.length < FOLDER_GROUP_MIN_FILES) pooled.push(...inside);
+      else split(child, inside, depth + 1);
+    }
+    if (pooled.length) add(prefix, pooled);
+  };
+  split('', inFolders, 0);
+
+  return groups.sort((a, b) => (a.name === '(root)' ? -1 : b.name === '(root)' ? 1 : a.name.localeCompare(b.name)));
+}
+
 // ---------- hotspots ----------
 
 export type HotspotLevel = 'hot' | 'active' | 'stable';

@@ -1,7 +1,7 @@
 // CF-11 / design 07 §5: the workspace switcher in the header.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentProjectId, groupWorkspaces, roleBadge, switchTarget } from '../src/features/project-switcher.ts';
+import { currentProjectId, groupWorkspaces, newcomerProjects, roleBadge, switchTarget } from '../src/features/project-switcher.ts';
 
 test('the open workspace comes from the route or the query', () => {
   assert.equal(currentProjectId('/workspace/p1', ''), 'p1');
@@ -39,4 +39,15 @@ test('workspaces are grouped: personal first, then organizations by name', () =>
   assert.deepEqual(groups[0].items, [{ id: 'a', name: 'Alpha', badge: 'pm' }]);
   assert.deepEqual(groups[1].items, [{ id: 'b', name: 'Beta', badge: 'member' }]);
   assert.equal(groups[2].items[0].badge, 'viewer');
+});
+
+// C3: the "Newcomer" badge shows where a published learning path assigned to the account is not finished. GET
+// /onboarding/me already drops drafts and workspaces the account left; a finished path has no next step.
+test("the newcomer badge marks workspaces with an unfinished learning path, and goes once every path there is finished", () => {
+  const path = (projectId, nextStep) => ({ projectId, nextStep });
+  const next = { id: "s2", title: "Read Billing", kind: "component", index: 1 };
+  assert.deepEqual([...newcomerProjects([path("p1", next), path("p2", null), path("p3", next), path("p3", null)])].sort(), ["p1", "p3"],
+    "p2 is finished; p3 still has one unfinished path");
+  assert.deepEqual([...newcomerProjects([path("p1", null), path("p1", null)])], [], "every path learnt: no badge");
+  assert.deepEqual([...newcomerProjects([])], [], "no assigned path: no badge");
 });

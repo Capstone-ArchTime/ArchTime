@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { componentDependencies, hotspots, readingOrder } from '../src/domain/onboarding/guide.ts';
+import { componentDependencies, folderGroups, hotspots, readingOrder } from '../src/domain/onboarding/guide.ts';
 
 const components = [
   { id: 'api', name: 'API', files: ['src/api/a.ts', 'src/api/b.ts'] },
@@ -74,4 +74,40 @@ test('a quiet repository has no hot component, even in its top quarter', () => {
   const report = hotspots(components, [{ date: day(10), files: ['src/api/a.ts'] }, { date: day(11), files: ['src/api/a.ts'] }], { until: day(12) });
   assert.deepEqual(report.components.map(c => c.level), ['active', 'stable', 'stable', 'stable']);
   assert.deepEqual(hotspots(components, [], { until: day(12) }).components.map(c => c.level), ['stable', 'stable', 'stable', 'stable']);
+});
+
+// J5: without an architecture mapping, "where to start" groups files by folder. Files at the root share one group, a
+// folder too large for one group is split into its subfolders, and subfolders too small to stand alone stay with their
+// parent: a repository like ArchTime gives BE/src/domain and BE/src/application rather than one BE/src.
+test("folders too large for one group are split into their subfolders, and root files share one group", () => {
+  const many = (folder, n) => Array.from({ length: n }, (_, i) => `${folder}/f${i}.ts`);
+  const files = [
+    "build.js", "eslint.config.js",
+    ...many("BE/src/domain", 30), ...many("BE/src/application", 25), ...many("BE/src/presentation", 20),
+    "BE/src/app.ts", ...many("BE/src/config", 2), ...many("BE/tests", 15),
+    ...many("FE/src/pages", 30), ...many("FE/src/features", 20),
+    ...many("docs/samples", 2),
+  ];
+  const groups = folderGroups(files);
+  const sizes = Object.fromEntries(groups.map(g => [g.name, g.files.length]));
+  assert.deepEqual(sizes, {
+    "(root)": 2,
+    "BE/src": 3, // its own file and the 2 files of BE/src/config, too small to stand alone
+    "BE/src/application": 25, "BE/src/domain": 30, "BE/src/presentation": 20, "BE/tests": 15,
+    "FE/src/features": 20, "FE/src/pages": 30, // FE has a single subfolder, src: no empty FE or FE/src group
+    "docs/samples": 2,
+  });
+  assert.equal(groups[0].name, "(root)", "root files first");
+  assert.equal(groups.reduce((n, g) => n + g.files.length, 0), files.length, "every file in exactly one group");
+  assert.deepEqual(groups.find(g => g.name === "BE/src").files, ["BE/src/app.ts", "BE/src/config/f0.ts", "BE/src/config/f1.ts"]);
+  assert.ok(groups.every(g => g.id === `folder:${g.name}`));
+});
+
+test("a small repository is not cut into single files, yet is not one group holding everything", () => {
+  const small = folderGroups(["src/api/a.ts", "src/svc/s.ts", "src/dom/d.ts"]);
+  assert.deepEqual(small.map(g => [g.name, g.files.length]), [["src/api", 1], ["src/dom", 1], ["src/svc", 1]],
+    "src alone would be the whole repository; each subfolder is tiny, so each still gets its line");
+  assert.deepEqual(folderGroups(["README.ts", "index.ts"]).map(g => g.name), ["(root)"]);
+  assert.deepEqual(folderGroups(["a\\b.ts", "./a/c.ts"]).map(g => [g.name, g.files]), [["a", ["a/b.ts", "a/c.ts"]]], "Windows separators and ./ are normalised");
+  assert.deepEqual(folderGroups([]), []);
 });
