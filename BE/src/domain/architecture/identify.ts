@@ -42,7 +42,10 @@ export interface ScopeResult {
   layers: LayerSummary[];
   layerEdges: LayerEdge[];
   styles: StyleResult[];
-  /** The style shown first: the highest level, Clean before Layered on a tie; null when nothing reaches Moderate. */
+  /**
+   * The style shown first: the highest level; null when nothing reaches Moderate. On a tie Clean comes before Layered: both
+   * can only tie when the application does not call infrastructure, which is what makes it Clean.
+   */
   primary: Style | null;
 }
 export interface ArchitectureIdentification {
@@ -186,6 +189,10 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
   ];
 
   // ── Clean architecture ──
+  // Clean and Layered share their folder names (domain, application, infrastructure, presentation) and, with the domain at
+  // the bottom of Layered, the direction of every import but one: the application calling infrastructure. Layered allows it
+  // (services call the data access below them); Clean forbids it (infrastructure implements interfaces the application
+  // declares). So dependency inversion is required for Clean, or a classic layered back end reads as Clean.
   const domainOut = edgesBetween(l => l === 'domain', l => l === 'infrastructure' || l === 'presentation' || l === 'application');
   const appToPresentation = edgesBetween(l => l === 'application', l => l === 'presentation');
   const appToInfra = edgesBetween(l => l === 'application', l => l === 'infrastructure');
@@ -196,7 +203,7 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
     { id: 'domain-present', required: true, met: has('domain') && has('application'), evidence: { count: (byLayer.get('domain')?.length ?? 0) + (byLayer.get('application')?.length ?? 0), examples: [...(layers.find(l => l.layer === 'domain')?.folders ?? []), ...(layers.find(l => l.layer === 'application')?.folders ?? [])].slice(0, EXAMPLES) } },
     { id: 'domain-independent', required: true, met: has('domain') && domainOut.length === 0, evidence: { count: domainOut.length, examples: sample(domainOut) } },
     { id: 'application-not-presentation', required: false, met: has('application') && appToPresentation.length === 0, evidence: { count: appToPresentation.length, examples: sample(appToPresentation) } },
-    { id: 'dependency-inversion', required: false, met: appOut.length > 0 && appToInfra.length / appOut.length < 0.1, evidence: { count: appToInfra.length, total: appOut.length, ratio: ratio(appToInfra.length, appOut.length), examples: sample(appToInfra) } },
+    { id: 'dependency-inversion', required: true, met: appOut.length > 0 && appToInfra.length / appOut.length < 0.1, evidence: { count: appToInfra.length, total: appOut.length, ratio: ratio(appToInfra.length, appOut.length), examples: sample(appToInfra) } },
     { id: 'interfaces-present', required: false, met: ports.length > 0, evidence: { count: ports.length, examples: ports.slice(0, EXAMPLES) } },
     { id: 'infrastructure-points-inward', required: false, met: inward.length > 0, evidence: { count: inward.length, examples: sample(inward) } },
   ];

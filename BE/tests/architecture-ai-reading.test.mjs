@@ -43,6 +43,26 @@ const layeredAnswer = {
   }],
 };
 
+test('the prompt says how to tell clean from layered, with the imports that decide it and the main style the rules found', () => {
+  const files = ['src/presentation/a.ts', 'src/application/b.ts', 'src/application/c.ts', 'src/domain/d.ts', 'src/infrastructure/e.ts', 'src/infrastructure/f.ts'];
+  const edges = [
+    { source: 'src/presentation/a.ts', target: 'src/application/b.ts' },
+    { source: 'src/application/b.ts', target: 'src/infrastructure/e.ts' },
+    { source: 'src/application/c.ts', target: 'src/infrastructure/f.ts' },
+    { source: 'src/application/b.ts', target: 'src/domain/d.ts' },
+    { source: 'src/infrastructure/e.ts', target: 'src/domain/d.ts' },
+    { source: 'src/infrastructure/f.ts', target: 'src/domain/d.ts' },
+  ];
+  const rules = identifyArchitecture({ files, edges });
+  assert.equal(rules.scopes[0].primary, 'layered');
+  const [, user] = buildIdentifyMessages({ files, edges, rules, language: 'en' });
+  assert.match(user.content, /main style layered/);
+  assert.match(user.content, /imports application -> infrastructure 2, infrastructure -> application 0/);
+  assert.match(user.content, /Tell them apart only by the imports between application and infrastructure/);
+  assert.match(user.content, /use cases never import infrastructure/);
+  assert.match(user.content, /application services call the data access directly/);
+});
+
 test('the prompt carries folders, imports and the rule result, never file contents, and asks for the chosen language', () => {
   const [system, user] = buildIdentifyMessages(DATA);
   assert.match(system.content, /never source code/);
