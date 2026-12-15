@@ -1,5 +1,5 @@
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
 import { BadRequestError, ConflictError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { validatePassword } from "../../shared/utils/validators.js";
 import { hasUsablePassword, signInMethodsOf, type SignInMethods } from "./SignInMethods.js";
@@ -14,7 +14,7 @@ export const ALREADY_HAS_PASSWORD = "This account already has a password; change
 export class SetPasswordUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly hasher: Pick<BcryptHasher, "hashPassword">,
+    private readonly hasher: Pick<IPasswordHasher, "hashPassword">,
   ) {}
 
   async execute(input: { userId: string; newPassword: unknown; confirmNewPassword: unknown }): Promise<{ message: string; signInMethods: SignInMethods }> {

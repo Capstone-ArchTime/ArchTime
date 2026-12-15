@@ -1,4 +1,7 @@
 import { BadRequestError } from "../../../shared/errors/AppError.js";
+import type { ChatCitationItem, ChatCitations } from "../../../domain/entities/ChatConversation.js";
+
+export type { ChatCitationItem, ChatCitations };
 
 export const CHAT_LIMITS = {
   maxMessages: 10,
@@ -28,24 +31,6 @@ export interface ChatContextInput {
   evidences: ChatEvidence[]; evidenceTotal: number;
   structure: ChatStructure | null;
 }
-/**
- * One cited commit, so the browser can show what is behind the numbers. `evidence` items are the ones counted in the
- * totals; `snapshot` items are commits that have a snapshot but no recorded change evidence (their numbers are not counted).
- */
-export interface ChatCitationItem {
-  commit: string;
-  kind: "evidence" | "snapshot";
-  title: string;
-  type: string;
-  date: string;
-  author?: string;
-  summary?: string;
-  files: number;
-  dependencies: { added: number; removed: number };
-  sourceFiles: string[];
-  moreFiles: number;
-}
-export interface ChatCitations { commits: string[]; files: number; dependencies: { added: number; removed: number }; items: ChatCitationItem[] }
 
 /** Validates what the browser sent and keeps the most recent turns, starting and ending with the user. */
 export function parseChatMessages(input: unknown): ChatTurn[] {

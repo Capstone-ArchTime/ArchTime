@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { editsLockedDiagram } from "../src/domain/architecture/canonical.ts";
 import { SaveProjectDiagramUseCase } from "../src/application/use-cases/pm/SaveProjectDiagramUseCase.ts";
 import { CreateApprovalRequestUseCase } from "../src/application/use-cases/pm/ApprovalQueueUseCases.ts";
+import { MongoApprovalRequestRepository } from "../src/infrastructure/repositories/MongoApprovalRequestRepository.ts";
 import { RepoVisibility } from "../src/domain/entities/Project.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
@@ -40,7 +41,7 @@ test("PUT /diagram: a stale expectedRevision is a 409 conflict, not a server err
 });
 
 test("A proposed change is the way to change a locked diagram, so its path prefixes are checked like a direct save", async () => {
-  const propose = (components) => new CreateApprovalRequestUseCase(projects).execute({
+  const propose = (components) => new CreateApprovalRequestUseCase(projects, new MongoApprovalRequestRepository()).execute({
     projectId: "p1", title: "Split billing", requestedBy: "dev", data: { diagram: { components, dependencies: [] } },
   });
   await assert.rejects(propose([component("a", { pathPrefixes: ["src/x/"] }), component("b", { pathPrefixes: ["./src/x"] })]),

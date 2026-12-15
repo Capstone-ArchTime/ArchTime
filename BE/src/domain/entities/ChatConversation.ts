@@ -1,0 +1,41 @@
+/**
+ * One cited commit, so the browser can show what is behind the numbers. `evidence` items are the ones counted in the
+ * totals; `snapshot` items are commits that have a snapshot but no recorded change evidence (their numbers are not counted).
+ */
+export interface ChatCitationItem {
+  commit: string;
+  kind: "evidence" | "snapshot";
+  title: string;
+  type: string;
+  date: string;
+  author?: string;
+  summary?: string;
+  files: number;
+  dependencies: { added: number; removed: number };
+  sourceFiles: string[];
+  moreFiles: number;
+}
+export interface ChatCitations { commits: string[]; files: number; dependencies: { added: number; removed: number }; items: ChatCitationItem[] }
+
+/** One message of a saved Project Chat conversation. Assistant messages keep the citations so the page can show them again. */
+export interface IChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  evidence?: ChatCitations | null;
+  model?: { name: string; host: string; external: boolean };
+  usage?: { inputTokens: number; outputTokens: number };
+  /** Assistant messages: FACT claims downgraded and citations removed by the check in domain/mentor/claimLabels.ts. */
+  labelCheck?: { downgraded: number; removedCitations: string[]; labels: Record<string, number> };
+  createdAt: Date;
+}
+
+/** A conversation one user had with the assistant about one project; only that user can read it back. */
+export interface IChatConversation {
+  projectId: string;
+  userId: string;
+  title: string;
+  messages: IChatMessage[];
+  messageCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}

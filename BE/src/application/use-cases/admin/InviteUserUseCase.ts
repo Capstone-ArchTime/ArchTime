@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { normalizeLanguage, USER_LANGUAGES, UserRole, UserStatus, type IUser } from "../../../domain/entities/User.js";
 import type { IUserRepository } from "../../../domain/interfaces/IUserRepository.js";
 import type { IEmailService } from "../../../domain/interfaces/IEmailService.js";
-import type { BcryptHasher } from "../../../infrastructure/services/BcryptHasher.js";
+import type { IPasswordHasher } from "../../../domain/interfaces/IPasswordHasher.js";
 import { BadRequestError, ConflictError } from "../../../shared/errors/AppError.js";
 
 export interface InviteUserInput {
@@ -23,7 +23,7 @@ export interface InviteUserResult {
 export class InviteUserUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
-    private readonly bcryptHasher: BcryptHasher,
+    private readonly bcryptHasher: IPasswordHasher,
     private readonly emailService?: IEmailService,
   ) {}
 

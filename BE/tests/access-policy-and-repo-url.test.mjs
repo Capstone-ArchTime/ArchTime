@@ -10,6 +10,8 @@ import { validateRepoUrl, assertPublicRepoAddress, RepoUrlError } from "../src/d
 import { UserRole } from "../src/domain/entities/User.ts";
 import { MemberStatus, ProjectMemberRole } from "../src/domain/entities/ProjectMember.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoMiningJobRepository } from "../src/infrastructure/repositories/MongoMiningJobRepository.ts";
+import { MongoSnapshotRepository } from "../src/infrastructure/repositories/MongoSnapshotRepository.ts";
 
 const rejectsWith = (status) => (err) => err instanceof AppError && err.statusCode === status;
 
@@ -99,7 +101,7 @@ test("Jobs list: only jobs of readable projects; administrators see all", async 
   MiningJobModel.find = (filter) => { seen.push(filter); const q = { populate: () => q, sort: () => q, skip: () => q, limit: () => q, lean: async () => [] }; return q; };
   MiningJobModel.countDocuments = async () => 0;
   try {
-    const uc = new GetMiningJobsUseCase(policy);
+    const uc = new GetMiningJobsUseCase(new MongoMiningJobRepository(), policy);
     await uc.execute(0, 10, user("dan"));
     assert.deepEqual(seen.at(-1), { projectId: { $in: ["p-personal", "p-org"] } });
     const none = await uc.execute(0, 10, user("zed"));
@@ -119,7 +121,7 @@ test("Compare: snapshots of another project cannot be compared through this one"
   ];
   SnapshotModel.findOne = async (q) => rows.find((r) => r._id === q._id && r.projectId === q.projectId) ?? null;
   try {
-    const uc = new CompareSnapshotsUseCase();
+    const uc = new CompareSnapshotsUseCase(new MongoSnapshotRepository());
     await assert.rejects(uc.execute("64b000000000000000000001", "64b000000000000000000002", "mine"), rejectsWith(404));
     await assert.rejects(uc.execute("bad", "64b000000000000000000002", "mine"), rejectsWith(400));
   } finally {

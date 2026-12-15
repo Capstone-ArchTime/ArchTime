@@ -38,6 +38,7 @@ import { EvidenceModel } from "../src/infrastructure/database/models/EvidenceMod
 import { answerSlots, contextStatsOf, minedCommitFilter, preflightProblems, questionsOf } from "../src/domain/evaluation/rq2Preflight.js";
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.js";
 import { mentorProjectData, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.js";
+import { mentorData } from "../src/infrastructure/services/projectChatSources.js";
 import { citedHashes, minedCommitMatcher } from "../src/domain/mentor/claimLabels.js";
 import {
   agreementOf, answerFileName, answerIdOf, buildSheets, comparisonsOf, CONDITIONS, finalVerdicts, fingerprint, messagesFor, metricsOf, mixedRuns, parseCsv,
@@ -119,7 +120,7 @@ async function preflight(a: Args) {
   if (!a.project || !a.repo) throw new Error("preflight and run need --project <id> and --repo <name>");
   const doc = await ProjectModel.findById(a.project).lean<{ _id: unknown; name: string; description?: string; repoUrl: string }>();
   const project = doc ? { id: String(doc._id), name: doc.name, description: doc.description, repoUrl: doc.repoUrl } : null;
-  const data = project ? await mentorProjectData(project) : null;
+  const data = project ? await mentorProjectData(project, mentorData) : null;
   let model: { id: string } | { error: string };
   let resolved: Awaited<ReturnType<typeof LlmModelRegistry.resolve>> | null = null;
   try {

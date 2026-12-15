@@ -5,34 +5,23 @@ import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/
 import { folderDepthFor, folderMapping } from "../../domain/architecture/identify.js";
 import {
   HOTSPOT_WINDOW_DAYS, componentDependencies, hotspots, readingOrder,
-  type FileChange, type GuideComponent, type HotspotReport, type ReadingStep,
+  type FileChange, type GuideComponent,
 } from "../../domain/onboarding/guide.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import { componentOf } from "../../domain/architecture/conformance.js";
-import { draftPath, type DraftLanguage, type PathDraftOut } from "../../domain/onboarding/draft.js";
+import { draftPath, type DraftLanguage } from "../../domain/onboarding/draft.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { MiningService } from "./MiningService.js";
+import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft } from "../../domain/onboarding/guideView.js";
 
 const MAX_FILES = 20_000;
 /** More commits than this in the window are not read: the hotspots then cover the most recent ones only. */
 const MAX_COMMITS = 5_000;
 
-export type HotspotsUnavailable = "no-clone" | "git-failed";
-
-export interface OnboardingGuide {
-  snapshot: { id: string; hash: string; version: string; date: string };
-  /** Where the components come from: the architecture mapping of the snapshot, else its folders. */
-  source: "mapping" | "folders";
-  components: { id: string; name: string; files: number }[];
-  dependencies: { from: string; to: string; imports: number }[];
-  readingOrder: ReadingStep[];
-  hotspots: (HotspotReport & { truncated: boolean }) | null;
-  /** Why there are no hotspots: the clone is gone (it is needed for the files each commit changed) or git failed. */
-  hotspotsUnavailable?: HotspotsUnavailable;
-}
+export type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft };
 
 /**
  * Facts for a newcomer's guide, without an AI: the reading order of the components and where the code changed most
@@ -86,7 +75,7 @@ export class OnboardingGuideService {
    * component gets the snapshot's files under its path prefixes, then the reading order and the hotspots are computed
    * on them. Nothing is saved. ConflictError when the diagram has no component with a path prefix.
    */
-  static async draft(projectId: string, language: DraftLanguage): Promise<PathDraftOut & { hotspotsUnavailable?: HotspotsUnavailable; unmappedFiles: number; snapshot: OnboardingGuide["snapshot"] }> {
+  static async draft(projectId: string, language: DraftLanguage): Promise<OnboardingGuideDraft> {
     const [workspace, project] = await Promise.all([
       WorkspaceModel.findOne({ projectId }).select("diagram.components decisions.id decisions.title decisions.status decisions.componentIds").lean() as Promise<any>,
       ProjectModel.findById(projectId).select("name").lean() as Promise<any>,

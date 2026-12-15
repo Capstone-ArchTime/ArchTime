@@ -2,7 +2,7 @@ import { UserStatus } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
-import type { OtpCodeService } from "../../infrastructure/services/OtpCodeService.js";
+import type { IOtpCodeService } from "../../domain/interfaces/IOtpCodeService.js";
 import { normalizeEmail } from "../../shared/utils/normalize.js";
 
 const OTP_TTL_MINUTES = 10;
@@ -12,7 +12,7 @@ export class ResendOtpUseCase {
     private readonly userRepo: IUserRepository,
     private readonly otpRepo: IOtpRepository,
     private readonly emailService: IEmailService,
-    private readonly otpCodes: OtpCodeService,
+    private readonly otpCodes: IOtpCodeService,
   ) {}
 
   /**

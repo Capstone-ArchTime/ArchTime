@@ -16,6 +16,11 @@ import { BadRequestError, NotFoundError, UnauthorizedError } from "../../shared/
 import { AuditAction } from "../../domain/entities/AuditLog.js";
 import { AuditService } from "../../infrastructure/services/AuditService.js";
 import { sendSuccess, parsePaginationParams, buildPaginationMeta } from "../../shared/utils/apiResponse.js";
+import { MongoSystemSettingsRepository } from "../../infrastructure/repositories/MongoSystemSettingsRepository.js";
+import { MongoProjectLookup } from "../../infrastructure/repositories/MongoProjectLookup.js";
+import { MongoMiningJobRepository } from "../../infrastructure/repositories/MongoMiningJobRepository.js";
+import { miningJobQueue } from "../../infrastructure/services/MiningService.js";
+import { architectureDependencies } from "../../infrastructure/services/architecturePorts.js";
 
 export class ProjectController {
   constructor(
@@ -28,8 +33,8 @@ export class ProjectController {
     private readonly compareSnapshotsUseCase: CompareSnapshotsUseCase,
     private readonly getEvidencesUseCase: GetEvidencesUseCase,
     private readonly getProjectByIdUseCase: GetProjectByIdUseCase | undefined,
-    private readonly miningWorkflowUseCase: MiningWorkflowUseCase = new MiningWorkflowUseCase(),
-    private readonly architectureUseCase: ArchitectureUseCase = new ArchitectureUseCase(),
+    private readonly miningWorkflowUseCase: MiningWorkflowUseCase = new MiningWorkflowUseCase(new MongoProjectLookup(), miningJobQueue, new MongoMiningJobRepository()),
+    private readonly architectureUseCase: ArchitectureUseCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()),
     private readonly viewerAccessUseCase?: ViewerAccessUseCase,
   ) {}
 

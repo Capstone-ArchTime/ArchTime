@@ -15,6 +15,9 @@ import { ArchitectureUseCase } from "../src/application/use-cases/projects/Archi
 import { ProjectController } from "../src/presentation/controllers/ProjectController.ts";
 import { LlmError } from "../src/domain/architecture/llm/types.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { architectureDependencies } from "../src/infrastructure/services/architecturePorts.ts";
+import { chatSources, minedCommits, viewerQuestions } from "../src/infrastructure/services/projectChatSources.ts";
 
 const PROJECT = "66f000000000000000000001";
 const CONVERSATION = "64b7f0c2a1b2c3d4e5f60718";
@@ -177,7 +180,7 @@ test("a person sees only their own runs in a project unless they are allowed to 
   const asked = [];
   t.mock.method(ProjectModel, "findOne", async () => ({ id: PROJECT }));
   t.mock.method(LlmRunService, "listForProject", async (projectId, q) => { asked.push({ projectId, ...q }); return { runs: [], totals: {}, meta: {} }; });
-  const useCase = new ArchitectureUseCase();
+  const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies());
   await useCase.runs(PROJECT, "member-1", {});
   await useCase.runs(PROJECT, "member-1", {}, false);
   await useCase.runs(PROJECT, "maintainer-1", {}, true);
@@ -230,7 +233,7 @@ function chatSetup(t, { complete, historyAppend } = {}) {
     assertCanAppend: async () => {},
     append: historyAppend ?? (async () => ({ id: CONVERSATION, title: "Why?" })),
   };
-  const useCase = new ProjectChatUseCase(history, { record: async input => { logged.push(input); } });
+  const useCase = new ProjectChatUseCase(history, { record: async input => { logged.push(input); } }, minedCommits, viewerQuestions, chatSources);
   return { useCase, logged };
 }
 
@@ -296,7 +299,7 @@ test("a failure with no timing from the provider is logged with the time the cal
 
 test("a run log that fails does not take the answer away", async t => {
   chatSetup(t);
-  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => ({ id: CONVERSATION, title: "Why?" }) }, { record: async () => { throw new Error("log is down"); } });
+  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => ({ id: CONVERSATION, title: "Why?" }) }, { record: async () => { throw new Error("log is down"); } }, minedCommits, viewerQuestions, chatSources);
   t.mock.method(console, "error", () => {});
   const result = await ask(useCase);
   assert.ok(result.answer.includes("split billing"));
@@ -304,7 +307,7 @@ test("a run log that fails does not take the answer away", async t => {
 
 test("a run log that fails does not hide the provider's error either", async t => {
   chatSetup(t, { complete: async () => { throw new LlmError("rate_limit", "slow down"); } });
-  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => ({ id: CONVERSATION, title: "Why?" }) }, { record: async () => { throw new Error("log is down"); } });
+  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => ({ id: CONVERSATION, title: "Why?" }) }, { record: async () => { throw new Error("log is down"); } }, minedCommits, viewerQuestions, chatSources);
   t.mock.method(console, "error", () => {});
   await assert.rejects(ask(useCase), e => e instanceof AppError && e.statusCode === 429);
 });
@@ -322,14 +325,14 @@ test("no run is logged when no model could be asked", async t => {
   setLlmRuntime({ client: null, options: {}, capability: { enabled: false, provider: null, model: null, host: null, external: false, reason: "AI is not configured" } });
   t.after(() => setLlmRuntime(null));
   const logged = [];
-  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => null }, { record: async input => { logged.push(input); } });
+  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => {}, append: async () => null }, { record: async input => { logged.push(input); } }, minedCommits, viewerQuestions, chatSources);
   await assert.rejects(ask(useCase));
   assert.equal(logged.length, 0);
 });
 
 test("a request refused before the model is asked is not logged", async t => {
   const { logged } = chatSetup(t);
-  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => { throw new AppError(404, "NOT_FOUND", "Conversation not found."); }, append: async () => null }, { record: async input => { logged.push(input); } });
+  const useCase = new ProjectChatUseCase({ assertCanAppend: async () => { throw new AppError(404, "NOT_FOUND", "Conversation not found."); }, append: async () => null }, { record: async input => { logged.push(input); } }, minedCommits, viewerQuestions, chatSources);
   await assert.rejects(ask(useCase, { conversationId: CONVERSATION }), e => e.statusCode === 404);
   await assert.rejects(ask(useCase, { conversationId: "../x" }), e => e.statusCode === 400);
   assert.equal(logged.length, 0);
@@ -381,7 +384,7 @@ test("a paid answer is logged even if shaping the reply fails afterwards", async
 test("the user is not kept waiting for the accounting record beyond a few seconds", { timeout: 5000 }, async t => {
   chatSetup(t);
   quiet(t);
-  const useCase = new ProjectChatUseCase(savesTo, neverLogs);
+  const useCase = new ProjectChatUseCase(savesTo, neverLogs, minedCommits, viewerQuestions, chatSources);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let settled = false;
   const pending = ask(useCase).then(result => { settled = true; return result; });
@@ -398,7 +401,7 @@ test("the user is not kept waiting for the accounting record beyond a few second
 test("a provider error is not held back by a log that never finishes either", { timeout: 5000 }, async t => {
   chatSetup(t, { complete: async () => { throw new LlmError("rate_limit", "slow down"); } });
   quiet(t);
-  const useCase = new ProjectChatUseCase(savesTo, neverLogs);
+  const useCase = new ProjectChatUseCase(savesTo, neverLogs, minedCommits, viewerQuestions, chatSources);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let outcome = "waiting";
   const pending = ask(useCase).then(() => { outcome = "answered"; }, error => { outcome = error instanceof AppError ? `error ${error.statusCode}` : "other error"; });

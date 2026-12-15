@@ -2,8 +2,8 @@ import { normalizeLanguage, UserRole } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import type { IOtpRepository } from "../../domain/interfaces/IOtpRepository.js";
 import type { IEmailService } from "../../domain/interfaces/IEmailService.js";
-import type { BcryptHasher } from "../../infrastructure/services/BcryptHasher.js";
-import type { OtpCodeService } from "../../infrastructure/services/OtpCodeService.js";
+import type { IPasswordHasher } from "../../domain/interfaces/IPasswordHasher.js";
+import type { IOtpCodeService } from "../../domain/interfaces/IOtpCodeService.js";
 import { ConflictError } from "../../shared/errors/AppError.js";
 import { normalizeEmail } from "../../shared/utils/normalize.js";
 
@@ -13,9 +13,9 @@ export class RegisterUseCase {
   constructor(
     private readonly userRepo: IUserRepository,
     private readonly otpRepo: IOtpRepository,
-    private readonly hasher: BcryptHasher,
+    private readonly hasher: IPasswordHasher,
     private readonly emailService: IEmailService,
-    private readonly otpCodes: OtpCodeService,
+    private readonly otpCodes: IOtpCodeService,
   ) {}
 
   async execute(input: {

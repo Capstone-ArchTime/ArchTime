@@ -1,8 +1,9 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import type { IOtpCodeService } from "../../domain/interfaces/IOtpCodeService.js";
 import { normalizeEmail } from "../../shared/utils/normalize.js";
 
 /** Makes, hashes and checks the six-digit codes e-mailed to confirm an address. */
-export class OtpCodeService {
+export class OtpCodeService implements IOtpCodeService {
   /** `secret` is a server-side secret (JWT_SECRET, or OTP_PEPPER when set): without it a leaked database cannot be turned back into codes. */
   constructor(private readonly secret: string) {
     if (!secret) throw new Error("OtpCodeService needs a non-empty secret.");

@@ -6,6 +6,7 @@ import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotMod
 import { EvidenceModel } from "../src/infrastructure/database/models/EvidenceModel.ts";
 import { ArchitectureMappingModel } from "../src/infrastructure/database/models/ArchitectureMappingModel.ts";
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.ts";
+import { chatSources, minedCommits, viewerQuestions } from "../src/infrastructure/services/projectChatSources.ts";
 
 const MINED = [
   { hash: "a1b2c3d", fullHash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" },
@@ -109,6 +110,8 @@ test("Mentor labels: the chat answer, its evidence panel and the saved history a
     { assertCanAppend: async () => {}, append: async (input) => { saved.push(input); return { id: "c1", title: "t" }; } },
     { record: async () => {} },
     { among: async (projectId, hashes) => { asked.push({ projectId, hashes }); return [MINED[0]]; } },
+    viewerQuestions,
+    chatSources,
   );
   const result = await useCase.execute({ project: { id: "p1", name: "api", repoUrl: "https://git.example/api" }, userId: "u-labels", messages: [{ role: "user", content: "What changed?" }] });
 
@@ -139,6 +142,8 @@ test("F-06 (WF-02): the 16th question within a minute is refused (MSG10); the fi
     { assertCanAppend: async () => {}, append: async () => ({ id: "c1", title: "t" }) },
     { record: async () => {} },
     { among: async () => [] },
+    viewerQuestions,
+    chatSources,
   );
   const ask = () => useCase.execute({ project: { id: "p1", name: "api", repoUrl: "https://git.example/api" }, userId: "u-msg10", messages: [{ role: "user", content: "What changed?" }] });
   for (let i = 0; i < 15; i++) await ask();

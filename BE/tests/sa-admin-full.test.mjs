@@ -17,9 +17,16 @@ import { AuditLogModel } from "../src/infrastructure/database/models/AuditLogMod
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.ts";
 import { UserModel } from "../src/infrastructure/database/models/UserModel.ts";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.ts";
-import { AuditService } from "../src/infrastructure/services/AuditService.ts";
+import { AuditService, auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { AuditAction } from "../src/domain/entities/AuditLog.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { MongoAuditLogRepository } from "../src/infrastructure/repositories/MongoAuditLogRepository.ts";
+import { MongoAdminJobQuery } from "../src/infrastructure/repositories/MongoAdminJobQuery.ts";
+import { MongoPlatformStatsQuery } from "../src/infrastructure/repositories/MongoPlatformStatsQuery.ts";
+import { MongoMiningJobRepository } from "../src/infrastructure/repositories/MongoMiningJobRepository.ts";
+import { MongoAiModelCatalog } from "../src/infrastructure/repositories/MongoAiModelCatalog.ts";
+import { miningJobQueue } from "../src/infrastructure/services/MiningService.ts";
 
 // ────────────────────────────────────────────────────────────
 // SA-03: Mining Jobs Monitor
@@ -59,7 +66,7 @@ test("CancelAdminJobUseCase: successfully cancels queued or running job", async 
 
     MiningJobModel.findById = async () => mockJob;
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     const result = await useCase.execute({
       jobId: "64b0000000000000000000a1",
       adminUserId: "admin-1",
@@ -83,9 +90,10 @@ test("CancelAdminJobUseCase: throws 400 when job is already completed or failed"
     MiningJobModel.findById = async () => ({
       _id: "64b0000000000000000000a2",
       status: JobStatus.COMPLETED,
+      toJSON() { return { id: this._id, status: this.status }; },
     });
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "64b0000000000000000000a2", adminUserId: "admin-1" });
@@ -103,7 +111,7 @@ test("CancelAdminJobUseCase: throws 404 when job does not exist", async () => {
   try {
     MiningJobModel.findById = async () => null;
 
-    const useCase = new CancelAdminJobUseCase();
+    const useCase = new CancelAdminJobUseCase(auditLogger, new MongoMiningJobRepository(), miningJobQueue);
     await assert.rejects(
       async () => {
         await useCase.execute({ jobId: "nonexistent", adminUserId: "admin-1" });
@@ -152,7 +160,7 @@ test("GetAdminJobsUseCase: returns enriched jobs with project and requester deta
       lean: async () => [{ _id: "user-1", email: "dev@archtime.io" }],
     });
 
-    const useCase = new GetAdminJobsUseCase();
+    const useCase = new GetAdminJobsUseCase(new MongoAdminJobQuery());
     const result = await useCase.execute({ page: 1, limit: 10 });
 
     assert.equal(result.jobs.length, 1);
@@ -172,7 +180,7 @@ test("GetAdminJobsUseCase: returns enriched jobs with project and requester deta
 // ────────────────────────────────────────────────────────────
 
 test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
-  const useCase = new UpdateAdminSettingsUseCase();
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
 
   await assert.rejects(
     async () => {
@@ -196,7 +204,7 @@ test("UpdateAdminSettingsUseCase: validates positive numbers", async () => {
 });
 
 test("UpdateAdminSettingsUseCase: a value of the wrong type is a 400 naming the field, not a database error", async () => {
-  const useCase = new UpdateAdminSettingsUseCase();
+  const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
   for (const [field, value] of [
     ["maxRepoSizeMb", "abc"], ["maxRepoSizeMb", 1.5], ["maxConcurrentJobs", "4"], ["miningTimeoutMinutes", null],
     ["maintenanceMode", "yes"], ["allowPublicRegistration", 1],
@@ -240,7 +248,7 @@ test("UpdateAdminSettingsUseCase: updates valid configuration and logs audit eve
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new UpdateAdminSettingsUseCase();
+    const useCase = new UpdateAdminSettingsUseCase(auditLogger, new MongoSystemSettingsRepository());
     const result = await useCase.execute({
       maxConcurrentJobs: 10,
       maintenanceMode: true,
@@ -276,7 +284,7 @@ test("CreateAdminApiKeyUseCase: creates hashed API key with arch_live_ prefix", 
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new CreateAdminApiKeyUseCase();
+    const useCase = new CreateAdminApiKeyUseCase(auditLogger, new MongoSystemSettingsRepository());
     const result = await useCase.execute({
       name: "CI Key",
       adminUserId: "admin-1",
@@ -320,7 +328,7 @@ test("RevokeAdminApiKeyUseCase: removes key and logs audit event", async () => {
 
     SystemSettingsModel.findOne = async () => mockSettings;
 
-    const useCase = new RevokeAdminApiKeyUseCase();
+    const useCase = new RevokeAdminApiKeyUseCase(auditLogger, new MongoSystemSettingsRepository());
     await useCase.execute({
       keyId: "key-1",
       adminUserId: "admin-1",
@@ -364,7 +372,7 @@ test("GetAdminAuditLogsUseCase: filters and paginates audit trail", async () => 
     });
     AuditLogModel.countDocuments = async () => 1;
 
-    const useCase = new GetAdminAuditLogsUseCase();
+    const useCase = new GetAdminAuditLogsUseCase(new MongoAuditLogRepository());
     const result = await useCase.execute({
       action: AuditAction.USER_INVITE,
       page: 1,
@@ -407,7 +415,7 @@ test("GetAdminMetricsUseCase: returns system and database metrics", async () => 
       return 19;
     };
 
-    const useCase = new GetAdminMetricsUseCase();
+    const useCase = new GetAdminMetricsUseCase(new MongoPlatformStatsQuery());
     const result = await useCase.execute();
 
     assert.ok(result.system.platform);
@@ -434,7 +442,7 @@ test("GetAdminServicesStatusUseCase: reports services health and config", async 
   const originalFind = LlmModelModel.find;
   LlmModelModel.find = () => ({ lean: async () => [] });
   try {
-    const status = await new GetAdminServicesStatusUseCase().execute();
+    const status = await new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()).execute();
 
     assert.equal(status.services.database.status, "unhealthy"); // tests never connect
     assert.ok(["healthy", "degraded"].includes(status.services.git.status));
@@ -479,7 +487,7 @@ test("GetAdminLogsUseCase: maps audit events to log levels correctly", async () 
     });
     AuditLogModel.countDocuments = async () => 2;
 
-    const useCase = new GetAdminLogsUseCase();
+    const useCase = new GetAdminLogsUseCase(new MongoAuditLogRepository());
     const result = await useCase.execute({ page: 1, limit: 10 });
 
     assert.equal(result.logs.length, 2);

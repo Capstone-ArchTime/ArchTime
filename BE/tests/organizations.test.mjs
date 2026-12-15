@@ -15,6 +15,7 @@ import {
   InviteProjectMemberTokenUseCase,
 } from "../src/application/use-cases/pm/ProjectInvitationUseCases.ts";
 import { ProjectInvitationModel } from "../src/infrastructure/database/models/ProjectInvitationModel.ts";
+import { MongoProjectInvitationRepository } from "../src/infrastructure/repositories/MongoProjectInvitationRepository.ts";
 
 const rejectsWith = (status) => (err) => err instanceof AppError && err.statusCode === status;
 let seq = 0;
@@ -263,7 +264,7 @@ test("Organization projects: a project role is only handed to members of the org
   ProjectInvitationModel.deleteMany = async () => ({ deletedCount: 0 });
   ProjectInvitationModel.create = async (doc) => ({ ...doc, toJSON: () => ({ ...doc }) });
   try {
-    const byLink = new InviteProjectMemberTokenUseCase(w.projectRepo, w.memberRepo, w.userRepo, undefined, undefined, w.organizations);
+    const byLink = new InviteProjectMemberTokenUseCase(new MongoProjectInvitationRepository(), w.projectRepo, w.memberRepo, w.userRepo, undefined, undefined, w.organizations);
     await assert.rejects(byLink.execute({ projectId: project.id, email: "oscar@else.io", invitedBy: "owner" }), rejectsWith(403));
     const sent = await byLink.execute({ projectId: personal.id, email: "nobody@else.io", invitedBy: "owner" });
     assert.equal(sent.email, "nobody@else.io", "personal projects may invite anyone");
@@ -286,7 +287,7 @@ test("Organization projects: an invitation sent before removal can no longer be 
   const originalFindOne = ProjectInvitationModel.findOne;
   ProjectInvitationModel.findOne = async () => invitation;
   try {
-    const accept = new AcceptProjectInvitationUseCase(w.memberRepo, w.userRepo, w.projectRepo, w.organizations);
+    const accept = new AcceptProjectInvitationUseCase(new MongoProjectInvitationRepository(), w.memberRepo, w.userRepo, w.projectRepo, w.organizations);
     await assert.rejects(accept.execute("token", "dev"), rejectsWith(403));
     assert.equal(invitation.status, "pending", "nothing was accepted");
     assert.equal(w.projectMembers.filter((m) => m.projectId === project.id && m.userId === "dev").length, 0, "no dormant role left behind");

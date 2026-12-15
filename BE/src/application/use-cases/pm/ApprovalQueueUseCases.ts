@@ -1,7 +1,4 @@
-import {
-  ApprovalRequestModel,
-  type IApprovalRequestDocument,
-} from "../../../infrastructure/database/models/ApprovalRequestModel.js";
+import type { IApprovalRequestRepository } from "../../../domain/interfaces/IApprovalRequestRepository.js";
 import {
   ApprovalStatus,
   ApprovalType,
@@ -57,7 +54,7 @@ export interface ReviewApprovalInput {
 }
 
 export class GetProjectApprovalsUseCase {
-  constructor(private readonly projectRepository: IProjectRepository) {}
+  constructor(private readonly projectRepository: IProjectRepository, private readonly approvals: IApprovalRequestRepository) {}
 
   async execute(input: FilterApprovalsInput): Promise<{
     approvals: IApprovalRequest[];
@@ -66,24 +63,13 @@ export class GetProjectApprovalsUseCase {
     const project = await this.projectRepository.findById(input.projectId);
     if (!project) throw new NotFoundError("Workspace not found.");
 
-    const query: Record<string, unknown> = { projectId: input.projectId };
-    if (input.status) query.status = input.status;
-    if (input.type) query.type = input.type;
-
     const page = Math.max(1, input.page ? Number(input.page) : 1);
     const limit = Math.max(1, Math.min(100, input.limit ? Number(input.limit) : 10));
     const skip = (page - 1) * limit;
 
-    const [docs, total] = await Promise.all([
-      ApprovalRequestModel.find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit),
-      ApprovalRequestModel.countDocuments(query),
-    ]);
+    const { items: approvals, total } = await this.approvals.findPage({ projectId: input.projectId, status: input.status, type: input.type }, skip, limit);
 
     const totalPages = Math.ceil(total / limit) || 1;
-    const approvals = docs.map((d) => d.toJSON() as IApprovalRequest);
 
     return {
       approvals,
@@ -93,7 +79,7 @@ export class GetProjectApprovalsUseCase {
 }
 
 export class CreateApprovalRequestUseCase {
-  constructor(private readonly projectRepository: IProjectRepository) {}
+  constructor(private readonly projectRepository: IProjectRepository, private readonly approvals: IApprovalRequestRepository) {}
 
   async execute(input: CreateApprovalInput): Promise<IApprovalRequest> {
     const project = await this.projectRepository.findById(input.projectId);
@@ -104,7 +90,7 @@ export class CreateApprovalRequestUseCase {
     }
 
     if ((input.type ?? ApprovalType.ARCHITECTURE_CHANGE) === ApprovalType.ARCHITECTURE_CHANGE) proposedDiagram(input.data);
-    const created = await ApprovalRequestModel.create({
+    return this.approvals.create({
       projectId: input.projectId,
       title: input.title.trim(),
       description: input.description?.trim() ?? "",
@@ -113,100 +99,94 @@ export class CreateApprovalRequestUseCase {
       requestedBy: input.requestedBy,
       data: input.data ?? {},
     });
-
-    return created.toJSON() as IApprovalRequest;
   }
 }
 
 export class GetApprovalDetailUseCase {
+  constructor(private readonly approvals: IApprovalRequestRepository) {}
+
   async execute(projectId: string, approvalId: string): Promise<IApprovalRequest> {
-    const approval = await ApprovalRequestModel.findOne({
-      _id: approvalId,
-      projectId,
-    });
+    const approval = await this.approvals.findInProject(approvalId, projectId);
     if (!approval) throw new NotFoundError("Approval request not found.");
 
-    return approval.toJSON() as IApprovalRequest;
+    return approval;
   }
 }
 
 export class ApproveRequestUseCase {
   constructor(
+    private readonly approvals: IApprovalRequestRepository,
     private readonly workspaceRepository?: IWorkspaceRepository,
     private readonly latestCommit?: LatestCommitLookup,
   ) {}
 
   async execute(input: ReviewApprovalInput): Promise<IApprovalRequest> {
-    const approval = await ApprovalRequestModel.findOne({
-      _id: input.approvalId,
-      projectId: input.projectId,
-    });
-    if (!approval) throw new NotFoundError("Approval request not found.");
+    const reviewed = await this.approvals.review(input.approvalId, input.projectId, async (approval) => {
+      if (approval.status !== ApprovalStatus.PENDING) {
+        throw new BadRequestError(
+          `Cannot approve request that is already ${approval.status}.`,
+        );
+      }
 
-    if (approval.status !== ApprovalStatus.PENDING) {
-      throw new BadRequestError(
-        `Cannot approve request that is already ${approval.status}.`,
-      );
-    }
-
-    const ws = approval.type === ApprovalType.ARCHITECTURE_CHANGE && this.workspaceRepository ? await this.workspaceRepository.findByProjectId(input.projectId) : null;
-    const proposal = approval.type === ApprovalType.ARCHITECTURE_CHANGE ? proposedDiagram(approval.data, ws?.diagram?.components) : null;
-    if (proposal && this.workspaceRepository) {
-      if (!proposal.components.length) throw new BadRequestError("The proposed diagram has no component.", "VALIDATION_ERROR");
-      const commit = (approval.data as { commit?: unknown } | undefined)?.commit;
-      const baselineCommit = typeof commit === "string" && commit.trim() ? commit.trim() : this.latestCommit ? await this.latestCommit(input.projectId) : null;
-      const revision = ws?.revision ?? 1;
-      await this.workspaceRepository.save(
-        {
-          projectId: input.projectId,
-          revision,
-          diagram: {
-            ...proposal,
-            revision: ws?.diagram?.revision ?? revision,
-            ...settleConfirmation({ stored: ws?.diagram, incoming: proposal, request: "confirm", userId: input.reviewerId, now: new Date(), nextRevision: revision + 1, baselineCommit }),
+      const ws = approval.type === ApprovalType.ARCHITECTURE_CHANGE && this.workspaceRepository ? await this.workspaceRepository.findByProjectId(input.projectId) : null;
+      const proposal = approval.type === ApprovalType.ARCHITECTURE_CHANGE ? proposedDiagram(approval.data, ws?.diagram?.components) : null;
+      if (proposal && this.workspaceRepository) {
+        if (!proposal.components.length) throw new BadRequestError("The proposed diagram has no component.", "VALIDATION_ERROR");
+        const commit = (approval.data as { commit?: unknown } | undefined)?.commit;
+        const baselineCommit = typeof commit === "string" && commit.trim() ? commit.trim() : this.latestCommit ? await this.latestCommit(input.projectId) : null;
+        const revision = ws?.revision ?? 1;
+        await this.workspaceRepository.save(
+          {
+            projectId: input.projectId,
+            revision,
+            diagram: {
+              ...proposal,
+              revision: ws?.diagram?.revision ?? revision,
+              ...settleConfirmation({ stored: ws?.diagram, incoming: proposal, request: "confirm", userId: input.reviewerId, now: new Date(), nextRevision: revision + 1, baselineCommit }),
+            },
+            rules: ws?.rules ?? [],
+            decisions: ws?.decisions ?? [],
+            updatedBy: input.reviewerId,
           },
-          rules: ws?.rules ?? [],
-          decisions: ws?.decisions ?? [],
-          updatedBy: input.reviewerId,
-        },
-        ws ? revision : undefined,
-      );
-    }
+          ws ? revision : undefined,
+        );
+      }
 
-    approval.status = ApprovalStatus.APPROVED;
-    approval.reviewedBy = input.reviewerId;
-    approval.reviewedAt = new Date();
-    if (input.reviewNote) approval.reviewNote = input.reviewNote.trim();
-
-    await approval.save();
-    return approval.toJSON() as IApprovalRequest;
+      return {
+        status: ApprovalStatus.APPROVED,
+        reviewedBy: input.reviewerId,
+        reviewedAt: new Date(),
+        reviewNote: input.reviewNote ? input.reviewNote.trim() : undefined,
+      };
+    });
+    if (!reviewed) throw new NotFoundError("Approval request not found.");
+    return reviewed;
   }
 }
 
 export class RejectRequestUseCase {
+  constructor(private readonly approvals: IApprovalRequestRepository) {}
+
   async execute(input: ReviewApprovalInput): Promise<IApprovalRequest> {
-    const approval = await ApprovalRequestModel.findOne({
-      _id: input.approvalId,
-      projectId: input.projectId,
+    const reviewed = await this.approvals.review(input.approvalId, input.projectId, async (approval) => {
+      if (approval.status !== ApprovalStatus.PENDING) {
+        throw new BadRequestError(
+          `Cannot reject request that is already ${approval.status}.`,
+        );
+      }
+
+      if (!input.reviewNote?.trim()) {
+        throw new BadRequestError("A rejection note/reason is required.");
+      }
+
+      return {
+        status: ApprovalStatus.REJECTED,
+        reviewedBy: input.reviewerId,
+        reviewedAt: new Date(),
+        reviewNote: input.reviewNote.trim(),
+      };
     });
-    if (!approval) throw new NotFoundError("Approval request not found.");
-
-    if (approval.status !== ApprovalStatus.PENDING) {
-      throw new BadRequestError(
-        `Cannot reject request that is already ${approval.status}.`,
-      );
-    }
-
-    if (!input.reviewNote?.trim()) {
-      throw new BadRequestError("A rejection note/reason is required.");
-    }
-
-    approval.status = ApprovalStatus.REJECTED;
-    approval.reviewedBy = input.reviewerId;
-    approval.reviewedAt = new Date();
-    approval.reviewNote = input.reviewNote.trim();
-
-    await approval.save();
-    return approval.toJSON() as IApprovalRequest;
+    if (!reviewed) throw new NotFoundError("Approval request not found.");
+    return reviewed;
   }
 }

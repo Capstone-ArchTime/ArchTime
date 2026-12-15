@@ -10,6 +10,8 @@ import {
 } from "../src/application/use-cases/llm/ChatHistoryUseCases.ts";
 import { ProjectChatUseCase } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoChatConversationRepository } from "../src/infrastructure/repositories/MongoChatConversationRepository.ts";
+import { chatSources, minedCommits, viewerQuestions } from "../src/infrastructure/services/projectChatSources.ts";
 
 const ID = "64b7f0c2a1b2c3d4e5f60718";
 const OTHER_ID = "64b7f0c2a1b2c3d4e5f60719";
@@ -40,7 +42,7 @@ test("a new conversation is created with the question and the answer, titled by 
   let created;
   t.mock.method(ChatConversationModel, "create", async doc => { created = doc; return { _id: ID, title: doc.title }; });
   const askedAt = new Date("2026-10-20T08:00:00Z");
-  const saved = await new ChatHistoryUseCases().append({ conversationId: null, projectId: PROJECT, userId: USER, question: "Why did billing split?", askedAt, answer });
+  const saved = await new ChatHistoryUseCases(new MongoChatConversationRepository()).append({ conversationId: null, projectId: PROJECT, userId: USER, question: "Why did billing split?", askedAt, answer });
   assert.deepEqual(saved, { id: ID, title: "Why did billing split?" });
   assert.equal(created.projectId, PROJECT);
   assert.equal(created.userId, USER);
@@ -55,7 +57,7 @@ test("a new conversation is created with the question and the answer, titled by 
 test("continuing a conversation appends two messages, only to this user's conversation in this project, with room left", async t => {
   let seen;
   t.mock.method(ChatConversationModel, "findOneAndUpdate", (filter, update) => { seen = { filter, update }; return query({ _id: ID, title: "First question" }); });
-  const saved = await new ChatHistoryUseCases().append({ conversationId: ID, projectId: PROJECT, userId: USER, question: "And then?", askedAt: new Date(), answer });
+  const saved = await new ChatHistoryUseCases(new MongoChatConversationRepository()).append({ conversationId: ID, projectId: PROJECT, userId: USER, question: "And then?", askedAt: new Date(), answer });
   assert.deepEqual(saved, { id: ID, title: "First question" });
   assert.deepEqual(seen.filter, { _id: ID, projectId: PROJECT, userId: USER, messageCount: { $lte: MAX_STORED_MESSAGES - 2 } });
   assert.equal(seen.update.$push.messages.$each.length, 2);
@@ -64,11 +66,11 @@ test("continuing a conversation appends two messages, only to this user's conver
 
 test("appending to a conversation that is gone, someone else's, or full is refused", async t => {
   t.mock.method(ChatConversationModel, "findOneAndUpdate", () => query(null));
-  await rejects(new ChatHistoryUseCases().append({ conversationId: ID, projectId: PROJECT, userId: USER, question: "q", askedAt: new Date(), answer }), 404);
+  await rejects(new ChatHistoryUseCases(new MongoChatConversationRepository()).append({ conversationId: ID, projectId: PROJECT, userId: USER, question: "q", askedAt: new Date(), answer }), 404);
 });
 
 test("assertCanAppend: unknown conversation is 404, a full one is 400, one with room passes", async t => {
-  const use = new ChatHistoryUseCases();
+  const use = new ChatHistoryUseCases(new MongoChatConversationRepository());
   let row = null;
   let filter;
   t.mock.method(ChatConversationModel, "findOne", f => { filter = f; return query(row); });
@@ -84,7 +86,7 @@ test("the list only asks for this user's conversations in this project and maps 
   let seen;
   const rows = [{ _id: ID, title: "A", messageCount: 4, createdAt: new Date(1), updatedAt: new Date(2) }];
   t.mock.method(ChatConversationModel, "find", f => { seen = f; return query(rows); });
-  const list = await new ChatHistoryUseCases().list(PROJECT, USER);
+  const list = await new ChatHistoryUseCases(new MongoChatConversationRepository()).list(PROJECT, USER);
   assert.deepEqual(seen, { projectId: PROJECT, userId: USER });
   assert.deepEqual(list, [{ id: ID, title: "A", messageCount: 4, createdAt: new Date(1), updatedAt: new Date(2) }]);
 });
@@ -96,7 +98,7 @@ test("reading one conversation is scoped to its owner; a malformed id never reac
     { role: "assistant", content: "a", evidence: answer.evidence, model: answer.model, createdAt: new Date(2) },
   ] };
   const find = t.mock.method(ChatConversationModel, "findOne", f => { seen = f; return query(seen._id === ID ? row : null); });
-  const use = new ChatHistoryUseCases();
+  const use = new ChatHistoryUseCases(new MongoChatConversationRepository());
   const got = await use.get(PROJECT, USER, ID);
   assert.deepEqual(seen, { _id: ID, projectId: PROJECT, userId: USER });
   assert.equal(got.messages[0].evidence, null);
@@ -112,7 +114,7 @@ test("deleting is scoped to the owner and reports a missing conversation", async
   let seen;
   let deletedCount = 1;
   t.mock.method(ChatConversationModel, "deleteOne", async f => { seen = f; return { deletedCount }; });
-  const use = new ChatHistoryUseCases();
+  const use = new ChatHistoryUseCases(new MongoChatConversationRepository());
   await use.remove(PROJECT, USER, ID);
   assert.deepEqual(seen, { _id: ID, projectId: PROJECT, userId: USER });
   deletedCount = 0;
@@ -145,7 +147,7 @@ function chatSetup(t, { historyOverrides = {}, reply = "[FACT] `a1b2c3d` split b
   };
   // The run log is stood in for here; chat-run-log.test.mjs tests it. Without this each test would wait for a database.
   const runs = [];
-  return { useCase: new ProjectChatUseCase(history, { record: async input => { runs.push(input); } }), asked, appended, checked, runs };
+  return { useCase: new ProjectChatUseCase(history, { record: async input => { runs.push(input); } }, minedCommits, viewerQuestions, chatSources), asked, appended, checked, runs };
 }
 const project = { id: PROJECT, name: "Shop", description: "d", repoUrl: "https://github.com/org/shop.git" };
 const ask = (useCase, extra = {}) => useCase.execute({ project, userId: `u-${Math.random()}`, messages: [{ role: "user", content: "Why?" }], ...extra });

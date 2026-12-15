@@ -20,6 +20,7 @@ import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.js";
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.js";
 import { mentorProjectData, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.js";
+import { mentorData } from "../src/infrastructure/services/projectChatSources.js";
 import type { MentorContextVersion } from "../src/application/use-cases/llm/ProjectChatContext.js";
 import { citedHashes, minedCommitMatcher } from "../src/domain/mentor/claimLabels.js";
 import { fingerprint, messagesFor, postProcess, type Condition, type Question } from "../src/domain/evaluation/rq2.js";
@@ -79,7 +80,7 @@ async function main() {
 
     const contexts: Record<string, { text: string; sha: string; knownCommits: string[]; withheld: boolean; stats: unknown }> = {};
     for (const version of ["1.2", "1.3"] as MentorContextVersion[]) {
-      const { context } = await mentorProjectData(project, { version });
+      const { context } = await mentorProjectData(project, mentorData, { version });
       const sha = fingerprint(context.text);
       write(path.join(o.out, "contexts", `${slug}.${version}.${sha}.txt`), context.text);
       contexts[version] = { text: context.text, sha, knownCommits: context.knownCommits, withheld: context.withheld, stats: context.architecture };

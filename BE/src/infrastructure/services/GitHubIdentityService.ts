@@ -1,6 +1,8 @@
-export type GitHubIdentity = { id: string; name: string; email: string };
+import type { GitHubIdentity, IGitHubIdentityProvider } from '../../domain/interfaces/IGitHubIdentityProvider.js';
 
-export class GitHubIdentityService {
+export type { GitHubIdentity };
+
+export class GitHubIdentityService implements IGitHubIdentityProvider {
   constructor(private readonly clientId: string, private readonly clientSecret: string,
     private readonly callbackUrl: string, private readonly request: typeof fetch = fetch) {}
 

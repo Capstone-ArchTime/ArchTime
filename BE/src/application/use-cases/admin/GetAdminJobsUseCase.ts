@@ -1,6 +1,5 @@
-import { JobKind, JobStatus, MiningJobModel } from "../../../infrastructure/database/models/MiningJobModel.js";
-import { ProjectModel } from "../../../infrastructure/database/models/ProjectModel.js";
-import { UserModel } from "../../../infrastructure/database/models/UserModel.js";
+import { JobKind, JobStatus } from "../../../domain/entities/MiningJob.js";
+import type { AdminJobFilter, IAdminJobQuery } from "../../../domain/interfaces/IAdminJobQuery.js";
 import { buildPaginationMeta, type PaginationMeta } from "../../../shared/utils/apiResponse.js";
 
 export interface GetAdminJobsInput {
@@ -44,80 +43,37 @@ export interface GetAdminJobsResult {
 }
 
 export class GetAdminJobsUseCase {
+  constructor(private readonly jobQuery: IAdminJobQuery) {}
+
   async execute(input: GetAdminJobsInput): Promise<GetAdminJobsResult> {
     const page = Math.max(1, input.page ? Number(input.page) : 1);
     const limit = Math.max(1, Math.min(100, input.limit ? Number(input.limit) : 10));
     const skip = (page - 1) * limit;
 
-    const query: Record<string, unknown> = {};
-
+    const filter: AdminJobFilter = {};
+    // An unknown status or kind is ignored, not an error.
     if (input.status && Object.values(JobStatus).includes(input.status as JobStatus)) {
-      query.status = input.status;
+      filter.status = input.status as JobStatus;
     }
-
     if (input.kind && Object.values(JobKind).includes(input.kind as JobKind)) {
-      query.kind = input.kind;
+      filter.kind = input.kind as JobKind;
     }
-
     if (input.projectId) {
-      query.projectId = input.projectId;
+      filter.projectId = input.projectId;
     }
-
-    // If search is provided, we can find projects matching name or users matching name/email
     if (input.search && input.search.trim()) {
-      const escaped = input.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const [matchedProjects, matchedUsers] = await Promise.all([
-        ProjectModel.find({ name: { $regex: escaped, $options: "i" } }).select("_id").lean(),
-        UserModel.find({
-          $or: [
-            { name: { $regex: escaped, $options: "i" } },
-            { email: { $regex: escaped, $options: "i" } },
-          ],
-        }).select("_id").lean(),
-      ]);
-
-      const projectIds = matchedProjects.map((p) => p._id.toString());
-      const userIds = matchedUsers.map((u) => u._id.toString());
-
-      query.$or = [
-        { projectId: { $in: projectIds } },
-        { requestedBy: { $in: userIds } },
-      ];
+      filter.search = input.search;
     }
 
-    const [docs, total] = await Promise.all([
-      MiningJobModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-      MiningJobModel.countDocuments(query),
-    ]);
+    const { rows, total } = await this.jobQuery.findPage(filter, skip, limit);
 
-    // Enrich with project and requester details
-    const projectIds = [...new Set(docs.map((d) => String(d.projectId)).filter(Boolean))];
-    const userIds = [...new Set(docs.map((d) => String(d.requestedBy)).filter(Boolean))];
-
-    const [projects, users] = await Promise.all([
-      ProjectModel.find({ _id: { $in: projectIds } }).lean(),
-      UserModel.find({ _id: { $in: userIds } }).lean(),
-    ]);
-
-    const projectMap = new Map(projects.map((p) => [p._id.toString(), p]));
-    const userMap = new Map(users.map((u) => [u._id.toString(), u]));
-
-    const jobs: AdminJobItem[] = docs.map((doc: any) => {
-      const proj = projectMap.get(String(doc.projectId));
-      const user = userMap.get(String(doc.requestedBy));
-
+    const jobs: AdminJobItem[] = rows.map(({ job: doc, project: proj, requester: user }) => {
       return {
-        id: doc._id.toString(),
+        id: doc.id,
         projectId: String(doc.projectId),
         projectName: proj?.name,
         projectRepoUrl: proj?.repoUrl,
-        requester: user
-          ? {
-              id: user._id.toString(),
-              name: user.name,
-              email: user.email,
-            }
-          : undefined,
+        requester: user,
         status: doc.status as JobStatus,
         kind: doc.kind as JobKind,
         stage: doc.stage,

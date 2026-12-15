@@ -2,8 +2,8 @@ import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepo
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
 import { ProjectMemberRole } from "../../../domain/entities/ProjectMember.js";
-import { SnapshotModel } from "../../../infrastructure/database/models/SnapshotModel.js";
-import { ApprovalRequestModel } from "../../../infrastructure/database/models/ApprovalRequestModel.js";
+import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
+import type { IApprovalRequestRepository } from "../../../domain/interfaces/IApprovalRequestRepository.js";
 import { ApprovalStatus } from "../../../domain/entities/ApprovalRequest.js";
 import { EvaluateProjectRulesUseCase } from "./ProjectRulesUseCases.js";
 import { NotFoundError } from "../../../shared/errors/AppError.js";
@@ -59,20 +59,22 @@ export class GetProjectDashboardUseCase {
     private readonly workspaceRepository: IWorkspaceRepository,
     private readonly memberRepository: IProjectMemberRepository,
     private readonly evaluateRulesUseCase: EvaluateProjectRulesUseCase,
+    private readonly snapshots: ISnapshotRepository,
+    private readonly approvals: IApprovalRequestRepository,
   ) {}
 
   async execute(projectId: string): Promise<ProjectDashboardData> {
     const project = await this.projectRepository.findById(projectId);
     if (!project) throw new NotFoundError("Workspace not found.");
 
-    const [ws, members, snapshotsCount, latestSnapshot, pendingApprovalsCount, totalApprovalsCount] =
+    const [ws, members, snapshotsCount, latestSnapshotDate, pendingApprovalsCount, totalApprovalsCount] =
       await Promise.all([
         this.workspaceRepository.findByProjectId(projectId),
         this.memberRepository.findByProjectId(projectId),
-        SnapshotModel.countDocuments({ projectId }),
-        SnapshotModel.findOne({ projectId }).sort({ commitDate: -1 }).select("commitDate"),
-        ApprovalRequestModel.countDocuments({ projectId, status: ApprovalStatus.PENDING }),
-        ApprovalRequestModel.countDocuments({ projectId }),
+        this.snapshots.countInProject(projectId),
+        this.snapshots.latestDate(projectId),
+        this.approvals.countInProject(projectId, ApprovalStatus.PENDING),
+        this.approvals.countInProject(projectId),
       ]);
 
     const components = ws?.diagram?.components ?? [];
@@ -140,7 +142,7 @@ export class GetProjectDashboardUseCase {
       },
       snapshots: {
         total: snapshotsCount,
-        latestSnapshotDate: latestSnapshot?.date ?? null,
+        latestSnapshotDate,
       },
       team: {
         totalMembers: members.length,

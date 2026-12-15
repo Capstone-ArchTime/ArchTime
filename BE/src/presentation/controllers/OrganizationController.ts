@@ -4,6 +4,8 @@ import type { OrganizationCredentialUseCases } from "../../application/use-cases
 import { OrganizationAiModelUseCases } from "../../application/use-cases/organizations/OrganizationAiModelUseCases.js";
 import { AuditAction } from "../../domain/entities/AuditLog.js";
 import { AuditService } from "../../infrastructure/services/AuditService.js";
+import { MongoAiModelCatalog } from "../../infrastructure/repositories/MongoAiModelCatalog.js";
+import { MongoOrganizationAiPolicyRepository } from "../../infrastructure/repositories/MongoOrganizationAiPolicyRepository.js";
 import { LlmRunService } from "../../infrastructure/services/LlmRunService.js";
 import { BadRequestError } from "../../shared/errors/AppError.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
@@ -28,7 +30,7 @@ export class OrganizationController {
   };
 
   private aiModelsCache?: OrganizationAiModelUseCases;
-  private get aiModelUseCases() { return (this.aiModelsCache ??= new OrganizationAiModelUseCases(this.organizations)); }
+  private get aiModelUseCases() { return (this.aiModelsCache ??= new OrganizationAiModelUseCases(this.organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository())); }
 
   /** The AI models the organization's projects may use (every member reads; owners change). */
   aiModels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

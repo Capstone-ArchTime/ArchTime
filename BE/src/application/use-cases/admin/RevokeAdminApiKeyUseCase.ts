@@ -1,6 +1,6 @@
-import { SystemSettingsModel } from "../../../infrastructure/database/models/SystemSettingsModel.js";
+import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import { NotFoundError } from "../../../shared/errors/AppError.js";
-import { AuditService } from "../../../infrastructure/services/AuditService.js";
+import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
 
 export interface RevokeAdminApiKeyInput {
@@ -9,24 +9,15 @@ export interface RevokeAdminApiKeyInput {
 }
 
 export class RevokeAdminApiKeyUseCase {
+  constructor(private readonly audit: IAuditLogger, private readonly settings: ISystemSettingsRepository) {}
+
   async execute(input: RevokeAdminApiKeyInput): Promise<void> {
-    const settings = await SystemSettingsModel.findOne();
-    if (!settings) {
+    const removed = await this.settings.removeApiKey(input.keyId);
+    if (!removed) {
       throw new NotFoundError("API key not found.");
     }
 
-    const index = settings.apiKeys.findIndex(
-      (k: any) => (k._id ? k._id.toString() : k.id) === input.keyId,
-    );
-
-    if (index === -1) {
-      throw new NotFoundError("API key not found.");
-    }
-
-    const [removed] = settings.apiKeys.splice(index, 1);
-    await settings.save();
-
-    await AuditService.log({
+    await this.audit.log({
       action: AuditAction.API_KEY_REVOKE,
       userId: input.adminUserId,
       targetType: "api_key",

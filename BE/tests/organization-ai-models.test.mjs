@@ -11,8 +11,13 @@ import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.ts";
 import { setLlmRuntime } from "../src/infrastructure/llm/runtime.ts";
 import { AdminLlmUseCases, UserLlmUseCases } from "../src/application/use-cases/llm/LlmUseCases.ts";
+import { auditLogger } from "../src/infrastructure/services/AuditService.ts";
 import { OrganizationAiModelUseCases } from "../src/application/use-cases/organizations/OrganizationAiModelUseCases.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
+import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
+import { MongoAiModelCatalog } from "../src/infrastructure/repositories/MongoAiModelCatalog.ts";
+import { llmDependencies } from "../src/infrastructure/services/llmPorts.ts";
+import { MongoOrganizationAiPolicyRepository } from "../src/infrastructure/repositories/MongoOrganizationAiPolicyRepository.ts";
 
 const fails = (status, text) => (err) => err instanceof AppError && err.statusCode === status && (!text || text.test(err.message));
 
@@ -62,7 +67,7 @@ const organizations = {
 async function setup() {
   setLlmRuntime(null);
   await Promise.all([LlmModelModel.deleteMany({}), OrganizationAiPolicyModel.deleteMany({}), ProjectModel.collection.deleteMany({})]);
-  const admin = new AdminLlmUseCases();
+  const admin = new AdminLlmUseCases(auditLogger, new MongoSystemSettingsRepository(), llmDependencies());
   const cloud = await admin.create({ displayName: "Cloud", provider: "openai-compatible", model: "big", baseUrl: "https://api.example.com/v1", apiKey: "sk-test-12345678", isDefault: true }, "admin");
   const local = await admin.create({ displayName: "Local", provider: "openai-compatible", model: "qwen", baseUrl: "http://127.0.0.1:11434/v1", dataAccess: "source" }, "admin");
   const other = await admin.create({ displayName: "Other local", provider: "openai-compatible", model: "llama", baseUrl: "http://127.0.0.1:11434/v1" }, "admin");
@@ -89,7 +94,7 @@ test("an administrator can let only a model on the network read source code; mov
 test("an owner chooses the organization's models; members can read the choice but not change it", async (t) => {
   if (!connected) return t.skip(unavailable);
   const { cloud, local, other } = await setup();
-  const uc = new OrganizationAiModelUseCases(organizations);
+  const uc = new OrganizationAiModelUseCases(organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository());
   const before = await uc.get(ORG, MEMBER);
   assert.deepEqual(before.allowed, []);
   assert.equal(before.canEdit, false);
@@ -113,7 +118,7 @@ test("an owner chooses the organization's models; members can read the choice bu
 test("a project uses only what its organization allows; a personal project keeps the system default", async (t) => {
   if (!connected) return t.skip(unavailable);
   const { cloud, local, other, project, personal } = await setup();
-  const uc = new OrganizationAiModelUseCases(organizations);
+  const uc = new OrganizationAiModelUseCases(organizations, new MongoAiModelCatalog(), new MongoOrganizationAiPolicyRepository());
   // Without a choice: as before, the system default and any offered model.
   assert.equal((await LlmModelRegistry.resolveForProject(project)).modelId, cloud);
   assert.equal((await LlmModelRegistry.resolveForProject(project, other)).modelId, other);
@@ -128,7 +133,7 @@ test("a project uses only what its organization allows; a personal project keeps
   assert.equal((await LlmModelRegistry.resolveForProject(personal)).modelId, cloud, "no organization, no limit");
 
   // The picker offers the organization's choice, with its default.
-  const picker = await new UserLlmUseCases().listModels("u", { projectId: project });
+  const picker = await new UserLlmUseCases(new MongoSystemSettingsRepository(), llmDependencies()).listModels("u", { projectId: project });
   assert.deepEqual(picker.models.map(m => m.id).sort(), [local, other].sort());
   assert.equal(picker.defaultModelId, local);
   assert.equal(picker.organizationChoice, true);

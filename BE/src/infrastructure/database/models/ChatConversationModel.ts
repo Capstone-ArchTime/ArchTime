@@ -1,28 +1,8 @@
 import mongoose, { type Model, Schema } from "mongoose";
-import type { ChatCitations } from "../../../application/use-cases/llm/ProjectChatContext.js";
 
-/** One message of a saved Project Chat conversation. Assistant messages keep the citations so the page can show them again. */
-export interface IChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  evidence?: ChatCitations | null;
-  model?: { name: string; host: string; external: boolean };
-  usage?: { inputTokens: number; outputTokens: number };
-  /** Assistant messages: FACT claims downgraded and citations removed by the check in domain/mentor/claimLabels.ts. */
-  labelCheck?: { downgraded: number; removedCitations: string[]; labels: Record<string, number> };
-  createdAt: Date;
-}
+import type { IChatConversation, IChatMessage } from "../../../domain/entities/ChatConversation.js";
 
-/** A conversation one user had with the assistant about one project; only that user can read it back. */
-export interface IChatConversation {
-  projectId: string;
-  userId: string;
-  title: string;
-  messages: IChatMessage[];
-  messageCount: number;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type { IChatConversation, IChatMessage };
 
 const MessageSchema = new Schema<IChatMessage>(
   {

@@ -1,3 +1,4 @@
+import type { IMiningJobQueue, MiningJobRecord, MiningOverview } from "../../domain/interfaces/IMiningJobQueue.js";
 import { assessSuitability } from '../../domain/mining/suitability.js';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import fs from 'fs';
@@ -721,3 +722,16 @@ export class MiningService {
     await project.save();
   }
 }
+
+/** The mining queue as the application layer sees it (domain/interfaces/IMiningJobQueue.ts). */
+export const miningJobQueue: IMiningJobQueue = {
+  startScan: (projectId, userId) => MiningService.startScanJob(projectId, userId),
+  startMining: (projectId, userId, request) => MiningService.startMiningJob(projectId, userId, request),
+  startAbstract: (projectId, userId, snapshotId, modelId) => MiningService.startAbstractJob(projectId, userId, snapshotId, modelId),
+  startBenchmark: (projectId, userId, snapshotId, modelIds, benchmarkId) => MiningService.startBenchmarkJob(projectId, userId, snapshotId, modelIds, benchmarkId),
+  cancel: async (jobId, options) => (await MiningService.cancelJob(jobId, options)).toJSON() as MiningJobRecord,
+  estimate: (project, request) => MiningService.estimate(project, request),
+  overview: (project) => MiningService.overview(project) as Promise<MiningOverview>,
+  purgeProject: (projectId) => MiningService.purgeProject(projectId),
+};
+
