@@ -11,7 +11,11 @@ export interface ArchitectureVersion {
   snapshotId: string; hash: string; date: string; label: string; kind: VersionKind;
   confirmed: boolean; confirmedBy: string | null; confirmedAt: string | null; note: string;
 }
-export interface ChangeReview { changeKey: string; status: ReviewStatus; note: string; reviewedBy: string | null; reviewedAt: string | null }
+export interface ChangeReview {
+  changeKey: string; status: ReviewStatus; note: string; reviewedBy: string | null; reviewedAt: string | null;
+  /** True when a snapshot was grouped again after the decision (the same key may name other files now); null when not known. */
+  stale: boolean | null;
+}
 
 /** Same rule as the server: fewer files than this in a touched component makes an add/remove/split/merge Low evidence. */
 export const LOW_EVIDENCE_FILES = 5;
@@ -48,9 +52,10 @@ const toVersion = (v: any): ArchitectureVersion => ({
   kind: v?.kind === 'milestone' ? 'milestone' : 'release', confirmed: v?.confirmed === true,
   confirmedBy: date(v?.confirmedBy), confirmedAt: date(v?.confirmedAt), note: str(v?.note),
 });
-const toReview = (r: any): ChangeReview => ({
+export const parseChangeReview = (r: any): ChangeReview => ({
   changeKey: str(r?.changeKey), status: r?.status === 'confirmed' || r?.status === 'rejected' ? r.status : 'detected',
   note: str(r?.note), reviewedBy: date(r?.reviewedBy), reviewedAt: date(r?.reviewedAt),
+  stale: typeof r?.stale === 'boolean' ? r.stale : null,
 });
 const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/architecture`;
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -69,13 +74,13 @@ export async function setArchitectureVersion(projectId: string, snapshotId: stri
 export async function getChangeReviews(projectId: string, before: string, after: string, signal?: AbortSignal): Promise<Map<string, ChangeReview>> {
   const qs = new URLSearchParams({ before, after });
   const body = await apiRequest<{ data?: { reviews?: unknown[] } }>(`${base(projectId)}/change-reviews?${qs}`, { signal });
-  return new Map((Array.isArray(body?.data?.reviews) ? body.data.reviews : []).map(toReview).map(r => [r.changeKey, r]));
+  return new Map((Array.isArray(body?.data?.reviews) ? body.data.reviews : []).map(parseChangeReview).map(r => [r.changeKey, r]));
 }
 
 /** Managers: confirm or reject one change between two snapshots; `detected` takes the decision back. */
 export async function reviewChange(projectId: string, input: { before: string; after: string; changeKey: string; status: ReviewStatus; note?: string }): Promise<ChangeReview> {
   const body = await apiRequest<{ data?: { review?: unknown } }>(`${base(projectId)}/change-reviews`, json('PUT', input));
-  return toReview(body?.data?.review);
+  return parseChangeReview(body?.data?.review);
 }
 
 /**

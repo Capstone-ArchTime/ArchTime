@@ -7,6 +7,7 @@ import { changeKey, isLowEvidence, LOW_EVIDENCE_FILES, timelineOf } from "../src
 import { ArchitectureReviewService } from "../src/infrastructure/services/ArchitectureReviewService.ts";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.ts";
 import { ArchitectureVersionModel, ChangeReviewModel } from "../src/infrastructure/database/models/ArchitectureReviewModels.ts";
+import { ArchitectureMappingModel } from "../src/infrastructure/database/models/ArchitectureMappingModel.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
 const fails = (status) => (err) => err instanceof AppError && err.statusCode === status;
@@ -103,4 +104,29 @@ test("ArchitectureReviewService: a change is confirmed, rejected or taken back t
   await assert.rejects(ArchitectureReviewService.review(projectId, { ...pair, changeKey: "", status: "confirmed" }, "pm"), fails(400));
   await assert.rejects(ArchitectureReviewService.review(projectId, { ...pair, changeKey: key, status: "confirmed", note: "x".repeat(501) }, "pm"), fails(400));
   await assert.rejects(ArchitectureReviewService.review("proj-versions", { ...pair, changeKey: key, status: "confirmed" }, "pm"), fails(404), "snapshots of another workspace");
+});
+
+test("ArchitectureReviewService (V-10): a decision remembers the groupings it was made on and says when one was redone", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = "proj-review-groupings";
+  const s = await snapshots(projectId);
+  const pair = { before: String(s.r1._id), after: String(s.r2._id) };
+  const group = (snapshot) => ArchitectureMappingModel.create({ projectId, snapshotId: String(snapshot._id), generator: "cluster-only", algorithmVersion: "t", graphHash: "h", options: { minComponents: 2, maxComponents: 9 }, components: [] });
+  await group(s.r1);
+  await group(s.r2);
+  const saved = await ArchitectureReviewService.review(projectId, { ...pair, changeKey: "added:>billing", status: "confirmed" }, "pm");
+  assert.equal(saved.stale, false);
+  assert.deepEqual((await ArchitectureReviewService.reviews(projectId, pair.before, pair.after)).map((r) => [r.changeKey, r.stale]), [["added:>billing", false]]);
+
+  // The later snapshot is grouped again: "billing" may now hold other files, so the decision is shown as made on an older grouping.
+  await ArchitectureMappingModel.updateOne({ projectId, snapshotId: pair.after }, { $set: { updatedAt: new Date(Date.now() + 60_000), components: [] } }, { timestamps: false });
+  assert.deepEqual((await ArchitectureReviewService.reviews(projectId, pair.before, pair.after)).map((r) => [r.changeKey, r.status, r.stale]), [["added:>billing", "confirmed", true]]);
+  // Deciding again records the current groupings.
+  await ArchitectureReviewService.review(projectId, { ...pair, changeKey: "added:>billing", status: "rejected" }, "pm");
+  assert.equal((await ArchitectureReviewService.reviews(projectId, pair.before, pair.after))[0].stale, false);
+
+  // A decision saved before groupings were recorded: nothing says whether they changed.
+  await ChangeReviewModel.create({ projectId, beforeSnapshotId: pair.before, afterSnapshotId: pair.after, changeKey: "removed:old>", status: "confirmed", reviewedBy: "pm" });
+  const old = (await ArchitectureReviewService.reviews(projectId, pair.before, pair.after)).find((r) => r.changeKey === "removed:old>");
+  assert.equal(old.stale, null);
 });

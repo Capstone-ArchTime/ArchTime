@@ -23,6 +23,8 @@ const MSG = defineMessages({
   st_detected: 'Detected', st_confirmed: 'Confirmed', st_rejected: 'Rejected', lowEvidence: 'Low evidence',
   lowEvidenceTip: 'Touches a component of fewer than {n} files: such changes were often not real in the evaluation.',
   confirm: 'Confirm', reject: 'Reject', undo: 'Undo', reviewFailed: 'Could not save the decision.', reviewedBy: 'Decided by a manager',
+  olderGrouping: 'Decided on an older grouping',
+  olderGroupingTip: 'One of the two snapshots was grouped again after this decision, so these components may now hold other files. Check the change and decide again.',
   counts: '{confirmed} confirmed · {rejected} rejected · {detected} not reviewed yet', countsLow: ' · {n} low evidence',
   method: 'Detected changes are suggestions: in our evaluation about 1 in 3 reported changes was confirmed by annotators. A manager confirms or rejects them here.',
 }, {
@@ -38,6 +40,8 @@ const MSG = defineMessages({
   st_detected: 'Phát hiện', st_confirmed: 'Đã xác nhận', st_rejected: 'Bị bác bỏ', lowEvidence: 'Ít bằng chứng',
   lowEvidenceTip: 'Chạm tới thành phần có ít hơn {n} tệp: trong đánh giá, các thay đổi như vậy thường không có thật.',
   confirm: 'Xác nhận', reject: 'Bác bỏ', undo: 'Hoàn tác', reviewFailed: 'Không lưu được quyết định.', reviewedBy: 'Do người quản lý quyết định',
+  olderGrouping: 'Quyết định trên phiên bản nhóm cũ',
+  olderGroupingTip: 'Một trong hai ảnh chụp đã được nhóm lại sau quyết định này, nên các thành phần có thể đã chứa tệp khác. Hãy xem lại thay đổi và quyết định lại.',
   counts: '{confirmed} đã xác nhận · {rejected} bị bác bỏ · {detected} chưa xem xét', countsLow: ' · {n} ít bằng chứng',
   method: 'Thay đổi phát hiện tự động chỉ là gợi ý: trong đánh giá của nhóm, khoảng 1/3 thay đổi được báo cáo được người gán nhãn xác nhận. Người quản lý xác nhận hoặc bác bỏ chúng tại đây.',
 });
@@ -106,11 +110,13 @@ function Row({ row, review, onReview }: { row: ChangeRow; review?: ChangeReview;
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <Badge kind={row.kind} />
         {row.structural && <Tooltip title={review?.note || (status !== 'detected' ? m('reviewedBy') : undefined)}><Tag className="m-0" color={STATUS_COLOR[status]}>{m(`st_${status}`)}</Tag></Tooltip>}
+        {row.structural && status !== 'detected' && review?.stale && <Tooltip title={m('olderGroupingTip')}><Tag className="m-0" color="orange">{m('olderGrouping')}</Tag></Tooltip>}
         {row.structural && isLowEvidence(row) && <Tooltip title={m('lowEvidenceTip', { n: LOW_EVIDENCE_FILES })}><Tag className="m-0" color="gold">{m('lowEvidence')}</Tag></Tooltip>}
         {row.structural && onReview && <span className="ml-auto flex gap-1">
-          {status === 'detected' ? <>
+          {status === 'detected' || review?.stale ? <>
             <Button size="small" icon={<Check size={13} />} loading={busy} onClick={() => decide('confirmed')}>{m('confirm')}</Button>
             <Button size="small" icon={<X size={13} />} loading={busy} onClick={() => decide('rejected')}>{m('reject')}</Button>
+            {status !== 'detected' && <Button size="small" type="text" icon={<Undo2 size={13} />} loading={busy} onClick={() => decide('detected')}>{m('undo')}</Button>}
           </> : <Button size="small" type="text" icon={<Undo2 size={13} />} loading={busy} onClick={() => decide('detected')}>{m('undo')}</Button>}
         </span>}
       </div>

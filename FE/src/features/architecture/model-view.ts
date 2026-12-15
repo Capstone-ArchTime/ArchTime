@@ -142,6 +142,31 @@ export function scopeModel(scope: ScopeResult): ScopeModel {
   return { scope: scope.scope, name: scope.name, style, shape: rule?.shape ?? 'stack', regions, arrows, outside, placed, files: scope.files };
 }
 
+/** How many arrows each drawing has room for (rings: each way); the rest are listed in words under it. A triangle never has more. */
+export const ARROW_ROOM: Record<ModelShape, number> = { rings: 4, hexagon: 8, stack: 6, triangle: 6, tiers: 12 };
+
+/**
+ * The arrows a drawing shows, those it has no room for, and, for rows of boxes, the imports inside a row (listed in words,
+ * never drawn). Arrows against the pattern come first: they are often a few imports, and they are the ones a reader most
+ * needs to see, so the ones left out are the least used arrows that follow the pattern. Then most imports first.
+ */
+export function drawnArrows(model: Pick<ScopeModel, 'shape' | 'regions' | 'arrows'>): { shown: ModelArrow[]; hidden: ModelArrow[]; sameRow: ModelArrow[] } {
+  const room = ARROW_ROOM[model.shape];
+  const againstFirst = (arrows: readonly ModelArrow[]) => [...arrows].sort((x, y) => Number(y.status === 'against') - Number(x.status === 'against'));
+  const take = (arrows: readonly ModelArrow[]) => { const all = againstFirst(arrows); return { shown: all.slice(0, room), hidden: all.slice(room) }; };
+  if (model.shape === 'rings') {
+    // Inward arrows run on the left of the rings, outward ones (against the pattern) on the right.
+    const inward = take(model.arrows.filter(x => x.status !== 'against')), outward = take(model.arrows.filter(x => x.status === 'against'));
+    return { shown: [...inward.shown, ...outward.shown], hidden: [...outward.hidden, ...inward.hidden], sameRow: [] };
+  }
+  if (model.shape === 'tiers') {
+    const tier = new Map(model.regions.map(r => [r.id, r.tier ?? 0]));
+    const same = (x: ModelArrow) => tier.get(x.from) === tier.get(x.to);
+    return { ...take(model.arrows.filter(x => !same(x))), sameRow: againstFirst(model.arrows.filter(same)) };
+  }
+  return { ...take(model.arrows), sameRow: [] };
+}
+
 /** One model per part of the repository (a back end and a front end are drawn side by side). */
 export function architectureModels(scopes: ScopeResult[]): ScopeModel[] {
   return scopes.filter(s => s.layers.some(l => l.files > 0)).map(scopeModel);

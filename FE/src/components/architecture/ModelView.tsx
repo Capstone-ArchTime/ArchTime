@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Popconfirm, Tag, Tooltip } from 'antd';
 import { FolderTree, Sparkles } from 'lucide-react';
 import type { ArchitectureOverview, Level } from '@/features/architecture/overview';
-import { architectureModels } from '@/features/architecture/model-view';
+import { architectureModels, drawnArrows } from '@/features/architecture/model-view';
 import type { ArrowStatus, ModelArrow, ModelRegion, ModelShape, PatternStyle, RegionId, ScopeModel } from '@/features/architecture/model-view';
 import { aiScopeModel, drawnAiSystem } from '@/features/architecture/ai-reading';
 import type { AiModelChoice, AiReading, AiSystem } from '@/features/architecture/ai-reading';
@@ -25,6 +25,7 @@ const MSG = defineMessages({
   r_gateway: 'Gateway', r_services: 'Services', r_modules: 'Modules', r_producers: 'Event producers', r_events: 'Events & bus', r_consumers: 'Event consumers', r_plugins: 'Plug-ins',
   s_microservices: 'Microservices', 's_event-driven': 'Event-driven', s_microkernel: 'Microkernel (plug-ins)', s_unclear: 'No clear pattern',
   sameRow: 'Imports between boxes of the same row: {list}.',
+  hidden: '{count} more arrows are not drawn: {list}.', hidden_one: '1 more arrow is not drawn: {list}.',
   aiTitle: 'AI reading', aiTag: 'INFERENCE', aiRun: 'Identify with AI', aiRerun: 'Ask again', aiRunning: 'The AI is reading the folders. A local model can take a few minutes…',
   aiWhat: 'The AI sees folder names and import counts only, never the source code; a model on this server\'s own network is preferred. It is an inference to compare with the rule-based result below, not a replacement for it.',
   aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project maintainer can ask for one.', aiNoModel: 'No AI model is available for this workspace. An administrator can add one, preferably on the server\'s own network (for example a model served by Ollama).',
@@ -33,6 +34,10 @@ const MSG = defineMessages({
   aiSendTitle: 'Send folder names to an external model?', aiSendText: '{model} runs at {host}, outside this server\'s network. ArchTime sends it the folder names, file counts and import counts of this snapshot, never source code.',
   aiSendOk: 'Send', aiSendCancel: 'Cancel', aiNoAnswer: 'The model gave no usable answer. Try again or choose another model.', aiBusy: 'The AI is already reading this snapshot.',
   conf_high: 'AI confidence: high', conf_medium: 'AI confidence: medium', conf_low: 'AI confidence: low',
+  conf_lowered: 'Confidence: low (checked by ArchTime)',
+  conf_why: 'The AI said "{claimed}", but {reasons}.', conf_claimed_high: 'high', conf_claimed_medium: 'medium',
+  'cr_no-evidence': 'none of the folders it gave as evidence is in the code', 'cr_low-placement': 'it placed fewer than half of the files in the pattern',
+  'cr_against-imports': 'most imports between the parts go against the pattern',
   agree: 'Matches the rule-based result', disagree: 'Differs from the rules ({rule})', noRule: 'The rules found no pattern here',
   evidence: 'Why the AI thinks so', drawing: 'Drawn as the AI reads it',
   f_dropped: 'The AI named {count} folders that are not in the code ({examples}); they were left out.',
@@ -51,6 +56,7 @@ const MSG = defineMessages({
   r_gateway: 'Cổng (gateway)', r_services: 'Dịch vụ', r_modules: 'Module', r_producers: 'Nơi phát sự kiện', r_events: 'Sự kiện & bus', r_consumers: 'Nơi nhận sự kiện', r_plugins: 'Plug-in',
   s_microservices: 'Microservices', 's_event-driven': 'Hướng sự kiện (event-driven)', s_microkernel: 'Microkernel (plug-in)', s_unclear: 'Không rõ mô hình',
   sameRow: 'Import giữa các hộp cùng hàng: {list}.',
+  hidden: 'Còn {count} mũi tên không vẽ: {list}.',
   aiTitle: 'Nhận định của AI', aiTag: 'SUY LUẬN', aiRun: 'Nhận diện bằng AI', aiRerun: 'Hỏi lại', aiRunning: 'AI đang đọc cấu trúc thư mục. Model nội bộ có thể mất vài phút…',
   aiWhat: 'AI chỉ thấy tên thư mục và số lượng import, không thấy mã nguồn; model chạy trong mạng nội bộ của máy chủ được ưu tiên. Đây là suy luận để đối chiếu với kết quả theo quy tắc bên dưới, không thay thế kết quả đó.',
   aiNone: 'Chưa có nhận định AI cho snapshot này.', aiNoneReader: 'Người quản lý dự án có thể chạy nhận diện.', aiNoModel: 'Không gian làm việc này chưa có model AI nào dùng được. Quản trị viên có thể thêm một model, tốt nhất là chạy trong mạng nội bộ (ví dụ model chạy bằng Ollama).',
@@ -59,6 +65,10 @@ const MSG = defineMessages({
   aiSendTitle: 'Gửi tên thư mục cho model bên ngoài?', aiSendText: '{model} chạy tại {host}, ngoài mạng của máy chủ. ArchTime gửi cho model này tên thư mục, số tệp và số lượng import của snapshot, không gửi mã nguồn.',
   aiSendOk: 'Gửi', aiSendCancel: 'Hủy', aiNoAnswer: 'Model không đưa ra câu trả lời dùng được. Hãy thử lại hoặc chọn model khác.', aiBusy: 'AI đang đọc snapshot này rồi.',
   conf_high: 'AI tự đánh giá: chắc chắn', conf_medium: 'AI tự đánh giá: khá chắc', conf_low: 'AI tự đánh giá: chưa chắc',
+  conf_lowered: 'Độ tin cậy: thấp (ArchTime đã kiểm)',
+  conf_why: 'AI tự đánh giá "{claimed}", nhưng {reasons}.', conf_claimed_high: 'chắc chắn', conf_claimed_medium: 'khá chắc',
+  'cr_no-evidence': 'không thư mục nào AI nêu làm bằng chứng có trong mã', 'cr_low-placement': 'AI xếp chưa tới một nửa số tệp vào mô hình',
+  'cr_against-imports': 'phần lớn import giữa các phần đi ngược mô hình',
   agree: 'Khớp với kết quả theo quy tắc', disagree: 'Khác quy tắc ({rule})', noRule: 'Quy tắc chưa nhận ra mô hình ở phần này',
   evidence: 'Vì sao AI cho là vậy', drawing: 'Hình theo nhận định của AI',
   f_dropped: 'AI nêu {count} thư mục không có trong mã ({examples}); đã bỏ qua.',
@@ -121,8 +131,9 @@ function Rings({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A 
   const radii = [230, 172, 116, 60];
   const rank = new Map(model.regions.map((r, i) => [r.id, i]));
   const mid = (i: number) => (radii[i] + radii[i + 1]) / 2;
-  const inward = model.arrows.filter(x => x.status !== 'against').slice(0, 4);
-  const outward = model.arrows.filter(x => x.status === 'against').slice(0, 4);
+  const { shown } = drawnArrows(model);
+  const inward = shown.filter(x => x.status !== 'against');
+  const outward = shown.filter(x => x.status === 'against');
   // Rows across the middle, below the ring names; an arrow runs from the edge of one ring to the edge of the other.
   const lane = (k: number, n: number) => c + 30 + (k - (n - 1) / 2) * 30;
   return <svg viewBox={`0 0 ${size} ${size}`} className="h-auto w-full max-w-[480px]" role="img" aria-label={model.name}>
@@ -154,7 +165,7 @@ function Hexagon({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: 
     if (rid === 'ports') return other === 'core' ? { x: cx, y: cy - R * 0.866 + 6 } : { x: cx + side * (R - 6), y: cy + dy };
     return other === 'ports' ? { x: cx, y: cy - r * 0.866 } : { x: cx + side * (r - 4), y: cy + dy };
   };
-  const shown = model.arrows.slice(0, 8);
+  const { shown } = drawnArrows(model);
   // Arrows on the same side of the hexagon get their own rows.
   const rows = new Map<string, number>();
   return <svg viewBox={`0 0 ${w} ${h}`} className="h-auto w-full max-w-[720px]" role="img" aria-label={model.name}>
@@ -186,7 +197,8 @@ function Hexagon({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: 
 }
 
 function Stack({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A }) {
-  const gutter = 36 + Math.min(model.arrows.length, 6) * 22, bandH = 60, gap = 30, w = 580;
+  const { shown } = drawnArrows(model);
+  const gutter = 36 + shown.length * 22, bandH = 60, gap = 30, w = 580;
   const h = model.regions.length * (bandH + gap) - gap + 20;
   const top = (i: number) => 10 + i * (bandH + gap);
   const index = new Map(model.regions.map((r, i) => [r.id, i]));
@@ -197,7 +209,7 @@ function Stack({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A 
       <Label x={gutter + 16} y={top(i) + 26} region={r} name={regionName(m, a, r.id)} m={m} anchor="start" />
       {r.folders.length > 0 && <text x={w - 22} y={top(i) + 34} textAnchor="end" fontSize={11} fontFamily="ui-monospace, monospace" style={MUTED}>{r.folders.slice(0, 2).join(' · ').slice(0, 48)}</text>}
     </g>)}
-    {model.arrows.slice(0, 6).map((x, k) => {
+    {shown.map((x, k) => {
       const lx = 18 + k * 22, ya = top(index.get(x.from)!) + bandH / 2 + (k % 2 ? 8 : -8), yb = top(index.get(x.to)!) + bandH / 2 + (k % 2 ? 8 : -8);
       return <ArrowPath key={`${x.from}>${x.to}`} id={id} arrow={x} d={`M${gutter},${ya} H${lx} V${yb} H${gutter - 2}`} at={{ x: lx, y: (ya + yb) / 2 }} label={arrowText(m, a, x)} />;
     })}
@@ -218,7 +230,7 @@ function Triangle({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a:
       <rect x={p.x - bw / 2} y={p.y - bh / 2} width={bw} height={bh} rx={10} fill={COLORS[i]} fillOpacity={r.files ? 0.2 : 0.05} stroke={COLORS[i]} strokeDasharray={r.files ? undefined : '5 4'} />
       <Label x={p.x} y={p.y - 2} region={r} name={regionName(m, a, r.id)} m={m} />
     </g>; })}
-    {model.arrows.map(x => {
+    {drawnArrows(model).shown.map(x => {
       const p0 = place[x.from], q0 = place[x.to];
       // Two arrows between the same boxes sit side by side.
       const nx = -(q0.y - p0.y), ny = q0.x - p0.x, len = Math.hypot(nx, ny) || 1, off = 12;
@@ -245,8 +257,7 @@ function Tiers({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A 
     const bw = (w - 2 * pad - (row.regs.length - 1) * hgap) / row.regs.length;
     row.regs.forEach((r, k) => box.set(r.id, { x: pad + k * (bw + hgap), y: top(i), w: bw, row: i, tier: row.tier, color: COLORS[tiers.indexOf(row.tier) % COLORS.length] }));
   });
-  const cross = model.arrows.filter(x => box.get(x.from)?.tier !== box.get(x.to)?.tier).slice(0, 12);
-  const same = model.arrows.filter(x => box.get(x.from)?.tier === box.get(x.to)?.tier);
+  const { shown: cross, sameRow: same } = drawnArrows(model);
   // Arrows leaving or entering the same box are spread along its edge.
   const slots = new Map<string, number>(), used = new Map<string, number>();
   for (const x of cross) for (const end of [x.from, x.to]) slots.set(end, (slots.get(end) ?? 0) + 1);
@@ -274,8 +285,15 @@ function Tiers({ model, id, m, a }: { model: ScopeModel; id: string; m: M; a: A 
         return <ArrowPath key={`${x.from}>${x.to}`} id={id} arrow={x} d={`M${x1},${y1} L${x2},${y2}`} at={{ x: (x1 + x2) / 2, y: (y1 + y2) / 2 }} label={arrowText(m, a, x)} />;
       })}
     </svg>
-    {same.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m('sameRow', { list: same.slice(0, 6).map(x => `${regionName(m, a, x.from)} → ${regionName(m, a, x.to)} (${x.count}, ${m(x.status)})`).join('; ') })}</p>}
+    {same.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m('sameRow', { list: same.map(x => `${regionName(m, a, x.from)} → ${regionName(m, a, x.to)} (${x.count}, ${m(x.status)})`).join('; ') })}</p>}
   </div>;
+}
+
+/** The arrows a drawing had no room for, in words, so none is left out without saying so. */
+function HiddenArrows({ model, m, a }: { model: ScopeModel; m: M; a: A }) {
+  const { hidden } = drawnArrows(model);
+  if (!hidden.length) return null;
+  return <p className="text-xs text-[var(--at-muted)]">{m('hidden', { count: hidden.length, list: hidden.map(x => arrowText(m, a, x)).join('; ') })}</p>;
 }
 
 type ShapeProps = { model: ScopeModel; id: string; m: M; a: A };
@@ -291,6 +309,7 @@ function ScopeCard({ model, m, a, level }: { model: ScopeModel; m: M; a: A; leve
       {model.style && level && <Tag color={LEVEL_COLOR[level]}>{a(`level_${level}` as Parameters<A>[0])}</Tag>}
     </header>
     <div className="flex justify-center"><Shape model={model} id={id} m={m} a={a} /></div>
+    <HiddenArrows model={model} m={m} a={a} />
     <footer className="space-y-1 text-xs text-[var(--at-muted)]">
       <p>{m('placed', { placed: model.placed, files: model.files })}</p>
       {model.outside.length > 0 && <p>{m('outside', { list: model.outside.map(o => `${a(`l_${o.layer}` as Parameters<A>[0])} (${m('files', { count: o.files })})`).join(', ') })}</p>}
@@ -326,9 +345,13 @@ function AiSystemCard({ system: stored, m, a, index }: { system: AiSystem; m: M;
     <header className="flex flex-wrap items-center gap-2">
       {system.root && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{system.root}</span>}
       <h4 className="text-sm font-semibold text-[var(--at-text-strong)]">{styleName(m, a, system.style)}</h4>
-      <Tag color={CONFIDENCE_COLOR[system.confidence]} className="!m-0">{m(`conf_${system.confidence}`)}</Tag>
+      <Tag color={CONFIDENCE_COLOR[system.confidence]} className="!m-0">{system.confidenceLowered ? m('conf_lowered') : m(`conf_${system.confidence}`)}</Tag>
       {agreement}
     </header>
+    {system.confidenceLowered && system.confidenceLowered.claimed !== 'low' && <p className="text-xs text-[var(--at-warn)]">{m('conf_why', {
+      claimed: m(`conf_claimed_${system.confidenceLowered.claimed}`),
+      reasons: system.confidenceLowered.reasons.map(r => m(`cr_${r}`)).join('; '),
+    })}</p>}
     {system.summary && <p className="text-sm leading-relaxed text-[var(--at-text)]">{system.summary}</p>}
     {system.evidence.length > 0 && <div>
       <p className="text-xs font-semibold text-[var(--at-muted)]">{m('evidence')}</p>
@@ -338,6 +361,7 @@ function AiSystemCard({ system: stored, m, a, index }: { system: AiSystem; m: M;
     {model && Shape && model.regions.some(r => r.folders.length > 0) && <details open className="mt-1">
       <summary className="cursor-pointer text-xs font-semibold text-[var(--at-muted)]">{m('drawing')}</summary>
       <div className="mt-2 flex justify-center"><Shape model={model} id={`ai-${index}`} m={m} a={a} /></div>
+      <HiddenArrows model={model} m={m} a={a} />
       <p className="mt-1 text-xs text-[var(--at-muted)]">{m('placed', { placed: model.placed, files: model.files })}</p>
     </details>}
   </section>;

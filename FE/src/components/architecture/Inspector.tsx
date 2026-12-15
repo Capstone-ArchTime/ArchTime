@@ -127,16 +127,19 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
 }
 
 
-export default function Inspector({ view, scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
-  view: ArchitectureView; scene: Scene; theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;
+export default function Inspector({ view, scene, drawn = scene, theme, selectedNode, selectedEdge, highlight, onSelectNode, onSelectEdge, onOpen, commits, sourceLink }: {
+  view: ArchitectureView; scene: Scene;
+  /** The scene as drawn, with folded rows as one box each: an arrow into a folded row is found there. */
+  drawn?: Scene;
+  theme: DiagramTheme; selectedNode?: string; selectedEdge?: string; highlight: Highlight;
   onSelectNode: (id: string) => void; onSelectEdge: (id: string) => void; onOpen: (componentId: string) => void;
   commits?: CommitSource;
   /** The file at the shown commit on the Git host (navigation.ts sourceUrl), when the host is known. */
   sourceLink?: (path: string, line?: number) => string | null;
 }) {
   const m = useMessages(MSG);
-  const nameOf = (id: string) => scene.nodes.find(n => n.id === id)?.title ?? id;
-  const edge = scene.edges.find(e => e.id === selectedEdge);
+  const nameOf = (id: string) => (scene.nodes.find(n => n.id === id) ?? drawn.nodes.find(n => n.id === id))?.title ?? id;
+  const edge = scene.edges.find(e => e.id === selectedEdge) ?? drawn.edges.find(e => e.id === selectedEdge);
   const component = scene.mode === 'components' ? view.components.find(c => c.id === selectedNode) : undefined;
   const classNode = scene.mode === 'classes' ? scene.nodes.find(n => n.id === selectedNode) : undefined;
   const fileUnit = view.unit === 'file';
