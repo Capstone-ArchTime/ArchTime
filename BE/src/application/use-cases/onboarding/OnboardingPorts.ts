@@ -1,4 +1,4 @@
-import type { IOnboardingAssignment, IOnboardingPath, IOnboardingStep } from "../../../domain/entities/OnboardingPath.js";
+import type { AssignmentState, IAssessmentAttempt, IOnboardingAssignment, IOnboardingPath, IOnboardingStep, IPlanVersion, IStepProgress } from "../../../domain/entities/OnboardingPath.js";
 import type { StepRevision, StepRevisionAssessment } from "../../../domain/onboarding/stepRevision.js";
 import type { ReferenceWorkspace } from "../../../domain/onboarding/stepReference.js";
 
@@ -6,7 +6,10 @@ import type { ReferenceWorkspace } from "../../../domain/onboarding/stepReferenc
 export type AssessedStep = Pick<IOnboardingStep, "kind" | "componentId" | "adrId" | "revision">;
 
 export type NewPath = Omit<IOnboardingPath, "id" | "createdAt" | "updatedAt">;
-export type PathContent = Pick<IOnboardingPath, "title" | "description" | "status" | "steps" | "updatedBy">;
+export type PathContent = Pick<IOnboardingPath, "title" | "description" | "status" | "steps" | "updatedBy" | "assessment">;
+export type NewPlanVersion = Omit<IPlanVersion, "id">;
+/** An answer as written: the assignment after it, and `refused` when no attempt was left (nothing was written then). */
+export type AnswerResult = IOnboardingAssignment & { refused?: boolean };
 
 /** Where learning paths are kept: MongoOnboardingStores in production, an in-memory stand-in in tests. */
 export interface PathStore {
@@ -19,6 +22,11 @@ export interface PathStore {
   /** Writes the content only if the stored revision is still `expectedRevision`, and raises it by one. Null: it was not, or the path is gone. */
   replace(projectId: string, pathId: string, expectedRevision: number, content: PathContent): Promise<IOnboardingPath | null>;
   remove(projectId: string, pathId: string): Promise<boolean>;
+  /** F1: stores a published copy of the path (never changed afterwards) and makes it the path's latest version. */
+  publishVersion(version: NewPlanVersion): Promise<IPlanVersion>;
+  findVersion(pathId: string, version: number): Promise<IPlanVersion | null>;
+  /** Every version of these paths, any order. */
+  findVersions(pathIds: string[]): Promise<IPlanVersion[]>;
 }
 
 /** Where the paths given to people, and their progress on them, are kept. */
@@ -27,16 +35,31 @@ export interface AssignmentStore {
   /** One person's assignments, across projects, most recently touched first. */
   listByUser(userId: string, limit: number): Promise<IOnboardingAssignment[]>;
   find(pathId: string, userId: string): Promise<IOnboardingAssignment | null>;
-  /** Gives the path to the person; giving it again changes nothing. */
-  assign(projectId: string, pathId: string, userId: string, assignedBy: string): Promise<void>;
+  /** Gives the path (at plan `version`) to the person; giving it again changes nothing, the version they have included. */
+  assign(projectId: string, pathId: string, userId: string, assignedBy: string, version?: number | null): Promise<void>;
   unassign(pathId: string, userId: string): Promise<boolean>;
   removeByPath(pathId: string): Promise<void>;
   /** Marks the step done. The first time stays: doing it again changes nothing. Null when the person has no such assignment. */
-  complete(pathId: string, userId: string, stepId: string, at: Date): Promise<IOnboardingAssignment | null>;
+  complete(pathId: string, userId: string, stepId: string, at: Date, version?: number | null): Promise<IOnboardingAssignment | null>;
   /** Makes the step not done again, so it can be learned again; the attempts already made are kept. Null when there is no such assignment. */
   reopen(pathId: string, userId: string, stepId: string): Promise<IOnboardingAssignment | null>;
   /** Counts an answer to a question step, and marks the step done when the answer was right. Null when there is no such assignment. */
-  recordAnswer(pathId: string, userId: string, stepId: string, choice: number, correct: boolean, at: Date): Promise<IOnboardingAssignment | null>;
+  recordAnswer(pathId: string, userId: string, stepId: string, choice: number, correct: boolean, at: Date, options?: AnswerOptions): Promise<AnswerResult | null>;
+  /** F1: sets the state, only if it is one of `from` now (or not set yet). Null when it was not, or there is no assignment. */
+  setState(pathId: string, userId: string, state: AssignmentState, from: readonly AssignmentState[]): Promise<IOnboardingAssignment | null>;
+  /** F1: moves the person to another plan version, only if they are still on `fromVersion`. Null when they were not. */
+  migrate(pathId: string, userId: string, fromVersion: number | null, toVersion: number, progress: Record<string, IStepProgress>, state: AssignmentState): Promise<IOnboardingAssignment | null>;
+  /** F2: one answer, kept for the mentors. */
+  recordAttempt(attempt: IAssessmentAttempt): Promise<void>;
+  /** F2: the answers given on a path, oldest first; one person's only when `userId` is given. */
+  listAttempts(projectId: string, pathId: string, userId?: string): Promise<IAssessmentAttempt[]>;
+}
+
+export interface AnswerOptions {
+  /** F2: refuse the answer once this many were given; null or absent: no limit. */
+  maxAttempts?: number | null;
+  /** F1: the plan version the answer is given on. */
+  version?: number | null;
 }
 
 export interface WorkspaceFacts {

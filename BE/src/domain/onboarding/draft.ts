@@ -10,13 +10,16 @@ export type DraftLanguage = "en" | "vi";
 export interface DraftComponent { id: string; name: string; files: number }
 export interface DraftDecision { id: string; title: string; status: string; componentIds: string[] }
 export interface DraftStepOut {
-  kind: "component" | "adr" | "commit";
+  /** "question" only comes from J2 (prose.ts): a check question the AI suggested. */
+  kind: "component" | "adr" | "commit" | "question";
   title: string;
   body: string;
   componentId?: string;
   adrId?: string;
   /** kind "commit": full hash of the commit, which the step is pinned to when the path is saved. */
   commit?: string;
+  /** kind "question" (J2). */
+  question?: { prompt: string; options: string[]; correctIndex: number; explanation: string };
 }
 
 /** One side of a detected change: a recovered component of that snapshot, with its size as Compare shows it. */

@@ -97,8 +97,8 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
 
 export interface RecordChatRunInput {
   projectId: string;
-  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern. */
-  mode?: "chat" | "identify";
+  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern; "path-draft": J2. */
+  mode?: "chat" | "identify" | "path-draft";
   snapshotId?: string;
   userId: string;
   /** The saved conversation the question went into; absent when the question failed before one existed. */
@@ -371,6 +371,6 @@ function present(r: any) {
   return {
     id: String(r._id), project, snapshotId: r.snapshotId, jobId: r.jobId, modelId: r.modelId ?? null, modelKey: r.modelKey, provider: r.provider, model: r.model,
     purpose: r.purpose, mode: r.mode, conversationId: r.conversationId, filesSent: r.filesSent, status: r.status, errorKind: r.errorKind, fallbackReason: r.fallbackReason,
-    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" || r.mode === "identify" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
+    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" || r.mode === "identify" || r.mode === "path-draft" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
   };
 }

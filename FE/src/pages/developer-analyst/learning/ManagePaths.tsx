@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react';
 import { featurePanel } from '@/components/FeaturePage';
 import { deletePath, getManagedProjects, listPaths } from '@/features/onboarding-api';
 import type { ManagedProject, PathSummary } from '@/features/onboarding-api';
-import { attentionText, pathStatusTag } from '@/features/onboarding-view';
+import { attentionText, pathStatusTag, versionLabel } from '@/features/onboarding-view';
 import PathPeopleModal from './PathPeopleModal';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
@@ -17,12 +17,14 @@ const MSG = defineMessages({
   path: 'Path', status: 'Status', steps: 'Steps', people: 'People', finished: 'Finished', attention: 'Needs attention', updated: 'Updated', edit: 'Edit',
   deleteTitle: 'Delete this path?', deleteBody: 'What was given to people, and their progress, is deleted with it.', delete: 'Delete', workspace: 'Workspace', newPath: 'New path',
   empty: 'No learning paths for this workspace yet. Write the first one for the people you are onboarding.',
+  onOlder: '{count} on an older version', onOlder_one: '1 on an older version', onOlderTip: 'Open People to see what moving them to the latest version changes, then move them.',
 }, {
   workspacesFailed: 'Không tải được các không gian làm việc của bạn.', pathsFailed: 'Không tải được các lộ trình học.', deleted: 'Đã xoá lộ trình.', deleteFailed: 'Không xoá được lộ trình. Vui lòng thử lại.', retry: 'Thử lại',
   notMaintainer: 'Bạn chưa là người bảo trì của không gian làm việc nào. Chủ sở hữu và người bảo trì mới viết được lộ trình học cho không gian làm việc.',
   path: 'Lộ trình', status: 'Trạng thái', steps: 'Số bước', people: 'Người học', finished: 'Đã xong', attention: 'Cần chú ý', updated: 'Cập nhật', edit: 'Sửa',
   deleteTitle: 'Xoá lộ trình này?', deleteBody: 'Việc giao cho mọi người, cùng tiến độ của họ, sẽ bị xoá theo.', delete: 'Xoá', workspace: 'Không gian làm việc', newPath: 'Lộ trình mới',
   empty: 'Không gian làm việc này chưa có lộ trình học nào. Hãy viết lộ trình đầu tiên cho người mới bạn đang hướng dẫn.',
+  onOlder: '{count} người đang học bản cũ', onOlderTip: 'Mở Người học để xem việc chuyển họ sang bản mới nhất thay đổi gì, rồi chuyển.',
 });
 
 /** The learning paths of the workspaces the person maintains: write them, give them to people, see how far people have got. */
@@ -81,7 +83,13 @@ export default function ManagePaths() {
 
   const columns: ColumnsType<PathSummary> = [
     { title: m('path'), render: (_, p) => <span><Link to={`/learning/manage/${encodeURIComponent(projectId)}/${encodeURIComponent(p.id)}`} className="font-medium text-[var(--at-link)]">{p.title}</Link>{p.description && <span className="block text-[11px] text-[var(--at-muted)] line-clamp-1">{p.description}</span>}</span> },
-    { title: m('status'), render: (_, p) => { const tag = pathStatusTag(p.status); return <Tag color={tag.color}>{tag.label}</Tag>; } },
+    {
+      title: m('status'), render: (_, p) => { const tag = pathStatusTag(p.status); return <span className="inline-flex flex-wrap gap-1">
+        <Tag color={tag.color}>{tag.label}</Tag>
+        {p.publishedVersion ? <Tag>{versionLabel(p.publishedVersion)}</Tag> : null}
+        {p.onOlderVersion ? <Tag color="orange" title={m('onOlderTip')}>{m('onOlder', { count: p.onOlderVersion })}</Tag> : null}
+      </span>; },
+    },
     { title: m('steps'), dataIndex: 'stepCount', align: 'right' },
     { title: m('people'), dataIndex: 'assigned', align: 'right' },
     { title: m('finished'), dataIndex: 'finished', align: 'right' },

@@ -84,11 +84,12 @@ export class OnboardingGuideService {
   }
 
   /**
-   * A first draft of a learning path over the workspace's diagram components (the ones a path step can point at): each
-   * component gets the snapshot's files under its path prefixes, then the reading order and the hotspots are computed
-   * on them. Nothing is saved. ConflictError when the diagram has no component with a path prefix.
+   * What a draft is made from: the workspace's diagram components (the ones a path step can point at), each with the
+   * snapshot's files under its path prefixes, the dependencies between them, the hotspots, the decisions and the changes a
+   * manager confirmed. J2 gives the same facts to the AI and checks its sentences against them.
+   * ConflictError when the diagram has no component with a path prefix.
    */
-  static async draft(projectId: string, language: DraftLanguage): Promise<PathDraftOut & { hotspotsUnavailable?: HotspotsUnavailable; unmappedFiles: number; snapshot: OnboardingGuide["snapshot"] }> {
+  static async draftFacts(projectId: string) {
     const [workspace, project] = await Promise.all([
       WorkspaceModel.findOne({ projectId }).select("diagram.components decisions.id decisions.title decisions.status decisions.componentIds").lean() as Promise<any>,
       ProjectModel.findById(projectId).select("name").lean() as Promise<any>,
@@ -107,19 +108,35 @@ export class OnboardingGuideService {
     const components: GuideComponent[] = diagram.map(c => ({ id: c.id, name: c.name, files: owned.get(c.id) ?? [] }));
     const dependencies = componentDependencies(components, edges);
     const { report, unavailable } = await this.hotspotsFor(projectId, snapshot, components.filter(c => c.files.length), HOTSPOT_WINDOW_DAYS);
+    return {
+      workspaceName: (project?.name as string | undefined) ?? "this workspace",
+      components, dependencies, hotspots: report, hotspotsUnavailable: unavailable, unmappedFiles,
+      decisions: ((workspace?.decisions ?? []) as any[]).map((d): { id: string; title: string; status: string; componentIds: string[] } => ({ id: d.id, title: d.title, status: d.status ?? "", componentIds: d.componentIds ?? [] })),
+      changes: await this.confirmedChanges(projectId, diagram),
+      snapshot: { id: String(snapshot._id), hash: snapshot.hash as string, version: (snapshot.version ?? snapshot.hash) as string, date: new Date(snapshot.date).toISOString() },
+    };
+  }
+
+  /** A first draft of a learning path from draftFacts (reading order, hotspots, decisions, confirmed changes). Nothing is saved. */
+  static draftFrom(facts: Awaited<ReturnType<typeof OnboardingGuideService.draftFacts>>, language: DraftLanguage): PathDraftOut & { hotspotsUnavailable?: HotspotsUnavailable; unmappedFiles: number; snapshot: OnboardingGuide["snapshot"] } {
     const out = draftPath({
-      workspaceName: project?.name ?? "this workspace",
-      components: components.map(c => ({ id: c.id, name: c.name, files: c.files.length })),
-      order: readingOrder(components, dependencies),
-      hotspots: report,
-      decisions: (workspace?.decisions ?? []).map((d: any) => ({ id: d.id, title: d.title, status: d.status ?? "", componentIds: d.componentIds ?? [] })),
+      workspaceName: facts.workspaceName,
+      components: facts.components.map(c => ({ id: c.id, name: c.name, files: c.files.length })),
+      order: readingOrder(facts.components, facts.dependencies),
+      hotspots: facts.hotspots,
+      decisions: facts.decisions,
+      changes: facts.changes,
       language,
     });
     return {
-      ...out, unmappedFiles,
-      snapshot: { id: String(snapshot._id), hash: snapshot.hash, version: snapshot.version ?? snapshot.hash, date: new Date(snapshot.date).toISOString() },
-      ...(unavailable ? { hotspotsUnavailable: unavailable } : {}),
+      ...out, unmappedFiles: facts.unmappedFiles, snapshot: facts.snapshot,
+      ...(facts.hotspotsUnavailable ? { hotspotsUnavailable: facts.hotspotsUnavailable } : {}),
     };
+  }
+
+  /** A first draft of a learning path over the workspace's diagram components. ConflictError without a mapped diagram. */
+  static async draft(projectId: string, language: DraftLanguage) {
+    return this.draftFrom(await this.draftFacts(projectId), language);
   }
 
   /** Most confirmed changes looked at when drafting; each costs a comparison of two snapshots. */

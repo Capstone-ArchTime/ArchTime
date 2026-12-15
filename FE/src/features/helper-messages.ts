@@ -7,7 +7,7 @@ import type { Params } from '../i18n/index.ts';
  */
 export const HELPER_TEXT = defineMessages({
   // llm-api / llm-run-view
-  accepted: 'Accepted', fallback: 'Fell back', failed: 'Failed', cancelled: 'Cancelled', answered: 'Answered', chatRun: 'AI Insights chat', identifyRun: 'AI reading of the architecture', namesOnly: 'names only',
+  accepted: 'Accepted', fallback: 'Fell back', failed: 'Failed', cancelled: 'Cancelled', answered: 'Answered', chatRun: 'AI Insights chat', identifyRun: 'AI reading of the architecture', pathDraftRun: 'AI-written learning path draft', namesOnly: 'names only',
   // chat-history
   downgraded: '{count} claims were marked FACT without citing a mined commit, so they now read INFERENCE',
   downgraded_one: '1 claim was marked FACT without citing a mined commit, so it now reads INFERENCE',
@@ -52,7 +52,7 @@ export const HELPER_TEXT = defineMessages({
   // managed-access
   notMaintainer: 'You do not maintain this workspace (any more). Reload the page to see the workspaces you maintain now.',
 }, {
-  accepted: 'Được chấp nhận', fallback: 'Dùng phương án dự phòng', failed: 'Thất bại', cancelled: 'Đã huỷ', answered: 'Đã trả lời', chatRun: 'Trò chuyện Phân tích AI', identifyRun: 'AI nhận diện kiến trúc', namesOnly: 'chỉ đặt tên',
+  accepted: 'Được chấp nhận', fallback: 'Dùng phương án dự phòng', failed: 'Thất bại', cancelled: 'Đã huỷ', answered: 'Đã trả lời', chatRun: 'Trò chuyện Phân tích AI', identifyRun: 'AI nhận diện kiến trúc', pathDraftRun: 'AI viết bản nháp lộ trình học', namesOnly: 'chỉ đặt tên',
   downgraded: '{count} khẳng định được gắn FACT mà không dẫn commit đã mining, nên giờ được ghi là INFERENCE',
   removed: '{count} commit được dẫn không có trong lịch sử đã mining của không gian làm việc này và đã bị bỏ ({list})',
   checked: 'ArchTime đã kiểm tra: {parts}.', today: 'Hôm nay {time}',

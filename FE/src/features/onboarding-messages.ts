@@ -17,6 +17,13 @@ export const LEARN_VIEW = defineMessages({
   needTitle: 'Give the path a title.', needStep: 'A published path needs at least one step.', maxSteps: 'At most {n} steps.', stepTitle: 'Give the step a title.',
   chooseComponent: 'Choose a component.', chooseAdr: 'Choose a design decision.', chooseCommit: 'Choose a commit.', writeQuestion: 'Write the question.',
   fillAnswers: 'Fill in every answer, or remove the empty ones.', sameAnswers: 'Two answers are the same.', markRight: 'Mark the right answer.',
+  triesLeft: 'Not quite. {count} tries left.', triesLeft_one: 'Not quite. 1 try left.', outOfTries: 'No tries left on this question. It counts as answered wrong.',
+  stateAssigned: 'not started', stateInProgress: 'in progress', stateCompleted: 'finished', statePaused: 'paused',
+  passMark: 'pass mark {n}%', noPassMark: 'no pass mark', triesEach: '{count} tries per question', triesEach_one: '1 try per question', anyTries: 'unlimited tries',
+  revealAfterCorrect: 'answer shown once answered right', revealAfterFinal: 'answer shown once the question is finished', revealNever: 'answer never shown to learners',
+  scoreOf: '{correct} of {questions} questions right ({score}%)', scorePassed: 'passed', scoreFailed: 'not passed',
+  keptSteps: 'Stays done: {list}', relearnSteps: 'To learn again (changed): {list}', addedSteps: 'New: {list}', removedSteps: 'No longer in the path: {list}',
+  progressMove: 'Progress {before} → {after}', version: 'v{n}', beforeVersions: 'before versions',
 }, {
   kindComponent: 'Thành phần', kindComponentHint: 'Giải thích một thành phần của kiến trúc',
   kindCommit: 'Commit', kindCommitHint: 'Đi qua một commit đã mining và bằng chứng của nó',
@@ -32,6 +39,13 @@ export const LEARN_VIEW = defineMessages({
   needTitle: 'Hãy đặt tiêu đề cho lộ trình.', needStep: 'Lộ trình đã xuất bản cần ít nhất một bước.', maxSteps: 'Tối đa {n} bước.', stepTitle: 'Hãy đặt tiêu đề cho bước.',
   chooseComponent: 'Hãy chọn một thành phần.', chooseAdr: 'Hãy chọn một quyết định thiết kế.', chooseCommit: 'Hãy chọn một commit.', writeQuestion: 'Hãy viết câu hỏi.',
   fillAnswers: 'Hãy điền mọi đáp án, hoặc xoá các đáp án trống.', sameAnswers: 'Có hai đáp án giống nhau.', markRight: 'Hãy đánh dấu đáp án đúng.',
+  triesLeft: 'Chưa đúng. Còn {count} lần thử.', outOfTries: 'Đã hết lượt trả lời câu này. Câu này được tính là trả lời sai.',
+  stateAssigned: 'chưa bắt đầu', stateInProgress: 'đang học', stateCompleted: 'đã xong', statePaused: 'tạm dừng',
+  passMark: 'điểm đạt {n}%', noPassMark: 'không có điểm đạt', triesEach: '{count} lần thử mỗi câu', anyTries: 'không giới hạn lần thử',
+  revealAfterCorrect: 'hiện đáp án khi đã trả lời đúng', revealAfterFinal: 'hiện đáp án khi câu hỏi đã xong', revealNever: 'không bao giờ hiện đáp án cho người học',
+  scoreOf: 'Đúng {correct}/{questions} câu ({score}%)', scorePassed: 'đạt', scoreFailed: 'chưa đạt',
+  keptSteps: 'Giữ tiến độ: {list}', relearnSteps: 'Phải học lại (đã thay đổi): {list}', addedSteps: 'Bước mới: {list}', removedSteps: 'Không còn trong lộ trình: {list}',
+  progressMove: 'Tiến độ {before} → {after}', version: 'v{n}', beforeVersions: 'trước khi có phiên bản',
 });
 
 export const lx = (key: Parameters<typeof message<typeof LEARN_VIEW.en>>[1], params?: Params): string => message(LEARN_VIEW, key, params);

@@ -80,8 +80,23 @@ export function busiestFiles(guide: OnboardingGuide, limit = 5, min = 2): GuideF
 
 // ---------- a first draft of a learning path (mentors) ----------
 
-/** A drafted step; a "commit" step is a confirmed architecture change and carries the full hash of its commit. */
-export interface PathDraftStep { kind: 'component' | 'adr' | 'commit'; title: string; body: string; componentId?: string; adrId?: string; commit?: string }
+/**
+ * A drafted step; a "commit" step is a confirmed architecture change and carries the full hash of its commit, and a
+ * "question" step is a check question an AI suggested (J2).
+ */
+export interface PathDraftStep {
+  kind: 'component' | 'adr' | 'commit' | 'question'; title: string; body: string; componentId?: string; adrId?: string; commit?: string;
+  question?: { prompt: string; options: string[]; correctIndex: number; explanation: string };
+}
+
+/** J2: what the AI wrote, how its sentences are labelled, and what was left out because it named something that does not exist. */
+export interface AiDraftInfo {
+  model: string;
+  external: boolean;
+  labels: { FACT: number; INFERENCE: number; UNKNOWN: number };
+  questions: number;
+  dropped: { code: string; componentId: string | null; text: string | null; reason: string }[];
+}
 export interface ServerPathDraft {
   title: string;
   description: string;
@@ -91,6 +106,8 @@ export interface ServerPathDraft {
   unmappedFiles: number;
   snapshot: { id: string; hash: string; version: string; date: string };
   hotspotsUnavailable?: 'no-clone' | 'git-failed';
+  /** Only on a draft written by an AI. */
+  ai?: AiDraftInfo;
 }
 
 export async function getPathDraft(projectId: string, language: 'en' | 'vi', signal?: AbortSignal): Promise<ServerPathDraft> {
@@ -99,6 +116,22 @@ export async function getPathDraft(projectId: string, language: 'en' | 'vi', sig
   const draft = body?.data?.draft;
   if (!draft || !Array.isArray(draft.steps)) throw new Error('The server returned an invalid draft.');
   return draft;
+}
+
+/** J2: the same draft with an AI's labelled explanations and suggested questions. Uses AI credit; nothing is saved. */
+export async function getAiPathDraft(projectId: string, language: 'en' | 'vi', modelId?: string): Promise<ServerPathDraft> {
+  const body = await apiRequest<{ data?: { draft?: ServerPathDraft } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/guide/draft/ai`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language, ...(modelId ? { modelId } : {}) }),
+  });
+  const draft = body?.data?.draft;
+  if (!draft || !Array.isArray(draft.steps)) throw new Error('The server returned an invalid draft.');
+  return draft;
+}
+
+/** J2: where a line of an AI-written body says what it is; null for a line without a label. */
+export function sentenceLabel(line: string): 'FACT' | 'INFERENCE' | 'UNKNOWN' | null {
+  const match = /^\[(FACT|INFERENCE|UNKNOWN)\] /.exec(line);
+  return match ? (match[1] as 'FACT' | 'INFERENCE' | 'UNKNOWN') : null;
 }
 
 /**
@@ -114,6 +147,9 @@ export function applyPathDraft(current: PathDraft, draft: ServerPathDraft, keyOf
     steps: draft.steps.map(step => ({
       ...newStep(step.kind, keyOf()),
       title: step.title, body: step.body, componentId: step.componentId ?? '', adrId: step.adrId ?? '', commit: step.commit ?? '',
+      ...(step.kind === 'question' && step.question
+        ? { question: { prompt: step.question.prompt, options: [...step.question.options], correctIndex: step.question.correctIndex, explanation: step.question.explanation } }
+        : {}),
     })),
   };
 }

@@ -8,10 +8,10 @@ import FeaturePage from '@/components/FeaturePage';
 import WhereToStart from '@/components/onboarding/WhereToStart';
 import { evidenceHref } from '@/features/chat-answer';
 import { answerStep, completeStep, getLearnerPath, getWorkspaceRefs, reopenStep } from '@/features/onboarding-api';
-import type { AnswerResult, LearnerPath, LearnerStep, Progress as PathProgress, WorkspaceRefs } from '@/features/onboarding-api';
+import type { AnswerResult, LearnerPath, LearnerStep, Progress as PathProgress, Score, WorkspaceRefs } from '@/features/onboarding-api';
 import { componentContext, decisionContext, mentorHref, mentorQuestion } from '@/features/onboarding-context';
 import type { MentorSubject, Neighbour } from '@/features/onboarding-context';
-import { answerFeedback, assessmentNote, firstOpenStep, kindLabel, progressText, refGone } from '@/features/onboarding-view';
+import { answerFeedback, assessmentNote, assessmentText, firstOpenStep, kindLabel, progressText, refGone, scoreText, versionLabel } from '@/features/onboarding-view';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
@@ -30,6 +30,8 @@ const MSG = defineMessages({
   finishedTitle: 'You finished this path', finishedBody: 'You can open any step again to review it.', stepDone: 'Done', notDone: 'Not done yet', sourceGone: 'Source gone', outdated: 'May be outdated',
   askMentor: 'Ask the AI mentor about this', markNotDone: 'Mark as not done', askAgain: 'Answer it again',
   whereToStart: 'Where to start in this workspace: reading order and parts that change often',
+  pausedTitle: 'Your mentor paused this path', pausedBody: 'You can read the steps, but nothing is recorded until your mentor resumes it.',
+  triesLeftNow: '{count} tries left.', triesLeftNow_one: '1 try left.', scoring: 'How the questions are scored: {text}', versionOf: 'Path version: {version}',
 }, {
   loadFailed: 'Không tải được lộ trình học này.', saveFailed: 'Không lưu được tiến độ. Vui lòng thử lại.', checkFailed: 'Không kiểm tra được câu trả lời. Vui lòng thử lại.',
   myLearning: 'Việc học của tôi', learningPath: 'Lộ trình học', retry: 'Thử lại', openStep: 'Mở bước {n}', openMap: 'Mở bản đồ kiến trúc',
@@ -45,6 +47,8 @@ const MSG = defineMessages({
   finishedTitle: 'Bạn đã hoàn thành lộ trình này', finishedBody: 'Bạn có thể mở lại bất kỳ bước nào để ôn tập.', stepDone: 'Đã xong', notDone: 'Chưa xong', sourceGone: 'Nguồn đã mất', outdated: 'Có thể đã cũ',
   askMentor: 'Hỏi mentor AI về bước này', markNotDone: 'Đánh dấu chưa xong', askAgain: 'Trả lời lại',
   whereToStart: 'Bắt đầu từ đâu trong không gian làm việc này: thứ tự đọc và chỗ hay thay đổi',
+  pausedTitle: 'Mentor đã tạm dừng lộ trình này', pausedBody: 'Bạn vẫn đọc được các bước, nhưng chưa ghi nhận được gì cho tới khi mentor cho tiếp tục.',
+  triesLeftNow: 'Còn {count} lần thử.', scoring: 'Cách chấm câu hỏi: {text}', versionOf: 'Phiên bản lộ trình: {version}',
 });
 
 const reference = 'border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3 text-sm space-y-2';
@@ -65,7 +69,7 @@ export default function LearningPath() {
   const wantedStep = params.get('step');
   const { message } = App.useApp();
   const m = useMessages(MSG);
-  const [loaded, setLoaded] = useState<{ path: LearnerPath; progress: PathProgress } | null>(null);
+  const [loaded, setLoaded] = useState<{ path: LearnerPath; progress: PathProgress; score?: Score } | null>(null);
   const [refs, setRefs] = useState<WorkspaceRefs | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -110,7 +114,7 @@ export default function LearningPath() {
   }
 
   /** Applies a change to one step, and opens the next one still to do when this one has just been finished. */
-  function update(stepId: string, progress: PathProgress, change: (step: LearnerStep) => LearnerStep, finished: boolean) {
+  function update(stepId: string, progress: PathProgress, change: (step: LearnerStep) => LearnerStep, finished: boolean, score?: Score) {
     setLoaded(prev => {
       if (!prev) return prev;
       const steps = prev.path.steps.map(step => (step.id === stepId ? change(step) : step));
@@ -118,7 +122,7 @@ export default function LearningPath() {
         const next = firstOpenStep(steps);
         setOpen(next >= 0 ? [steps[next].id] : []);
       }
-      return { progress, path: { ...prev.path, steps } };
+      return { progress, path: { ...prev.path, steps }, score: score ?? prev.score };
     });
   }
 
@@ -162,9 +166,13 @@ export default function LearningPath() {
       setResults(prev => ({ ...prev, [step.id]: result }));
       update(step.id, result.progress, s => ({
         ...s,
-        progress: { completed: result.completed, attempts: result.attempts, completedAt: result.completed ? s.progress.completedAt ?? new Date().toISOString() : s.progress.completedAt },
-        question: s.question && result.correct ? { ...s.question, correctIndex: result.correctIndex, explanation: result.explanation } : s.question,
-      }), result.correct);
+        progress: {
+          completed: result.completed, attempts: result.attempts, completedAt: result.completed ? s.progress.completedAt ?? new Date().toISOString() : s.progress.completedAt,
+          attemptsLeft: result.attemptsLeft ?? null, correct: result.completed ? result.correct : null,
+        },
+        // The server sends the answer only when the path's settings allow it (F2).
+        question: s.question && result.correctIndex !== undefined ? { ...s.question, correctIndex: result.correctIndex, explanation: result.explanation } : s.question,
+      }), result.completed, result.score);
     } catch (cause) {
       message.error(cause instanceof Error ? cause.message : m('checkFailed'));
     } finally {
@@ -181,8 +189,10 @@ export default function LearningPath() {
   }
   if (!loaded) return <FeaturePage title={m('learningPath')} description="" demo={false} actions={back}><Skeleton active paragraph={{ rows: 6 }} /></FeaturePage>;
 
-  const { path, progress } = loaded;
+  const { path, progress, score } = loaded;
   const finished = progress.total > 0 && progress.done === progress.total;
+  const paused = path.state === 'paused';
+  const hasQuestions = path.steps.some(s => s.kind === 'question');
   const stepNumber = (stepId: string) => path.steps.findIndex(s => s.id === stepId) + 1;
 
   /** A name that opens the step about it when this path has one, else plain text. */
@@ -282,29 +292,30 @@ export default function LearningPath() {
 
   function action(step: LearnerStep) {
     const done = step.progress.completed;
-    const undo = (label: string) => <Button size="small" loading={busy === step.id} onClick={() => void reopen(step)}>{label}</Button>;
+    const undo = (label: string) => <Button size="small" disabled={paused} loading={busy === step.id} onClick={() => void reopen(step)}>{label}</Button>;
     if (step.kind !== 'question' || !step.question) {
       return done
         ? <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-[var(--at-success)]">{step.progress.completedAt ? m('doneOn', { date: formatDate(step.progress.completedAt) }) : m('done')}</p>
           {undo(m('markNotDone'))}
         </div>
-        : <Button type="primary" loading={busy === step.id} onClick={() => void markDone(step)}>{m('markDone')}</Button>;
+        : <Button type="primary" disabled={paused} loading={busy === step.id} onClick={() => void markDone(step)}>{m('markDone')}</Button>;
     }
     const question = step.question;
     const result = results[step.id];
     return <div className="space-y-3">
       <p className="font-medium">{question.prompt}</p>
-      <Radio.Group value={choices[step.id]} disabled={done || busy === step.id} onChange={e => setChoices(prev => ({ ...prev, [step.id]: e.target.value as number }))} className="flex flex-col gap-2">
+      <Radio.Group value={choices[step.id]} disabled={done || paused || busy === step.id} onChange={e => setChoices(prev => ({ ...prev, [step.id]: e.target.value as number }))} className="flex flex-col gap-2">
         {question.options.map((option, i) => (
-          <Radio key={i} value={i}>{option}{done && question.correctIndex === i && <CheckCircle2 size={14} className="inline ml-2 text-[var(--at-success)]" aria-label={m('rightAnswer')} />}</Radio>
+          <Radio key={i} value={i}>{option}{question.correctIndex === i && <CheckCircle2 size={14} className="inline ml-2 text-[var(--at-success)]" aria-label={m('rightAnswer')} />}</Radio>
         ))}
       </Radio.Group>
-      {!done && <Button type="primary" disabled={choices[step.id] === undefined} loading={busy === step.id} onClick={() => void check(step)}>{m('checkAnswer')}</Button>}
-      {result && !(done && !result.correct) && <Alert type={answerFeedback(result).type} showIcon title={answerFeedback(result).text} />}
+      {!done && <Button type="primary" disabled={paused || choices[step.id] === undefined} loading={busy === step.id} onClick={() => void check(step)}>{m('checkAnswer')}</Button>}
+      {result && <Alert type={answerFeedback(result).type} showIcon title={answerFeedback(result).text} />}
       {!result && !done && step.progress.attempts > 0 && <p className="text-xs text-[var(--at-muted)]">{m('tried', { count: step.progress.attempts })}</p>}
-      {done && question.explanation && <Alert type="success" showIcon title={m('why')} description={<span className="whitespace-pre-wrap">{question.explanation}</span>} />}
-      {done && undo(m('askAgain'))}
+      {!result && !done && typeof step.progress.attemptsLeft === 'number' && <p className="text-xs text-[var(--at-muted)]">{m('triesLeftNow', { count: step.progress.attemptsLeft })}</p>}
+      {question.explanation && question.correctIndex !== undefined && <Alert type={step.progress.correct === false ? 'info' : 'success'} showIcon title={m('why')} description={<span className="whitespace-pre-wrap">{question.explanation}</span>} />}
+      {done && step.progress.attemptsLeft !== 0 && undo(m('askAgain'))}
     </div>;
   }
 
@@ -312,7 +323,11 @@ export default function LearningPath() {
     <div className="border border-[var(--at-line)] bg-[var(--at-panel)] p-5 space-y-2" aria-label={m('progressLabel')}>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-[var(--at-muted)]">{m('progress')}</p><p className="text-sm font-mono">{progressText(progress)}</p></div>
       <Progress percent={progress.percent} status={finished ? 'success' : 'active'} />
+      {scoreText(score) && <p className="text-sm">{scoreText(score)}</p>}
+      {hasQuestions && path.assessment && <p className="text-xs text-[var(--at-muted)]">{m('scoring', { text: assessmentText(path.assessment) })}</p>}
+      {path.version != null && <p className="text-xs text-[var(--at-muted)]">{m('versionOf', { version: versionLabel(path.version) })}</p>}
     </div>
+    {paused && <Alert type="warning" showIcon title={m('pausedTitle')} description={m('pausedBody')} />}
     {refs?.canonical && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--at-muted)]" aria-label={m('whichArch')}>
       <Tooltip title={MAP_KIND.canonical.description}>
         <Tag color={refs.canonical.confirmed ? MAP_KIND.canonical.color : 'gold'}>{refs.canonical.confirmed ? MAP_KIND.canonical.label : m('draftDiagram')}</Tag>
