@@ -60,7 +60,10 @@ const LAYERED_DIRECTION = 0.85;
 const MODULE_CROSS_LIMIT = 0.2;
 const EXAMPLES = 3;
 
-// A folder name says which layer a file is in; the first folder (from the scope root) that names a layer wins.
+// A folder name says which layer a file is in; the first folder (from the scope root) that names a layer wins, with two
+// exceptions found on public reference repositories: a .NET project folder is read by its last part
+// (`Clean.Architecture.Core`), and a shared-code name (lib, common...) or a project folder followed by a core layer folder
+// is only where the code lives (`lib/domain/...`, `App.Web/Domain/...`).
 const SEGMENT_LAYER: [Layer, RegExp][] = [
   ['presentation', /^(controllers?|routes?|routers?|handlers?|presentation|endpoints?|middlewares?|api|http|rest|graphql|resolvers?)$/],
   ['application', /^(services?|use-?cases?|usecases|application|interactors?|workflows?)$/],
@@ -75,6 +78,21 @@ const SEGMENT_LAYER: [Layer, RegExp][] = [
 ];
 const PORTS = /^(ports?|interfaces|contracts)$/;
 const ADAPTERS = /^(adapters?)$/;
+/** Ports and adapters named by the file instead of the folder: `user.repository.port.ts`, `PaymentPort.java`, `mail-adapter.ts`. */
+const PORT_FILE = /(?:[._-]port|[a-z0-9]Port)$/;
+const ADAPTER_FILE = /(?:[._-]adapter|[a-z0-9]Adapter)$/;
+const baseName = (file: string) => (file.split('/').pop() ?? '').replace(/\.[^.]+$/, '');
+const CORE_LAYERS: Layer[] = ['presentation', 'application', 'domain', 'infrastructure'];
+const LAYER_NAME = /^(presentation|application|domain|infrastructure)$/;
+/** The last part of a .NET project folder (`NimblePros.SampleToDo.Core`) and the layer it names. */
+const PROJECT_LAYER: Record<string, Layer> = {
+  core: 'domain', domain: 'domain', usecases: 'application', application: 'application',
+  infrastructure: 'infrastructure', infra: 'infrastructure', persistence: 'infrastructure', data: 'infrastructure',
+  web: 'presentation', api: 'presentation', webapi: 'presentation', presentation: 'presentation',
+};
+/** A front end's router folder holds its pages (`src/app/routes/...`), not a back end's HTTP routes. */
+const FRONTEND_ROUTES = /^(routes?|routers?)$/;
+const FRONTEND_FILE = /\.(tsx|jsx|vue|svelte)$/i;
 const CONTROLLERS = /^(controllers?)$/;
 const VIEWS = /^(views|templates|pages)$/;
 const MODULE_CONTAINERS = /^(modules|features|packages|domains|bounded-contexts|contexts|apps)$/;
@@ -85,9 +103,28 @@ const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 :
 export const coverageShare = (coverage: { connected: number; files: number }) => (coverage.files ? coverage.connected / coverage.files : 0);
 const segmentsOf = (file: string, scope: string) => (scope ? file.slice(scope.length + 1) : file).toLowerCase().split('/').slice(0, -1);
 
+const segmentLayer = (segment: string): Layer | null => {
+  // A .NET project folder: `Company.Product.Core` is the Core project; a plain folder with a dot (`v1.2`) is not.
+  if (segment.includes('.')) return PROJECT_LAYER[segment.split('.').pop()!] ?? null;
+  for (const [layer, re] of SEGMENT_LAYER) if (re.test(segment)) return layer;
+  return null;
+};
+
+/** The layer of a file and the folder name that decided it. */
+function layerMatch(file: string, scope: string): { layer: Layer; segment: string | null } {
+  const named = segmentsOf(file, scope).map(segment => ({ segment, layer: segmentLayer(segment) })).filter((m): m is { segment: string; layer: Layer } => m.layer !== null);
+  if (!named.length) return { layer: 'other', segment: null };
+  // `lib/domain/...` and `App.Web/Domain/...`: a shared-code name or a project name only says where the code lives when
+  // a core layer folder is named below it.
+  // A project folder gives way only to a folder that names the layer outright (`Core/Services` stays in the Core project).
+  const inner = named.slice(1).filter(m => CORE_LAYERS.includes(m.layer) && !m.segment.includes('.'));
+  if (named[0].layer === 'shared') return inner[0] ?? named[0];
+  if (named[0].segment.includes('.')) return inner.find(m => LAYER_NAME.test(m.segment)) ?? named[0];
+  return named[0];
+}
+
 export function layerOf(file: string, scope = ''): Layer {
-  for (const segment of segmentsOf(file, scope)) for (const [layer, re] of SEGMENT_LAYER) if (re.test(segment)) return layer;
-  return 'other';
+  return layerMatch(file, scope).layer;
 }
 const hasSegment = (file: string, scope: string, re: RegExp) => segmentsOf(file, scope).some(s => re.test(s));
 
@@ -95,8 +132,9 @@ const hasSegment = (file: string, scope: string, re: RegExp) => segmentsOf(file,
 function layerFolder(file: string, scope: string): string {
   const parts = file.split('/');
   const offset = scope ? scope.split('/').length : 0;
+  const decided = layerMatch(file, scope).segment;
   for (let i = offset; i < parts.length - 1; i++) {
-    if (SEGMENT_LAYER.some(([, re]) => re.test(parts[i].toLowerCase()))) return parts.slice(0, i + 1).join('/');
+    if (parts[i].toLowerCase() === decided) return parts.slice(0, i + 1).join('/');
   }
   return parts.slice(0, -1).join('/') || '(root)';
 }
@@ -143,7 +181,9 @@ function levelOf(criteria: Criterion[], coverage: number): Level {
 
 const RANK: Partial<Record<Layer, number>> = { presentation: 0, application: 1, infrastructure: 2 };
 const LEVEL_ORDER: Level[] = ['none', 'weak', 'moderate', 'strong'];
-const STYLE_ORDER: Style[] = ['clean', 'hexagonal', 'layered', 'mvc', 'modular-monolith', 'frontend-components'];
+// On a tie Hexagonal comes first: it can only reach the level of Clean with ports and adapters actually present, the more
+// specific claim. Then Clean before Layered (see ScopeResult.primary).
+const STYLE_ORDER: Style[] = ['hexagonal', 'clean', 'layered', 'mvc', 'modular-monolith', 'frontend-components'];
 
 function analyseScope(scope: string, allFiles: string[], allEdges: { source: string; target: string }[]): ScopeResult {
   const inScope = (f: string) => !scope || f.startsWith(`${scope}/`);
@@ -153,7 +193,12 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
   const connectedSet = new Set(edges.flatMap(e => [e.source, e.target]));
   const coverage = { connected: connectedSet.size, files: files.length, ratio: ratio(connectedSet.size, files.length) };
 
-  const layer = new Map(files.map(f => [f, layerOf(f, scope)]));
+  // In a front end (most files are components: .tsx, .jsx, .vue, .svelte), a router folder holds pages.
+  const frontEnd = files.filter(f => FRONTEND_FILE.test(f)).length >= files.length / 2;
+  const layer = new Map(files.map(f => {
+    const match = layerMatch(f, scope);
+    return [f, frontEnd && match.layer === 'presentation' && match.segment && FRONTEND_ROUTES.test(match.segment) ? 'ui-page' : match.layer];
+  }));
   const byLayer = new Map<Layer, string[]>();
   for (const f of files) byLayer.set(layer.get(f)!, [...(byLayer.get(layer.get(f)!) ?? []), f]);
   const layers: LayerSummary[] = [...byLayer].map(([l, members]) => ({
@@ -172,20 +217,22 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
   const sample = (list: { source: string; target: string }[]) => list.slice(0, EXAMPLES).map(e => `${e.source} → ${e.target}`);
 
   // ── Layered ──
+  // `models` (an ORM's models, as in routes → services → models) is the data tier of a layered back end, beside infrastructure.
+  const tier = (l: Layer): Layer => (l === 'model' ? 'infrastructure' : l);
   const core: Layer[] = ['presentation', 'application', 'domain', 'infrastructure'];
-  const present = core.filter(has);
+  const present = core.filter(l => files.some(f => tier(layer.get(f)!) === l));
   const crossLayer = edges.filter(e => {
-    const a = layer.get(e.source)!, b = layer.get(e.target)!;
+    const a = tier(layer.get(e.source)!), b = tier(layer.get(e.target)!);
     return a !== b && core.includes(a) && core.includes(b);
   });
   const wrongWay = crossLayer.filter(e => {
-    const a = layer.get(e.source)!, b = layer.get(e.target)!;
+    const a = tier(layer.get(e.source)!), b = tier(layer.get(e.target)!);
     if (b === 'domain') return false; // the domain model may be used from every layer
     if (a === 'domain') return true; // the domain depends on nothing above it
     return (RANK[a] ?? 0) > (RANK[b] ?? 0);
   });
   const rightWay = crossLayer.length - wrongWay.length;
-  const skipping = edgesBetween(l => l === 'presentation', l => l === 'infrastructure');
+  const skipping = edgesBetween(l => l === 'presentation', l => tier(l) === 'infrastructure');
   const fromPresentation = edges.filter(e => layer.get(e.source) === 'presentation' && layer.get(e.target) !== 'presentation');
   const cyclePairs = layerEdges.filter(e => core.includes(e.from) && core.includes(e.to) && pairCount.has(`${e.to}>${e.from}`) && e.from < e.to);
   const layered: Criterion[] = [
@@ -200,12 +247,14 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
   // the bottom of Layered, the direction of every import but one: the application calling infrastructure. Layered allows it
   // (services call the data access below them); Clean forbids it (infrastructure implements interfaces the application
   // declares). So dependency inversion is required for Clean, or a classic layered back end reads as Clean.
+  // Ports by folder or by file name (`user.repository.port.ts`): importing one is depending on an abstraction, wherever it sits.
+  const portFiles = new Set(files.filter(f => hasSegment(f, scope, /^ports?$/) || PORT_FILE.test(baseName(f))));
   const domainOut = edgesBetween(l => l === 'domain', l => l === 'infrastructure' || l === 'presentation' || l === 'application');
   const appToPresentation = edgesBetween(l => l === 'application', l => l === 'presentation');
-  const appToInfra = edgesBetween(l => l === 'application', l => l === 'infrastructure');
+  const appToInfra = edgesBetween(l => l === 'application', l => l === 'infrastructure').filter(e => !portFiles.has(e.target));
   const appOut = edges.filter(e => layer.get(e.source) === 'application' && layer.get(e.target) !== 'application');
   const inward = edgesBetween(l => l === 'infrastructure', l => l === 'domain' || l === 'application');
-  const ports = files.filter(f => hasSegment(f, scope, PORTS));
+  const ports = files.filter(f => hasSegment(f, scope, PORTS) || PORT_FILE.test(baseName(f)));
   const clean: Criterion[] = [
     { id: 'domain-present', required: true, met: has('domain') && has('application'), evidence: { count: (byLayer.get('domain')?.length ?? 0) + (byLayer.get('application')?.length ?? 0), examples: [...(layers.find(l => l.layer === 'domain')?.folders ?? []), ...(layers.find(l => l.layer === 'application')?.folders ?? [])].slice(0, EXAMPLES) } },
     { id: 'domain-independent', required: true, met: has('domain') && domainOut.length === 0, evidence: { count: domainOut.length, examples: sample(domainOut) } },
@@ -216,8 +265,10 @@ function analyseScope(scope: string, allFiles: string[], allEdges: { source: str
   ];
 
   // ── Hexagonal ──
-  const portFiles = new Set(files.filter(f => hasSegment(f, scope, /^ports?$/)));
-  const adapterFiles = new Set(files.filter(f => hasSegment(f, scope, ADAPTERS)));
+  // Ports and adapters by folder or by file name; with ports present, infrastructure that implements one is an adapter too.
+  // Shared code named like one (`common/PersistenceAdapter.java`, an annotation) is not an adapter.
+  const adapterFiles = new Set(files.filter(f => !portFiles.has(f) && (hasSegment(f, scope, ADAPTERS) || (ADAPTER_FILE.test(baseName(f)) && layer.get(f) !== 'shared'))));
+  for (const e of edges) if (portFiles.has(e.target) && !portFiles.has(e.source) && layer.get(e.source) === 'infrastructure') adapterFiles.add(e.source);
   const coreToAdapters = edges.filter(e => !adapterFiles.has(e.source) && (layer.get(e.source) === 'domain' || layer.get(e.source) === 'application') && adapterFiles.has(e.target));
   const adaptersToPorts = edges.filter(e => adapterFiles.has(e.source) && portFiles.has(e.target));
   const hexagonal: Criterion[] = [
