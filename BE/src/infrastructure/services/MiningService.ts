@@ -31,7 +31,7 @@ import {
 } from '../../domain/mining/miningPlan.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
-import { firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
+import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
 import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrganizationCredentialRepository.js';
 import { MongoProjectRepository } from '../repositories/MongoProjectRepository.js';
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
@@ -494,9 +494,10 @@ export class MiningService {
               tags: tags.get(commit.hash.toLowerCase()) ?? [],
               title: commit.message || '(no message)', trailers: commit.trailers ?? [], author: commit.author || 'unknown', date: commit.date,
               branches: commit.ref ? [commit.ref] : [], files: nodes.length, archChanges,
-              depAdded: diff.depAdded, depRemoved: diff.depRemoved, ...baseline, extractor, graphHash: graph.graphHash, nodes, edges,
+              depAdded: diff.depAdded, depRemoved: diff.depRemoved, ...baseline, ...this.span(commit.hash, baseline.baseHash, parents),
+              extractor, graphHash: graph.graphHash, nodes, edges,
             });
-            if (archChanges > 0 && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, before, nodes.length, diff));
+            if (archChanges > 0 && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, baseline.baseHash, parents, before, nodes.length, diff));
 
             batchGraphs.set(commit.hash, graph);
             recent.set(commit.hash, graph);
@@ -746,21 +747,45 @@ export class MiningService {
     };
   }
 
-  /** The evidence record for a commit whose dependencies changed against `before`, with its patch and changed files. */
-  private static async evidenceDoc(project: any, git: SimpleGit, commit: CommitRef, before: Graph, files: number, diff: { depAdded: number; depRemoved: number }) {
+  /** What a snapshot's counts cover, measured from `baseHash` (evidenceScope); null for both with no baseline. */
+  private static span(hash: string, baseHash: string, parents: ParentIndex): { scope: 'commit' | 'merge' | 'range' | null; rangeCommits: number | null } {
+    if (!baseHash) return { scope: null, rangeCommits: null };
+    const { scope, commits } = evidenceScope(hash, baseHash, parents);
+    return { scope, rangeCommits: commits };
+  }
+
+  /**
+   * The evidence record for a commit whose dependencies changed against `before`, the graph of `baseHash`. The changed files
+   * and the patch cover exactly what the counts cover: the commit's own when its parent is the baseline, otherwise the
+   * diff from the baseline (a merge against its first parent, or a range of commits that were not all mined). A range is
+   * recorded as cumulative, with how many commits it spans, so it is never read as the work of its last commit alone.
+   */
+  private static async evidenceDoc(project: any, git: SimpleGit, commit: CommitRef, baseHash: string, parents: ParentIndex, before: Graph, files: number, diff: { depAdded: number; depRemoved: number }) {
+    const { scope, commits } = evidenceScope(commit.hash, baseHash, parents);
     let patch = '';
     let changedFiles: string[] = [];
     try {
-      patch = capPatch(await git.show([commit.hash, '--patch']));
-      changedFiles = (await git.show([commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
+      if (scope === 'commit') {
+        patch = capPatch(await git.show([commit.hash, '--patch']));
+        changedFiles = (await git.show([commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
+      } else {
+        patch = capPatch(await git.raw(['diff', baseHash, commit.hash]));
+        changedFiles = (await git.raw(['diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
+      }
     } catch { /* evidence is best-effort */ }
     let type = 'DEPENDENCY CHANGE';
     if (files > before.nodes.length) type = 'MODULE EXTRACTION';
     if (files < before.nodes.length) type = 'MODULE REMOVAL';
+    const counts = `${diff.depAdded} dependencies added, ${diff.depRemoved} dependencies removed`;
+    const summary = scope === 'range'
+      ? `Detected structural change over ${commits ?? 'several'} commits since ${baseHash.substring(0, 7)} (cumulative, not this commit alone): ${counts}.`
+      : scope === 'merge'
+        ? `Detected structural change brought in by this merge, against its first parent ${baseHash.substring(0, 7)}: ${counts}.`
+        : `Detected structural change: ${counts}.`;
     return {
       projectId: project._id, changeTitle: commit.message.split('\n')[0] || 'Architectural Change', type,
-      repository: project.name || 'repository', commit: commit.hash.substring(0, 7), files: changedFiles.length, date: commit.date,
-      summary: `Detected structural change: ${diff.depAdded} dependencies added, ${diff.depRemoved} dependencies removed.`,
+      repository: project.name || 'repository', commit: commit.hash.substring(0, 7), fullHash: commit.hash, baseHash, scope, rangeCommits: commits,
+      files: changedFiles.length, date: commit.date, summary,
       depsAdded: diff.depAdded, depsRemoved: diff.depRemoved, sourceFiles: changedFiles, diffBefore: patch, diffAfter: '',
     };
   }
@@ -794,9 +819,9 @@ export class MiningService {
       if (!after) continue;
       const { before, diff, ...baseline } = this.measure(candidate, candidate ? await this.loadGraph(projectId, candidate) : null, after);
       const archChanges = diff.depAdded + diff.depRemoved > 0 ? 1 : 0;
-      await SnapshotModel.updateOne({ _id: row._id }, { $set: { depAdded: diff.depAdded, depRemoved: diff.depRemoved, archChanges, ...baseline, fullHash: full } });
+      await SnapshotModel.updateOne({ _id: row._id }, { $set: { depAdded: diff.depAdded, depRemoved: diff.depRemoved, archChanges, ...baseline, ...this.span(full, baseline.baseHash, parents), fullHash: full } });
       await EvidenceModel.deleteMany({ projectId, commit: row.hash });
-      if (archChanges && before) await EvidenceModel.insertMany([await this.evidenceDoc(project, git, byFull.get(full)!, before, after.nodes.length, diff)]);
+      if (archChanges && before) await EvidenceModel.insertMany([await this.evidenceDoc(project, git, byFull.get(full)!, baseline.baseHash, parents, before, after.nodes.length, diff)]);
       recounted++;
     }
     return recounted;

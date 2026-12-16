@@ -34,6 +34,7 @@ export const HELPER_TEXT = defineMessages({
   imported: 'Imported: {parts}. {count} new commit links.', imported_one: 'Imported: {parts}. 1 new commit link.', unknownKeys: ' Commits also name {keys}, which are not tasks here.',
   noCommit: 'No commit names this task yet.', depsLine: '{added} dependencies added, {removed} removed', depsLine_one: '1 dependency added, {removed} removed',
   noDiagram: '{count} commits: {deps}. Map path prefixes in the Component Diagram to see the components.', noDiagram_one: '1 commit: {deps}. Map path prefixes in the Component Diagram to see the components.',
+  cumulativeNote: '{count} of them count changes over commits that were not mined, so these totals include work that may not be this task\'s.', cumulativeNote_one: 'One of them counts changes over commits that were not mined, so these totals include work that may not be this task\'s.',
   inList: ' in {list}', taskSummary: '{count} commits, {arch} changing dependencies between components{where}; {deps}.', taskSummary_one: '1 commit, {arch} changing dependencies between components{where}; {deps}.',
   // project-transfer
   duplicate: '{org} already has a workspace for this repository ("{name}"). Use that workspace, or delete one of them first.',
@@ -71,6 +72,7 @@ export const HELPER_TEXT = defineMessages({
   imported: 'Đã nhập: {parts}. {count} liên kết commit mới.', unknownKeys: ' Các commit còn nhắc tới {keys}, nhưng đó không phải task ở đây.',
   noCommit: 'Chưa có commit nào nhắc tới task này.', depsLine: '{added} phụ thuộc được thêm, {removed} bị xoá',
   noDiagram: '{count} commit: {deps}. Hãy ánh xạ tiền tố đường dẫn trong Sơ đồ thành phần để thấy các thành phần.',
+  cumulativeNote: '{count} commit trong đó tính cả thay đổi của các commit chưa mining, nên tổng này có thể gồm công việc không thuộc task này.',
   inList: ' trong {list}', taskSummary: '{count} commit, {arch} commit thay đổi phụ thuộc giữa các thành phần{where}; {deps}.',
   duplicate: '{org} đã có một không gian làm việc cho repository này ("{name}"). Hãy dùng không gian đó, hoặc xoá một trong hai trước.',
   losing: '{count} thành viên của không gian làm việc này không thuộc {org} và sẽ mất quyền truy cập: {names}. Hãy mời họ vào tổ chức để giữ lại.',

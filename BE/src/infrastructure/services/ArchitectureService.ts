@@ -26,6 +26,7 @@ import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.j
 import type { LlmCapability } from "../llm/runtime.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
+import { baselineStatusOf, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
   ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
@@ -347,28 +348,54 @@ export class ArchitectureService {
   }
 
   /**
+   * The snapshot a commit's change is measured against: the one mining measured it against (its baseHash, the nearest
+   * mined commit on its first-parent line; domain/mining/baseline.ts), so the Architecture Map, the Task page and the
+   * evidence counts compare the same two graphs. No baseline when there is none, or when it was read by another extractor
+   * version ('incompatible'), and 'unavailable' when mining measured it against a snapshot that is no longer stored, which
+   * is not the same as having nothing to compare with. Snapshots counted before baseHash was kept fall back to the latest
+   * earlier-dated snapshot (the rule of that time), and say so.
+   */
+  private static async baselineOf(projectId: string, snapshot: any, select?: string): Promise<{ baseline: any | null; status: BaselineStatus | "unavailable"; rule: "first-parent" | "date-fallback"; baseHash: string | null }> {
+    if ((snapshot.baseHash === undefined || snapshot.baseHash === null) && !snapshot.baselineStatus) {
+      const q = SnapshotModel.findOne({ projectId, date: { $lt: snapshot.date } }).sort({ date: -1 });
+      const baseline = await (select ? q.select(select) : q).lean();
+      return { baseline, status: baseline ? "compared" : "none", rule: "date-fallback", baseHash: null };
+    }
+    const status = baselineStatusOf(snapshot);
+    if (status !== "compared") return { baseline: null, status, rule: "first-parent", baseHash: status === "incompatible" ? snapshot.incompatibleBase ?? null : null };
+    const q = SnapshotModel.findOne({ projectId, fullHash: snapshot.baseHash });
+    const baseline = await (select ? q.select(select) : q).lean();
+    return { baseline, status: baseline ? "compared" : "unavailable", rule: "first-parent", baseHash: snapshot.baseHash };
+  }
+
+  /**
    * What one commit changed, in components (the bridge from evidence to the Architecture Map; see domain/architecture/bridge.ts).
-   * The commit's snapshot is found through evidence.commit == snapshot.hash, and the baseline is the latest earlier-dated
-   * snapshot of the project, as MiningService does it. The change is projected onto the mapping stored for that snapshot.
-   * A snapshot without a mapping is answered with the raw file counts and never grouped here: grouping may call an AI.
+   * The commit's snapshot is found through evidence.fullHash (or, on older records, evidence.commit == snapshot.hash), and
+   * the baseline is the one mining measured it against (baselineOf). The change is projected onto the mapping stored for
+   * that snapshot. A snapshot without a mapping is answered with the raw file counts and never grouped here: grouping may
+   * call an AI.
    */
   public static async evidenceImpact(projectId: string, evidenceId: string): Promise<EvidenceImpactPayload> {
     // The patch and file list are the heavy parts of an evidence record and are not needed here.
     const evidence = await EvidenceModel.findOne({ _id: evidenceId, projectId }).select("-diffBefore -diffAfter -sourceFiles").lean();
     if (!evidence) throw new NotFoundError("Evidence not found");
-    const snapshot = await SnapshotModel.findOne({ projectId, hash: evidence.commit }).sort({ date: -1 }).lean();
+    const ev = evidence as any;
+    const snapshot = await SnapshotModel.findOne(ev.fullHash ? { projectId, fullHash: ev.fullHash } : { projectId, hash: evidence.commit }).sort({ date: -1 }).lean();
     if (!snapshot) throw new NotFoundError("The snapshot of this commit was not found");
-    const [baseline, mapping] = await Promise.all([
-      SnapshotModel.findOne({ projectId, date: { $lt: snapshot.date } }).sort({ date: -1 }).lean(),
+    const [{ baseline, status: baselineStatus, rule: baselineRule, baseHash }, mapping] = await Promise.all([
+      this.baselineOf(projectId, snapshot),
       ArchitectureMappingModel.findOne({ projectId, snapshotId: String(snapshot._id) }).lean(),
     ]);
     const graph = this.toGraph(snapshot);
     const diff = diffResolved(baseline ? resolveGraph(this.toGraph(baseline)) : null, resolveGraph(graph));
     const head = {
       label: IMPACT_LABEL as typeof IMPACT_LABEL, note: IMPACT_NOTE,
-      evidence: { id: String(evidence._id), commit: evidence.commit, title: evidence.changeTitle, date: evidence.date, type: evidence.type, depsAdded: evidence.depsAdded, depsRemoved: evidence.depsRemoved },
+      evidence: {
+        id: String(evidence._id), commit: evidence.commit, title: evidence.changeTitle, date: evidence.date, type: evidence.type, depsAdded: evidence.depsAdded, depsRemoved: evidence.depsRemoved,
+        scope: ev.scope ?? null, rangeCommits: ev.rangeCommits ?? null,
+      },
       snapshot: this.summary(snapshot), baseline: baseline ? this.summary(baseline) : null,
-      hasBaseline: diff.hasBaseline, fileChanges: fileChangeTotals(diff),
+      hasBaseline: diff.hasBaseline, baselineStatus, baselineRule, baseHash, fileChanges: fileChangeTotals(diff),
     };
     if (!mapping) {
       return { ...head, grouped: false, reason: "This commit has not been grouped into components yet. Open it in the Architecture Map and group its files." };
@@ -383,7 +410,7 @@ export class ArchitectureService {
   /**
    * The commits that changed the components of ONE viewed snapshot, newest first (component -> commits). The viewed snapshot's
    * mapping gives the owner map; each of the most recent `limit` evidence records dated at or before the snapshot is turned
-   * into a file-level change (its snapshot against the latest earlier one) and projected onto that owner map, so files that
+   * into a file-level change (its snapshot against its baseline, baselineOf) and projected onto that owner map, so files that
    * no longer exist in the mapping count as unmapped. Without a mapping nothing is computed (grouped: false).
    *
    * Cost: at most `limit` (default 20, max 50) evidence rows read without their patches (served by the { projectId, date }
@@ -401,11 +428,14 @@ export class ArchitectureService {
       return { ...head, grouped: false, reason: "This snapshot has not been grouped into components yet. Open it in the Architecture Map and group its files.", commits: [] };
     }
     const owner = ownerMapOf(mapping.components);
-    const evidences = await EvidenceModel.find({ projectId, date: { $lte: snapshot.date } }).sort({ date: -1, _id: -1 }).limit(limit).select("changeTitle commit date").lean();
+    const evidences = await EvidenceModel.find({ projectId, date: { $lte: snapshot.date } }).sort({ date: -1, _id: -1 }).limit(limit).select("changeTitle commit fullHash date scope rangeCommits baseHash").lean() as any[];
     const hashes = [...new Set(evidences.map(e => e.commit))];
-    const snapshots = hashes.length ? await SnapshotModel.find({ projectId, hash: { $in: hashes } }).sort({ date: -1 }).select("hash date").lean() : [];
-    const byHash = new Map<string, (typeof snapshots)[number]>();
-    for (const s of snapshots) if (!byHash.has(s.hash)) byHash.set(s.hash, s);
+    const snapshots = hashes.length ? await SnapshotModel.find({ projectId, hash: { $in: hashes } }).sort({ date: -1 }).select("hash fullHash date baseHash baselineStatus").lean() as any[] : [];
+    const byHash = new Map<string, any>(), byFull = new Map<string, any>();
+    for (const s of snapshots) {
+      if (!byHash.has(s.hash)) byHash.set(s.hash, s);
+      if (s.fullHash) byFull.set(s.fullHash, s);
+    }
 
     // The older commit's snapshot is usually the newer commit's baseline, so the last baseline is kept for the next round.
     let kept: { id: string; graph: ResolvedGraph | null } | null = null;
@@ -417,15 +447,18 @@ export class ArchitectureService {
     const commits: CommitImpact[] = [];
     let skipped = 0;
     for (const e of evidences) {
-      const after = byHash.get(e.commit);
+      const after = (e.fullHash && byFull.get(e.fullHash)) || byHash.get(e.commit);
       if (!after) { skipped++; continue; }
-      const base = await SnapshotModel.findOne({ projectId, date: { $lt: after.date } }).sort({ date: -1 }).select("_id").lean();
+      const { baseline: base, rule: baselineRule, status: baselineStatus } = await this.baselineOf(projectId, after, "_id");
       const afterGraph = await load(String(after._id));
       const beforeGraph = base ? await load(String(base._id)) : null;
       kept = base ? { id: String(base._id), graph: beforeGraph } : null;
       const comparable = !!afterGraph && !!beforeGraph;
       const projection = projectImpact(diffResolved(comparable ? beforeGraph : null, afterGraph ?? { files: [], pairs: [] }), owner);
-      commits.push({ commit: e.commit, title: e.changeTitle, date: e.date, evidenceId: String(e._id), comparable, ...compactImpact(projection) });
+      commits.push({
+        commit: e.commit, title: e.changeTitle, date: e.date, evidenceId: String(e._id), comparable, baselineRule, baselineStatus,
+        scope: e.scope ?? null, rangeCommits: e.rangeCommits ?? null, baseHash: e.baseHash ?? null, ...compactImpact(projection),
+      });
     }
     return { ...head, grouped: true, mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt }, commits, skipped };
   }

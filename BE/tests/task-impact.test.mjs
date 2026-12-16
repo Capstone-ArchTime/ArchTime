@@ -30,7 +30,7 @@ test('a commit that adds a dependency between components is an architectural cha
   assert.equal(commitComponentImpact({ before: null, after: graph([['src/billing/bill.ts', 'src/orders/order.ts']]), components }).architectural, false, 'the first mined commit has nothing to compare with');
 });
 
-function world({ withDiagram = true } = {}) {
+function world({ withDiagram = true, scopes = {} } = {}) {
   const repo = new InMemoryTaskRepository();
   const at = new Date('2026-11-16T06:00:00Z');
   repo.tasks.push({ id: 't1', projectId: 'p1', key: 'T47', removed: false, lastImportedAt: at }, { id: 't2', projectId: 'p1', key: 'T48', removed: false, lastImportedAt: at });
@@ -41,7 +41,7 @@ function world({ withDiagram = true } = {}) {
     bbbbbbb: { depAdded: 1, depRemoved: 0, graph: graph([['src/billing/bill.ts', 'src/orders/order.ts'], ['src/billing/bill.ts', 'src/billing/tax.ts']]), baseGraph: graph([['src/billing/bill.ts', 'src/orders/order.ts']]), evidenceId: 'ev2' },
   };
   const workspaces = { findByProjectId: async () => (withDiagram ? { diagram: { components, confirmedAt: at } } : { diagram: { components: [{ id: 'x', name: 'X', pathPrefixes: [] }] } }) };
-  return new TaskImpactUseCase(repo, { ofCommit: async (_p, hash) => commits[hash] ?? null }, workspaces);
+  return new TaskImpactUseCase(repo, { ofCommit: async (_p, hash) => (commits[hash] ? { ...commits[hash], ...scopes[hash] } : null) }, workspaces);
 }
 
 test('DS-07a: T47 lists its commits with their dependencies, components and evidence', async () => {
@@ -53,7 +53,16 @@ test('DS-07a: T47 lists its commits with their dependencies, components and evid
   assert.deepEqual([byHash.aaaaaaa.components, byHash.aaaaaaa.evidenceId, byHash.aaaaaaa.source], [['Billing', 'Orders'], 'ev1', 'trailer']);
   assert.deepEqual([byHash.bbbbbbb.components, byHash.bbbbbbb.edges], [['Billing'], []], 'an import inside Billing changes no component dependency');
   assert.deepEqual([byHash.ccccccc.mined, byHash.ccccccc.evidenceId], [false, null], 'a commit no longer mined is listed, not dropped');
-  assert.deepEqual(impact.totals, { commits: 3, depAdded: 2, depRemoved: 0, components: ['Billing', 'Orders'], architecturalCommits: 1 });
+  assert.deepEqual(impact.totals, { commits: 3, depAdded: 2, depRemoved: 0, components: ['Billing', 'Orders'], architecturalCommits: 1, cumulativeCommits: 0 });
+});
+
+test('ARCH-08: a commit counted over a range of unmined commits says so, and the totals count such commits', async () => {
+  const impact = await world({ scopes: { aaaaaaa: { scope: 'range', rangeCommits: 3 }, bbbbbbb: { scope: 'commit', rangeCommits: 1 } } }).execute('p1', 'T47');
+  const byHash = Object.fromEntries(impact.commits.map(c => [c.hash, c]));
+  assert.deepEqual([byHash.aaaaaaa.scope, byHash.aaaaaaa.rangeCommits], ['range', 3]);
+  assert.deepEqual([byHash.bbbbbbb.scope, byHash.bbbbbbb.rangeCommits], ['commit', 1]);
+  assert.deepEqual([byHash.ccccccc.scope, byHash.ccccccc.rangeCommits], [null, null], 'an unmined commit has no scope');
+  assert.equal(impact.totals.cumulativeCommits, 1);
 });
 
 test('without path prefixes on the diagram, dependencies are still shown and components are not guessed', async () => {
@@ -83,14 +92,15 @@ test('the Mongo source reads the commit\'s snapshot, the snapshot it was measure
   const base = { projectId: 'pm', author: 'a', title: 't', branches: [] };
   await SnapshotModel.insertMany([
     { ...base, hash: '1111111', fullHash: '1'.repeat(40), baseHash: '', date: new Date('2026-11-01'), ...graph([]) },
-    { ...base, hash: '2222222', fullHash: '2'.repeat(40), baseHash: '1'.repeat(40), depAdded: 1, date: new Date('2026-11-02'), ...graph([['src/billing/bill.ts', 'src/orders/order.ts']]) },
+    { ...base, hash: '2222222', fullHash: '2'.repeat(40), baseHash: '1'.repeat(40), scope: 'range', rangeCommits: 2, depAdded: 1, date: new Date('2026-11-02'), ...graph([['src/billing/bill.ts', 'src/orders/order.ts']]) },
     { ...base, hash: '3333333', fullHash: '3'.repeat(40), date: new Date('2026-11-03'), missingSince: new Date(), ...graph([]) },
   ]);
   const [evidence] = await EvidenceModel.insertMany([{ projectId: 'pm', changeTitle: 'c', type: 'DEPENDENCY CHANGE', repository: 'r', commit: '2222222', date: new Date('2026-11-02'), summary: 's' }]);
   const second = await mongoCommitArchitecture.ofCommit('pm', '2222222');
   assert.deepEqual([second.depAdded, second.graph.edges.length, second.baseGraph.edges.length, second.evidenceId], [1, 1, 0, String(evidence._id)]);
   const first = await mongoCommitArchitecture.ofCommit('pm', '1111111');
-  assert.deepEqual([first.baseGraph, first.evidenceId], [null, null]);
+  assert.deepEqual([second.scope, second.rangeCommits], ['range', 2]);
+  assert.deepEqual([first.baseGraph, first.evidenceId, first.scope, first.rangeCommits], [null, null, null, null]);
   assert.equal(await mongoCommitArchitecture.ofCommit('pm', '3333333'), null, 'force-pushed away');
   assert.equal(await mongoCommitArchitecture.ofCommit('other', '2222222'), null, 'another project');
 });

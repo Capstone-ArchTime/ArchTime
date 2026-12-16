@@ -43,6 +43,9 @@ export interface CommitArchitecture {
   baseGraph: { nodes: { id: string }[]; edges: { source: string; target: string }[] } | null;
   /** The change evidence recorded for the commit, when it changed dependencies. */
   evidenceId: string | null;
+  /** What depAdded/depRemoved and the graph diff cover (Snapshot.scope): a range is cumulative over rangeCommits commits. */
+  scope: "commit" | "merge" | "range" | null;
+  rangeCommits: number | null;
 }
 
 export interface ICommitArchitectureSource {
