@@ -23,6 +23,12 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     depAdded: { type: Number, default: 0 },
     depRemoved: { type: Number, default: 0 },
     baseHash: { type: String },
+    baselineStatus: { type: String, enum: ["compared", "none", "incompatible"] },
+    incompatibleBase: { type: String, default: undefined },
+    extractor: { type: String, enum: ["v1", "current"] },
+    graphHash: { type: String },
+    baseGraphHash: { type: String, default: undefined },
+    baseExtractor: { type: String, enum: ["v1", "current", null], default: undefined },
     missingSince: { type: Date, default: null },
     nodes: [
       {

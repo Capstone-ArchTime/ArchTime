@@ -22,6 +22,25 @@ export interface ISnapshot {
    * first-parent line, or "" when there is none. Absent on snapshots counted before this rule; they are recounted.
    */
   baseHash?: string;
+  /**
+   * Whether depAdded/depRemoved were measured (domain/mining/baseline.ts): 'compared' against baseHash, 'none' (no mined
+   * commit before it on its line) or 'incompatible' (that commit, incompatibleBase, was read by another extractor version).
+   * Absent on snapshots mined before it was kept: baselineStatusOf reads it from baseHash.
+   */
+  baselineStatus?: "compared" | "none" | "incompatible";
+  /** Full hash of the baseline that was not compared because another extractor version read it (status 'incompatible'). */
+  incompatibleBase?: string | null;
+  /** Fingerprint of nodes and edges (buildView.ts graphHash). Absent on snapshots mined before it was kept. */
+  graphHash?: string;
+  /**
+   * Fingerprint of the baseline graph when the counts were measured (status 'compared' or 'incompatible'). A baseline mined
+   * again into another graph no longer matches it, and the counts are measured again.
+   */
+  baseGraphHash?: string | null;
+  /** Extractor version of the baseline when the counts were measured: the same graph read by another version is re-checked. */
+  baseExtractor?: "v1" | "current" | null;
+  /** Extractor version that read this commit (config/method.ts, decision Q-28). Absent on snapshots mined before: v1. */
+  extractor?: "v1" | "current";
   nodes: { id: string; name: string; type: string }[];
   edges: { source: string; target: string; type: string }[];
   /** Set when a scan found the commit no longer reachable from the remote's branches and tags (force-push, deleted branch). */

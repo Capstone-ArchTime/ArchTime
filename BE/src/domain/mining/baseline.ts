@@ -20,3 +20,34 @@ export function firstParentBase(hash: string, parents: ParentIndex, isMined: (ha
   }
   return null;
 }
+
+/**
+ * How a snapshot's dependency counts relate to a baseline:
+ * - compared: measured against `baseHash`; zero counts then mean nothing changed;
+ * - none: no mined commit on its first-parent line (the first one mined), so nothing was measured;
+ * - incompatible: there is one (`incompatibleBase`), but another extractor version read it, so nothing was measured.
+ */
+export type BaselineStatus = 'compared' | 'none' | 'incompatible';
+
+interface ExtractedGraph {
+  /** Extractor version that read the commit (config/method.ts); absent on snapshots mined before it was kept: v1. */
+  extractor?: string | null;
+  nodes: readonly { id: string }[];
+}
+
+/**
+ * Whether two graphs can be diffed. The extractor versions read everything alike except Go files (they differ in how Go
+ * imports are resolved), so graphs of different versions compare only when neither has a Go file. Diffing a v1 Go graph
+ * against a current one would report every Go import as added.
+ */
+export function sameExtraction(before: ExtractedGraph, after: ExtractedGraph): boolean {
+  if ((before.extractor || 'v1') === (after.extractor || 'v1')) return true;
+  const hasGo = (graph: ExtractedGraph) => graph.nodes.some(n => n.id.endsWith('.go'));
+  return !hasGo(before) && !hasGo(after);
+}
+
+/** A snapshot's baseline status; snapshots mined before it was kept say it through their baseHash. */
+export function baselineStatusOf(row: { baselineStatus?: string | null; baseHash?: string | null }): BaselineStatus {
+  if (row.baselineStatus === 'compared' || row.baselineStatus === 'none' || row.baselineStatus === 'incompatible') return row.baselineStatus;
+  return row.baseHash ? 'compared' : 'none';
+}

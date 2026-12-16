@@ -49,7 +49,46 @@ export function getAllFiles(dirPath: string, exts: string[], arrayOfFiles: strin
  *    guessed. Used by the extractor evaluation to measure what the extended syntax would add; not used by mining.
  */
 export type ModuleSyntax = 'es-import' | 'all-static';
-export interface ExtractOptions { moduleSyntax?: ModuleSyntax }
+export interface ExtractOptions {
+  moduleSyntax?: ModuleSyntax;
+  /**
+   * Resolve Go imports through the module paths of the checkout's go.mod files (`module/x/y` is the package in the folder
+   * x/y below that go.mod). Off (the frozen v1 extractor) Go imports are matched against package names, which an import
+   * path almost never equals, so a Go repository has almost no edges. Mining turns it on unless ARCHTIME_EXTRACTOR=v1
+   * (config/method.ts, decision Q-28).
+   */
+  goModules?: boolean;
+}
+
+/** The import paths of a Go file: `import "x"`, `import alias "x"` and every line of `import ( ... )` blocks. */
+export function goImports(content: string): string[] {
+  const code = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const paths: string[] = [];
+  for (const block of code.matchAll(/^\s*import\s*\(([\s\S]*?)\)/gm)) {
+    for (const m of block[1].matchAll(/^\s*(?:[\w.]+\s+)?"([^"]+)"/gm)) paths.push(m[1]);
+  }
+  for (const m of code.matchAll(/^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"/gm)) paths.push(m[1]);
+  return paths;
+}
+
+/**
+ * The Go files of each package, by import path: every go.mod gives its folder's module path, and a folder below it is the
+ * package `<module>/<folder>`. A file belongs to the nearest go.mod above it. Test files are not part of what an import gets.
+ */
+export function goPackages(goFiles: string[], modules: { dir: string; path: string }[]): Map<string, string[]> {
+  const byDepth = [...modules].sort((a, b) => b.dir.length - a.dir.length);
+  const packages = new Map<string, string[]>();
+  for (const file of goFiles) {
+    if (file.endsWith('_test.go')) continue;
+    const dir = path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file);
+    const owner = byDepth.find(m => m.dir === '' || dir === m.dir || dir.startsWith(`${m.dir}/`));
+    if (!owner) continue;
+    const rest = owner.dir === '' ? dir : dir.slice(owner.dir.length).replace(/^\//, '');
+    const importPath = rest ? `${owner.path}/${rest}` : owner.path;
+    packages.set(importPath, [...(packages.get(importPath) ?? []), file]);
+  }
+  return packages;
+}
 
 const JS_EXTENSIONS: Record<ModuleSyntax, string[]> = {
   'es-import': ['.ts', '.tsx', '.js', '.jsx'],
@@ -103,6 +142,7 @@ export function moduleSpecifiers(sourceFile: ts.SourceFile, moduleSyntax: Module
  */
 export function extractDependencies(dirPath: string, options: ExtractOptions = {}): Graph {
   const moduleSyntax = options.moduleSyntax ?? 'es-import';
+  const goModules = options.goModules ?? false;
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
 
@@ -168,6 +208,19 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
     }
   }
 
+  // Go packages by import path, from the checkout's go.mod files (goModules only, and only when there is Go code).
+  const goFiles = [...fileContents.keys()].filter(f => f.endsWith('.go'));
+  const goByImport = goModules && goFiles.length > 0 ? goPackages(
+    goFiles,
+    getAllFiles(dirPath, ['go.mod']).filter(f => path.basename(f) === 'go.mod').flatMap(f => {
+      let text = '';
+      try { text = fs.readFileSync(f, 'utf-8'); } catch { return []; }
+      const m = text.match(/^\s*module\s+"?([^"\s]+)"?/m);
+      const dir = path.relative(dirPath, path.dirname(f)).replace(/\\/g, '/');
+      return m ? [{ dir, path: m[1] }] : [];
+    }),
+  ) : null;
+
   // Now extract imports and resolve them to file-ids via the namespace lookup
   for (const [fileId, content] of fileContents.entries()) {
     const ext = path.extname(fileId);
@@ -183,6 +236,12 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
     } else if (ext === '.py') {
       for (const m of content.matchAll(/^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm)) {
         importedNamespaces.push(m[1] ?? m[2]);
+      }
+    } else if (ext === '.go' && goByImport) {
+      // An import path names a package (a folder): an edge to each of its files. Standard library and third-party paths
+      // are not in the checkout and give no edge.
+      for (const importPath of goImports(content)) {
+        for (const t of goByImport.get(importPath) ?? []) if (t !== fileId) edges.push({ source: fileId, target: t, type: 'imports' });
       }
     } else if (ext === '.go') {
       // Go imports are paths like "project/pkg/auth"
