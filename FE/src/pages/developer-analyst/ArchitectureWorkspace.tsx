@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Button, Dropdown, Progress, Select, Spin, Tag, Tooltip } from 'antd';
+import { Alert, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Sparkles, Workflow } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Sparkles, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import ArchitectureSummary from '@/components/architecture/ArchitectureSummary';
+import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
-import LayersPanel from '@/components/architecture/LayersPanel';
+import SnapshotList from '@/components/architecture/SnapshotList';
 import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
@@ -16,7 +16,6 @@ import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
 import { coverageShare, defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
-import { hasModel } from '@/features/architecture/model-view';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
 import { aiReadingModelFor } from '@/features/architecture/ai-reading';
@@ -40,36 +39,36 @@ import { defineMessages, useMessages } from '@/i18n/define';
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
-  evolution: 'Evolution', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  evolution: 'Changes since the previous snapshot', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
-  architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.', snapshot: 'Snapshot {hash}', generated: ' · generated {date}',
+  architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.',
   howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model; the answer was verified, and every arrow still comes from file dependencies.',
-  madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', aboutSample: 'About this sample',
+  madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
-  backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Snapshot', latest: 'Latest snapshot',
-  readOnlyTip: 'Only project managers of this workspace can mine it or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan and mine the repository's history", mine: 'Mine',
-  regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
+  backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
+  readOnlyTip: 'Only project managers of this workspace can collect its repository data or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan the repository's history and collect its data", mine: 'Collect data',
+  regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', manage: 'Manage', manageTip: 'Collect the repository data, group the files again or refine with AI', manageData: 'Repository data', manageGrouping: 'Components', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
-  evolution: 'Tiến hoá', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Ảnh chụp đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Ảnh chụp cũ nhất trong {n} ảnh chụp gần nhất có thành phần: các ảnh chụp cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  evolution: 'Thay đổi từ phiên bản trước', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Phiên bản đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Phiên bản cũ nhất trong {n} phiên bản gần nhất có thành phần: các phiên bản cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
-  architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.', snapshot: 'Ảnh chụp {hash}', generated: ' · tạo lúc {date}',
+  architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.',
   howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh; câu trả lời đã được kiểm chứng, và mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.',
-  madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', aboutSample: 'Về bản mẫu này',
+  madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
-  backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Ảnh chụp', latest: 'Ảnh chụp mới nhất',
-  readOnlyTip: 'Chỉ quản lý dự án mới chạy mining hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét và chạy mining lịch sử repository', mine: 'Mining',
-  regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
-  dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Ảnh chụp', loading: 'Đang tải kiến trúc…',
-  loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Ảnh chụp này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
+  backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
+  readOnlyTip: 'Chỉ quản lý dự án mới thu thập dữ liệu hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét lịch sử repository và thu thập dữ liệu mã nguồn', mine: 'Thu thập dữ liệu',
+  regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', manage: 'Quản lý', manageTip: 'Thu thập dữ liệu, nhóm lại các tệp hoặc tinh chỉnh bằng AI', manageData: 'Dữ liệu repository', manageGrouping: 'Thành phần', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
+  dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
+  loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
 });
 
@@ -107,8 +106,7 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
   const m = useMessages(MSG);
   const [all, setAll] = useState(false);
   const listed = all ? items : items.slice(0, 4);
-  return <section className="space-y-2 text-xs" aria-label={m('evolution')}>
-    <h3 className={sectionTitle}>{m('evolution')}</h3>
+  return <Folded title={items.length ? `${m('evolution')} · ${items.length}` : m('evolution')}><section className="space-y-2 text-xs" aria-label={m('evolution')}>
     {!previous && <p className="text-[var(--at-muted)]">{window ? m('oldestInWindow', { n: window }) : m('firstSnapshot')}</p>}
     {previous && <p className="text-[var(--at-muted)]">{m.rich('since', { hash: <code key="h">{previous.hash.slice(0, 7)}</code> })}{previous.date ? ` (${formatDate(previous.date)})` : ''}{items.length ? '' : m('noChange')}</p>}
     {items.length > 0 && <ul className="space-y-1">{listed.map((item, i) => {
@@ -122,7 +120,7 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
     })}</ul>}
     {items.length > 4 && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
       {all ? m('fewerChanges') : m('moreChanges', { n: items.length - 4 })}</button>}
-  </section>;
+  </section></Folded>;
 }
 
 /**
@@ -171,18 +169,26 @@ export default function ArchitectureWorkspace() {
   // What architecture this is, and the Folder view (FACT), for the snapshot shown (council feedback CF-02/CF-03).
   const [overviewLoad, setOverviewLoad] = useState<{ key: string; data: ArchitectureOverview | null } | null>(null);
   const overviewKey = projectId ? `${projectId}:${snapshotParam ?? 'latest'}` : '';
+  // The Folder view's depth, chosen for one snapshot; none is Auto, the server's own choice (UX-20261216-02, DENSE-08).
+  const [depthChoice, setDepthChoice] = useState<{ key: string; depth: number } | null>(null);
+  const folderDepth = depthChoice && depthChoice.key === overviewKey ? depthChoice.depth : undefined;
   // Asked again when the grouping changes and whenever the page reloads its data: after mining, "latest" may be a new
   // snapshot. The one shown stays until the new one arrives, so a refinement does not blank the drawing.
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
     const key = `${projectId}:${snapshotParam ?? 'latest'}`;
-    getArchitectureOverview(projectId, snapshotParam, controller.signal)
+    getArchitectureOverview(projectId, snapshotParam, controller.signal, folderDepth)
       .then(data => setOverviewLoad({ key, data }))
-      .catch(() => { if (!controller.signal.aborted) setOverviewLoad({ key, data: null }); /* the components view still works without it */ });
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        // A depth that could not be drawn goes back to Auto, keeping the Folder view shown; otherwise the components view still works without it.
+        if (folderDepth !== undefined) setDepthChoice(null); else setOverviewLoad({ key, data: null });
+      });
     return () => controller.abort();
-  }, [projectId, snapshotParam, mappingVersion, arch.reloads]);
+  }, [projectId, snapshotParam, mappingVersion, arch.reloads, folderDepth]);
   const archOverview = shownOverview(overviewLoad, overviewKey, arch.payload?.snapshot?.id);
+  const overviewFailed = !!projectId && overviewLoad?.key === overviewKey && overviewLoad.data === null;
 
   const project = projects.find(p => p.id === projectId);
   const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
@@ -196,7 +202,6 @@ export default function ArchitectureWorkspace() {
     chosen: parsed.source, hasComponents,
     coverage: archOverview ? coverageShare(archOverview.identification.coverage) : null, threshold: archOverview?.identification.thresholds.weakBelowCoverage ?? 0.4,
     experimental: isExperimental(archOverview?.suitability),
-    model: !!archOverview && hasModel(archOverview.identification.scopes),
   });
   const showModel = !!projectId && source === 'model' && !!archOverview;
   // The AI reading prefers a model on the server's own network; an external one only gets folder paths and import counts.
@@ -255,30 +260,47 @@ export default function ArchitectureWorkspace() {
     onClick: ({ key }: { key: string }) => navigate(key.startsWith('p:') ? `/workspace/${key.slice(2)}` : `/workspace/sample/${key.slice(2)}`),
   };
 
-  const aiControls = () => {
+  /** `inMenu`: inside the Manage menu, where there is room for the model and the label at every width. */
+  const aiControls = (inMenu = false) => {
     const llm = payload?.llm;
     const button = <Button size="small" type="primary" icon={<Sparkles size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
-      <span className="hidden sm:inline">{payload?.status === 'ready' ? w('refine') : w('group')}</span>
+      <span className={inMenu ? '' : 'hidden sm:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
     if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
     const t = arch.target();
     return <>
-      <span className="hidden lg:inline-flex"><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} /></span>
+      <span className={inMenu ? 'inline-flex' : 'hidden lg:inline-flex'}><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} /></span>
       <Tooltip title={t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}>{button}</Tooltip>
     </>;
   };
+
+  /** The project manager's tools for a drawing that is ready: mining, then the grouping (AI refinement or a plain regroup). */
+  const manageMenu = () => <div className="w-72 space-y-3 text-xs">
+    <section className="space-y-1.5">
+      <h3 className={sectionTitle}>{w('manageData')}</h3>
+      <Button size="small" block icon={<Pickaxe size={13} />} onClick={() => setMining(true)}>{w('mine')}</Button>
+      <p className="text-[var(--at-muted)]">{w('mineTip')}</p>
+    </section>
+    <section className="space-y-1.5">
+      <h3 className={sectionTitle}>{w('manageGrouping')}</h3>
+      <div className="flex flex-wrap items-center gap-2">{aiControls(true)}</div>
+      {payload?.llm?.enabled && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
+      <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('regenerate')}</Button>
+      <p className="text-[var(--at-muted)]">{w('regenerateTip')}</p>
+    </section>
+  </div>;
 
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
   // What changed since the previous snapshot comes right after the issues; the provenance and the folded detail follow.
   const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && evolution
     ? <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} /> : null;
-  const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <>
-    <section className="space-y-1.5 text-xs">
-      <h3 className={sectionTitle}>{w('architecture')}</h3>
+  // One folded section: the snapshot itself is named in the strip above the map, so it is not repeated here (UX-08).
+  const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <Folded title={w('sourceQuality')}>
+    <section className="space-y-1.5 text-xs" aria-label={w('architecture')}>
       {mapKind && <p><Tooltip title={MAP_KIND[mapKind].description}><Tag color={MAP_KIND[mapKind].color}>{MAP_KIND[mapKind].label}</Tag></Tooltip>
         <span className="text-[var(--at-muted)]">{w('computed')}</span></p>}
-      <p className="text-[var(--at-muted)]">{w.rich('snapshot', { hash: <code key="h">{payload.snapshot?.hash}</code> })}{payload.mapping ? w('generated', { date: formatDateTime(payload.mapping.createdAt) }) : ''}</p>
+      {payload.mapping && <p className="text-[var(--at-muted)]">{w('groupedOn', { date: formatDateTime(payload.mapping.createdAt) })}</p>}
       <details className="text-[var(--at-muted)]">
         <summary className="cursor-pointer select-none text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('howMade')}</summary>
         <p className="mt-1.5 leading-relaxed">{payload.mapping?.generator === 'cluster+llm'
@@ -289,7 +311,7 @@ export default function ArchitectureWorkspace() {
     {payload.quality && <Folded title={w('quality')}>
       <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
-  </> : sample ? <details className="text-xs text-[var(--at-muted)]">
+  </Folded> : sample ? <details className="text-xs text-[var(--at-muted)]">
     <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
@@ -307,7 +329,7 @@ export default function ArchitectureWorkspace() {
             <span className="truncate">{title}</span> <ChevronDown size={14} className="shrink-0 text-[var(--at-muted)]" />
           </button>
         </Dropdown>
-        {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="hidden w-44 shrink-0 md:inline-flex" placeholder={w('latest')} allowClear value={snapshotParam}
+        {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="w-32 shrink-0 sm:w-44" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
           onChange={(id?: string) => openSnapshot(id)} />}
 
@@ -318,9 +340,14 @@ export default function ArchitectureWorkspace() {
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
-          {canMaintain && <Tooltip title={w('mineTip')}><Button size="small" icon={<Pickaxe size={13} />} aria-label={w('mine')} onClick={() => setMining(true)}><span className="hidden lg:inline">{w('mine')}</span></Button></Tooltip>}
-          {canMaintain && payload && aiControls()}
-          {canMaintain && payload?.status === 'ready' && <Tooltip title={w('regenerateTip')}><Button size="small" icon={<RefreshCw size={13} />} aria-label={w('regenerate')} loading={arch.generating} disabled={busy} onClick={() => void arch.generate()} /></Tooltip>}
+          {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
+              there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
+          {canMaintain && payload?.status === 'ready' && <Popover trigger="click" placement="bottomRight" content={manageMenu()}>
+            <Button size="small" icon={<Settings2 size={13} />} loading={busy} aria-label={w('manage')} title={w('manageTip')}><span className="hidden sm:inline">{w('manage')}</span> <ChevronDown size={12} aria-hidden /></Button>
+          </Popover>}
+          {canMaintain && payload?.status === 'ready' && payload.mapping?.stale && <Tooltip title={w('regenerateTip')}><Button size="small" icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('regenerate')}</Button></Tooltip>}
+          {canMaintain && payload?.status !== 'ready' && <Tooltip title={w('mineTip')}><Button size="small" icon={<Pickaxe size={13} />} aria-label={w('mine')} onClick={() => setMining(true)}><span className="hidden lg:inline">{w('mine')}</span></Button></Tooltip>}
+          {canMaintain && payload && payload.status !== 'ready' && aiControls()}
           <Dropdown trigger={['click']} menu={{ items: [
             ...(projectId ? [
               { key: 'detail', label: <Link to={`/project?projectId=${projectId}`}>{w('details')}</Link> },
@@ -336,20 +363,24 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
-      {projectId && archOverview && !focusMode && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents}
+      {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
+      {projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
+      {overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <main className="relative min-h-0 flex-1">
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
           projectId={showFolder ? undefined : projectId} mappingVersion={payload?.mapping?.createdAt} sourceLink={sample ? undefined : sourceLink}
+          folderDepth={showFolder && archOverview ? { depth: archOverview.folder.depth, auto: folderDepth === undefined, loading: folderDepth !== undefined && archOverview.folder.depth !== folderDepth,
+            onChange: depth => setDepthChoice(depth === undefined ? null : { key: overviewKey, depth }) } : undefined}
           marks={showFolder ? undefined : evolution?.marks} historyFor={id => (showFolder ? [] : historyOf(lineageData, viewedSnapshot, id))}
-          {...(projectId ? { snapshots: arch.snapshots, snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
+          {...(projectId ? { snapshotId: snapshotParam ?? payload?.snapshot?.id, onSnapshot: (id: string) => openSnapshot(id) } : {})} />}
 
         {/* No drawing for this snapshot (yet): keep the snapshot list, like a design file's pages, so another can be opened. */}
         {projectId && !view && !showModel && arch.snapshots.length > 0 && <aside aria-label={w('snapshots')} className="absolute inset-y-0 left-0 z-10 hidden w-72 border-r border-[var(--at-line)] bg-[var(--at-chrome)] lg:block">
-          <LayersPanel snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => openSnapshot(id)} />
+          <SnapshotList snapshots={arch.snapshots} snapshotId={snapshotParam ?? payload?.snapshot?.id} onSnapshot={id => openSnapshot(id)} />
         </aside>}
         {projectId && !view && !showModel && arch.current?.status === 'loading' && <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{w('loading')}</p></div>}
         {projectId && !view && !showModel && arch.current?.status === 'error' && <div className="mx-auto max-w-xl p-10">

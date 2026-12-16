@@ -19,21 +19,23 @@ const render = (props = {}) => renderToStaticMarkup(createElement(ArchitectureVi
   view: shop, base: { view: 'shophub' }, hash: '', commit() {}, focusMode: false, onFocusMode() {}, ...props,
 }));
 
-test('a wide window opens both panels; the issues are the first thing in the right one', () => {
+test('a wide window opens the side panel; it starts with what the map shows, the issues folded after it', () => {
   setWindow(1700);
   const html = render();
-  assert.match(html, /aria-label="Layers"/);
+  assert.doesNotMatch(html, /aria-label="Layers"|Layers panel/, 'no list of layers on the left: the tiers and Find do that');
   assert.match(html, /aria-label="Properties"/);
   assert.ok(html.indexOf('id="architecture-issues"') > html.indexOf('aria-label="Properties"'), 'the issues are inside the right panel');
-  assert.ok(html.indexOf('id="architecture-issues"') < html.indexOf('aria-label="Diagram summary"'), 'and above the overview');
+  assert.ok(html.indexOf('aria-label="Diagram summary"') < html.indexOf('id="architecture-issues"'), 'after the overview (UX-20261216-01)');
+  assert.match(html, /Each box is a component; an arrow A → B means A uses B\./, 'how to read the map, in the open');
+  assert.match(html, /<details id="architecture-issues"[^>]*>/);
+  assert.doesNotMatch(html, /<details id="architecture-issues"[^>]* open=""/, 'folded until the chip or its title opens it');
   assert.match(html, /3 issues/, 'the shophub sample has three dependency loops');
   assert.match(html, /Circular dependency between/);
 });
 
-test('between 1100 and 1600 only the right panel starts open, so the artboard is wider', () => {
+test('between 1100 and 1600 the side panel is narrower, so the artboard is wider', () => {
   setWindow(1500);
   const html = render();
-  assert.doesNotMatch(html, /aria-label="Layers"/);
   assert.match(html, /aria-label="Properties"/);
   assert.match(html, /w-64/);
 });
@@ -41,14 +43,13 @@ test('between 1100 and 1600 only the right panel starts open, so the artboard is
 test('a remembered choice is honoured', () => {
   setWindow(1500, { left: true, right: false });
   const html = render();
-  assert.match(html, /aria-label="Layers"/);
   assert.doesNotMatch(html, /aria-label="Properties"/);
+  assert.doesNotMatch(html, /aria-label="Layers"/, 'a left panel remembered from before stays gone');
 });
 
 test('full screen leaves the artboard, the toolbar, the issues chip and a way back, and no panel', () => {
-  setWindow(1700, { left: true, right: true });
+  setWindow(1700, { right: true });
   const html = render({ focusMode: true });
-  assert.doesNotMatch(html, /aria-label="Layers"/);
   assert.doesNotMatch(html, /aria-label="Properties"/);
   assert.match(html, /Exit full screen/);
   assert.match(html, /role="toolbar"/);
@@ -56,12 +57,12 @@ test('full screen leaves the artboard, the toolbar, the issues chip and a way ba
   assert.doesNotMatch(render({ focusMode: false }), /Exit full screen<\/span>/);
 });
 
-test('a narrow window shows buttons to open the panels instead of squeezing the artboard', () => {
+test('a narrow window shows a button to open the side panel instead of squeezing the artboard', () => {
   setWindow(900);
   const html = render();
   assert.doesNotMatch(html, /aria-label="Properties"/);
   assert.match(html, /Issues · 3/);
-  assert.match(html, />Layers</);
+  assert.doesNotMatch(html, />Layers</);
 });
 
 test('a healthy sample shows a green "No issues" chip', () => {

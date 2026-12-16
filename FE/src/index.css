@@ -298,6 +298,18 @@ a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: #d3def
 [data-node][role="button"] { outline: none; }
 [data-node][role="button"]:focus-visible > rect:first-of-type { stroke: var(--at-link-hover) !important; stroke-width: 3; }
 [data-tier][role="button"]:focus-visible > text { fill: var(--at-link-hover); text-decoration: underline; }
+/* Hotspot flames around a card (DiagramSvg Flames, Q-21): each layer sways and reaches up from the card's base at its own
+   pace; hot cards also throw a few embers. With prefers-reduced-motion everything stands still and the embers are gone. */
+.at-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: at-flame-dance 1.4s ease-in-out infinite; }
+@keyframes at-flame-dance {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); }
+  20% { transform: scale(1.01, 1.09) skewX(1.8deg); }
+  45% { transform: scale(0.995, 0.95) skewX(-1.2deg); }
+  70% { transform: scale(1.015, 1.12) skewX(-2deg); }
+}
+.at-ember { opacity: 0; animation: at-ember-rise 1.8s ease-out infinite; }
+@keyframes at-ember-rise { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(3px, -20px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .at-flame, .at-ember { animation: none; } }
 
 /* A consistent keyboard focus indicator, including controls using outline-none. */
 :where(a, button, input, textarea, select, [role="button"]):focus-visible {

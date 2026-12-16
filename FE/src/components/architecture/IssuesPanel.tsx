@@ -86,9 +86,15 @@ function Card({ issue, active, onShow, onAction, view, sourceLink }: { issue: Is
   </li>;
 }
 
-/** The first thing in the right panel when nothing is selected: every problem as a card, worst first, with what to do. */
-export default function IssuesPanel({ issues, summary, verified, activeId, inner = false, onShow, onAction, view, sourceLink }: {
+/**
+ * Every problem as a card, worst first, with what to do. In the right panel it comes after the overview, folded to its
+ * title and count (UX-20261216-01): the chip on the canvas opens it (`open`, `onToggle`).
+ */
+export default function IssuesPanel({ issues, summary, verified, activeId, inner = false, onShow, onAction, view, sourceLink, open = true, onToggle }: {
   issues: Issue[]; summary: IssueSummary; verified: string; activeId?: string;
+  /** Unfolded; folded shows only the title and the count. */
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
   /** The inner (class) view is open: the list is still that of the whole component map. */
   inner?: boolean;
   /** The map the issues are about, for the code behind each arrow; `sourceLink` opens a file on the Git host. */
@@ -107,13 +113,14 @@ export default function IssuesPanel({ issues, summary, verified, activeId, inner
   const hintsShown = expanded || !problems.length;
   const hidden = Math.max(0, problems.length - SHOWN) + (hintsShown ? 0 : hints.length);
   const card = (i: Issue) => <Card key={i.id} issue={i} active={i.id === activeId} onShow={onShow} onAction={onAction} view={view} sourceLink={sourceLink} />;
-  return <section id="architecture-issues" aria-label={message(ARCH, 'issues')} className="space-y-2">
-    <div className="flex items-baseline justify-between gap-2">
-      <h3 className="shrink-0 whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{inner ? message(ARCH, 'issuesWhole') : message(ARCH, 'issues')}</h3>
+  return <details id="architecture-issues" aria-label={message(ARCH, 'issues')} className="group space-y-2" open={open} onToggle={event => onToggle?.(event.currentTarget.open)}>
+    <summary className="flex cursor-pointer select-none list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+      <h3 className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] group-hover:text-[var(--at-text-strong)]">
+        <ChevronRight size={12} aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{inner ? message(ARCH, 'issuesWhole') : message(ARCH, 'issues')}</h3>
       <span className={`min-w-0 text-right text-xs font-medium ${summary.worst ? TONE[summary.worst].text : 'text-[var(--at-success)]'}`}>{summary.label}{summary.count ? ` · ${breakdown(summary)}` : ''}</span>
-    </div>
+    </summary>
     {!problems.length && <p className="flex items-start gap-2 rounded border border-[var(--at-success)]/40 bg-[var(--at-success)]/10 p-2.5 text-xs leading-relaxed text-[var(--at-success)]">
-      <CircleCheck size={14} className="mt-px shrink-0" aria-hidden /><span>Nothing wrong was found. Consistent with the import graph: {verified}.</span></p>}
+      <CircleCheck size={14} className="mt-px shrink-0" aria-hidden /><span>{message(ARCH, 'nothingWrong', { verified })}</span></p>}
     {shown.length > 0 && <ul className="space-y-2" aria-label={message(ARCH, 'problems')}>{shown.map(card)}</ul>}
     {hintsShown && hints.length > 0 && <>
       <h4 className="pt-1 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{message(ARCH, 'suggestions')}</h4>
@@ -122,5 +129,5 @@ export default function IssuesPanel({ issues, summary, verified, activeId, inner
     {(hidden > 0 || all) && !activeHidden && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
       {all ? message(ARCH, 'fewerIssues') : message(ARCH, 'moreIssues', { n: hidden })}
     </button>}
-  </section>;
+  </details>;
 }

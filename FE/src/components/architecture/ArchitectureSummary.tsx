@@ -67,71 +67,90 @@ function LayerFlow({ scope }: { scope: ScopeResult }) {
   </div>;
 }
 
-function ScopeSummary({ scope, multiple, threshold }: { scope: ScopeResult; multiple: boolean; threshold: number }) {
+/**
+ * One part of the repository in the strip: always its name (when there are several), its style, the level and "Why?",
+ * and a low-coverage warning; the description, the other matching styles and the layers only with `detail`.
+ */
+function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResult; multiple: boolean; threshold: number; detail: boolean }) {
   const m = useMessages(MSG);
   const [why, setWhy] = useState<StyleResult | null>(null);
-  // Short by default (name, verdict, one or two lines of explanation) so the map keeps the room; the rest on request.
-  const [detail, setDetail] = useState(false);
   const { confirmed, possible } = shownStyles(scope);
   const main = confirmed[0] ?? possible[0] ?? null;
   const others = (confirmed.length ? confirmed : possible).slice(1);
   const styleName = (s: Style) => m(`s_${s}` as Parameters<M>[0]);
-  return <div className="min-w-0 flex-1 space-y-2">
-    <div className="flex flex-wrap items-center gap-2">
+  return <div className="min-w-0 space-y-1.5">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {multiple && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{scope.name}</span>}
       {main ? <>
-        <span className="text-base font-semibold text-[var(--at-text-strong)]">{styleName(main.style)}</span>
-        <Tag color={LEVEL_COLOR[main.level]}>{m(`level_${main.level}` as Parameters<M>[0])}</Tag>
+        <span className="text-sm font-semibold text-[var(--at-text-strong)]">{styleName(main.style)}</span>
+        <Tag color={LEVEL_COLOR[main.level]} className="!m-0">{m(`level_${main.level}` as Parameters<M>[0])}</Tag>
         <Button size="small" type="link" icon={<CircleHelp size={13} />} className="!px-0" onClick={() => setWhy(main)}>{m('why')}</Button>
-      </> : <span className="text-base font-semibold text-[var(--at-text-strong)]">{m('notDetected')}</span>}
+      </> : <span className="text-sm font-semibold text-[var(--at-text-strong)]">{m('notDetected')}</span>}
     </div>
-    <p className={`max-w-3xl text-xs leading-relaxed text-[var(--at-muted)] ${detail ? '' : 'line-clamp-2'}`}>{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
-    {detail && others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
     {coverageShare(scope.coverage) < threshold && <p className="text-xs text-amber-600">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
-    {detail && <LayerFlow scope={scope} />}
-    <button type="button" className="flex items-center gap-1 text-xs text-[var(--at-link)] hover:underline" aria-expanded={detail} onClick={() => setDetail(v => !v)}>
-      {detail ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{detail ? m('lessDetail') : m('moreDetail')}
-    </button>
+    {detail && <>
+      <p className="max-w-3xl text-xs leading-relaxed text-[var(--at-muted)]">{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
+      {others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
+      <LayerFlow scope={scope} />
+    </>}
     {why && <WhyModal scope={scope} result={why} onClose={() => setWhy(null)} />}
   </div>;
 }
 
+/** The view drawn and whether it is fact or inference, as plain text (full screen, where the switch is not shown). */
+function ViewLabel({ source }: { source: ViewSource }) {
+  const m = useMessages(MSG);
+  const [name, tag] = source === 'folder' ? [m('folderView'), m('folderTag')] : source === 'components' ? [m('componentsView'), m('componentsTag')] : [m('modelView'), ''];
+  return <span className="whitespace-nowrap text-xs font-medium text-[var(--at-text)]">{name}{tag && <span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{tag}</span>}</span>;
+}
+
 /**
- * The summary strip: which view is drawn (and whether it is fact or inference), where it comes from, and what
- * architecture the code shows, per part of the repository (a back end and a front end are told apart).
+ * The metadata strip above every drawing (design 07 §2, council feedback CF-02/CF-03), kept short so the map has the room
+ * (UX-20261216-01): always the view and whether it is FACT or INFERENCE, the snapshot, each part's style with its level
+ * and "Why?", and the warnings; the explanations on request. `minimal` (full screen) keeps one line of it.
  */
-export default function ArchitectureSummary({ overview, source, onSource, hasComponents, onGroup }: {
+export default function ArchitectureSummary({ overview, source, onSource, hasComponents, onGroup, minimal = false }: {
   overview: ArchitectureOverview;
   source: ViewSource;
   onSource: (source: ViewSource) => void;
   hasComponents: boolean;
   /** Offered to project managers while the snapshot has no components yet. */
   onGroup?: { run: () => void; busy: boolean };
+  minimal?: boolean;
 }) {
   const m = useMessages(MSG);
-  const [open, setOpen] = useState(true);
+  const [detail, setDetail] = useState(false);
   const { identification, snapshot } = overview;
   const scopes = identification.scopes;
   const threshold = identification.thresholds.weakBelowCoverage;
-  return <section aria-label={m('whatIs')} className="shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 py-2.5">
+  const shownDetail = detail && !minimal;
+  return <section aria-label={m('whatIs')} className={`shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 ${minimal ? 'py-1.5' : 'py-2'}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--at-muted)]">{m('whatIs')}</h2>
-      <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
-        { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
-        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
+      {minimal ? <ViewLabel source={source} /> : <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
         { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
-      ]} />
+        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
+        { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
+      ]} />}
       <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>
-      <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>
-      {overview.suitability && <SuitabilityBadge suitability={overview.suitability} />}
-      {onGroup && <Tooltip title={m('groupTip')}><Button size="small" loading={onGroup.busy} disabled={onGroup.busy} onClick={onGroup.run}>{m('group')}</Button></Tooltip>}
-      <Button size="small" type="text" className="ml-auto" aria-expanded={open} aria-label={open ? m('hide') : m('show')} icon={open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setOpen(v => !v)} />
+      {!minimal && <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>}
+      {!minimal && overview.suitability && <SuitabilityBadge suitability={overview.suitability} />}
+      {onGroup && !minimal && <Tooltip title={m('groupTip')}><Button size="small" loading={onGroup.busy} disabled={onGroup.busy} onClick={onGroup.run}>{m('group')}</Button></Tooltip>}
+      {!minimal && <Button size="small" type="text" className="ml-auto" aria-expanded={detail} icon={detail ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setDetail(v => !v)}>{detail ? m('explainHide') : m('explain')}</Button>}
     </div>
-    {open && isExperimental(overview.suitability) && <p className="mt-1.5 text-xs text-amber-600">{m('suitExperimental')}</p>}
-    {open && <div className="mt-2 flex flex-col gap-4 lg:flex-row">
+    {isExperimental(overview.suitability) && !minimal && <p className="mt-1.5 text-xs text-amber-600">{m('suitExperimental')}</p>}
+    <div className={`mt-1.5 flex flex-col ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
       {scopes.length
-        ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} />)
+        ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} detail={shownDetail} />)
         : <p className="text-sm text-[var(--at-muted)]">{m('notDetectedWhy')}</p>}
-    </div>}
+    </div>
+  </section>;
+}
+
+/** In place of the strip when the overview could not be loaded: the drawing is still named and its source said. */
+export function SummaryUnavailable({ source }: { source: ViewSource }) {
+  const m = useMessages(MSG);
+  return <section aria-label={m('whatIs')} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 py-2">
+    <ViewLabel source={source} />
+    <span className="text-xs text-[var(--at-muted)]">{m('overviewFailed')}</span>
   </section>;
 }

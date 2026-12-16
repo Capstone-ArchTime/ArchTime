@@ -26,9 +26,12 @@ export function reach(edges: GraphEdge[], id: string, direction: ReachDirection)
 
 export interface Route { nodes: string[]; edges: string[] }
 
+/** The longest route `routes` looks for by default; a longer one is not drawn, but `reach` still finds that it exists. */
+export const ROUTE_MAX_HOPS = 8;
+
 /** Simple directed paths from `from` to `to`, shortest first, capped so dense graphs stay responsive. */
 export function routes(edges: GraphEdge[], from: string, to: string, options: { maxRoutes?: number; maxHops?: number } = {}): Route[] {
-  const { maxRoutes = 8, maxHops = 8 } = options;
+  const { maxRoutes = 8, maxHops = ROUTE_MAX_HOPS } = options;
   if (from === to) return [];
   const out = new Map<string, GraphEdge[]>();
   for (const e of [...edges].sort((a, b) => (a.id < b.id ? -1 : 1))) out.set(e.source, [...(out.get(e.source) ?? []), e]);

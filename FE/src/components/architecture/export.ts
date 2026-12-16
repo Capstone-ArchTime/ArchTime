@@ -7,12 +7,13 @@ import type { ArchitectureView } from '@/features/architecture/types';
 import { MIN_PNG_SCALE, captionHeight, pngScale, standaloneHtml } from '@/features/architecture/export-file';
 import { downloadText } from '@/features/download';
 
-type StaticProps = Pick<DiagramSvgProps, 'scene' | 'layout' | 'theme' | 'title' | 'caption'>;
+/** What the picture keeps of the screen (Q-27): the selection or pinned issue, the numbers if shown, the layer under "Show", faded arrows. */
+type StaticProps = Pick<DiagramSvgProps, 'scene' | 'layout' | 'theme' | 'title' | 'caption' | 'loops' | 'highlight' | 'selectedNode' | 'selectedEdge' | 'showWeights' | 'marks' | 'heat' | 'suggested' | 'dense'>;
 
 export { standaloneHtml };
 
 /**
- * Renders the whole diagram with no viewer state (no dimming, focus or selection) into a detached node and
+ * Renders the whole diagram as it is on screen, without pointing or focus stops, into a detached node and
  * serializes it as a standalone SVG document. (react-dom/server is avoided: it would bloat the shared React chunk.)
  */
 export async function diagramSvg(props: StaticProps): Promise<string> {
@@ -21,7 +22,7 @@ export async function diagramSvg(props: StaticProps): Promise<string> {
   document.body.append(host);
   const root = createRoot(host);
   try {
-    flushSync(() => root.render(createElement(DiagramSvg, { ...props, interactive: false, showWeights: true, idPrefix: 'export' })));
+    flushSync(() => root.render(createElement(DiagramSvg, { ...props, interactive: false, idPrefix: 'export' })));
     const svg = host.querySelector('svg');
     if (!svg) throw new Error('The diagram could not be rendered.');
     return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}\n`;

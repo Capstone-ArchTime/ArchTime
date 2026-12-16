@@ -96,16 +96,16 @@ export function shownStyles(scope: ScopeResult): { confirmed: StyleResult[]; pos
 }
 
 /**
- * Which view opens first (design 07 §4, US-ARC-01): the Folder view (FACT) when there are no components yet or when too
- * few files have dependencies to trust a grouping; else the suggested components. A choice in the URL always wins.
+ * Which view opens first (design 07 §4, US-ARC-01, Q-20): the Folder view (FACT) when there are no components yet or when
+ * too few files have dependencies to trust a grouping; else the suggested components, which answer "what are the parts
+ * and how do they connect". The pattern drawing ("As its pattern") is one click away, never the first picture. A choice
+ * in the URL always wins.
  */
 /** The exact share of files with an import, for comparing with a threshold; `coverage.ratio` is rounded for showing. */
 export const coverageShare = (coverage: { connected: number; files: number }) => (coverage.files ? coverage.connected / coverage.files : 0);
 
-export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean; model?: boolean }): ViewSource {
+export function defaultSource(input: { chosen?: ViewSource; hasComponents: boolean; coverage: number | null; threshold: number; experimental?: boolean }): ViewSource {
   if (input.chosen) return input.chosen;
-  // A recognised pattern, drawn as itself, is the easiest first picture; the two diagrams stay one click away.
-  if (input.model) return 'model';
   if (!input.hasComponents || input.experimental) return 'folder';
   if (input.coverage !== null && input.coverage < input.threshold) return 'folder';
   return 'components';

@@ -40,7 +40,7 @@ test('a dependency loop is high severity and names the components and the weakes
   assert.match(issue.explanation, /depend on each other in a loop/);
   assert.match(issue.suggestion, /moving the shared part to a lower layer/);
   assert.match(issue.suggestion, /invert one dependency/);
-  assert.match(issue.suggestion, /Cutting one arrow ends the loop: Billing → Orders \(2 dependencies/, 'the lightest arrow is the one to cut');
+  assert.match(issue.suggestion, /Suggested arrow to review: removing Billing → Orders \(2 dependencies in the code\) would end the loop/, 'the lightest arrow is the one suggested');
   assert.deepEqual(issue.evidenceEdges, ['billing->orders'], 'the card shows the code of the arrow to cut');
   assert.doesNotMatch(issue.explanation, /grouped by ArchTime/);
 });
@@ -53,8 +53,27 @@ test('a tangle of more than two components names every arrow that has to go, not
   assert.match(issue.explanation, /grouped by ArchTime, so the loop may come from the grouping/);
   // The lightest arrows that end every loop: store->web (1), billing->orders (1), orders->web (2).
   assert.deepEqual(issue.evidenceEdges, ['billing->orders', 'store->web', 'orders->web']);
-  assert.match(issue.suggestion, /Cutting these 3 arrows \(4 dependencies in the code\) ends every loop/);
+  assert.match(issue.suggestion, /Suggested arrows to review: removing these 3 \(4 dependencies in the code\) would end every loop, though a lighter set may exist/);
+  assert.doesNotMatch(issue.suggestion, /fewest/, 'a suggestion, not a claim that no lighter set exists (DENSE-03)');
   assert.equal(issue.edges.length, 6, '"Show in diagram" still shows the whole tangle');
+});
+
+test('loopCut is a heuristic: it ends every loop, but a lighter set can exist, which is why the card only suggests (DENSE-03)', () => {
+  const e = (s, t, w) => ({ id: `${s}->${t}`, source: s, target: t, weight: w });
+  // Cutting A->B (3) alone ends both loops; picking the lightest first takes B->C and B->D (4).
+  const cut = loopCut([e('A', 'B', 3), e('B', 'C', 2), e('C', 'A', 10), e('B', 'D', 2), e('D', 'A', 10)]);
+  assert.deepEqual(cut.map(x => x.id).sort(), ['B->C', 'B->D']);
+  assert.equal(cut.reduce((n, x) => n + x.weight, 0), 4);
+});
+
+test('a tangle too large to work out a cut still says it is a loop and that no arrow is suggested', () => {
+  const ids = Array.from({ length: 26 }, (_, i) => `c${i}`);
+  const edges = ids.flatMap(a => ids.filter(b => b !== a).map(b => edge(a, b)));
+  assert.ok(edges.length > 600);
+  const [issue] = issuesFor({ view: view({ components: ids.map(id => comp(id, id.toUpperCase(), 'service')), edges }) });
+  assert.equal(issue.type, 'cycle');
+  assert.deepEqual(issue.evidenceEdges, []);
+  assert.match(issue.suggestion, /too large for ArchTime to suggest which arrows to review; it is still a loop/);
 });
 
 test('loopCut leaves no loop behind and keeps every arrow it can', () => {
@@ -291,6 +310,11 @@ test('"Show in diagram" picks the existing selection that fits: a focus, an edge
   assert.deepEqual(planShow({ components: ['a', 'b'], edges: ['a->b', 'b->a'] }), { kind: 'set', nodes: ['a', 'b'], edges: ['a->b', 'b->a'] });
   assert.deepEqual(planShow({ components: ['a', 'b', 'c'], edges: [] }), { kind: 'set', nodes: ['a', 'b', 'c'], edges: [] });
   assert.equal(planShow({ components: [], edges: [] }), null, 'whole-diagram findings have nothing to point at');
+  // A loop shows the arrows suggested for review first; the whole loop stays one click away (DENSE-04).
+  assert.deepEqual(planShow({ type: 'cycle', components: ['a', 'b', 'c'], edges: ['a->b', 'b->c', 'c->a', 'b->a'], evidenceEdges: ['c->a', 'b->a'] }),
+    { kind: 'set', nodes: ['a', 'b', 'c'], edges: ['a->b', 'b->c', 'c->a', 'b->a'], suggested: ['c->a', 'b->a'] });
+  assert.equal(planShow({ type: 'cycle', components: ['a', 'b', 'c'], edges: ['a->b', 'b->c', 'c->a'], evidenceEdges: [] }).suggested, undefined, 'no suggestion: the whole loop');
+  assert.equal(planShow({ type: 'upward', components: ['a', 'b', 'c'], edges: ['a->b', 'b->c'], evidenceEdges: ['a->b'] }).suggested, undefined, 'only loops');
   const [deviation] = issuesFor({ view: view(), quality: quality({ agreement: { score: 0.1, common: 9 } }) });
   assert.equal(planShow(deviation), null);
 });

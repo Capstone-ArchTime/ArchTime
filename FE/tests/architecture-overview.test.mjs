@@ -25,6 +25,10 @@ test('defaultSource: Folder view without components or with low coverage; the UR
   assert.equal(defaultSource({ hasComponents: true, coverage: null, threshold: 0.4 }), 'components', 'no overview yet: the components stay');
   assert.equal(defaultSource({ chosen: 'components', hasComponents: true, coverage: 0.1, threshold: 0.4 }), 'components');
   assert.equal(defaultSource({ chosen: 'folder', hasComponents: true, coverage: 0.9, threshold: 0.4 }), 'folder');
+  // UX-01: low coverage opens the Folder view even when a pattern was recognised; exactly at the threshold it does not.
+  assert.equal(defaultSource({ hasComponents: true, coverage: 0.2, threshold: 0.4, experimental: false }), 'folder');
+  assert.equal(defaultSource({ hasComponents: true, coverage: 0.4, threshold: 0.4 }), 'components');
+  assert.equal(defaultSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, experimental: true }), 'folder');
 });
 
 test('shownStyles: confirmed styles best first, Clean before Layered on a tie; Weak only when nothing better', () => {

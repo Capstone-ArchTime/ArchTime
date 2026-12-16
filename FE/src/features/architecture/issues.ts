@@ -103,15 +103,17 @@ export function issuesFor(input: IssueInput): Issue[] {
     const inside = view.edges.filter(e => group.includes(e.source) && group.includes(e.target));
     const names = group.map(name);
     // A loop of two is one loop; more components form a tangle, and no single arrow is "the" weak link. What ends
-    // every loop is a set of arrows, the lightest first; that set is what the card names and shows the code of.
-    // Finding the cut redoes the loop search after each arrow it takes out; on a very big tangle it is skipped (the card
-    // still names the loop and its arrows, only not which ones to cut).
+    // every loop is a set of arrows, picked lightest first; that set is what the card suggests reviewing and shows the
+    // code of. It is a heuristic: it ends every loop and none of its arrows can be spared, but a lighter set may exist,
+    // and the card says so (UX-20261216-02, DENSE-03). Finding the cut redoes the loop search after each arrow it takes
+    // out; on a very big tangle it is skipped and the card says that too (no suggestion is not "no loop").
     const cut = inside.length <= LOOP_CUT_MAX_EDGES ? loopCut(inside) : [];
     const cutWeight = cut.reduce((n, e) => n + e.weight, 0);
     const deps = (n: number) => plural(n, 'dependency', 'dependencies');
     const how = cut.length === 1
       ? t('cycleCutOne', { from: name(cut[0].source), to: name(cut[0].target), weight: cut[0].weight, deps: deps(cut[0].weight) })
-      : cut.length > 1 ? t('cycleCut', { count: cut.length, weight: cutWeight, deps: deps(cutWeight), list: nameList(cut.map(e => `${name(e.source)} → ${name(e.target)} (${e.weight})`), 4) }) : '';
+      : cut.length > 1 ? t('cycleCut', { count: cut.length, weight: cutWeight, deps: deps(cutWeight), list: nameList(cut.map(e => `${name(e.source)} → ${name(e.target)} (${e.weight})`), 4) })
+      : inside.length > LOOP_CUT_MAX_EDGES ? t('cycleCutSkipped') : '';
     add({
       id: `cycle:${[...group].sort().join('+')}`, type: 'cycle', severity: 'high',
       title: t('cycleTitle', { names: nameList(names) }),
@@ -294,14 +296,20 @@ export function summarize(issues: Issue[]): IssueSummary {
 }
 
 /** How "Show in diagram" highlights an issue with the viewer's existing selections; null when there is nothing to show. */
-export type ShowPlan = { kind: 'focus'; id: string } | { kind: 'edge'; id: string } | { kind: 'set'; nodes: string[]; edges: string[] } | null;
+/**
+ * For a loop, `suggested` is the smaller set of arrows the card suggests reviewing: the viewer shows those first, with
+ * the components of the whole loop, and the whole loop on request, so a big tangle does not light up every arrow
+ * (UX-20261216-02, DENSE-04).
+ */
+export type ShowPlan = { kind: 'focus'; id: string } | { kind: 'edge'; id: string } | { kind: 'set'; nodes: string[]; edges: string[]; suggested?: string[] } | null;
 
-export function planShow(issue: Pick<Issue, 'components' | 'edges'>): ShowPlan {
+export function planShow(issue: Pick<Issue, 'components' | 'edges'> & Partial<Pick<Issue, 'type' | 'evidenceEdges'>>): ShowPlan {
   const { components, edges } = issue;
   if (!components.length && !edges.length) return null;
   if (edges.length === 1 && components.length <= 2) return { kind: 'edge', id: edges[0] };
   if (components.length === 1 && !edges.length) return { kind: 'focus', id: components[0] };
-  return { kind: 'set', nodes: components, edges };
+  const suggested = issue.type === 'cycle' && issue.evidenceEdges?.length && issue.evidenceEdges.length < edges.length ? issue.evidenceEdges : undefined;
+  return { kind: 'set', nodes: components, edges, ...(suggested ? { suggested } : {}) };
 }
 
 export interface EdgeEvidence {
@@ -339,6 +347,7 @@ export const LOOP_CUT_MAX_EDGES = 600;
  * Arrows whose removal ends every loop among the given ones: the lightest arrow still on a loop is cut until none is
  * left, then each cut arrow, heaviest first, is put back if that makes no new loop. The result is small (no arrow in it
  * can be kept) and leans on the arrows with the fewest dependencies, which are the cheapest to change. Lightest first.
+ * A heuristic: no arrow of the result can be spared, but the total is not always the smallest possible.
  */
 export function loopCut<E extends { id: string; source: string; target: string; weight: number }>(edges: readonly E[]): E[] {
   const light = (a: E, b: E) => a.weight - b.weight || a.id.localeCompare(b.id);
