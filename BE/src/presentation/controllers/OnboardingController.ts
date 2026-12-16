@@ -13,6 +13,7 @@ export class OnboardingController {
     private readonly guide: OnboardingGuideUseCase = new OnboardingGuideUseCase(
       (...args) => OnboardingGuideService.get(...args),
       (...args) => OnboardingGuideService.draft(...args),
+      (...args) => OnboardingGuideService.changes(...args),
     ),
   ) {}
 
@@ -39,6 +40,11 @@ export class OnboardingController {
   public guideFacts = this.handle(async (req, res) => {
     const { projectId } = this.scope(req);
     sendSuccess(res, { guide: await this.guide.get(projectId, { snapshotId: req.query.snapshotId, days: req.query.days }) });
+  });
+
+  public snapshotChanges = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { changes: await this.guide.changes(projectId, { snapshotId: req.query.snapshotId, days: req.query.days }) });
   });
 
   // ── Mentors: the project's paths ──

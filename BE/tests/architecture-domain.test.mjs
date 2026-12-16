@@ -151,7 +151,7 @@ test('the graph hash changes when the graph does', () => {
 });
 
 test('the shared model files stay identical to the frontend copies', () => {
-  for (const f of ['types', 'derive', 'validate']) {
+  for (const f of ['types', 'derive', 'validate', 'hotspots']) {
     const fe = fs.readFileSync(new URL(`../../FE/src/features/architecture/${f}.ts`, import.meta.url), 'utf8').replace(/from '\.\/([a-z-]+)\.ts'/g, "from './$1.js'");
     const be = fs.readFileSync(new URL(`../src/domain/architecture/${f}.ts`, import.meta.url), 'utf8');
     assert.equal(be, fe, `${f}.ts differs from FE/src/features/architecture/${f}.ts: copy it across (imports use .js here)`);

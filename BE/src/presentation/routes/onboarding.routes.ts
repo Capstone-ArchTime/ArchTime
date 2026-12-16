@@ -107,6 +107,32 @@ export function createOnboardingRouter(
 
   /**
    * @openapi
+   * /api/projects/{id}/onboarding/changes:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: Các tệp của snapshot mà mỗi commit trong `days` ngày trước nó đã sửa (để trang kiến trúc tính hotspot)
+   *     description: >
+   *       Không dùng AI, không ghi gì. Cùng nguồn với hotspot của /onboarding/guide (danh sách tệp thay đổi được lưu khi
+   *       scan/mine, không có thì bản clone). Chỉ giữ các tệp có trong snapshot; commit không sửa tệp nào của snapshot bị bỏ.
+   *       `files` liệt kê mỗi tệp một lần, `changes` là danh sách chỉ số vào `files` cho từng commit (mới nhất trước).
+   *       Không đọc được lịch sử thì `files` và `changes` rỗng và `unavailable` = "no-clone" hoặc "git-failed".
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }
+   *       - { in: query, name: days, schema: { type: integer, minimum: 7, maximum: 365 } }
+   *     responses:
+   *       200:
+   *         description: "{ changes: { snapshot, window: { from, to, days }, files, changes, truncated, unavailable? } }"
+   *       400:
+   *         description: snapshotId hoặc days không hợp lệ, hoặc snapshot không có tệp mã nguồn
+   *       404:
+   *         description: Workspace chưa có snapshot, hoặc không có snapshot này
+   */
+  router.get("/:id/onboarding/changes", ...read, controller.snapshotChanges);
+
+  /**
+   * @openapi
    * /api/projects/{id}/onboarding/guide/draft:
    *   get:
    *     tags: [Onboarding]
