@@ -211,3 +211,102 @@ test('V-09: the coverage threshold is compared with the exact share, not the rou
   const at = graph(2000);
   assert.ok(at.scopes[0].styles.some(s => s.level === 'moderate' || s.level === 'strong'), 'exactly 40 % passes');
 });
+
+// ARCH-ID (16/12/2026): rules corrected after running the identification on public reference repositories. The paths
+// below copy the shape of those repositories (none of their code); each test names the convention it stands for.
+
+test("layerOf: lib/ and .NET project folders say where the code lives, not its layer, when a layer is named below them", () => {
+  assert.equal(layerOf("lib/domain/User.js"), "domain", "lib/ is the source root of many JS projects");
+  assert.equal(layerOf("lib/interfaces/controllers/UsersController.js"), "presentation");
+  assert.equal(layerOf("lib/utils/strings.js"), "shared", "with no layer below, lib/ is shared code");
+  assert.equal(layerOf("src/libs/ddd/aggregate-root.base.ts"), "shared");
+  assert.equal(layerOf("src/Clean.Architecture.Core/ContributorAggregate/Contributor.cs"), "domain", "Core is the domain of a .NET Clean template");
+  assert.equal(layerOf("src/Clean.Architecture.Core/Services/DeleteService.cs"), "domain", "a synonym below a project stays in the project");
+  assert.equal(layerOf("src/Clean.Architecture.UseCases/Create/CreateCommand.cs"), "application");
+  assert.equal(layerOf("src/Clean.Architecture.Infrastructure/Data/AppDbContext.cs"), "infrastructure");
+  assert.equal(layerOf("src/Clean.Architecture.Web/Contributors/Create.cs"), "presentation");
+  assert.equal(layerOf("src/Minimal.Web/Domain/Cart.cs"), "domain", "a layer named outright inside one project wins");
+  assert.equal(layerOf("docs/v1.2/notes.ts"), "other", "a dotted folder that is not a project names nothing");
+});
+
+/** A hexagonal back end whose ports are named by the file (`*.port.ts`) and whose adapters implement them from `database/`. */
+function hexagonalByFileName() {
+  const m = (p) => `src/modules/user/${p}`;
+  const files = [
+    m("domain/user.entity.ts"), m("domain/user.errors.ts"), m("domain/value-objects/address.ts"),
+    m("application/create-user.service.ts"), m("application/delete-user.service.ts"),
+    m("database/user.repository.port.ts"), m("database/user.repository.ts"), m("database/user.mapper.ts"),
+    m("api/create-user.controller.ts"), m("api/delete-user.controller.ts"),
+  ];
+  const edges = edgesOf([
+    [m("domain/user.entity.ts"), m("domain/value-objects/address.ts")], [m("domain/user.entity.ts"), m("domain/user.errors.ts")],
+    [m("application/create-user.service.ts"), m("database/user.repository.port.ts")], [m("application/create-user.service.ts"), m("domain/user.entity.ts")],
+    [m("application/delete-user.service.ts"), m("database/user.repository.port.ts")], [m("application/delete-user.service.ts"), m("domain/user.entity.ts")],
+    [m("database/user.repository.port.ts"), m("domain/user.entity.ts")],
+    [m("database/user.repository.ts"), m("database/user.repository.port.ts")], [m("database/user.repository.ts"), m("database/user.mapper.ts")],
+    [m("database/user.mapper.ts"), m("domain/user.entity.ts")],
+    [m("api/create-user.controller.ts"), m("application/create-user.service.ts")], [m("api/delete-user.controller.ts"), m("application/delete-user.service.ts")],
+  ]);
+  return { files, edges };
+}
+
+test("Ports named by the file and the infrastructure that implements them are ports and adapters: Hexagonal comes first on a tie", () => {
+  const [scope] = identifyArchitecture(hexagonalByFileName()).scopes;
+  const hex = style(scope, "hexagonal");
+  assert.ok(criterion(hex, "ports-and-adapters").met);
+  assert.ok(criterion(hex, "adapters-use-ports").evidence.examples.includes("src/modules/user/database/user.repository.ts → src/modules/user/database/user.repository.port.ts"));
+  assert.equal(hex.level, style(scope, "clean").level, "Clean is met as well");
+  assert.equal(scope.primary, "hexagonal", "the more specific claim is shown first");
+  // A service importing the repository itself breaks the rule.
+  const broken = hexagonalByFileName();
+  broken.edges.push({ source: "src/modules/user/application/create-user.service.ts", target: "src/modules/user/database/user.repository.ts" });
+  const [bad] = identifyArchitecture(broken).scopes;
+  assert.equal(criterion(style(bad, "hexagonal"), "core-not-adapters").met, false);
+});
+
+test("Shared code named like an adapter (an annotation in common/) is not an adapter", () => {
+  const p = (x) => `src/main/java/io/example/app/${x}`;
+  const files = [p("application/port/in/SendMoneyUseCase.java"), p("application/port/out/LoadAccountPort.java"), p("application/service/SendMoneyService.java"),
+    p("adapter/in/web/SendMoneyController.java"), p("adapter/out/persistence/AccountPersistenceAdapter.java"), p("common/PersistenceAdapter.java")];
+  const edges = edgesOf([
+    [p("application/service/SendMoneyService.java"), p("application/port/in/SendMoneyUseCase.java")], [p("application/service/SendMoneyService.java"), p("application/port/out/LoadAccountPort.java")],
+    [p("application/service/SendMoneyService.java"), p("common/PersistenceAdapter.java")],
+    [p("adapter/in/web/SendMoneyController.java"), p("application/port/in/SendMoneyUseCase.java")],
+    [p("adapter/out/persistence/AccountPersistenceAdapter.java"), p("application/port/out/LoadAccountPort.java")], [p("adapter/out/persistence/AccountPersistenceAdapter.java"), p("common/PersistenceAdapter.java")],
+  ]);
+  const [scope] = identifyArchitecture({ files, edges }).scopes;
+  assert.equal(criterion(style(scope, "hexagonal"), "core-not-adapters").met, true);
+  assert.equal(scope.primary, "hexagonal");
+});
+
+test("In a front end, the router folder holds pages; in a back end, routes stay its HTTP layer", () => {
+  const fe = (p) => `src/${p}`;
+  const files = ["app/routes/dashboard.tsx", "app/routes/users.tsx", "app/routes/settings.tsx", "components/ui/button.tsx", "components/ui/table.tsx",
+    "components/layouts/content-layout.tsx", "features/users/api/get-users.ts", "features/users/components/users-list.tsx", "hooks/use-disclosure.ts", "app/router.tsx"].map(fe);
+  const edges = edgesOf([
+    ["app/router.tsx", "app/routes/dashboard.tsx"], ["app/routes/dashboard.tsx", "components/layouts/content-layout.tsx"], ["app/routes/users.tsx", "features/users/components/users-list.tsx"],
+    ["app/routes/users.tsx", "components/layouts/content-layout.tsx"], ["features/users/components/users-list.tsx", "components/ui/table.tsx"],
+    ["features/users/components/users-list.tsx", "features/users/api/get-users.ts"], ["app/routes/settings.tsx", "hooks/use-disclosure.ts"], ["components/ui/table.tsx", "components/ui/button.tsx"],
+  ].map(([a, b]) => [fe(a), fe(b)]));
+  const [scope] = identifyArchitecture({ files, edges }).scopes;
+  assert.equal(scope.layers.find((l) => l.layer === "ui-page")?.files, 3, "the route files are pages");
+  assert.equal(scope.layers.find((l) => l.layer === "presentation"), undefined);
+  assert.equal(scope.primary, "frontend-components");
+  const [backend] = identifyArchitecture(cleanBackend()).scopes;
+  assert.equal(backend.layers.find((l) => l.layer === "ui-page"), undefined, "order.routes.ts of a back end is not a page");
+});
+
+test("A routes → services → models back end is Layered: an ORM's models are its data tier", () => {
+  const f = (p) => `src/${p}`;
+  const files = ["api/routes/auth.ts", "api/routes/user.ts", "api/routes/order.ts", "services/auth.ts", "services/user.ts", "services/order.ts", "models/user.ts", "models/order.ts"].map(f);
+  const edges = edgesOf([
+    ["api/routes/auth.ts", "services/auth.ts"], ["api/routes/user.ts", "services/user.ts"], ["api/routes/order.ts", "services/order.ts"],
+    ["services/auth.ts", "models/user.ts"], ["services/user.ts", "models/user.ts"], ["services/order.ts", "models/order.ts"], ["services/order.ts", "services/user.ts"],
+  ].map(([a, b]) => [f(a), f(b)]));
+  const [scope] = identifyArchitecture({ files, edges }).scopes;
+  const layered = style(scope, "layered");
+  assert.deepEqual(criterion(layered, "layers-present").evidence.examples, ["presentation", "application", "infrastructure"]);
+  assert.equal(criterion(layered, "layer-direction").evidence.ratio, 1);
+  assert.equal(scope.primary, "layered");
+  assert.equal(scope.layers.find((l) => l.layer === "model")?.files, 2, "the layer list still says models");
+});
