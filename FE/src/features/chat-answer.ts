@@ -1,3 +1,5 @@
+import { defineMessages, message } from '../i18n/define.ts';
+
 /** One commit the answer cited, as sent by the server. `evidence` items make up the totals; `snapshot` items are not counted. */
 export interface CitedItem {
   commit: string;
@@ -9,14 +11,27 @@ export interface CitedItem {
   summary?: string;
   files: number;
   dependencies: { added: number; removed: number };
+  /** What `dependencies` counts: file dependencies ('resolved') or raw import edges ('raw'). Absent from older answers. */
+  dependencyBasis?: DependencyBasis;
+  /** The raw import counts beside resolved ones. */
+  rawDependencies?: { added: number; removed: number };
   sourceFiles: string[];
   moreFiles: number;
 }
+
+export type DependencyBasis = 'resolved' | 'raw';
+
+const DEPS = defineMessages({ deps: 'deps', fileDeps: 'file deps', rawDeps: 'raw imports' }, { deps: 'phụ thuộc', fileDeps: 'phụ thuộc tệp', rawDeps: 'import thô' });
+/** What a count is called: file dependencies, raw imports, or (answers saved before the count was kept) dependencies. */
+export const depsLabel = (basis: DependencyBasis | undefined) => message(DEPS, basis === 'resolved' ? 'fileDeps' : basis === 'raw' ? 'rawDeps' : 'deps');
 
 export interface ChatEvidence {
   commits: string[];
   files: number;
   dependencies: { added: number; removed: number };
+  /** 'resolved' when every counted commit has file dependencies; 'raw' totals otherwise (never a mix). Absent from older answers. */
+  dependencyBasis?: DependencyBasis;
+  rawDependencies?: { added: number; removed: number };
   /** Missing when the server predates the breakdown; the chips then only link to the evidence page. */
   items?: CitedItem[];
 }

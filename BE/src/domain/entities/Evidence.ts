@@ -20,8 +20,14 @@ export interface IEvidence {
   files: number;
   date: Date;
   summary: string;
+  /** Raw import edges added / removed (the meaning the research data has). */
   depsAdded: number;
   depsRemoved: number;
+  /** Resolved file-to-file dependencies added / removed (absent on older records). */
+  resolvedAdded?: number | null;
+  resolvedRemoved?: number | null;
+  /** The count that made this record (decision Q-29): 'resolved' in the product, 'raw' under ARCHTIME_METHOD=v1. Absent on older records (raw). */
+  countBasis?: "resolved" | "raw";
   sourceFiles: string[];
   diffBefore: string;
   diffAfter: string;

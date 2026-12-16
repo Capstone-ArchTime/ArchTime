@@ -18,7 +18,7 @@ import {
 } from "../../../domain/mentor/architectureContext.js";
 import { isTestSetRepo, testSetLocked } from "../../../domain/evaluation/testSet.js";
 import { fileDependencies, type SnapshotGraph } from "../../../domain/architecture/buildView.js";
-import { MENTOR_CONTEXT_VERSION, type MentorContextVersion } from "./ProjectChatContext.js";
+import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
 
 /** The mentor's instructions; exported so the RQ2 evaluation runs exactly the mentor people use (scripts/rq2.ts, C2). */
 export const SYSTEM_PROMPT = `You are ArchTime AI, an assistant that explains how a software project's architecture evolved.
@@ -54,6 +54,12 @@ export interface MentorDataSource {
   mappedSnapshots(projectId: string, snapshotIds: string[]): Promise<MentorMappedSnapshot[]>;
   /** The largest dependency changes of the mined history, commits still in the repository only. */
   topChanges(projectId: string, limit: number): Promise<TopChange[]>;
+  /**
+   * The product's count (decision Q-29). Absent on the research path (scripts/rq2.ts, mentor-trial.ts): raw, as before.
+   * With 'resolved', `countedTopChanges` ranks by file dependencies and says which count it used.
+   */
+  countBasis?: CountBasis;
+  countedTopChanges?(projectId: string, limit: number): Promise<{ basis: CountBasis; changes: TopChange[] }>;
 }
 
 export async function mentorProjectData(
@@ -73,15 +79,20 @@ export async function mentorProjectData(
   const structure: ChatStructure | null = latest && latest.nodes?.length
     ? { hash: latest.hash, title: latest.title, nodeCount: latest.nodes.length, edgeCount: latest.edges?.length ?? 0, nodes: latest.nodes }
     : null;
-  const base = buildProjectContext({
+  const counts: CountBasis = data.countBasis ?? "raw";
+  const contextInput = {
     project: { name: project.name, description: project.description, repoUrl: project.repoUrl },
     snapshots, snapshotTotal, evidences, evidenceTotal, structure,
-  }, { version });
-  if (version === "1.2") return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots, evidences };
+  };
+  if (version === "1.2") {
+    const base = buildProjectContext(contextInput, { version, counts });
+    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots, evidences, counts };
+  }
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
-  const architecture = withheld ? null : await architectureForMentor(data, projectId, latest);
-  return { context: assembleMentorContext({ version, base, architecture, withheld }), snapshots, evidences };
+  const found = withheld ? null : await architectureForMentor(data, projectId, latest);
+  const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
+  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots, evidences, counts };
 }
 
 /**
@@ -89,7 +100,7 @@ export async function mentorProjectData(
  * first) with their snapshots' import edges, the folders of the latest snapshot, and the ten largest dependency changes of
  * the whole mined history (commits still in the repository). Null when no grouping is stored.
  */
-async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<ArchitectureContext | null> {
+async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null } | null> {
   const mappings = await data.mappings(projectId);
   if (!mappings.length) return null;
   const snaps = await data.mappedSnapshots(projectId, mappings.map(m => m.snapshotId));
@@ -99,9 +110,12 @@ async function architectureForMentor(data: MentorDataSource, projectId: string, 
     return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges: fileDependencies({ nodes: s.nodes, edges: s.edges }).edges, components: m.components };
   });
   if (!milestones.length) return null;
-  const topChanges = await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges);
+  // The research path keeps the raw ranking; the product ranks by file dependencies when they were counted (and says so).
+  const counted = data.countBasis === "resolved" && data.countedTopChanges
+    ? await data.countedTopChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges)
+    : { basis: null, changes: await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges) };
   const latestFiles = latest?.nodes?.length ? fileDependencies({ nodes: latest.nodes as SnapshotGraph["nodes"], edges: (latest.edges ?? []) as SnapshotGraph["edges"] }).files : [];
-  return buildArchitectureContext(milestones, latestFiles, {}, topChanges);
+  return { context: buildArchitectureContext(milestones, latestFiles, {}, counted.changes), topChanges: counted.changes.length ? counted.basis : null };
 }
 
 const WINDOW_MS = 60_000;
@@ -234,7 +248,7 @@ export class ProjectChatUseCase {
 
     const projectId = input.project.id;
     if (conversationId) await this.history.assertCanAppend(conversationId, projectId, input.userId);
-    const { context, snapshots, evidences } = await mentorProjectData(input.project, this.sources.data);
+    const { context, snapshots, evidences, counts } = await mentorProjectData(input.project, this.sources.data);
 
     const messages: LlmMessage[] = [
       { role: "system", content: `${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---\n${context.text}\n--- END PROJECT DATA ---` },
@@ -267,7 +281,7 @@ export class ProjectChatUseCase {
       const result = {
         answer: checked.text,
         // Built from the checked text, so a removed citation shows no evidence either.
-        evidence: citedEvidence(checked.text, evidences, snapshots),
+        evidence: citedEvidence(checked.text, evidences, snapshots, { counts }),
         model: { name: info.model, host: info.host, external: info.external },
         usage: used ? { inputTokens: used.inputTokens, outputTokens: used.outputTokens } : null,
         labelCheck: checked.check,

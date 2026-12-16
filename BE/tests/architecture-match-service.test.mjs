@@ -30,9 +30,9 @@ after(async () => {
 const projectId = 'p-match';
 const java = (pkg, names) => names.map(n => `src/${pkg}/${n}.java`);
 
-async function snapshot(hash, date, groups, { mapped = true } = {}) {
+async function snapshot(hash, date, groups, { mapped = true, extractor } = {}) {
   const nodes = Object.values(groups).flat().map(id => ({ id, name: id.split('/').pop(), type: 'file' }));
-  const snap = await SnapshotModel.create({ projectId, hash, title: `commit ${hash}`, author: 'dev', date: new Date(date), nodes, edges: [] });
+  const snap = await SnapshotModel.create({ projectId, hash, title: `commit ${hash}`, author: 'dev', date: new Date(date), nodes, edges: [], ...(extractor ? { extractor } : {}) });
   if (mapped) {
     await ArchitectureMappingModel.create({
       projectId, snapshotId: String(snap._id), generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION,
@@ -59,6 +59,7 @@ test('two snapshots are matched through their files, earlier one first whatever 
   // No file was added, deleted or moved: the new grouping of the same files is not reported as a split (evidence rule).
   assert.deepEqual(res.matching.changes.map(c => `${c.kind}:${c.before}>${c.after}${c.reason ? `/${c.reason}` : ''}`), ['kept:shop>cart,catalog/regrouped', 'renamed:users>accounts']);
   assert.equal(res.matching.successor.shop, 'catalog');
+  assert.deepEqual(res.extraction, { comparable: true, before: 'v1', after: 'v1' });
 });
 
 test('a snapshot without components is refused with a reason', async t => {
@@ -144,4 +145,14 @@ test('evaluation compares the recovered architecture with the directory baseline
   assert.deepEqual(res.overall.structuralChanges, { recovered: 0, baseline: 0 });
   const old = await ArchitectureService.evaluation(pid, { depth: 1, noEvidence: true });
   assert.equal(old.steps[0].recovered.summary.split, 1);
+});
+
+test('BIZ-03A: the matching of two Go snapshots read by different extractor versions says they were not read alike', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const go = ['cmd/main.go', 'domain/order.go'];
+  const s1 = await snapshot('eee5555', '2026-05-01', { Core: go }, { extractor: 'v1' });
+  const s2 = await snapshot('fff6666', '2026-06-01', { Core: go }, { extractor: 'current' });
+  const res = await ArchitectureService.match(projectId, s1, s2);
+  assert.deepEqual(res.extraction, { comparable: false, before: 'v1', after: 'current' });
+  assert.ok(res.matching, 'the file matching is still given');
 });

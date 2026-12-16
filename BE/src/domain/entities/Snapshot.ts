@@ -15,8 +15,15 @@ export interface ISnapshot {
   branches: string[];
   files: number;
   archChanges: number;
+  /** Raw import edges added / removed against baseHash (packages and unresolved imports included). The research reads these. */
   depAdded: number;
   depRemoved: number;
+  /**
+   * Resolved file-to-file dependencies added / removed against baseHash, as the views read them (domain/architecture/bridge.ts).
+   * Null when not compared; absent on snapshots counted before they were kept.
+   */
+  resolvedAdded?: number | null;
+  resolvedRemoved?: number | null;
   /**
    * Full hash of the snapshot depAdded/depRemoved were measured against: the nearest mined commit on this commit's
    * first-parent line, or "" when there is none. Absent on snapshots counted before this rule; they are recounted.

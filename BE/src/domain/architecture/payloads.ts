@@ -47,7 +47,11 @@ export interface MatchedSide {
   components: { id: string; name: string; role: string; files: number }[];
 }
 
-export interface ArchitectureMatchPayload { before: MatchedSide; after: MatchedSide; matching: ComponentMatching }
+export interface ArchitectureMatchPayload {
+  before: MatchedSide; after: MatchedSide; matching: ComponentMatching;
+  /** Whether both graphs were read alike (domain/mining/baseline.ts sameExtraction); false: groupings differ partly because of the extractor. */
+  extraction: { comparable: boolean; before: string; after: string };
+}
 
 export interface ArchitectureLineagePayload {
   snapshots: { id: string; hash: string; title: string; date: Date }[];

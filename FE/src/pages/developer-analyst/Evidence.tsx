@@ -28,6 +28,7 @@ import { getArchitecture } from '@/features/architecture/api';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import { serializeHash } from '@/features/architecture/url-state';
 import type { ComponentRole } from '@/features/architecture/types';
+import { dependencyCounts } from '@/features/dependency-counts';
 import { impactNote, andMore, baselineNote, changeLabel, deltaText, evidenceScopeText, getEvidenceImpact, impactSummary, linkedCommitMissing, linkedEvidence } from '@/features/evidence-bridge';
 import type { ComponentChange, EvidenceImpact, PairSample } from '@/features/evidence-bridge';
 import { translateOr } from '@/i18n';
@@ -59,6 +60,8 @@ const MSG = defineMessages({
   noChanges: 'No architectural changes were recorded for the mined commits of this workspace.', noMatch: 'No changes match these filters.',
   fileCount: '{count} files', fileCount_one: '1 file', viewFor: 'View evidence for {title}', view: 'View', closeDetail: 'Close evidence detail',
   depsAdded: '+{n} dependencies added', depsRemoved: '−{n} removed', rawCounts: 'Raw import counts, measured against the snapshot mining compared this commit with.',
+  fileDepsAdded: '+{n} file dependencies added', rawImports: 'raw imports +{added} / −{removed}',
+  resolvedCounts: 'File dependencies are imports between files of the repository, as the Architecture page reads them; packages, unresolved imports and tests are left out. Raw imports count every import edge. Both are measured against the snapshot mining compared this commit with.',
   modified: 'Modified files ({n})', viewDiff: 'View diff', noFileDetails: 'No file details were collected for this commit.', depsChanged: 'Component dependencies changed', diff: 'Diff: {file}',
 }, {
   compareFailed: 'Không so sánh được commit này.', impactError: 'Không so sánh được commit này với kiến trúc ({reason}).', tryAgain: 'Thử lại',
@@ -83,6 +86,8 @@ const MSG = defineMessages({
   noChanges: 'Không có thay đổi kiến trúc nào được ghi lại cho các commit đã mining của không gian làm việc này.', noMatch: 'Không có thay đổi nào khớp bộ lọc.',
   fileCount: '{count} tệp', viewFor: 'Xem bằng chứng cho {title}', view: 'Xem', closeDetail: 'Đóng chi tiết bằng chứng',
   depsAdded: '+{n} phụ thuộc được thêm', depsRemoved: '−{n} bị xoá', rawCounts: 'Số import thô, đo so với ảnh chụp mà mining đã dùng để so sánh commit này.',
+  fileDepsAdded: '+{n} phụ thuộc giữa các tệp được thêm', rawImports: 'import thô +{added} / −{removed}',
+  resolvedCounts: 'Phụ thuộc giữa các tệp là các import giữa tệp trong repository, như trang Kiến trúc đọc; không tính package, import không giải được và tệp test. Import thô đếm mọi cạnh import. Cả hai đều đo so với ảnh chụp mà mining đã dùng để so sánh commit này.',
   modified: 'Tệp đã sửa ({n})', viewDiff: 'Xem diff', noFileDetails: 'Không thu thập được chi tiết tệp cho commit này.', depsChanged: 'Phụ thuộc giữa thành phần đã thay đổi', diff: 'Diff: {file}',
 });
 const tx = (key: Parameters<typeof message<typeof MSG.en>>[1], params?: Params) => message(MSG, key, params);
@@ -513,12 +518,22 @@ const Evidence: React.FC = () => {
                     </button>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
-                    <span className="rounded-full bg-[var(--at-success)]/10 border border-[var(--at-success)]/30 px-3 py-1 text-[var(--at-success)]">{m('depsAdded', { n: selectedChange.depsAdded })}</span>
-                    <span className="rounded-full bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/30 px-3 py-1 text-[var(--at-danger)]">{m('depsRemoved', { n: selectedChange.depsRemoved })}</span>
+                    {(() => {
+                      // ARCH-02: file dependencies (resolved) first when mining kept them; raw import counts apart. Older records have raw only.
+                      const counts = dependencyCounts(selectedChange);
+                      const shown = counts.resolved ?? counts.raw;
+                      return (
+                        <>
+                          <span className="rounded-full bg-[var(--at-success)]/10 border border-[var(--at-success)]/30 px-3 py-1 text-[var(--at-success)]">{m(counts.resolved ? 'fileDepsAdded' : 'depsAdded', { n: shown.added })}</span>
+                          <span className="rounded-full bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/30 px-3 py-1 text-[var(--at-danger)]">{m('depsRemoved', { n: shown.removed })}</span>
+                          {counts.resolved && <span className="rounded-full border border-[var(--at-line)] px-3 py-1 font-normal text-[var(--at-muted)]">{m('rawImports', { added: counts.raw.added, removed: counts.raw.removed })}</span>}
+                        </>
+                      );
+                    })()}
                     <span className="rounded-full border border-[var(--at-line)] px-3 py-1 text-[var(--at-text)]">{m('fileCount', { count: selectedChange.files })}</span>
                   </div>
                   <Details className="mt-3" bodyClassName="text-xs">
-                    <p>{m('rawCounts')} {selectedChange.summary}</p>
+                    <p>{dependencyCounts(selectedChange).resolved ? m('resolvedCounts') : m('rawCounts')} {selectedChange.summary}</p>
                   </Details>
                 </div>
 

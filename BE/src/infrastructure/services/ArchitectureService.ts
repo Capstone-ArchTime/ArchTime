@@ -26,7 +26,7 @@ import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.j
 import type { LlmCapability } from "../llm/runtime.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
-import { baselineStatusOf, type BaselineStatus } from "../../domain/mining/baseline.js";
+import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
   ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
@@ -268,7 +268,13 @@ export class ArchitectureService {
       return { components, info: { snapshot: this.summary(snapshot), stale, components: described } as MatchedSide };
     };
     const a = side(earlier), b = side(later);
-    return { before: a.info, after: b.info, matching: matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE }) };
+    // BIZ-03A: groupings computed from graphs read by different extractor versions differ because of the extractor, not
+    // only the code. The matching is still given (it compares files), with the flag so the page can say so.
+    const extraction = {
+      comparable: sameExtraction({ nodes: earlier.nodes ?? [], extractor: (earlier as any).extractor }, { nodes: later.nodes ?? [], extractor: (later as any).extractor }),
+      before: (earlier as any).extractor ?? "v1", after: (later as any).extractor ?? "v1",
+    };
+    return { before: a.info, after: b.info, extraction, matching: matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE }) };
   }
 
   /** The most recent snapshots that have stored components, oldest first, with their mappings. */
