@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Popconfirm, Tag, Tooltip } from 'antd';
-import { FolderTree, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, FolderTree, Sparkles } from 'lucide-react';
 import type { ArchitectureOverview, Level } from '@/features/architecture/overview';
 import { architectureModels, drawnArrows } from '@/features/architecture/model-view';
 import type { ArrowStatus, ModelArrow, ModelRegion, ModelShape, PatternStyle, RegionId, ScopeModel } from '@/features/architecture/model-view';
@@ -26,7 +26,7 @@ const MSG = defineMessages({
   s_microservices: 'Microservices', 's_event-driven': 'Event-driven', s_microkernel: 'Microkernel (plug-ins)', s_unclear: 'No clear pattern',
   sameRow: 'Imports between boxes of the same row: {list}.',
   hidden: '{count} more arrows are not drawn: {list}.', hidden_one: '1 more arrow is not drawn: {list}.',
-  aiTitle: 'AI reading', aiTag: 'INFERENCE', aiRun: 'Identify with AI', aiRerun: 'Ask again', aiRunning: 'The AI is reading the folders. A local model can take a few minutes…',
+  aiTitle: 'AI reading', aiTag: 'INFERENCE', aiRun: 'Identify with AI', aiRerun: 'Ask again', aiShow: 'Show the reading', aiHide: 'Hide the reading', aiRunning: 'The AI is reading the folders. A local model can take a few minutes…',
   aiWhat: 'The AI sees folder names and import counts only, never the source code; a model on this server\'s own network is preferred. It is an inference to compare with the rule-based result below, not a replacement for it.',
   aiNone: 'No AI reading for this snapshot yet.', aiNoneReader: 'A project manager can ask for one.', aiNoModel: 'No AI model is available for this workspace. An administrator can add one, preferably on the server\'s own network (for example a model served by Ollama).',
   aiBy: '{model} · {time}', aiWillUse: 'Uses {model}', aiLoadError: 'Could not load the AI reading.',
@@ -58,7 +58,7 @@ const MSG = defineMessages({
   s_microservices: 'Microservices', 's_event-driven': 'Hướng sự kiện (event-driven)', s_microkernel: 'Microkernel (plug-in)', s_unclear: 'Không rõ mô hình',
   sameRow: 'Import giữa các hộp cùng hàng: {list}.',
   hidden: 'Còn {count} mũi tên không vẽ: {list}.',
-  aiTitle: 'Nhận định của AI', aiTag: 'SUY LUẬN', aiRun: 'Nhận diện bằng AI', aiRerun: 'Hỏi lại', aiRunning: 'AI đang đọc cấu trúc thư mục. Model nội bộ có thể mất vài phút…',
+  aiTitle: 'Nhận định của AI', aiTag: 'SUY LUẬN', aiRun: 'Nhận diện bằng AI', aiRerun: 'Hỏi lại', aiShow: 'Xem kết quả', aiHide: 'Ẩn kết quả', aiRunning: 'AI đang đọc cấu trúc thư mục. Model nội bộ có thể mất vài phút…',
   aiWhat: 'AI chỉ thấy tên thư mục và số lượng import, không thấy mã nguồn; model chạy trong mạng nội bộ của máy chủ được ưu tiên. Đây là suy luận để đối chiếu với kết quả theo quy tắc bên dưới, không thay thế kết quả đó.',
   aiNone: 'Chưa có nhận định AI cho snapshot này.', aiNoneReader: 'Người quản lý dự án có thể chạy nhận diện.', aiNoModel: 'Không gian làm việc này chưa có model AI nào dùng được. Quản trị viên có thể thêm một model, tốt nhất là chạy trong mạng nội bộ (ví dụ model chạy bằng Ollama).',
   aiBy: '{model} · {time}', aiWillUse: 'Dùng {model}', aiLoadError: 'Không tải được nhận định AI.',
@@ -381,6 +381,8 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
   const [loaded, setLoaded] = useState<{ key: string; reading: AiReading | null; failed?: boolean } | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
+  // A stored reading waits folded under its title, so the drawings come first (UX-05); asking again unfolds it.
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     getAiReading(ctx.projectId, ctx.snapshotId, controller.signal)
@@ -398,6 +400,7 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
     try {
       const next = await runAiReading(ctx.projectId, { snapshotId: ctx.snapshotId, modelId: ctx.model.id, language: m.language === 'vi' ? 'vi' : 'en' });
       setLoaded({ key, reading: next });
+      setOpen(true);
     } catch (e) {
       const status = (e as { status?: number }).status;
       const text = e instanceof Error ? e.message : '';
@@ -429,16 +432,17 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
       <h3 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('aiTitle')}</h3>
       <Tag color="purple" className="!m-0">{m('aiTag')}</Tag>
       {reading && <span className="text-xs text-[var(--at-muted)]">{m('aiBy', { model: reading.model.displayName || reading.model.model, time: when })}</span>}
+      {reading && <Button size="small" type="link" className="!px-0" aria-expanded={open} icon={open ? <ChevronUp size={13} /> : <ChevronDown size={13} />} onClick={() => setOpen(v => !v)}>{open ? m('aiHide') : m('aiShow')}</Button>}
       {button}
     </header>
-    <p className="max-w-3xl text-xs text-[var(--at-muted)]">{m('aiWhat')}</p>
+    {(!reading || open) && <p className="max-w-3xl text-xs text-[var(--at-muted)]">{m('aiWhat')}</p>}
     {busy && <p role="status" className="text-xs text-[var(--at-text)]">{m('aiRunning')}</p>}
     {error?.key === key && <Alert type="error" showIcon message={error.text} />}
     {current?.failed && <p className="text-xs text-[var(--at-muted)]">{m('aiLoadError')}</p>}
     {current && !current.failed && !reading && !busy && <p className="text-xs text-[var(--at-muted)]">
       {m('aiNone')} {!ctx.canRun ? m('aiNoneReader') : !ctx.model ? m('aiNoModel') : ''}
     </p>}
-    {reading && <div className="grid gap-3 xl:grid-cols-2">{reading.systems.map((s, i) => <AiSystemCard key={s.root || 'root'} system={s} m={m} a={a} index={i} />)}</div>}
+    {reading && open && <div className="grid gap-3 xl:grid-cols-2">{reading.systems.map((s, i) => <AiSystemCard key={s.root || 'root'} system={s} m={m} a={a} index={i} />)}</div>}
   </section>;
 }
 

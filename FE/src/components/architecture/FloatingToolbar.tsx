@@ -1,7 +1,7 @@
 import { matchesSearch } from '@/features/architecture/navigation';
 import type { ReactNode, Ref } from 'react';
 import { Dropdown, Popover, Select, Tooltip } from 'antd';
-import { Check, ChevronDown, Download, Ellipsis, Expand, Hash, Keyboard, Map as MapIcon, Maximize, Minimize, Minus, Moon, PanelLeft, PanelRight, Plus, Route, Scan, Shapes, Sun } from 'lucide-react';
+import { Check, ChevronDown, Download, Ellipsis, Expand, Hash, Keyboard, Map as MapIcon, Maximize, Minimize, Minus, Moon, PanelRight, Plus, Route, Scan, Shapes, Sun } from 'lucide-react';
 import type { Viewport } from './ArchitectureDiagram';
 import type { ExportFormat } from './export';
 import type { ComponentRole } from '@/features/architecture/types';
@@ -44,7 +44,6 @@ export default function FloatingToolbar({ searchRef, ...p }: {
   onLens: (roles: ComponentRole[]) => void;
   weights: boolean; onWeights: () => void;
   light: boolean; onTheme: () => void;
-  layers: boolean; onLayers: () => void;
   inspector: boolean; onInspector: () => void;
   /** In-page full screen: only the artboard and this toolbar stay. */
   focusMode: boolean; onFocusMode: () => void;
@@ -111,7 +110,6 @@ export default function FloatingToolbar({ searchRef, ...p }: {
             { key: 'weights', label: <span className="flex items-center">{mark(p.weights)}{m('counts')}  <kbd className="ml-auto pl-4 text-[11px] opacity-60">W</kbd></span> },
             { key: 'theme', label: <span className="flex items-center">{mark(p.light)}{m('lightTheme')} <kbd className="ml-auto pl-4 text-[11px] opacity-60">T</kbd></span> },
             { key: 'minimap', label: <span className="flex items-center">{mark(v.minimap)}{m('minimap')} <kbd className="ml-auto pl-4 text-[11px] opacity-60">M</kbd></span> },
-            { key: 'layers', label: <span className="flex items-center">{mark(p.layers)}{m('layersPanel')}</span> },
             { key: 'inspector', label: <span className="flex items-center">{mark(p.inspector)}{m('detailsPanel')}</span> },
             { type: 'divider' },
             { key: 'export', label: m('export'), disabled: p.exporting, children: exports },
@@ -123,7 +121,6 @@ export default function FloatingToolbar({ searchRef, ...p }: {
             else if (key === 'weights') p.onWeights();
             else if (key === 'theme') p.onTheme();
             else if (key === 'minimap') v.toggleMinimap();
-            else if (key === 'layers') p.onLayers();
             else if (key === 'inspector') p.onInspector();
             else if (key === 'fullscreen') p.onFocusMode();
             else if (key === 'help') p.onHelp();
@@ -137,7 +134,6 @@ export default function FloatingToolbar({ searchRef, ...p }: {
       <Tool label={m('countsAll')} shortcut="W" active={p.weights} onClick={p.onWeights}><Hash size={16} /></Tool>
       <Tool label={p.light ? m('darkTheme') : m('lightTheme')} shortcut="T" onClick={p.onTheme}>{p.light ? <Moon size={16} /> : <Sun size={16} />}</Tool>
       <Tool label={m('minimap')} shortcut="M" active={v.minimap} onClick={v.toggleMinimap}><MapIcon size={16} /></Tool>
-      <Tool label={m('layersPanel')} shortcut="Ctrl+\" active={p.layers} onClick={p.onLayers}><PanelLeft size={16} /></Tool>
       <Tool label={m('detailsPanel')} shortcut="Ctrl+\" active={p.inspector} onClick={p.onInspector}><PanelRight size={16} /></Tool>
 
       <Divider />

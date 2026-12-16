@@ -1,11 +1,18 @@
 import type { ArchitectureView, Evidence } from './types.ts';
 import { classScene, folderAria, type Scene, type SceneEdge, type SceneNode } from './scene.ts';
 
-// Design 07 §3: finding one's way in a large diagram. Inside a component of more than CLASS_NODE_LIMIT files the
-// classes are folded into their folders first, and a folder opens on double click; search matches names and paths;
-// a file links to its source at the mined commit on the Git host. Pure: tested under Node.
+// Design 07 §3: finding one's way in a large diagram. Inside a big component the classes are folded into their folders
+// first, and a folder opens on double click; search matches names and paths; a file links to its source at the mined
+// commit on the Git host. Pure: tested under Node.
 
+/** Above this many files a component is always folded: drawing them all would be too slow. */
 export const CLASS_NODE_LIMIT = 300;
+/**
+ * From this many files, or arrows inside, a component opens folded too, but "Show all files" draws every file
+ * (UX-20261216-02, Q-26). Both numbers are an ASSUMPTION about readability, to be tuned on real repositories.
+ */
+export const FOLD_FILES = 80;
+export const FOLD_EDGES = 120;
 export const FOLDER_PREFIX = 'folder:';
 const MAX_DEPTH = 8;
 
@@ -26,16 +33,24 @@ export function folderGroups(paths: string[]): Map<string, string> {
 
 const folderTitle = (folder: string) => (folder === '/' ? '/' : folder.split('/').slice(-2).join('/') + '/');
 
+/** How the inside of a component is drawn: `folded` into folders, and whether "Show all files" can unfold it. */
+export interface DetailScene extends Scene { folded: boolean; canUnfold: boolean }
+
 /**
- * The inside of a component: its classes, or, above CLASS_NODE_LIMIT, its folders (`folder` null) or the classes of one
- * folder with the other folders drawn as neighbours. Edges between folded nodes add up their evidence.
+ * The inside of a component: its classes, or, when it is big (above FOLD_FILES files or from FOLD_EDGES arrows, always
+ * above CLASS_NODE_LIMIT files), its folders (`folder` null) or the classes of one folder with the other folders drawn as
+ * neighbours. `allFiles` draws every file of a component up to CLASS_NODE_LIMIT. A component whose files all sit in one
+ * folder is not folded below CLASS_NODE_LIMIT: one box would say nothing. Edges between folded nodes add up their evidence.
  */
-export function detailScene(view: ArchitectureView, componentId: string, folder: string | null): Scene & { folded: boolean } {
+export function detailScene(view: ArchitectureView, componentId: string, folder: string | null, options: { allFiles?: boolean } = {}): DetailScene {
   const base = classScene(view, componentId);
   const classes = base.nodes.filter(n => n.kind === 'class');
-  if (classes.length <= CLASS_NODE_LIMIT) return { ...base, folded: false };
+  const forced = classes.length > CLASS_NODE_LIMIT;
+  const big = classes.length > FOLD_FILES || base.edges.length >= FOLD_EDGES;
+  if (!forced && (!big || options.allFiles)) return { ...base, folded: false, canUnfold: false };
   const pathOf = new Map(view.classes.map(c => [c.id, c.path]));
   const groups = folderGroups(classes.map(n => pathOf.get(n.id) ?? ''));
+  if (!forced && new Set(groups.values()).size < 2) return { ...base, folded: false, canUnfold: false };
   const groupOf = new Map(classes.map(n => [n.id, groups.get(pathOf.get(n.id) ?? '') ?? '/']));
   const shown = (id: string) => folder !== null && groupOf.get(id) === folder;
   const nodeOf = (id: string) => (groupOf.has(id) && !shown(id) ? `${FOLDER_PREFIX}${groupOf.get(id)}` : id);
@@ -64,7 +79,7 @@ export function detailScene(view: ArchitectureView, componentId: string, folder:
     for (const [kind, n] of Object.entries(e.kinds)) edge.kinds[kind as keyof typeof e.kinds] = (edge.kinds[kind as keyof typeof e.kinds] ?? 0) + (n ?? 0);
     edges.set(id, edge);
   }
-  return { ...base, nodes, edges: [...edges.values()].sort((a, b) => a.id.localeCompare(b.id)), folded: true };
+  return { ...base, nodes, edges: [...edges.values()].sort((a, b) => a.id.localeCompare(b.id)), folded: true, canUnfold: !forced };
 }
 
 /** What a search box option matches: the shown name, plus the file path or folder, so typing a path finds the node. */

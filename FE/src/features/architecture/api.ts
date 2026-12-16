@@ -6,6 +6,8 @@ import { parseOverview } from './overview';
 import type { ArchitectureOverview } from './overview';
 import { parseAiReading } from './ai-reading';
 import type { AiReading } from './ai-reading';
+import { parseSnapshotChanges } from './heat';
+import type { SnapshotChanges } from './heat';
 
 export interface SnapshotSummary { id: string; hash: string; title: string; date: string }
 export interface RefineReceipt {
@@ -105,9 +107,16 @@ export async function saveReference(projectId: string, components: ReferenceComp
   return body?.data?.components ?? components;
 }
 
-/** Styles with their evidence, layers, and the Folder view of a snapshot (the latest when none is given). */
-export async function getArchitectureOverview(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<ArchitectureOverview> {
-  const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
+/** The folder depths the server accepts for the Folder view; without one it picks the depth itself (5-20 folders). */
+export const FOLDER_DEPTH_MIN = 1;
+export const FOLDER_DEPTH_MAX = 6;
+
+/** Styles with their evidence, layers, and the Folder view of a snapshot (the latest when none is given), at `depth` or the server's own choice. */
+export async function getArchitectureOverview(projectId: string, snapshotId?: string, signal?: AbortSignal, depth?: number): Promise<ArchitectureOverview> {
+  const params = new URLSearchParams();
+  if (snapshotId) params.set('snapshotId', snapshotId);
+  if (depth !== undefined) params.set('depth', String(depth));
+  const query = params.toString() ? `?${params.toString()}` : '';
   const body = await apiRequest<{ data?: unknown }>(`${base(projectId)}/architecture/overview${query}`, { signal });
   return parseOverview(body?.data);
 }
@@ -128,4 +137,11 @@ export async function runAiReading(projectId: string, input: { snapshotId?: stri
   const reading = parseAiReading(body?.data?.reading);
   if (!reading) throw new Error('The server returned an invalid AI reading.');
   return reading;
+}
+
+/** The snapshot's files each commit in the days before it changed (GET /onboarding/changes), for the hotspots on the map. */
+export async function getSnapshotChanges(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<SnapshotChanges> {
+  const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
+  const body = await apiRequest<{ data?: { changes?: unknown } }>(`${base(projectId)}/onboarding/changes${query}`, { signal });
+  return parseSnapshotChanges(body?.data?.changes);
 }

@@ -4,7 +4,7 @@ import { simpleGit } from "simple-git";
 import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { folderDepthFor, folderMapping } from "../../domain/architecture/identify.js";
 import {
-  HOTSPOT_WINDOW_DAYS, componentDependencies, hotspots, readingOrder,
+  HOTSPOT_WINDOW_DAYS, componentDependencies, hotspotWindow, hotspots, readingOrder,
   type FileChange, type GuideComponent,
 } from "../../domain/onboarding/guide.js";
 import { commitsInWindow } from "../../domain/onboarding/history.js";
@@ -17,13 +17,13 @@ import { draftPath, type DraftLanguage } from "../../domain/onboarding/draft.js"
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { MiningService } from "./MiningService.js";
-import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft } from "../../domain/onboarding/guideView.js";
+import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft, SnapshotChanges } from "../../domain/onboarding/guideView.js";
 
 const MAX_FILES = 20_000;
 /** More commits than this in the window are not read: the hotspots then cover the most recent ones only. */
 const MAX_COMMITS = 5_000;
 
-export type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft };
+export type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft, SnapshotChanges };
 
 /**
  * Facts for a newcomer's guide, without an AI: the reading order of the components and where the code changed most
@@ -79,19 +79,54 @@ export class OnboardingGuideService {
     return { snapshot, files, edges };
   }
 
-  /** Hotspots of `components` in the `days` before the snapshot, or why there are none. */
-  private static async hotspotsFor(projectId: string, snapshot: any, components: GuideComponent[], days: number) {
+  /** The files each commit in the `days` before the snapshot changed, newest first, or why they cannot be read. */
+  private static async changesBefore(projectId: string, snapshot: any, days: number): Promise<{ changes: FileChange[]; truncated: boolean } | HotspotsUnavailable> {
     const until = new Date(snapshot.date);
     try {
       const rev = snapshot.fullHash || snapshot.hash, since = new Date(until.getTime() - days * 86_400_000);
       // The recorded history first; the clone only for a history read before changes were recorded.
-      const read = await this.changesFromHistory(projectId, rev, since, until) ?? await this.changesFromClone(projectId, rev, since, until);
-      if (!read) return { report: null, unavailable: "no-clone" as HotspotsUnavailable };
-      return { report: { ...hotspots(components, read.changes, { until, days }), truncated: read.truncated }, unavailable: undefined };
+      return await this.changesFromHistory(projectId, rev, since, until) ?? await this.changesFromClone(projectId, rev, since, until) ?? "no-clone";
     } catch (error) {
       console.error(`[onboarding-guide] reading the history of project ${projectId} failed:`, error instanceof Error ? error.message : error);
-      return { report: null, unavailable: "git-failed" as HotspotsUnavailable };
+      return "git-failed";
     }
+  }
+
+  /** Hotspots of `components` in the `days` before the snapshot, or why there are none. */
+  private static async hotspotsFor(projectId: string, snapshot: any, components: GuideComponent[], days: number) {
+    const read = await this.changesBefore(projectId, snapshot, days);
+    if (typeof read === "string") return { report: null, unavailable: read };
+    return { report: { ...hotspots(components, read.changes, { until: new Date(snapshot.date), days }), truncated: read.truncated }, unavailable: undefined };
+  }
+
+  /**
+   * The snapshot's files each commit in the `days` (default HOTSPOT_WINDOW_DAYS) before it changed, so the architecture
+   * page can count hotspots on the components it draws with the same rule as the guide. Commits that changed none of
+   * the snapshot's files are left out; files are sent once and referred to by index.
+   */
+  static async changes(projectId: string, snapshotId?: string, options: { days?: number } = {}): Promise<SnapshotChanges> {
+    const { snapshot, files } = await this.snapshotFiles(projectId, snapshotId);
+    const window = hotspotWindow(snapshot.date, options.days);
+    const head = {
+      snapshot: { id: String(snapshot._id), hash: snapshot.hash, date: window.to.toISOString() },
+      window: { from: window.from.toISOString(), to: window.to.toISOString(), days: window.days },
+    };
+    const read = await this.changesBefore(projectId, snapshot, window.days);
+    if (typeof read === "string") return { ...head, files: [], changes: [], truncated: false, unavailable: read };
+    const known = new Set(files);
+    const index = new Map<string, number>();
+    const changed: string[] = [];
+    const changes: number[][] = [];
+    for (const change of read.changes) {
+      if (!window.holds(change.date)) continue;
+      const ids = [...new Set(change.files)].filter(f => known.has(f)).map(f => {
+        let i = index.get(f);
+        if (i === undefined) { i = changed.length; changed.push(f); index.set(f, i); }
+        return i;
+      });
+      if (ids.length) changes.push(ids);
+    }
+    return { ...head, files: changed, changes, truncated: read.truncated };
   }
 
   /**

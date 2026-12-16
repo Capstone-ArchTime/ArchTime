@@ -142,7 +142,7 @@ test('provenance texts say how a role was decided, not that anything was confirm
   assert.match(html, /decided from folder names that matched a known pattern, or by an AI model reading file paths/);
   assert.doesNotMatch(html, /[Cc]onfirmed/);
   const overview = inspect(fileView);
-  assert.match(overview, /Consistent with the import graph/);
+  assert.match(overview, /Each box is a component; an arrow A → B means A uses B\./, 'how to read it, in the open');
   assert.doesNotMatch(overview, /Verified/);
   assert.match(overview, /how a component&#x27;s role was decided/);
   assert.match(overview, /grouping into components is computed from import dependencies, so it is an inference/);

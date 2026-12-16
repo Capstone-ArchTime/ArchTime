@@ -42,10 +42,12 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
   className?: string;
   gridColor?: string;
   overlay?: (viewport: Viewport) => ReactNode;
-  /** Lets controls outside the artboard (a layers panel) move the view. */
+  /** Lets controls outside the artboard (the toolbar's Find, the issues list) move the view. */
   apiRef?: MutableRefObject<Viewport | null>;
+  /** False on a dense map: the minimap draws only the boxes and the part on screen. */
+  minimapEdges?: boolean;
 }) {
-  const { className, gridColor = 'var(--at-grid)', overlay, apiRef, ...svgProps } = props;
+  const { className, gridColor = 'var(--at-grid)', overlay, apiRef, minimapEdges = true, ...svgProps } = props;
   const { layout, highlight, selectedNode, theme, scene } = svgProps;
   const shell = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -168,7 +170,7 @@ export default function ArchitectureDiagram(props: Omit<DiagramSvgProps, 'intera
         </div>
       </div>
       {minimap && size.w > 0 && (layout.width * t.k > size.w || layout.height * t.k > size.h) && (
-        <Minimap scene={scene} layout={layout} theme={theme} highlight={highlight} view={visibleRect(t, size)}
+        <Minimap scene={scene} layout={layout} theme={theme} highlight={highlight} view={visibleRect(t, size)} edges={minimapEdges}
           onMove={(x, y) => update(centerOn(t, size, x, y))} />
       )}
       <ConfigProvider getPopupContainer={viewport.container}>{overlay?.(viewport)}</ConfigProvider>

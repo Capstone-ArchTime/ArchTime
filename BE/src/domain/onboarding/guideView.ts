@@ -15,4 +15,21 @@ export interface OnboardingGuide {
   hotspotsUnavailable?: HotspotsUnavailable;
 }
 
+/**
+ * The files of a snapshot each commit in the window before it changed, for the architecture page to count hotspots on
+ * the components it draws (domain/architecture/hotspots.ts). Commits that changed none of the snapshot's files are left out.
+ */
+export interface SnapshotChanges {
+  snapshot: { id: string; hash: string; date: string };
+  window: { from: string; to: string; days: number };
+  /** The snapshot's files changed at least once in the window. */
+  files: string[];
+  /** One entry per commit, newest first: indexes into `files`. */
+  changes: number[][];
+  /** More commits than were read: only the most recent ones are in `changes`. */
+  truncated: boolean;
+  /** Why there are no changes (then `files` and `changes` are empty). */
+  unavailable?: HotspotsUnavailable;
+}
+
 export type OnboardingGuideDraft = PathDraftOut & { hotspotsUnavailable?: HotspotsUnavailable; unmappedFiles: number; snapshot: OnboardingGuide["snapshot"] };

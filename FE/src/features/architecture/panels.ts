@@ -1,56 +1,49 @@
-// Which parts of the Architecture Map workspace are on screen: the two side panels, the in-page "full screen" (focus)
-// mode and the browser's own full screen. Pure, so the rules can be tested without a browser.
+// Which parts of the Architecture Map workspace are on screen: the side panel (overview, issues and properties), the
+// in-page "full screen" (focus) mode and the browser's own full screen. Pure, so the rules can be tested without a browser.
+// There is no left panel: its list of boxes repeated the tiers of the diagram and the toolbar's Find, and its snapshot
+// list repeated the picker in the page header.
 
-/** Below this width a side panel would squeeze the artboard, so it becomes a drawer over it, closed by default. */
+/** Below this width the side panel would squeeze the artboard, so it becomes a drawer over it, closed by default. */
 export const DRAWER_BELOW = 1100;
-/**
- * From this width both panels start open. Below it (down to DRAWER_BELOW) only the right panel (issues, overview and
- * properties) starts open: with both open at 1500px the two panels take a third of the screen, and the layers list is the
- * one people can do without (find is on the toolbar, selecting a box works on the canvas).
- */
-export const BOTH_OPEN_FROM = 1600;
+/** From this width the side panel is drawn wider. */
+export const ROOMY_FROM = 1600;
 
 export type PanelLayout = 'drawer' | 'compact' | 'roomy';
-export type Side = 'left' | 'right';
-/** A person's choice per side; a side that is absent follows the layout's default. */
-export interface PanelChoice { left?: boolean; right?: boolean }
+/** A person's choice; absent follows the layout's default (open beside the artboard). */
+export interface PanelChoice { right?: boolean }
 export interface PanelInput {
   width: number;
   /** In-page full screen: the artboard and its toolbar only. */
   focus: boolean;
-  /** Remembered between visits; only changed while the panels sit beside the artboard. */
+  /** Remembered between visits; only changed while the panel sits beside the artboard. */
   saved: PanelChoice;
-  /** Panels opened over the artboard (narrow screens, full screen); never remembered. */
+  /** The panel opened over the artboard (narrow screens, full screen); never remembered. */
   drawers: PanelChoice;
 }
 export interface PanelView {
   layout: PanelLayout;
-  left: boolean;
   right: boolean;
-  /** Panels are drawn over the artboard instead of beside it. */
+  /** The panel is drawn over the artboard instead of beside it. */
   overlay: boolean;
 }
 
-export const panelLayout = (width: number): PanelLayout => (width < DRAWER_BELOW ? 'drawer' : width < BOTH_OPEN_FROM ? 'compact' : 'roomy');
+export const panelLayout = (width: number): PanelLayout => (width < DRAWER_BELOW ? 'drawer' : width < ROOMY_FROM ? 'compact' : 'roomy');
 
 export function resolvePanels({ width, focus, saved, drawers }: PanelInput): PanelView {
   const layout = panelLayout(width);
-  if (focus || layout === 'drawer') return { layout, overlay: true, left: drawers.left === true, right: drawers.right === true };
-  return { layout, overlay: false, left: saved.left ?? layout === 'roomy', right: saved.right ?? true };
+  if (focus || layout === 'drawer') return { layout, overlay: true, right: drawers.right === true };
+  return { layout, overlay: false, right: saved.right ?? true };
 }
 
-/** Opens or closes one panel. Over the artboard only one drawer is open at a time; beside it the choice is remembered. */
-export function setPanel(input: PanelInput, side: Side, open: boolean): Pick<PanelInput, 'saved' | 'drawers'> {
-  if (resolvePanels(input).overlay) return { saved: input.saved, drawers: open ? { [side]: true } : { ...input.drawers, [side]: false } };
-  return { saved: { ...input.saved, [side]: open }, drawers: input.drawers };
+/** Opens or closes the panel. Beside the artboard the choice is remembered; over it, it is not. */
+export function setPanel(input: PanelInput, open: boolean): Pick<PanelInput, 'saved' | 'drawers'> {
+  if (resolvePanels(input).overlay) return { saved: input.saved, drawers: { right: open } };
+  return { saved: { right: open }, drawers: input.drawers };
 }
 
-/** Ctrl + \ : hides whatever is open, or shows the panels when none is. Over the artboard that is just the right one. */
+/** Ctrl + \ : hides the panel when it is open, shows it when it is not. */
 export function togglePanels(input: PanelInput): Pick<PanelInput, 'saved' | 'drawers'> {
-  const now = resolvePanels(input);
-  const show = !(now.left || now.right);
-  if (now.overlay) return { saved: input.saved, drawers: show ? { right: true } : {} };
-  return { saved: { left: show, right: show }, drawers: input.drawers };
+  return setPanel(input, !resolvePanels(input).right);
 }
 
 // ---- remembered choice ----
@@ -68,8 +61,9 @@ export function parsePanelChoice(raw: string | null | undefined): PanelChoice {
   try {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-    const { left, right } = value as Record<string, unknown>;
-    return { ...(typeof left === 'boolean' ? { left } : {}), ...(typeof right === 'boolean' ? { right } : {}) };
+    // A `left` remembered from before the left panel was removed is dropped.
+    const { right } = value as Record<string, unknown>;
+    return typeof right === 'boolean' ? { right } : {};
   } catch { return {}; }
 }
 
@@ -81,7 +75,7 @@ export function loadPanelChoice(storage: Store | null = browserStorage()): Panel
 export function savePanelChoice(choice: PanelChoice, storage: Store | null = browserStorage()): boolean {
   try {
     if (!storage) return false;
-    storage.setItem(PANEL_KEY, JSON.stringify({ ...(choice.left === undefined ? {} : { left: choice.left }), ...(choice.right === undefined ? {} : { right: choice.right }) }));
+    storage.setItem(PANEL_KEY, JSON.stringify(choice.right === undefined ? {} : { right: choice.right }));
     return true;
   } catch { return false; }
 }

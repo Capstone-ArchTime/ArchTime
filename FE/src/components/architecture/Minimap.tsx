@@ -13,9 +13,10 @@ const WIDTH = 200;
 const MAX_HEIGHT = 140;
 
 /** The whole diagram in small, with the part on screen outlined. Click or drag in it to move there. It stays faint (and
- * unblurred) until pointed at, so the cards it sits over can still be read. */
-export default function Minimap({ scene, layout, theme, highlight, view, onMove }: {
-  scene: Scene; layout: GraphLayout; theme: DiagramTheme; highlight?: Highlight; view: Rect; onMove: (x: number, y: number) => void;
+ * unblurred) until pointed at, so the cards it sits over can still be read. A dense map is drawn without its arrows, which
+ * would only make a dark smudge at this size (UX-20261216-02, DENSE-10). */
+export default function Minimap({ scene, layout, theme, highlight, view, onMove, edges = true }: {
+  scene: Scene; layout: GraphLayout; theme: DiagramTheme; highlight?: Highlight; view: Rect; onMove: (x: number, y: number) => void; edges?: boolean;
 }) {
   const s = Math.min(WIDTH / layout.width, MAX_HEIGHT / layout.height);
   const w = layout.width * s, h = layout.height * s;
@@ -31,7 +32,7 @@ export default function Minimap({ scene, layout, theme, highlight, view, onMove 
         onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); move(event); }}
         onPointerMove={event => { if (dragging.current) move(event); }}
         onPointerUp={() => { dragging.current = false; }}>
-        {layout.edges.map(e => <path key={e.id} d={e.path} fill="none" stroke={theme.edgeDim} strokeWidth={2 / s / 4} />)}
+        {edges && layout.edges.map(e => <path key={e.id} d={e.path} fill="none" stroke={theme.edgeDim} strokeWidth={2 / s / 4} />)}
         {layout.nodes.map(n => {
           const r = role.get(n.id);
           const dim = !!highlight?.nodes && !highlight.nodes.has(n.id);

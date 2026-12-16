@@ -11,6 +11,11 @@ export interface Highlight {
   /** The shortest route when probing a route; drawn strongest. */
   primaryRoute: Route | null;
   routes: Route[];
+  /**
+   * When probing a route that `routes` did not find: true if a longer chain than it looks for still connects the two
+   * (so "no path" would be wrong), false if nothing does (UX-20261216-02, DENSE-11). Absent otherwise.
+   */
+  longerRoute?: boolean;
 }
 
 export const NO_HIGHLIGHT: Highlight = { nodes: null, edges: null, primaryRoute: null, routes: [] };
@@ -23,7 +28,8 @@ export function computeHighlight(scene: Scene, state: ViewerState): Highlight {
     const nodes = new Set<string>(state.route);
     const edges = new Set<string>();
     for (const r of found) { r.nodes.forEach(n => nodes.add(n)); r.edges.forEach(e => edges.add(e)); }
-    return { nodes, edges, primaryRoute: found[0] ?? null, routes: found };
+    if (found.length) return { nodes, edges, primaryRoute: found[0], routes: found };
+    return { nodes, edges, primaryRoute: null, routes: found, longerRoute: reach(scene.edges, state.route[0], 'downstream').nodes.has(state.route[1]) };
   }
   if (state.focus && ids.has(state.focus)) {
     if (state.reach) {

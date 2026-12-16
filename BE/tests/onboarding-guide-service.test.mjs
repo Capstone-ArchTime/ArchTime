@@ -96,6 +96,16 @@ test('the use case checks the snapshot id and the window', async () => {
   assert.deepEqual(calls, [[PROJECT, SNAP, { days: 60 }], [PROJECT, undefined, {}]]);
 });
 
+test('the changed files of the architecture page are checked the same way as the guide', async () => {
+  const calls = [];
+  const useCase = new OnboardingGuideUseCase(undefined, undefined, async (...args) => { calls.push(args); return {}; });
+  await assert.rejects(useCase.changes(PROJECT, { snapshotId: 'nope' }), /Invalid snapshot ID/);
+  await assert.rejects(useCase.changes(PROJECT, { days: '400' }), /from 7 to 365/);
+  await useCase.changes(PROJECT, { snapshotId: SNAP, days: '30' });
+  await useCase.changes(PROJECT, { snapshotId: '' });
+  assert.deepEqual(calls, [[PROJECT, SNAP, { days: 30 }], [PROJECT, undefined, {}]]);
+});
+
 test('a path draft runs over the diagram components, by their path prefixes, and saves nothing', async () => {
   workspace = { diagram: { components: [
     { id: 'web', name: 'Web API', pathPrefixes: ['src/api'] },

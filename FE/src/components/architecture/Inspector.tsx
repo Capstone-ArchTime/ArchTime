@@ -33,14 +33,12 @@ const MSG = defineMessages({
   componentDetails: 'Component details', component: 'Component', showFiles: 'SHOW {count} FILES', showFiles_one: 'SHOW 1 FILE', showClasses: 'SHOW {count} CLASSES', showClasses_one: 'SHOW 1 CLASS',
   dependsOn: 'Depends on ({n})', usedBy: 'Used by ({n})', details: 'Details', outside: 'Outside component', file: 'File', class: 'Class', folder: 'Folder', openFolder: 'Show the files of this folder', openSource: 'Open the source at this commit',
   summary: 'Diagram summary', overview: 'Overview', files: 'Files', classes: 'Classes',
-  consistentTip: 'Every arrow can be traced to the mined import edges. This checks the drawing against the mined data, not against the repository itself.', consistent: '✓ Consistent with the import graph',
-  overviewFile: ' · {nodes} components, {edges} dependencies. Every arrow is computed from file-level dependencies; select one to see them.',
-  overviewClass: ' · {nodes} components, {edges} dependencies. Every arrow is computed from class-level dependencies; select one to see them.',
-  innerFiles: '{n} files. Dashed boxes are components outside this one.', innerClasses: '{n} classes. Dashed boxes are components outside this one.',
+  innerFiles: '{n} files. Dashed boxes are components outside this one.', innerClasses: '{n} classes. Dashed boxes are components outside this one.', innerFolded: '{n} files, folded into {folders} folders: double-click a folder to open it. Dashed boxes are components outside this one.', innerFoldedClasses: '{n} classes, folded into {folders} folders: double-click a folder to open it. Dashed boxes are components outside this one.',
+  counts: '{nodes} components · {edges} dependencies', read1: 'Each box is a component; an arrow A → B means A uses B.', read1Folder: 'Each box is a folder of the repository; an arrow A → B means files in A import files in B.', read2: 'Select a box to see its connections; double-click it (or Shift + Enter) to see inside.',
   howTo: 'How to read this',
   how1: 'Click a box to focus it; double-click (or Shift + Enter) to show what is inside.',
   how2: 'Rows are architectural tiers; arrows point from the dependent to what it uses.',
-  how3: 'Dashed arrows point upward, against the tier order; red arrows are circular dependencies.',
+  how3: 'Dashed arrows point upward, against the tier order. Cards with the same label (L1, L2…) depend on each other in a loop; while a loop issue is shown, the arrows suggested for review are red.',
   how4: 'FACT / INFERENCE / UNKNOWN shows how a component\'s role was decided: folder names matched, or an AI model reading file paths. It does not say how well the component is proven.',
   how5: 'The grouping into components is computed from import dependencies, so it is an inference. The dependencies and the commits behind it are the facts.',
   how4Folder: 'In the folder view every box is a folder of the repository (FACT). The role on a box is only a hint from folder and file names.',
@@ -54,10 +52,10 @@ const MSG = defineMessages({
   folderDescription: '{count} tệp trong thư mục {folder}.',
   roleHint: '{role} (gợi ý)',
   loadFailed: 'Không tải được các commit ({message}).', tryAgain: 'Thử lại', looking: 'Đang xem các commit gần đây…',
-  notGrouped: 'Ảnh chụp này chưa được nhóm thành các thành phần, nên chưa đối chiếu commit với thành phần này được.',
+  notGrouped: 'Phiên bản này chưa được nhóm thành các thành phần, nên chưa đối chiếu commit với thành phần này được.',
   noChanges: 'Không có thay đổi nào được ghi nhận cho thành phần này trong {n} commit gần nhất.', openEvidence: 'Mở bằng chứng của commit {hash}', untitled: 'Thay đổi không có tiêu đề',
-  andMore: 'và thêm {n} commit gần đây', skipped: '{count} commit gần đây chưa có ảnh chụp đã mining nên chưa kiểm tra được.',
-  impactNote: 'INFERENCE: tính bằng cách so sánh các ảnh chụp đã mining.',
+  andMore: 'và thêm {n} commit gần đây', skipped: '{count} commit gần đây chưa có phiên bản đã thu thập dữ liệu nên chưa kiểm tra được.',
+  impactNote: 'INFERENCE: tính bằng cách so sánh các phiên bản đã thu thập dữ liệu.',
   changedIn: 'Thay đổi trong các commit', routeDetails: 'Chi tiết đường đi', routes: 'Đường đi', routesHint: 'Các đường phụ thuộc có hướng, ngắn nhất trước. Đường ngắn nhất được tô màu hổ phách.',
   shortest: 'Ngắn nhất', alternative: 'Phương án {n}', hops: '{count} bước',
   dependencyDetails: 'Chi tiết phụ thuộc', dependency: 'Phụ thuộc', backFile: '{count} phụ thuộc mức tệp tạo nên mũi tên này.',
@@ -66,14 +64,12 @@ const MSG = defineMessages({
   componentDetails: 'Chi tiết thành phần', component: 'Thành phần', showFiles: 'HIỆN {count} TỆP', showClasses: 'HIỆN {count} LỚP',
   dependsOn: 'Phụ thuộc vào ({n})', usedBy: 'Được dùng bởi ({n})', details: 'Chi tiết', outside: 'Thành phần bên ngoài', file: 'Tệp', class: 'Lớp', folder: 'Thư mục', openFolder: 'Xem các tệp của thư mục này', openSource: 'Mở mã nguồn tại commit này',
   summary: 'Tóm tắt sơ đồ', overview: 'Tổng quan', files: 'Tệp', classes: 'Lớp',
-  consistentTip: 'Mọi mũi tên đều truy được về các cạnh import đã mining. Việc này kiểm tra hình vẽ theo dữ liệu đã mining, không theo repository.', consistent: '✓ Khớp với đồ thị import',
-  overviewFile: ' · {nodes} thành phần, {edges} phụ thuộc. Mỗi mũi tên được tính từ các phụ thuộc mức tệp; chọn một mũi tên để xem.',
-  overviewClass: ' · {nodes} thành phần, {edges} phụ thuộc. Mỗi mũi tên được tính từ các phụ thuộc mức lớp; chọn một mũi tên để xem.',
-  innerFiles: '{n} tệp. Các hộp viền đứt là thành phần bên ngoài thành phần này.', innerClasses: '{n} lớp. Các hộp viền đứt là thành phần bên ngoài thành phần này.',
+  innerFolded: '{n} tệp, đã gom thành {folders} thư mục: nhấp đúp một thư mục để mở. Các hộp viền đứt là thành phần bên ngoài thành phần này.', innerFoldedClasses: '{n} lớp, đã gom thành {folders} thư mục: nhấp đúp một thư mục để mở. Các hộp viền đứt là thành phần bên ngoài thành phần này.', innerFiles: '{n} tệp. Các hộp viền đứt là thành phần bên ngoài thành phần này.', innerClasses: '{n} lớp. Các hộp viền đứt là thành phần bên ngoài thành phần này.',
+  counts: '{nodes} thành phần · {edges} phụ thuộc', read1: 'Mỗi khối là một thành phần; mũi tên A → B nghĩa là A dùng B.', read1Folder: 'Mỗi khối là một thư mục của repository; mũi tên A → B nghĩa là tệp trong A import tệp trong B.', read2: 'Chọn một khối để xem các kết nối của nó; nhấp đúp (hoặc Shift + Enter) để xem bên trong.',
   howTo: 'Cách đọc sơ đồ',
   how1: 'Bấm vào một hộp để tập trung vào nó; bấm đúp (hoặc Shift + Enter) để xem bên trong.',
   how2: 'Mỗi hàng là một tầng kiến trúc; mũi tên đi từ phần phụ thuộc tới phần được dùng.',
-  how3: 'Mũi tên nét đứt đi ngược lên, trái thứ tự tầng; mũi tên đỏ là phụ thuộc vòng.',
+  how3: 'Mũi tên nét đứt đi ngược lên, trái thứ tự tầng. Các thẻ cùng nhãn (V1, V2…) phụ thuộc vòng lẫn nhau; khi đang xem một vấn đề vòng, mũi tên đề xuất xem xét có màu đỏ.',
   how4: 'FACT / INFERENCE / UNKNOWN cho biết vai trò của thành phần được quyết định thế nào: khớp tên thư mục, hay do mô hình AI đọc đường dẫn tệp. Nhãn này không nói thành phần được chứng minh tốt đến đâu.',
   how5: 'Việc nhóm thành các thành phần được tính từ phụ thuộc import, nên đó là suy luận. Các phụ thuộc và commit đứng sau mới là sự thật.',
   how4Folder: 'Ở chế độ theo thư mục, mỗi hộp là một thư mục của repository (FACT). Vai trò ghi trên hộp chỉ là gợi ý từ tên thư mục và tên tệp.',
@@ -145,6 +141,11 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
   const component = scene.mode === 'components' ? view.components.find(c => c.id === selectedNode) : undefined;
   const classNode = scene.mode === 'classes' ? scene.nodes.find(n => n.id === selectedNode) : undefined;
   const fileUnit = view.unit === 'file';
+  // Counted from the data, not from the boxes: above CLASS_NODE_LIMIT the files are drawn as folders (DENSE-09).
+  const innerCount = {
+    files: scene.componentId ? view.classes.filter(c => c.componentId === scene.componentId).length : scene.nodes.filter(n => n.kind === 'class').length,
+    folders: scene.nodes.filter(n => n.kind === 'folder').length,
+  };
   // In the folder view a box is a folder of the repository (FACT); only its role is guessed from names.
   const folderView = view.generator === 'folder';
 
@@ -207,8 +208,12 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
   return <aside aria-label={m('summary')} className="space-y-4">
     <div><h3 className={heading}>{scene.mode === 'components' ? m('overview') : fileUnit ? m('files') : m('classes')}</h3>
       <p className="text-sm leading-relaxed">{scene.mode === 'components'
-        ? <><span className="text-[var(--at-success)]" title={m('consistentTip')}>{m('consistent')}</span>{m(fileUnit ? 'overviewFile' : 'overviewClass', { nodes: scene.nodes.length, edges: scene.edges.length })}</>
-        : <>{m(fileUnit ? 'innerFiles' : 'innerClasses', { n: scene.nodes.filter(n => n.kind === 'class').length })}</>}</p></div>
+        ? m('counts', { nodes: scene.nodes.length, edges: scene.edges.length })
+        : <>{innerCount.folders ? m(fileUnit ? 'innerFolded' : 'innerFoldedClasses', { n: innerCount.files, folders: innerCount.folders }) : m(fileUnit ? 'innerFiles' : 'innerClasses', { n: innerCount.files })}</>}</p>
+      {/* The two things a first-time reader needs, in the open (UX-07); the full list stays folded below. */}
+      {scene.mode === 'components' && <ul className="mt-2 space-y-1 text-xs leading-relaxed text-[var(--at-text)]" aria-label={m('howTo')}>
+        <li>{m(folderView ? 'read1Folder' : 'read1')}</li><li>{m('read2')}</li>
+      </ul>}</div>
     <details className="group text-xs">
       <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">

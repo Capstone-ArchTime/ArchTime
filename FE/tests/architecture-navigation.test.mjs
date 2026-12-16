@@ -12,10 +12,13 @@ function bigView(n) {
   };
 }
 
-test('design 07 §3: up to the limit the classes are drawn as they are', () => {
-  const scene = detailScene(bigView(CLASS_NODE_LIMIT), 'c', null);
+test('design 07 §3: up to the limit every class can be drawn as it is ("Show all files", Q-26)', () => {
+  const scene = detailScene(bigView(CLASS_NODE_LIMIT), 'c', null, { allFiles: true });
   assert.equal(scene.folded, false);
   assert.equal(scene.nodes.length, CLASS_NODE_LIMIT);
+  const opened = detailScene(bigView(CLASS_NODE_LIMIT), 'c', null);
+  assert.equal(opened.folded, true, 'it opens folded');
+  assert.equal(opened.canUnfold, true);
 });
 
 test('design 07 §3: above the limit the files fold into folders, edges add up, and one folder opens', () => {

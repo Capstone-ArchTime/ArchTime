@@ -28,7 +28,7 @@ const MSG = defineMessages({
   layering: 'Phân tầng', layeringHint: 'Tỉ lệ phụ thuộc giữa các vai trò có tầng đi theo chiều xuống (controller → service → entity → repository).',
   balance: 'Cân bằng', balanceHint: 'Các tệp được chia đều giữa các thành phần đến đâu; thấp khi một thành phần chứa phần lớn tệp.',
   matches: 'Khớp tham chiếu', matchesHint: 'Chỉ số Adjusted Rand so với kiến trúc tham chiếu trên {n} tệp. 100% = cách nhóm giống hệt.', matchesNone: 'Đặt kiến trúc tham chiếu để chấm điểm mục này.',
-  stable: 'Ổn định so với trước', stableHint: 'Chỉ số Adjusted Rand so với các thành phần của ảnh chụp trước trên {n} tệp.', stableNone: 'Chưa có ảnh chụp trước nào có thành phần.',
+  stable: 'Ổn định so với trước', stableHint: 'Chỉ số Adjusted Rand so với các thành phần của phiên bản trước trên {n} tệp.', stableNone: 'Chưa có phiên bản trước nào có thành phần.',
   reference: 'Kiến trúc tham chiếu', save: 'Lưu', cancel: 'Huỷ',
   editorHelp: 'Cách nhóm bạn nhìn hệ thống: mỗi dòng một thành phần, {format}. Tệp thuộc về thành phần có tiền tố khớp dài nhất; tệp không khớp tiền tố nào thì không được chấm điểm. Để trống để xoá tham chiếu. Gợi ý bên dưới là cách nhóm hiện tại; hãy sửa để mô tả kiến trúc bạn dự định.',
 });

@@ -2,6 +2,9 @@
 // (hotspots) and in which order to read the components (what is used before what uses it). Pure, so it is unit-testable.
 // It only reads the output of the frozen research method (the mapping and the snapshot graph); it never changes it.
 
+import { countHotspots, HOTSPOT_WINDOW_DAYS } from '../architecture/hotspots.js';
+import type { ComponentHotspot, FileHotspot } from '../architecture/hotspots.js';
+
 export interface GuideComponent { id: string; name: string; files: string[] }
 export interface FileEdge { source: string; target: string }
 /** One commit: when it was made and which files it touched (paths as in the snapshot). */
@@ -25,26 +28,10 @@ export function componentDependencies(components: readonly GuideComponent[], edg
 
 // ---------- hotspots ----------
 
-export type HotspotLevel = 'hot' | 'active' | 'stable';
-export const HOTSPOT_WINDOW_DAYS = 90;
-/** A component needs at least this many commits in the window to be called hot, however few components there are. */
-export const HOT_MIN_COMMITS = 3;
-/** A component touched by at most this many commits in the window is stable. */
-export const STABLE_MAX_COMMITS = 1;
+// The counting rule is shared with the architecture page (domain/architecture/hotspots.ts).
+export { HOTSPOT_WINDOW_DAYS, HOT_MIN_COMMITS, STABLE_MAX_COMMITS } from '../architecture/hotspots.js';
+export type { HotspotLevel, FileHotspot, ComponentHotspot } from '../architecture/hotspots.js';
 
-export interface FileHotspot { file: string; componentId: string | null; commits: number }
-export interface ComponentHotspot {
-  componentId: string;
-  name: string;
-  files: number;
-  /** Commits in the window that touched at least one of its files. */
-  commits: number;
-  /** Its files touched at least once in the window. */
-  changedFiles: number;
-  level: HotspotLevel;
-  /** Its most changed files, most first. */
-  topFiles: FileHotspot[];
-}
 export interface HotspotReport {
   /** The window ends at the latest commit, not today, so an old repository still shows where it changed last. */
   window: { from: string; to: string; days: number };
@@ -63,46 +50,18 @@ export function hotspots(
   changes: readonly FileChange[],
   options: { until: Date | string; days?: number; topFiles?: number; topFilesPerComponent?: number },
 ): HotspotReport {
-  const days = Math.max(1, Math.floor(options.days ?? HOTSPOT_WINDOW_DAYS));
-  const to = new Date(options.until);
-  const from = new Date(to.getTime() - days * 86_400_000);
-  const owner = ownerOf(components);
-  const fileCommits = new Map<string, number>();
-  const componentCommits = new Map<string, number>();
-  let commits = 0;
-  for (const change of changes) {
-    const at = new Date(change.date).getTime();
-    if (!(at > from.getTime() && at <= to.getTime())) continue;
-    const files = [...new Set(change.files)].filter(f => owner.has(f));
-    if (!files.length) continue;
-    commits++;
-    const touched = new Set<string>();
-    for (const f of files) {
-      fileCommits.set(f, (fileCommits.get(f) ?? 0) + 1);
-      touched.add(owner.get(f)!);
-    }
-    for (const c of touched) componentCommits.set(c, (componentCommits.get(c) ?? 0) + 1);
-  }
+  const window = hotspotWindow(options.until, options.days);
+  const inWindow = changes.filter(change => window.holds(change.date));
+  const counts = countHotspots(components, inWindow.map(c => c.files), { topFiles: options.topFiles, topFilesPerComponent: options.topFilesPerComponent });
+  return { window: { from: window.from.toISOString(), to: window.to.toISOString(), days: window.days }, ...counts };
+}
 
-  const byCommits = (a: FileHotspot, b: FileHotspot) => b.commits - a.commits || a.file.localeCompare(b.file);
-  const perComponent = Math.max(0, options.topFilesPerComponent ?? 5);
-  const rows = components.map(c => {
-    const changed = c.files.filter(f => fileCommits.has(f)).map(f => ({ file: f, componentId: c.id, commits: fileCommits.get(f)! }));
-    return { componentId: c.id, name: c.name, files: c.files.length, commits: componentCommits.get(c.id) ?? 0, changedFiles: changed.length, topFiles: changed.sort(byCommits).slice(0, perComponent) };
-  });
-  const ranked = [...rows].sort((a, b) => b.commits - a.commits);
-  const quarter = Math.max(1, Math.ceil(rows.length / 4));
-  const hotBar = Math.max(HOT_MIN_COMMITS, ranked[quarter - 1]?.commits ?? Infinity);
-  const levelOf = (n: number): HotspotLevel => (n <= STABLE_MAX_COMMITS ? 'stable' : n >= hotBar ? 'hot' : 'active');
-
-  return {
-    window: { from: from.toISOString(), to: to.toISOString(), days },
-    commits,
-    components: rows.map(r => ({ ...r, level: levelOf(r.commits) }))
-      .sort((a, b) => b.commits - a.commits || b.changedFiles - a.changedFiles || a.name.localeCompare(b.name)),
-    files: [...fileCommits].map(([file, n]) => ({ file, componentId: owner.get(file) ?? null, commits: n })).sort(byCommits)
-      .slice(0, Math.max(0, options.topFiles ?? 20)),
-  };
+/** The `days` (default HOTSPOT_WINDOW_DAYS) days ending at `until`: after `from`, up to and including `to`. */
+export function hotspotWindow(until: Date | string, days?: number): { from: Date; to: Date; days: number; holds: (date: Date | string) => boolean } {
+  const length = Math.max(1, Math.floor(days ?? HOTSPOT_WINDOW_DAYS));
+  const to = new Date(until);
+  const from = new Date(to.getTime() - length * 86_400_000);
+  return { from, to, days: length, holds: date => { const at = new Date(date).getTime(); return at > from.getTime() && at <= to.getTime(); } };
 }
 
 // ---------- reading order ----------

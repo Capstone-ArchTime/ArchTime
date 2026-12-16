@@ -96,8 +96,8 @@ test('the model view opens first when a pattern is recognised well enough; a cho
   const weak = [scope(null, [L('domain', 1)], [], [{ style: 'clean', level: 'weak', criteria: [] }])];
   assert.equal(hasModel(strong), true);
   assert.equal(hasModel(weak), false);
-  assert.equal(defaultSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, model: true }), 'model');
-  assert.equal(defaultSource({ chosen: 'folder', hasComponents: true, coverage: 0.9, threshold: 0.4, model: true }), 'folder');
-  assert.equal(defaultSource({ hasComponents: true, coverage: 0.9, threshold: 0.4, model: false }), 'components');
+  // Q-20: a recognised pattern no longer opens first; the components do, and the pattern drawing is chosen in the switch.
+  assert.equal(defaultSource({ hasComponents: true, coverage: 0.9, threshold: 0.4 }), 'components');
+  assert.equal(defaultSource({ chosen: 'model', hasComponents: true, coverage: 0.9, threshold: 0.4 }), 'model');
   assert.equal(architectureModels([scope('clean', [L('domain', 0)], []), ...strong]).length, 1, 'a part with no layer files is not drawn');
 });

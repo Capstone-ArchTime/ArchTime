@@ -9,6 +9,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import mongoose from "mongoose";
 import { commitsInWindow } from "../src/domain/onboarding/history.ts";
+import { countHotspots } from "../src/domain/architecture/hotspots.ts";
+import { fileDependencies } from "../src/domain/architecture/buildView.ts";
+import { folderDepthFor, folderMapping } from "../src/domain/architecture/identify.ts";
 
 // J1: the onboarding hotspots no longer need the clone. Reading the history (scan, mine, automatic check) records the
 // files every commit changed; the guide counts changes from those records, with the same commits `git log` lists on the
@@ -95,6 +98,7 @@ before(async () => {
     ...(await load("infrastructure/database/models/ProjectModel.ts")),
     ...(await load("infrastructure/database/models/MiningJobModel.ts")),
     ...(await load("infrastructure/database/models/CommitChangeModel.ts")),
+    ...(await load("infrastructure/database/models/SnapshotModel.ts")),
   };
   ({ MiningService } = await load("infrastructure/services/MiningService.ts"));
   ({ OnboardingGuideService } = await load("infrastructure/services/OnboardingGuideService.ts"));
@@ -210,6 +214,44 @@ test("J1: with the clone gone, Where to start shows the same hotspots; without r
   const scan = await settled(await MiningService.startScanJob(projectId, userId));
   assert.equal(scan.status, "completed", scan.error);
   assert.deepEqual((await OnboardingGuideService.get(projectId)).hotspots, withClone.hotspots);
+});
+
+test("architecture page: the changed files of the window give the same hotspots as Where to start", async (t) => {
+  if (unavailable) return t.skip(unavailable);
+  const guide = await OnboardingGuideService.get(projectId);
+  assert.equal(guide.source, "folders");
+  const read = await OnboardingGuideService.changes(projectId);
+  assert.equal(read.unavailable, undefined);
+  assert.equal(read.snapshot.id, guide.snapshot.id);
+  assert.deepEqual(read.window, guide.hotspots.window);
+  assert.equal(read.truncated, false);
+  assert.equal(new Set(read.files).size, read.files.length, "each file is sent once");
+  assert.ok(read.changes.every((ids) => ids.length && ids.every((i) => Number.isInteger(i) && i >= 0 && i < read.files.length)));
+  assert.ok(!read.files.includes("README.md"), "only the snapshot's source files");
+
+  // The page counts on the components it draws; here the same folder components as the guide.
+  const snapshot = await models.SnapshotModel.findById(guide.snapshot.id).lean();
+  const { files } = fileDependencies({ nodes: snapshot.nodes, edges: snapshot.edges });
+  const components = folderMapping(files, folderDepthFor(files)).map((c) => ({ id: c.id, name: c.name, files: c.memberIds }));
+  const counted = countHotspots(components, read.changes.map((ids) => ids.map((i) => read.files[i])));
+  const { window, truncated, ...expected } = guide.hotspots;
+  assert.deepEqual(counted, expected, "the same rule over the same commits");
+
+  const week = await OnboardingGuideService.changes(projectId, guide.snapshot.id, { days: 7 });
+  assert.equal(week.window.days, 7);
+  assert.ok(week.changes.length < read.changes.length, "a shorter window has fewer commits");
+
+  // Neither records nor a clone: nothing, and why.
+  await models.CommitChangeModel.deleteMany({ projectId });
+  fs.rmSync(MiningService.cloneDir(projectId), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  const none = await OnboardingGuideService.changes(projectId);
+  assert.equal(none.unavailable, "no-clone");
+  assert.deepEqual([none.files, none.changes], [[], []]);
+  await assert.rejects(OnboardingGuideService.changes(projectId, "6b00000000000000000000ff"), /Snapshot not found/);
+
+  const scan = await settled(await MiningService.startScanJob(projectId, userId));
+  assert.equal(scan.status, "completed", scan.error);
+  assert.deepEqual(await OnboardingGuideService.changes(projectId), read, "back after the next scan");
 });
 
 test("J1: deleting a workspace removes its recorded changes", async (t) => {

@@ -19,6 +19,9 @@ code is tested under Node (`npm test`) and can be reused by the backend pipeline
 | `panels.ts` | Which side panels are open at which width, in-page full screen, the remembered choice (localStorage, always guarded), Esc and Shift+F rules |
 | `export-file.ts` | File names (`workspace-hash-date`), image title and subtitle, PNG scale limit and the standalone HTML page of an export. Never uses the view's own title (it is the commit title) |
 | `evolution.ts` | How each component came about since the previous snapshot with components (NEW, SPLIT, MERGED, RENAMED, REGROUPED marks on the cards, removed components, a component's names through the snapshots), read from `GET /architecture/lineage`. Same evidence rule as Compare |
+| `hotspots.ts` | How often each component changed: commits per component and file in a window, levels hot / active / stable. The one rule for "Where to start" and the map |
+| `heat.ts`, `flame.ts` | Hotspots on the map: counts the changed files of `GET /onboarding/changes` on the drawn components with `hotspots.ts` (toggle H); flames drawn around hot and active cards |
+| `density.ts` | When a map is dense (many arrows, or several a box: thresholds are an ASSUMPTION), so its arrows are faded until a box is lit; the loop groups labelled on the cards (L1 · 9 components). Red is only for the arrows suggested for review while a loop issue is shown |
 
 UI lives in `src/components/architecture/` and `src/pages/developer-analyst/ArchitectureMap.tsx` (route `/architecture`).
 
@@ -41,7 +44,7 @@ number of evidence entries. `layer` is an optional tier hint (0 = top); without 
 
 | File | Role |
 | --- | --- |
-| `types.ts`, `derive.ts`, `validate.ts` | Copies of the files above. `BE/tests/architecture-domain.test.mjs` fails if they drift apart (imports differ only by `.ts` / `.js`) |
+| `types.ts`, `derive.ts`, `validate.ts`, `hotspots.ts` | Copies of the files above. `BE/tests/architecture-domain.test.mjs` fails if they drift apart (imports differ only by `.ts` / `.js`) |
 | `resolveImport.ts` | Maps an import to a file of the snapshot: extensions, `index` files, `./x.js` for `x.ts`, and `@/` aliases |
 | `cluster.ts` | Deterministic Louvain grouping with a folder affinity, dependency weights scaled down for hub files, and folding / splitting to reach 8-15 components |
 | `naming.ts` | Names, roles and tiers from folder names. Roles are INFERENCE at best, never FACT |
