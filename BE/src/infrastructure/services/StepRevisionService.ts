@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
+import { defaultSnapshot } from "./snapshotPolicy.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { assessStepRevision } from "../../domain/onboarding/stepRevision.js";
 import type { RevisionFacts, StepRevision, StepRevisionAssessment } from "../../domain/onboarding/stepRevision.js";
@@ -33,9 +34,12 @@ export class StepRevisionService {
     const query: Record<string, unknown> = { projectId };
     if (snapshotId) query._id = snapshotId;
     if (commit) query.$or = [{ fullHash: { $regex: `^${commit}` } }, { hash: commit.slice(0, 7), fullHash: { $exists: false } }];
-    // "The latest" means the latest commit still in the history, not one a force-push removed.
-    if (!commit && !snapshotId) query.missingSince = null;
-    const snapshot = await SnapshotModel.findOne(query).sort({ date: -1 }).select("hash fullHash title date missingSince").lean() as SnapshotRow | null;
+    const select = "hash fullHash title date missingSince";
+    // "The latest" is the snapshot the pages show by default (snapshotPolicy.ts, Q-30): the newest mined commit of the
+    // default branch, never one a force-push removed.
+    const snapshot = (commit || snapshotId
+      ? await SnapshotModel.findOne(query).sort({ date: -1 }).select(select).lean()
+      : await defaultSnapshot(projectId, select)) as SnapshotRow | null;
     if (!snapshot) {
       throw new NotFoundError(commit || snapshotId ? "That commit has not been mined in this workspace." : "This workspace has no mined snapshots yet.");
     }

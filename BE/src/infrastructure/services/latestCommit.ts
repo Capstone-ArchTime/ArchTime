@@ -1,8 +1,11 @@
-import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import type { LatestCommitLookup } from "../../domain/interfaces/ILatestCommit.js";
+import { defaultSnapshot } from "./snapshotPolicy.js";
 
-/** Latest snapshot by commit date: the baseline a confirmation fixes. */
+/**
+ * The commit a confirmation fixes as its baseline: the snapshot the pages show by default (snapshotPolicy.ts, Q-30), the
+ * newest mined commit of the default branch, so a confirmed map is not pinned to a feature branch.
+ */
 export const latestMinedCommit: LatestCommitLookup = async (projectId) => {
-  const snap = await SnapshotModel.findOne({ projectId }).sort({ date: -1 }).select("hash").lean<{ hash?: string }>();
+  const snap = await defaultSnapshot<{ hash?: string }>(projectId, "hash");
   return snap?.hash ?? null;
 };

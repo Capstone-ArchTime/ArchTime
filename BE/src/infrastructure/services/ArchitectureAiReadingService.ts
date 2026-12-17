@@ -1,4 +1,5 @@
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
+import { chooseSnapshot } from "./snapshotPolicy.js";
 import { ArchitectureAiReadingModel } from "../database/models/ArchitectureAiReadingModel.js";
 import { fileDependencies } from "../../domain/architecture/buildView.js";
 import type { SnapshotGraph } from "../../domain/architecture/buildView.js";
@@ -28,10 +29,10 @@ function present(doc: any) {
  */
 export class ArchitectureAiReadingService {
   private static async snapshot(projectId: string, snapshotId?: string) {
-    const query = snapshotId ? { _id: snapshotId, projectId } : { projectId };
-    const snapshot = await SnapshotModel.findOne(query).sort({ date: -1 }).lean();
+    // The snapshot asked for, else the one the Architecture Map shows by default (snapshotPolicy.ts, Q-30).
+    const snapshot = await chooseSnapshot(projectId, snapshotId);
     if (!snapshot) throw new NotFoundError(snapshotId ? "Snapshot not found" : "This workspace has no mined snapshots yet");
-    return snapshot as any;
+    return snapshot;
   }
 
   /** The stored reading of a snapshot (default: the latest), or null when nobody has asked yet. */

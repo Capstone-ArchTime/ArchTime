@@ -15,13 +15,13 @@ import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
-import { coverageShare, defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
+import { coverageShare, defaultSource, describeTimeline, isExperimental, shownOverview } from '@/features/architecture/overview';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
 import { aiReadingModelFor } from '@/features/architecture/ai-reading';
 import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
-import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
+import { EVOLUTION_MARK, evolutionAt, historyOf, lineageNote } from '@/features/architecture/evolution';
 import type { Evolution, LineagePayload } from '@/features/architecture/evolution';
 import type { ExportMeta } from '@/features/architecture/export-file';
 import type { IssueAction } from '@/features/architecture/issues';
@@ -40,6 +40,13 @@ const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
   evolution: 'Changes since the previous snapshot', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  tlTip: 'Branch {branch}', tlTipHelp: 'The newest commit of {branch}, the default branch. Snapshots of other branches open from the list.',
+  tlBehind: '{branch}: {head} not mined', tlBehindHelp: 'The tip {head} of {branch} is not mined yet, so its newest mined commit is shown. Mine new commits to see the tip.',
+  tlDate: 'Newest by date', tlDateHelp: 'The default branch has not been read yet, so the newest snapshot by date is shown, whatever its branch. The next scan or mining run reads it.',
+  tlUnmined: '{branch}: no commit mined', tlUnminedHelp: 'None of the commits of {branch}, the default branch, is mined yet, so the newest snapshot by date is shown: it may belong to another branch, and the evolution of {branch} is not shown from it. Mine commits of {branch} to follow it.',
+  noLineMapped: 'No snapshot of {branch}, the default branch, has components yet, so no evolution is followed. Groupings of other branches are not chained here: open them from the list or use Compare.',
+  offTimeline: 'This snapshot is not on {branch}, the default branch: its changes are followed along that branch only. Use Compare to see what it changes.',
+  offTimelineCount: 'Following {branch}: {n} snapshots with components on other branches are not followed here.',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
@@ -57,6 +64,13 @@ const MSG = defineMessages({
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
   evolution: 'Thay đổi từ phiên bản trước', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Phiên bản đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Phiên bản cũ nhất trong {n} phiên bản gần nhất có thành phần: các phiên bản cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  tlTip: 'Nhánh {branch}', tlTipHelp: 'Commit mới nhất của {branch}, nhánh mặc định. Phiên bản của nhánh khác mở từ danh sách.',
+  tlBehind: '{branch}: {head} chưa mine', tlBehindHelp: 'Commit đầu nhánh {head} của {branch} chưa được mine nên đang hiển thị commit mới nhất đã mine của nhánh này. Mine commit mới để xem commit đầu nhánh.',
+  tlDate: 'Mới nhất theo ngày', tlDateHelp: 'Chưa đọc được nhánh mặc định nên đang hiển thị phiên bản mới nhất theo ngày, bất kể nhánh nào. Lần quét hoặc mine tiếp theo sẽ đọc nhánh này.',
+  tlUnmined: '{branch}: chưa mine commit nào', tlUnminedHelp: 'Chưa có commit nào của {branch}, nhánh mặc định, được mine nên đang hiển thị phiên bản mới nhất theo ngày: phiên bản này có thể thuộc nhánh khác và không được dùng để suy ra tiến hóa của {branch}. Mine các commit của {branch} để theo dõi nhánh này.',
+  noLineMapped: 'Chưa có phiên bản nào của {branch}, nhánh mặc định, được nhóm thành phần nên chưa theo dõi tiến hóa. Nhóm thành phần của nhánh khác không được nối vào đây: mở chúng từ danh sách hoặc dùng So sánh.',
+  offTimeline: 'Phiên bản này không nằm trên {branch}, nhánh mặc định: thay đổi chỉ được theo dõi dọc nhánh đó. Dùng So sánh để xem phiên bản này thay đổi gì.',
+  offTimelineCount: 'Đang theo nhánh {branch}: {n} phiên bản có thành phần ở nhánh khác không được theo dõi ở đây.',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
@@ -101,7 +115,7 @@ function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
 }
 
 /** What changed in the components since the previous snapshot that has them; the names focus the component on the map. */
-function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocus: (componentId: string) => void }) {
+function EvolutionSummary({ evolution, followed, onFocus }: { evolution: Evolution; followed?: LineagePayload['timeline']; onFocus: (componentId: string) => void }) {
   const { previous, items, window } = evolution;
   const m = useMessages(MSG);
   const [all, setAll] = useState(false);
@@ -120,7 +134,23 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
     })}</ul>}
     {items.length > 4 && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
       {all ? m('fewerChanges') : m('moreChanges', { n: items.length - 4 })}</button>}
+    {followed?.basis === 'default-branch' && followed.offTimeline > 0 && <p className="text-[var(--at-muted)]">{m('offTimelineCount', { branch: followed.branch ?? '', n: followed.offTimeline })}</p>}
   </section></Folded>;
+}
+
+/** The header's word on the snapshot shown by default (decision Q-30): which branch, and whether its tip is mined. */
+function TimelineChip({ timeline }: { timeline: ArchitectureOverview['timeline'] }) {
+  const m = useMessages(MSG);
+  const said = describeTimeline(timeline);
+  if (!said) return null;
+  const params = { branch: said.branch, head: said.head };
+  const [label, help] = said.kind === 'tip' ? [m('tlTip', params), m('tlTipHelp', params)]
+    : said.kind === 'behind' ? [m('tlBehind', params), m('tlBehindHelp', params)]
+    : said.kind === 'unmined' ? [m('tlUnmined', params), m('tlUnminedHelp', params)]
+    : [m('tlDate'), m('tlDateHelp')];
+  return <Tooltip title={help}>
+    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-amber-500/60 text-amber-600'}`}>{label}</span>
+  </Tooltip>;
 }
 
 /**
@@ -293,8 +323,12 @@ export default function ArchitectureWorkspace() {
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
   // What changed since the previous snapshot comes right after the issues; the provenance and the folded detail follow.
-  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && evolution
-    ? <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} /> : null;
+  const note = lineageNote(lineageData, payload?.snapshot, !!evolution);
+  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && (evolution || note)
+    ? evolution
+      ? <EvolutionSummary evolution={evolution} followed={lineageData?.timeline} onFocus={id => commit({ ...base, focus: id })} />
+      : <Folded title={w('evolution')}><p className="text-xs text-[var(--at-muted)]">{w(note === 'no-line' ? 'noLineMapped' : 'offTimeline', { branch: lineageData?.timeline?.branch ?? '' })}</p></Folded>
+    : null;
   // One folded section: the snapshot itself is named in the strip above the map, so it is not repeated here (UX-08).
   const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <Folded title={w('sourceQuality')}>
     <section className="space-y-1.5 text-xs" aria-label={w('architecture')}>
@@ -332,6 +366,7 @@ export default function ArchitectureWorkspace() {
         {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="w-32 shrink-0 sm:w-44" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
           onChange={(id?: string) => openSnapshot(id)} />}
+        {projectId && !snapshotParam && <TimelineChip timeline={archOverview?.timeline} />}
 
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">

@@ -21,6 +21,8 @@ export interface ChatSnapshot {
   files: number; archChanges: number; depAdded: number; depRemoved: number;
   /** Resolved file dependencies (Snapshot.resolvedAdded): absent on snapshots counted before they were kept. */
   resolvedAdded?: number | null; resolvedRemoved?: number | null;
+  /** Position on the default branch's line (decision Q-30): a number on it, null off it, absent before mining read it. */
+  timelineIndex?: number | null;
 }
 
 /**
@@ -75,6 +77,11 @@ export interface ChatContextInput {
   snapshots: ChatSnapshot[]; snapshotTotal: number;
   evidences: ChatEvidence[]; evidenceTotal: number;
   structure: ChatStructure | null;
+  /**
+   * Product only: mined commits the question names that the SNAPSHOTS list leaves out, whatever their branch (the list
+   * follows the default branch, decision Q-30). The research path never sets it, so its context is unchanged.
+   */
+  named?: ChatSnapshot[];
 }
 
 /** Validates what the browser sent and keeps the most recent turns, starting and ending with the user. */
@@ -164,6 +171,15 @@ export function buildProjectContext(
     if (shortHash(s.hash)) known.add(shortHash(s.hash));
     const version = s.version ? ` ${clip(s.version, 30)}` : "";
     lines.push(`- \`${shortHash(s.hash)}\`${version} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
+  }
+
+  if (input.named?.length) {
+    lines.push("", "COMMITS NAMED IN THE QUESTION (any branch; the SNAPSHOTS list above follows the default branch):");
+    for (const s of input.named) {
+      if (shortHash(s.hash)) known.add(shortHash(s.hash));
+      const branch = s.timelineIndex === null ? " (not on the default branch)" : typeof s.timelineIndex === "number" ? " (on the default branch)" : "";
+      lines.push(`- \`${shortHash(s.hash)}\`${branch} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
+    }
   }
 
   lines.push("", `CHANGE EVIDENCE (newest first; showing ${evidences.length} of ${input.evidenceTotal}):`);

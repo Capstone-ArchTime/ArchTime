@@ -78,7 +78,10 @@ const fakes = { project: collection(), job: collection(), snap: collection(), ev
 const patch = (model, fake) => Object.assign(model, fake);
 patch(ProjectModel, { findById: fakes.project.findById, findOne: fakes.project.findOne, updateOne: fakes.project.updateOne });
 patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
-patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
+patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments ,
+  // Where each snapshot sits on the default branch's line (Q-30), set by id.
+  bulkWrite: async (ops) => { for (const { updateOne } of ops) await fakes.snap.updateOne(updateOne.filter, updateOne.update); },
+});
 patch(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
 // The changed files recorded for the onboarding hotspots (J1): upserts keyed by hash.
 patch(CommitChangeModel, {

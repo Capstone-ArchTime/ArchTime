@@ -32,6 +32,7 @@ import {
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
 import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
+import { timelineFromRevList, timelineUpdates, type Timeline } from '../../domain/mining/timeline.js';
 import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrganizationCredentialRepository.js';
 import { MongoProjectRepository } from '../repositories/MongoProjectRepository.js';
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
@@ -427,6 +428,7 @@ export class MiningService {
         scannedAt: new Date(),
       } } });
       await this.markVanishedCommits(String(project._id), git);
+      const timeline = await this.markTimeline(String(project._id), git);
       await this.recordChangedFiles(String(project._id), git, commits, async (stage) => { checkCancel(); await set({ stage }); });
       const tags = await this.listTags(git);
       await this.labelMilestones(String(project._id), tags);
@@ -511,6 +513,7 @@ export class MiningService {
               depAdded: diff.depAdded, depRemoved: diff.depRemoved, resolvedAdded: diff.resolvedAdded, resolvedRemoved: diff.resolvedRemoved,
               ...baseline, ...this.span(commit.hash, baseline.baseHash, parents),
               extractor, graphHash: graph.graphHash, nodes, edges,
+              ...(timeline ? { timelineIndex: timeline.index.get(commit.hash) ?? null } : {}),
             });
             if (isEvident(basis, diff) && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, baseline.baseHash, parents, before, nodes.length, diff, basis));
 
@@ -590,6 +593,8 @@ export class MiningService {
       try {
         // --tags: a release tagged on an older commit is a milestone too, not only tags on newly fetched commits.
         await git.fetch(['origin', '--prune', '--tags', '+refs/heads/*:refs/remotes/origin/*']);
+        // A fetch leaves origin/HEAD where the clone put it; the remote's default branch may have changed since (Q-30).
+        try { await git.raw(['remote', 'set-head', 'origin', '--auto']); } catch { /* keep the default branch known so far */ }
         return git;
       } catch {
         fs.rmSync(dir, { recursive: true, force: true }); // corrupt cache: fall through to a fresh clone
@@ -645,6 +650,32 @@ export class MiningService {
   private static async listCommits(git: SimpleGit): Promise<CommitRef[]> {
     const raw = await git.raw(['log', '--all', '--source', '--date-order', '--reverse', `--format=${GIT_LOG_FORMAT}`]);
     return parseCommitLog(raw);
+  }
+
+  /**
+   * Reads the default branch's first-parent line (decision Q-30, domain/mining/timeline.ts), stores where each snapshot
+   * sits on it and the branch's tip on the project. Null, and nothing changed, when the remote names no default branch:
+   * the pages then keep showing the newest snapshot by date.
+   */
+  private static async markTimeline(projectId: string, git: SimpleGit): Promise<Timeline | null> {
+    let timeline: Timeline | null;
+    try {
+      const ref = (await git.raw(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])).trim();
+      timeline = ref ? timelineFromRevList(ref, await git.raw(['rev-list', '--first-parent', ref])) : null;
+    } catch (error) {
+      console.warn(`[mining] project ${projectId}: no default branch to follow, the newest snapshot by date is shown`, error instanceof Error ? error.message : error);
+      return null;
+    }
+    if (!timeline) return null;
+    const rows = await SnapshotModel.find({ projectId }).select('hash fullHash timelineIndex').lean() as { _id: unknown; hash?: string; fullHash?: string; timelineIndex?: number | null }[];
+    const updates = timelineUpdates(rows, timeline);
+    for (let i = 0; i < updates.length; i += 500) {
+      await SnapshotModel.bulkWrite(updates.slice(i, i + 500).map(({ row, timelineIndex }) => ({
+        updateOne: { filter: { _id: row._id }, update: { $set: { timelineIndex } } },
+      })) as any);
+    }
+    await ProjectModel.updateOne({ _id: projectId }, { $set: { timeline: { branch: timeline.branch, head: timeline.head, readAt: new Date() } } });
+    return timeline;
   }
 
   /**

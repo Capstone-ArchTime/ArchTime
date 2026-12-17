@@ -5,6 +5,7 @@ import type { LlmCapability } from "./llm/models.js";
 import type { ReferenceComponent, ViewAssessment } from "./quality.js";
 import type { ArchitectureIdentification } from "./identify.js";
 import type { RepositorySuitability } from "../mining/suitability.js";
+import type { TimelineInfo } from "../mining/timeline.js";
 import type { ComponentMatching, Lineage } from "./matching.js";
 import type { EvolutionEvaluation } from "./evaluation.js";
 import type { compactImpact, IMPACT_LABEL, ImpactProjection } from "./bridge.js";
@@ -14,7 +15,7 @@ import type { compactImpact, IMPACT_LABEL, ImpactProjection } from "./bridge.js"
 
 export interface ArchitecturePayload {
   status: "ready" | "missing";
-  snapshot: { id: string; hash: string; title: string; date: Date } | null;
+  snapshot: SnapshotSummary | null;
   view: ReturnType<typeof buildView> | null;
   validation: ReturnType<typeof validateView> | null;
   mapping: { generator: string; algorithmVersion: string; createdAt: Date; stale: boolean; receipt: RefineReceipt | null } | null;
@@ -22,6 +23,8 @@ export interface ArchitecturePayload {
   llm: LlmCapability;
   /** How meaningful the view is (see domain/architecture/quality.ts): grounding, cycles, layering, balance, and agreement with the reference and the previous snapshot. */
   quality?: ViewAssessment | null;
+  /** How the snapshot was chosen when none was asked for (decision Q-30, domain/mining/timeline.ts). */
+  timeline?: TimelineInfo;
 }
 
 /**
@@ -30,7 +33,9 @@ export interface ArchitecturePayload {
  * which works even before any components have been grouped. Product hints only; never research results.
  */
 export interface ArchitectureOverviewPayload {
-  snapshot: { id: string; hash: string; title: string; date: Date };
+  snapshot: SnapshotSummary;
+  /** How the snapshot was chosen when none was asked for (decision Q-30). */
+  timeline?: TimelineInfo;
   identification: ArchitectureIdentification;
   folder: { depth: number; view: ReturnType<typeof buildView> | null; validation: ReturnType<typeof validateView> | null };
   /**
@@ -54,12 +59,17 @@ export interface ArchitectureMatchPayload {
 }
 
 export interface ArchitectureLineagePayload {
-  snapshots: { id: string; hash: string; title: string; date: Date }[];
+  snapshots: SnapshotSummary[];
   lineages: Lineage[];
   byComponent: Record<string, Record<string, string>>;
   steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"] }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
+  /**
+   * Which snapshots are followed (decision Q-30): the default branch's line ('default-branch', with how many snapshots
+   * with components sit off it and are left out), or every one by date before mining read that line ('latest-date').
+   */
+  timeline?: { basis: "default-branch" | "latest-date"; branch: string | null; offTimeline: number };
 }
 
 export interface ArchitectureEvaluationPayload extends Omit<EvolutionEvaluation, "snapshots"> {
@@ -67,7 +77,8 @@ export interface ArchitectureEvaluationPayload extends Omit<EvolutionEvaluation,
   hasReference: boolean;
 }
 
-export type SnapshotSummary = { id: string; hash: string; title: string; date: Date };
+/** A snapshot as the architecture pages name it; onTimeline (review PR3-02) is absent until mining read the default branch for it. */
+export type SnapshotSummary = { id: string; hash: string; title: string; date: Date; onTimeline?: boolean };
 
 export type ArchitectureImpactBase = { label: typeof IMPACT_LABEL; note: string };
 

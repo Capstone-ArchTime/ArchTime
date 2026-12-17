@@ -60,12 +60,31 @@ export interface MentorDataSource {
    */
   countBasis?: CountBasis;
   countedTopChanges?(projectId: string, limit: number): Promise<{ basis: CountBasis; changes: TopChange[] }>;
+  /**
+   * Product only: the mined commits (still in the repository, any branch) among some short hashes, so a question about a
+   * specific commit keeps its data when the snapshot list follows the default branch. The research source leaves it out.
+   */
+  namedSnapshots?(projectId: string, shortHashes: string[]): Promise<ChatSnapshot[]>;
+}
+
+/** Most commits a question can bring into the context by naming them. */
+export const MAX_NAMED_COMMITS = 5;
+
+/** Short hashes (first 7 characters) of the commit-like tokens of a question, at most MAX_NAMED_COMMITS. */
+export function namedHashes(question: string | undefined): string[] {
+  if (!question) return [];
+  const found = new Set<string>();
+  for (const m of question.matchAll(/(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/gi)) {
+    found.add(m[0].slice(0, 7).toLowerCase());
+    if (found.size >= MAX_NAMED_COMMITS) break;
+  }
+  return [...found];
 }
 
 export async function mentorProjectData(
   project: Pick<IProject, "id" | "name" | "description" | "repoUrl">,
   data: MentorDataSource,
-  options: { version?: MentorContextVersion; env?: Record<string, string | undefined> } = {},
+  options: { version?: MentorContextVersion; env?: Record<string, string | undefined>; question?: string } = {},
 ) {
   const version = options.version ?? MENTOR_CONTEXT_VERSION;
   const projectId = project.id;
@@ -80,19 +99,23 @@ export async function mentorProjectData(
     ? { hash: latest.hash, title: latest.title, nodeCount: latest.nodes.length, edgeCount: latest.edges?.length ?? 0, nodes: latest.nodes }
     : null;
   const counts: CountBasis = data.countBasis ?? "raw";
+  const listed = new Set(snapshots.map(s => s.hash));
+  const asked = data.namedSnapshots ? namedHashes(options.question).filter(h => !listed.has(h)) : [];
+  const named = asked.length && data.namedSnapshots ? await data.namedSnapshots(projectId, asked) : [];
   const contextInput = {
     project: { name: project.name, description: project.description, repoUrl: project.repoUrl },
     snapshots, snapshotTotal, evidences, evidenceTotal, structure,
+    ...(named.length ? { named } : {}),
   };
   if (version === "1.2") {
     const base = buildProjectContext(contextInput, { version, counts });
-    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots, evidences, counts };
+    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots: [...snapshots, ...named], evidences, counts };
   }
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
   const found = withheld ? null : await architectureForMentor(data, projectId, latest);
   const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
-  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots, evidences, counts };
+  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...named], evidences, counts };
 }
 
 /**
@@ -248,7 +271,8 @@ export class ProjectChatUseCase {
 
     const projectId = input.project.id;
     if (conversationId) await this.history.assertCanAppend(conversationId, projectId, input.userId);
-    const { context, snapshots, evidences, counts } = await mentorProjectData(input.project, this.sources.data);
+    const question = [...turns].reverse().find(t => t.role === "user")?.content;
+    const { context, snapshots, evidences, counts } = await mentorProjectData(input.project, this.sources.data, { question });
 
     const messages: LlmMessage[] = [
       { role: "system", content: `${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---\n${context.text}\n--- END PROJECT DATA ---` },
