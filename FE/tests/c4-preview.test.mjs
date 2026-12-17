@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { apiC4Source, c4DemoEnabled, c4SourceFor, C4_DEMO_ID } from '../src/features/c4/source.ts';
 import { demoC4Source } from '../src/features/c4/demo/archtime.ts';
-import { layoutComponents, layoutContainers, layoutFiles, wrap } from '../src/features/c4/layout.ts';
+import { boundaryTitleBox, labelBox, layoutComponents, layoutContainers, layoutFiles, wrap } from '../src/features/c4/layout.ts';
 
 const words = { person: 'Person', 'web-app': 'Container', api: 'Container', worker: 'Container', datastore: 'Container: Data store', external: 'External system', component: 'Component', file: 'File' };
 const data = r => { assert.ok(['ready', 'demo', 'degraded'].includes(r.status), `expected data, got ${r.status}`); return r.data; };
 const overlap = (a, b, gap = 0) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+// The longest subtitle each level shows (C4Explorer messages), so labels are checked against the real title width.
+const SUB = { c2: '[Software system] Containers: the applications and data stores it is made of', c3: '[Container] Các thành phần bên trong', files: '[Thành phần] Các tệp và import qua lại với thành phần khác' };
 const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
 
 test('the demo is offered only on the development server or in a preview built with VITE_C4_DEMO=true', async () => {
@@ -120,8 +122,8 @@ test('the demo shows no configuration, environment file or secret: only code lin
 
 test('C2 layout: no boxes overlap, the system boundary holds its containers only, and labels sit off every box', async () => {
   const view = data(await demoC4Source.getContainers(C4_DEMO_ID));
-  const layout = layoutContainers(view, words, 'subtitle');
-  assert.deepEqual(layoutContainers(view, words, 'subtitle'), layout, 'the same view always gives the same drawing');
+  const layout = layoutContainers(view, words, SUB.c2);
+  assert.deepEqual(layoutContainers(view, words, SUB.c2), layout, 'the same view always gives the same drawing');
   assert.equal(layout.nodes.length, view.elements.length);
   for (let i = 0; i < layout.nodes.length; i++) for (let j = i + 1; j < layout.nodes.length; j++) {
     assert.ok(!overlap(layout.nodes[i], layout.nodes[j], 8), `${layout.nodes[i].id} / ${layout.nodes[j].id}`);
@@ -131,19 +133,27 @@ test('C2 layout: no boxes overlap, the system boundary holds its containers only
     assert.equal(inside(n, layout.boundary), !el.outside, n.id);
     assert.ok(n.x >= 0 && n.y >= 0 && n.x + n.width <= layout.width && n.y + n.height <= layout.height, `${n.id} is within the drawing`);
   }
-  for (const e of layout.edges) {
-    const w = e.text.length * 6.6 + 14;
-    const x = e.label.anchor === 'end' ? e.label.x - w + 4 : e.label.anchor === 'start' ? e.label.x - 4 : e.label.x - w / 2;
-    const label = { x, y: e.label.y - 12, width: w, height: 18 };
-    for (const n of layout.nodes) assert.ok(!overlap(label, n), `label of ${e.id} over ${n.id}`);
-    assert.match(e.path, /^M[\d.]+,[\d.]+ C/);
-  }
+  labelsClear(layout);
+  for (const e of layout.edges) assert.match(e.path, /^M[\d.]+,[\d.]+ C/);
 });
+
+/** No label pill covers a box or another label, and every label is inside the drawing (C4-UI-03). */
+function labelsClear(layout) {
+  const labels = layout.edges.filter(e => e.text).map(e => ({ id: e.id, box: labelBox(e.label, e.text) }));
+  for (const l of labels) {
+    for (const n of layout.nodes) assert.ok(!overlap(l.box, n), `label of ${l.id} over ${n.id}`);
+    if (layout.boundary) assert.ok(!overlap(l.box, boundaryTitleBox(layout.boundary)), `label of ${l.id} over the boundary title`);
+    assert.ok(l.box.x >= 0 && l.box.y >= 0 && l.box.x + l.box.width <= layout.width && l.box.y + l.box.height <= layout.height, `label of ${l.id} is within the drawing`);
+  }
+  for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) assert.ok(!overlap(labels[i].box, labels[j].box), `labels ${labels[i].id} / ${labels[j].id}`);
+}
 
 test('C3 and file layouts: no boxes overlap, components sit inside their container, callers above and context below', async () => {
   const view = data(await demoC4Source.getComponents(C4_DEMO_ID, 'api'));
-  for (const only of [undefined, view.focus[0].componentIds]) {
-    const layout = layoutComponents(view, words, 'subtitle', only);
+  for (const [only, context] of [undefined, ...view.focus.map(f => f.componentIds)].flatMap(only => [[only, true], [only, false]])) {
+    const layout = layoutComponents(view, words, SUB.c3, only, context);
+    labelsClear(layout);
+    if (!context) assert.ok(layout.nodes.every(n => n.kind === 'component'), 'without context only components are drawn');
     for (let i = 0; i < layout.nodes.length; i++) for (let j = i + 1; j < layout.nodes.length; j++) assert.ok(!overlap(layout.nodes[i], layout.nodes[j]), `${layout.nodes[i].id} / ${layout.nodes[j].id}`);
     const comps = layout.nodes.filter(n => n.kind === 'component');
     assert.equal(comps.length, only ? only.length : view.components.length);
@@ -153,7 +163,7 @@ test('C3 and file layouts: no boxes overlap, components sit inside their contain
     for (const n of layout.nodes.filter(x => x.kind === 'external' || x.kind === 'datastore')) assert.ok(n.y >= Math.max(...comps.map(c => c.y + c.height)), `${n.id} is below`);
   }
   const files = data(await demoC4Source.getComponentFiles(C4_DEMO_ID, 'api', 'architecture-recovery'));
-  const layout = layoutFiles(files, words, 'subtitle', id => id);
+  const layout = layoutFiles(files, words, SUB.files, id => id);
   for (let i = 0; i < layout.nodes.length; i++) for (let j = i + 1; j < layout.nodes.length; j++) assert.ok(!overlap(layout.nodes[i], layout.nodes[j]));
   for (const n of layout.nodes) assert.equal(inside(n, layout.boundary), files.files.find(f => f.path === n.id).member, n.id);
 });

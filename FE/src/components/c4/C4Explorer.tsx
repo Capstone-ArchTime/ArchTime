@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Select, Spin, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronRight, FlaskConical } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
@@ -10,7 +10,7 @@ import type { DiagramLayout, KindWords } from '@/features/c4/layout';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
 import type { C4Relationship, C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from '@/features/c4/types';
 import { useThemeDefinition } from '@/features/ui-theme';
-import { readDiagramTheme } from '@/features/display-prefs';
+import { readDiagramTheme, writeDiagramTheme } from '@/features/display-prefs';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -31,6 +31,11 @@ const MSG = defineMessages({
   focus: 'Focus', focusAll: 'All components', snapshot: 'Snapshot', branch: 'Branch',
   ariaC2: 'Container diagram (C2) of {name}', ariaC3: 'Component diagram (C3) of {name}', ariaFiles: 'Files of the component {name}',
   countsC2: '{elements} elements · {relations} relationships', countsC3: '{components} components · {relations} relationships', countsFiles: '{files} files · {edges} imports',
+  inspectorShow: 'Show details', inspectorHide: 'Hide details', context: 'Context', contextHelp: 'Show the containers, data stores and external systems around the components',
+  exitPresent: 'Exit presentation (Esc)', presenting: 'Presentation mode',
+  levelC2: 'Container diagram (C2)', levelC3: 'Component diagram (C3): {name}', levelFiles: 'Files and dependencies: {name}',
+  factProject: 'Project {name}', factSnapshot: 'Snapshot {hash}', factVersion: 'Analysis {version}', factDemo: 'Source: demo data (hand-made)', factAnalysis: 'Source: ArchTime analysis', factDegraded: 'Source: ArchTime analysis, partial', factExported: 'Exported {date}',
+  demoNote: 'Hand-made for the prototype; not a result of ArchTime\'s analysis.',
   importType: 'Static import', importDetection: 'TypeScript import statement, line {line}', typeOnlyNote: 'Imports only types: no call at run time.',
 }, {
   project: 'Dự án', architecture: 'Kiến trúc', containers: 'Container', components: 'Thành phần', files: 'Tệp & Phụ thuộc', breadcrumb: 'Vị trí hiện tại', inspector: 'Chi tiết',
@@ -49,6 +54,11 @@ const MSG = defineMessages({
   focus: 'Tập trung', focusAll: 'Tất cả thành phần', snapshot: 'Snapshot', branch: 'Nhánh',
   ariaC2: 'Sơ đồ container (C2) của {name}', ariaC3: 'Sơ đồ thành phần (C3) của {name}', ariaFiles: 'Các tệp của thành phần {name}',
   countsC2: '{elements} phần tử · {relations} quan hệ', countsC3: '{components} thành phần · {relations} quan hệ', countsFiles: '{files} tệp · {edges} import',
+  inspectorShow: 'Hiện chi tiết', inspectorHide: 'Ẩn chi tiết', context: 'Ngữ cảnh', contextHelp: 'Hiện các container, kho dữ liệu và hệ thống ngoài xung quanh các thành phần',
+  exitPresent: 'Thoát trình chiếu (Esc)', presenting: 'Chế độ trình chiếu',
+  levelC2: 'Sơ đồ container (C2)', levelC3: 'Sơ đồ thành phần (C3): {name}', levelFiles: 'Tệp và phụ thuộc: {name}',
+  factProject: 'Dự án {name}', factSnapshot: 'Snapshot {hash}', factVersion: 'Phân tích {version}', factDemo: 'Nguồn: dữ liệu demo (dựng tay)', factAnalysis: 'Nguồn: phân tích của ArchTime', factDegraded: 'Nguồn: phân tích của ArchTime, thiếu một phần', factExported: 'Xuất ngày {date}',
+  demoNote: 'Dựng tay cho bản prototype; không phải kết quả phân tích của ArchTime.',
   importType: 'Import tĩnh', importDetection: 'Câu lệnh import TypeScript, dòng {line}', typeOnlyNote: 'Chỉ import kiểu: không phải lời gọi khi chạy.',
 });
 
@@ -64,6 +74,9 @@ interface Props {
   /** Leaves the C4 views for the Dependencies view (real workspaces). */
   onDependencies?: () => void;
   exportBase: string;
+  /** Presentation mode: the page hides its own header; this view keeps only the drawing, the legend and the DEMO pill. */
+  presenting: boolean;
+  onPresent: (on: boolean) => void;
 }
 
 type Loaded<T> = C4Result<T> | { status: 'loading' };
@@ -88,9 +101,36 @@ function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4
 
 const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
 
-export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase }: Props) {
+export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent }: Props) {
   const m = useMessages(MSG);
-  const theme = useThemeDefinition().diagram[readDiagramTheme()];
+  const palettes = useThemeDefinition().diagram;
+  const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
+  const setDark = (on: boolean) => { setDarkState(on); writeDiagramTheme(on ? 'dark' : 'light'); };
+  const theme = palettes[dark ? 'dark' : 'light'];
+  // The Inspector can fold away to give the drawing the width; the choice is kept in this browser.
+  const [inspector, setInspectorState] = useState(() => { try { return localStorage.getItem('archtime.c4.inspector') !== 'closed'; } catch { return true; } });
+  const setInspector = (open: boolean) => { setInspectorState(open); try { localStorage.setItem('archtime.c4.inspector', open ? 'open' : 'closed'); } catch { /* this page only */ } };
+  const [context, setContext] = useState(true);
+
+  // Presentation mode asks the browser for full screen; leaving full screen (Esc) leaves the mode too.
+  const enteredFullscreen = useRef(false);
+  const present = useCallback((on: boolean) => {
+    onPresent(on);
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().then(() => { enteredFullscreen.current = true; }).catch(() => { /* not allowed here: the mode still hides the chrome */ });
+    } else if (!on && enteredFullscreen.current && document.fullscreenElement) {
+      enteredFullscreen.current = false;
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, [onPresent]);
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) present(false); };
+    const onFull = () => { if (!document.fullscreenElement && enteredFullscreen.current) { enteredFullscreen.current = false; onPresent(false); } };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFull);
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFull); };
+  }, [presenting, present, onPresent]);
   const [reloads, setReloads] = useState(0);
   const [selected, setSelected] = useState<C4Selection>(null);
   const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? ''}`;
@@ -121,7 +161,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     if (place.level === 'components' && hasData(components)) {
       const v = components.data;
       const focus = v.focus.find(f => f.id === place.focus);
-      const layout = layoutComponents(v, words, m('c3Subtitle'), focus?.componentIds);
+      const layout = layoutComponents(v, words, m('c3Subtitle'), focus?.componentIds, context);
       return {
         layout,
         nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
@@ -146,7 +186,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     return null;
     // `words` and `m` follow the language, which `m.language` stands for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.level, place.focus, containers, components, files, m.language]);
+  }, [place.level, place.focus, containers, components, files, context, m.language]);
 
   // Evidence of the selected relationship, asked for when it is selected.
   const relKey = selected?.type === 'edge' && place.level !== 'files' && srcKey ? `${srcKey}:ev:${selected.id}` : null;
@@ -246,20 +286,42 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     </div>;
   } else if (drawn) {
     const layout: DiagramLayout = drawn.layout;
+    const levelTitle = place.level === 'containers' ? m('levelC2') : place.level === 'components' ? m('levelC3', { name: drawn.title }) : m('levelFiles', { name: drawn.title });
+    const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
+      <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
+    </Tooltip> : null;
+    const badge = presenting
+      ? <>
+        <span className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1 text-sm font-semibold text-[var(--at-text-strong)] shadow">{projectName} · {levelTitle}</span>
+        {provenance && <code className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-2.5 py-1 text-xs text-[var(--at-link)] shadow">{provenance.snapshot.hash}</code>}
+        {demoPill}
+        <Button size="small" className="ml-auto shadow" icon={<X size={13} />} onClick={() => present(false)}>{m('exitPresent')}</Button>
+      </>
+      : demoPill;
+    const exportFrame = {
+      title: `${projectName} · ${levelTitle}`,
+      facts: [
+        ...(provenance ? [m('factSnapshot', { hash: `${provenance.snapshot.hash}${provenance.snapshot.branch ? ` (${provenance.snapshot.branch})` : ''}` }), m('factVersion', { version: provenance.analysisVersion })] : []),
+        isDemo ? m('factDemo') : current.status === 'degraded' ? m('factDegraded') : m('factAnalysis'),
+        m('factExported', { date: new Date().toISOString().slice(0, 10) }),
+      ],
+      ...(isDemo ? { demo: { label: m('demo'), note: m('demoNote') } } : {}),
+    };
     body = <div className="flex h-full min-h-0">
       <div className="relative min-w-0 flex-1">
         {current.status === 'degraded' && <Alert type="warning" showIcon banner title={m('degraded')} className="!absolute inset-x-0 top-0 z-10" />}
-        <C4Canvas layout={layout} theme={theme} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open}
-          quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
+        <C4Canvas layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open}
+          quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
+          exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
-      <aside aria-label={m('inspector')} className="w-[21rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+      {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
         {target && <C4Inspector target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
-      </aside>
+      </aside>}
     </div>;
   }
 
   return <div className="flex h-full min-h-0 flex-col">
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
+    {!presenting && <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
       <nav aria-label={m('breadcrumb')} className="min-w-0 flex-1">
         <ol className="flex min-w-0 flex-wrap items-center gap-0.5 text-xs">
           {crumbs.map((c, i) => <li key={`${c.label}-${i}`} className="flex items-center gap-0.5">
@@ -269,6 +331,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
           </li>)}
         </ol>
       </nav>
+      {place.level === 'components' && hasData(components) && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+        <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
         <Select size="small" className="w-56" value={place.focus ?? ''} options={focusOptions} onChange={(v: string) => onPlace({ ...place, focus: v || undefined })} aria-label={m('focus')} /></label>}
       {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
@@ -278,7 +342,10 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
         <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
       </Tooltip>}
-    </div>
+      {drawn && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
+        <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
+      </Tooltip>}
+    </div>}
     <div className="min-h-0 flex-1">{body}</div>
   </div>;
 }

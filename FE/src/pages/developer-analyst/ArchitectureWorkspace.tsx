@@ -315,6 +315,9 @@ export default function ArchitectureWorkspace() {
     setSearch(params);
   }, [setSearch]);
   const [c4Source, setC4Source] = useState<{ key: string; source: ArchitectureC4DataSource } | null>(null);
+  // Presentation mode of the C4 views: the page header and the tabs step aside for the drawing.
+  const [c4PresentState, setC4Present] = useState(false);
+  const c4Present = c4PresentState && !!c4Place;
   const c4Key = c4Place ? (c4Demo ? `demo:${C4_DEMO_ID}` : `api:${projectId}`) : null;
   useEffect(() => {
     if (!c4Key) return;
@@ -414,7 +417,7 @@ export default function ArchitectureWorkspace() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
-      {!focusMode && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+      {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
           <ArrowLeft size={15} aria-hidden="true" /><span className="hidden sm:inline">{w('back')}</span>
@@ -461,7 +464,7 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
-      {!focusMode && levelTabs}
+      {!focusMode && !c4Present && levelTabs}
 
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
       {!c4Place && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
@@ -470,7 +473,8 @@ export default function ArchitectureWorkspace() {
 
       <main className="relative min-h-0 flex-1">
         {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
-          place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)} />}
+          place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
+          presenting={c4Present} onPresent={setC4Present} />}
         {!c4Place && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}

@@ -29,17 +29,26 @@ export const apiC4Source: ArchitectureC4DataSource = {
 
 type Env = { DEV?: boolean; VITE_C4_DEMO?: string };
 
+/** Set by vite.config.ts: true on the dev server or in a build with VITE_C4_DEMO=true. Absent outside Vite (unit tests). */
+declare const __C4_DEMO_BUILD__: boolean | undefined;
+
 /**
  * The demo is shown only where it is allowed: the development server, or a build made with VITE_C4_DEMO=true (an
- * approved preview). A production build without that flag never offers it.
+ * approved preview). Without `env` the build decides; a production build without the flag never offers it.
  */
-export function c4DemoEnabled(env: Env = import.meta.env as Env): boolean {
-  return env.DEV === true || env.VITE_C4_DEMO === 'true';
+export function c4DemoEnabled(env?: Env): boolean {
+  if (env) return env.DEV === true || env.VITE_C4_DEMO === 'true';
+  return typeof __C4_DEMO_BUILD__ !== 'undefined' && __C4_DEMO_BUILD__;
 }
 
-/** The demo source, loaded only when asked for, so production bundles never carry its data. */
-export async function loadDemoSource(): Promise<ArchitectureC4DataSource> {
-  return (await import('./demo/archtime.ts')).demoC4Source;
+/**
+ * The demo source, loaded only when asked for. Vite replaces __C4_DEMO_BUILD__ with a literal, so in a production build
+ * without the flag this is `false ? import(...) : ...` and the demo data is not even emitted (checked in the build).
+ */
+export function loadDemoSource(): Promise<ArchitectureC4DataSource> {
+  return typeof __C4_DEMO_BUILD__ === 'undefined' || __C4_DEMO_BUILD__
+    ? import('./demo/archtime.ts').then(m => m.demoC4Source)
+    : Promise.resolve(apiC4Source);
 }
 
 /** The source for a workspace: the demo workspace reads the demo (when enabled), every other one the API. */

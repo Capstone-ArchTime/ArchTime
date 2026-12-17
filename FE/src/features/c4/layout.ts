@@ -13,7 +13,8 @@ export interface NodeText { title: string; kindLine: string[]; body: string[]; d
 export interface PlacedNode extends Box { id: string; kind: C4ElementKind | 'component' | 'file'; text: NodeText }
 export interface LabelSpot { x: number; y: number; anchor: 'start' | 'middle' | 'end' }
 export interface PlacedEdge { id: string; source: string; target: string; path: string; label: LabelSpot; text: string }
-export interface DiagramLayout { width: number; height: number; boundary: (Box & { title: string; subtitle: string }) | null; nodes: PlacedNode[]; edges: PlacedEdge[] }
+/** `titleAt`: where the boundary's name sits (C2 puts it at the foot, clear of the lines coming down from the people). */
+export interface DiagramLayout { width: number; height: number; boundary: (Box & { title: string; subtitle: string; titleAt?: 'top' | 'bottom' }) | null; nodes: PlacedNode[]; edges: PlacedEdge[] }
 
 /** Words of each kind as the drawing writes them ("Container", "Data store"...), in the page's language. */
 export type KindWords = Record<C4ElementKind | 'component' | 'file', string>;
@@ -31,7 +32,7 @@ const PAD = 44;
 const TITLE = 40;
 export const NODE_WIDTH: Record<C4ElementKind | 'component' | 'file', number> = { person: 204, 'web-app': 252, api: 252, worker: 252, datastore: 232, external: 236, component: 236, file: 236 };
 const LINE = 15;
-const NEIGHBOR_WIDTH = 196;
+const NEIGHBOR_WIDTH = 180;
 /** About how many characters fit on a line of `width` at the drawing's 11px detail size (Inter: ~6.3px a character). */
 const charsFor = (width: number, px = 6.6) => Math.max(8, Math.floor((width - 32) / px));
 
@@ -70,6 +71,58 @@ const heightOf = (text: NodeText, kind: PlacedNode['kind']) =>
   headRoom(kind) + 18 + 20 + text.kindLine.length * LINE + (text.body.length ? 6 + text.body.length * LINE : 0) + (text.drill ? 20 : 0) + 16;
 
 const center = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+/** The width of a line's label pill as the canvas draws it (11.5px text). */
+export const labelWidth = (text: string) => Math.max(28, text.length * 6.6 + 14);
+/** The pill a label takes on the drawing. */
+export function labelBox(spot: LabelSpot, text: string): Box {
+  const w = labelWidth(text);
+  const x = spot.anchor === 'end' ? spot.x - w + 4 : spot.anchor === 'start' ? spot.x - 4 : spot.x - w / 2;
+  return { x, y: spot.y - 12, width: w, height: 18 };
+}
+/** The space a boundary's title and subtitle take, as the canvas draws them (16px bold title, 11.5px subtitle). */
+export function boundaryTitleBox(b: NonNullable<DiagramLayout['boundary']>): Box {
+  const top = b.titleAt === 'bottom' ? b.y + b.height - 32 : b.y + 28;
+  return { x: b.x + 16, y: top - 16, width: Math.max(b.title.length * 9.2, b.subtitle.length * 6.3) + 14, height: 40 };
+}
+const hits = (a: Box, b: Box, pad = 0) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+/**
+ * Puts every label where it covers no box and no other label: first its preferred spot, then spots along its own line
+ * (each segment's middle and quarters, beside vertical runs), each also nudged up and down. When nothing is free, the
+ * spot that covers least wins. Labels are placed longest line first, so short labels fill the gaps.
+ */
+function placeLabels(items: { id: string; text: string; preferred: LabelSpot; points?: { x: number; y: number }[] }[], boxes: Box[]): Map<string, LabelSpot> {
+  const out = new Map<string, LabelSpot>();
+  const taken: Box[] = [];
+  for (const item of items) {
+    if (!item.text) { out.set(item.id, item.preferred); continue; }
+    const w = labelWidth(item.text);
+    const spots: LabelSpot[] = [item.preferred];
+    const pts = item.points ?? [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const vertical = Math.abs(a.x - b.x) < 1;
+      for (const t of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+        spots.push({ x, y: y + 4, anchor: 'middle' });
+        if (vertical) { spots.push({ x: x + w / 2 + 6, y: y + 4, anchor: 'middle' }, { x: x - w / 2 - 6, y: y + 4, anchor: 'middle' }); }
+      }
+    }
+    const tried = spots.flatMap(s => [0, -19, 19, -38, 38].map(dy => ({ ...s, y: s.y + dy })));
+    let best = tried[0], bestCost = Infinity;
+    for (const spot of tried) {
+      const box = labelBox(spot, item.text);
+      const cost = boxes.reduce((c, b) => c + (hits(box, b, 3) ? area(box, b) + 50 : 0), 0) + taken.reduce((c, b) => c + (hits(box, b, 2) ? area(box, b) + 50 : 0), 0);
+      if (cost < bestCost) { best = spot; bestCost = cost; }
+      if (cost === 0) break;
+    }
+    out.set(item.id, best);
+    taken.push(labelBox(best, item.text));
+  }
+  return out;
+}
 type Side = 'top' | 'right' | 'bottom' | 'left';
 
 /** The side of `a` that faces `b`. */
@@ -155,9 +208,9 @@ export function layoutContainers(view: Pick<ContainerView, 'system' | 'elements'
   const APP_GAP = 160;
   const appHeight = Math.max(0, ...apps.map(a => heightOf(text.get(a.id)!, a.kind)));
   const top = 0;
-  const rowY = top + TITLE + PAD;
+  const rowY = top + PAD;
   apps.forEach((a, i) => place(a, PAD + i * (NODE_WIDTH[a.kind] + APP_GAP), rowY, appHeight));
-  const storeY = rowY + appHeight + 118;
+  const storeY = rowY + appHeight + 96;
   const storeHeight = Math.max(0, ...stores.map(s => heightOf(text.get(s.id)!, s.kind)));
   const storeBoxes = stores.map(s => {
     const user = apps.find(a => rels.some(r => (r.source === a.id && r.target === s.id) || (r.target === a.id && r.source === s.id)));
@@ -167,20 +220,20 @@ export function layoutContainers(view: Pick<ContainerView, 'system' | 'elements'
   spread(storeBoxes, 60);
   const insideBoxes = [...placed.values()];
   const right = Math.max(PAD + 200, ...insideBoxes.map(b => b.x + b.width)) + PAD;
-  const bottom = Math.max(rowY + 120, ...insideBoxes.map(b => b.y + b.height)) + PAD;
-  const boundary = { x: 0, y: top, width: right, height: bottom - top, title: view.system.name, subtitle };
+  const bottom = Math.max(rowY + 120, ...insideBoxes.map(b => b.y + b.height)) + PAD + TITLE;
+  const boundary = { x: 0, y: top, width: right, height: bottom - top, title: view.system.name, subtitle, titleAt: 'bottom' as const };
 
   // People above the boundary, over what they use.
   const personHeight = Math.max(0, ...people.map(p => heightOf(text.get(p.id)!, p.kind)));
   const personBoxes = people.map(p => {
     const used = rels.filter(r => r.source === p.id).map(r => placed.get(r.target)).filter((b): b is PlacedNode => !!b);
     const cx = used.length ? used.reduce((s, b) => s + center(b).x, 0) / used.length : boundary.width / 2;
-    return place(p, cx - NODE_WIDTH.person / 2, top - 76 - personHeight, personHeight);
+    return place(p, cx - NODE_WIDTH.person / 2, top - 70 - personHeight, personHeight);
   }).sort((a, b) => a.x - b.x);
   spread(personBoxes, 40);
 
   // External systems in a column right of the boundary, ordered by where their partner is, centred on the boundary.
-  const EXT_GAP = 26;
+  const EXT_GAP = 20;
   const extX = boundary.x + boundary.width + 190;
   const partnerY = (e: C4Element) => {
     const ys = rels.filter(r => r.target === e.id || r.source === e.id).map(r => placed.get(r.target === e.id ? r.source : r.target)).filter((b): b is PlacedNode => !!b).map(b => center(b).y);
@@ -190,7 +243,10 @@ export function layoutContainers(view: Pick<ContainerView, 'system' | 'elements'
   const heights = ordered.map(e => heightOf(text.get(e.id)!, e.kind));
   const extHeight = Math.max(0, ...heights);
   const total = ordered.length * extHeight + Math.max(0, ordered.length - 1) * EXT_GAP;
-  let y = boundary.y + boundary.height / 2 - total / 2;
+  // Centred on the boundary, but never above the people nor further down than needed: the drawing stays as short as it can.
+  const highest = Math.min(boundary.y, ...personBoxes.map(b => b.y));
+  const lowest = boundary.y + boundary.height;
+  let y = Math.min(Math.max(boundary.y + boundary.height / 2 - total / 2, highest), Math.max(highest, lowest - total));
   for (const e of ordered) { place(e, extX, y, extHeight); y += extHeight + EXT_GAP; }
 
   // Lines: from the facing sides, spread along them; labels beside the line, never over a box.
@@ -204,25 +260,24 @@ export function layoutContainers(view: Pick<ContainerView, 'system' | 'elements'
       : { x: a.x + (b.x - a.x) * 0.3 + 10, y: a.y + (b.y - a.y) * 0.3 + 4, anchor: 'start' };
     return { id: r.id, source: r.source, target: r.target, path: curve(a, b), label, text: r.label };
   });
-  return normalize({ width: 0, height: 0, boundary, nodes: [...placed.values()], edges });
+  const spots = placeLabels(edges.map(e => ({ id: e.id, text: e.text, preferred: e.label })), [...placed.values(), boundaryTitleBox(boundary)]);
+  return normalize({ width: 0, height: 0, boundary, nodes: [...placed.values()], edges: edges.map(e => ({ ...e, label: spots.get(e.id)! })) });
 }
 
-/** Moves everything so the drawing starts at the margin, and measures it. */
+/** Moves everything so the drawing (boxes and labels) starts at the margin, and measures it. */
 function normalize(layout: DiagramLayout): DiagramLayout {
-  const boxes: Box[] = [...layout.nodes, ...(layout.boundary ? [layout.boundary] : [])];
+  const labels = layout.edges.filter(e => e.text).map(e => labelBox(e.label, e.text));
+  const boxes: Box[] = [...layout.nodes, ...(layout.boundary ? [layout.boundary] : []), ...labels];
   if (!boxes.length) return { ...layout, width: MARGIN * 2, height: MARGIN * 2 };
-  const minX = Math.min(...boxes.map(b => b.x)), minY = Math.min(...boxes.map(b => b.y));
-  const labelMinX = Math.min(minX, ...layout.edges.map(e => (e.label.anchor === 'end' ? e.label.x - e.text.length * 6.6 : e.label.x)));
-  const dx = MARGIN - Math.min(minX, labelMinX), dy = MARGIN - minY;
+  const dx = MARGIN - Math.min(...boxes.map(b => b.x)), dy = MARGIN - Math.min(...boxes.map(b => b.y));
   const move = (s: string) => s.replace(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g, (_, x, y) => `${(Number(x) + dx).toFixed(1)},${(Number(y) + dy).toFixed(1)}`);
   const nodes = layout.nodes.map(n => ({ ...n, x: n.x + dx, y: n.y + dy }));
   const boundary = layout.boundary ? { ...layout.boundary, x: layout.boundary.x + dx, y: layout.boundary.y + dy } : null;
   const edges = layout.edges.map(e => ({ ...e, path: move(e.path), label: { ...e.label, x: e.label.x + dx, y: e.label.y + dy } }));
-  const all: Box[] = [...nodes, ...(boundary ? [boundary] : [])];
   return {
     nodes, boundary, edges,
-    width: Math.max(...all.map(b => b.x + b.width), ...edges.map(e => (e.label.anchor === 'start' ? e.label.x + e.text.length * 6.6 : e.label.x))) + MARGIN,
-    height: Math.max(...all.map(b => b.y + b.height)) + MARGIN,
+    width: Math.max(...boxes.map(b => b.x + b.width)) + dx + MARGIN,
+    height: Math.max(...boxes.map(b => b.y + b.height)) + dy + MARGIN,
   };
 }
 
@@ -234,7 +289,7 @@ function layered(items: Layered[], links: { id: string; source: string; target: 
   const heightIn = Math.max(0, ...items.filter(i => i.inside).map(i => heightOf(i.text, i.kind)));
   const heightOut = Math.max(0, ...items.filter(i => !i.inside).map(i => heightOf(i.text, i.kind)));
   const graph = layoutGraph(items.map(i => ({ id: i.id, width: i.width ?? NODE_WIDTH[i.kind], height: i.inside ? heightIn : heightOut, ...(i.layer !== undefined ? { layer: i.layer } : {}) })),
-    links.map(l => ({ id: l.id, source: l.source, target: l.target })), { layerGap: 92, nodeGap: 48, padding: 0, laneStep: 14 });
+    links.map(l => ({ id: l.id, source: l.source, target: l.target })), { layerGap: 78, nodeGap: 40, padding: 0, laneStep: 13 });
   const byId = new Map(items.map(i => [i.id, i]));
   const nodes: PlacedNode[] = graph.nodes.map(n => ({ id: n.id, kind: byId.get(n.id)!.kind, text: byId.get(n.id)!.text, x: n.x, y: n.y, width: n.width, height: n.height }));
   const inner = nodes.filter(n => byId.get(n.id)!.inside);
@@ -243,7 +298,9 @@ function layered(items: Layered[], links: { id: string; source: string; target: 
     return { x: x0, y: y0, width: Math.max(...inner.map(n => n.x + n.width)) + PAD - x0, height: Math.max(...inner.map(n => n.y + n.height)) + PAD - y0, ...boundary };
   })() : null;
   const text = new Map(links.map(l => [l.id, l.text]));
-  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: e.path, label: { x: e.labelAt.x, y: e.labelAt.y + 4, anchor: 'middle' }, text: text.get(e.id) ?? '' }));
+  const routed = [...graph.edges].sort((a, b) => b.points.length - a.points.length || (a.id < b.id ? -1 : 1));
+  const spots = placeLabels(routed.map(e => ({ id: e.id, text: text.get(e.id) ?? '', preferred: { x: e.labelAt.x, y: e.labelAt.y + 4, anchor: 'middle' as const }, points: e.points })), frame ? [...nodes, boundaryTitleBox(frame)] : nodes);
+  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: e.path, label: spots.get(e.id)!, text: text.get(e.id) ?? '' }));
   return normalize({ width: 0, height: 0, boundary: frame, nodes, edges });
 }
 
@@ -251,10 +308,11 @@ function layered(items: Layered[], links: { id: string; source: string; target: 
  * C3: the container's components inside its boundary; the containers that call them on the top row, the data stores and
  * external systems they use on the bottom row. `only` keeps a focus set (and the neighbours linked to it).
  */
-export function layoutComponents(view: Pick<ComponentView, 'container' | 'components' | 'neighbors' | 'relationships'>, words: KindWords, subtitle: string, only?: string[]): DiagramLayout {
+export function layoutComponents(view: Pick<ComponentView, 'container' | 'components' | 'neighbors' | 'relationships'>, words: KindWords, subtitle: string, only?: string[], context = true): DiagramLayout {
   const keep = only ? new Set(only) : new Set(view.components.map(c => c.id));
   const comps = view.components.filter(c => keep.has(c.id));
-  const rels = view.relationships.filter(r => (keep.has(r.source) || keep.has(r.target)) && r.source !== r.target);
+  // Without context, only the lines between the components drawn remain.
+  const rels = view.relationships.filter(r => (context ? keep.has(r.source) || keep.has(r.target) : keep.has(r.source) && keep.has(r.target)) && r.source !== r.target);
   const linked = new Set(rels.flatMap(r => [r.source, r.target]));
   const neighbors = view.neighbors.filter(n => linked.has(n.id));
   const callers = new Set(rels.filter(r => keep.has(r.target) && !keep.has(r.source)).map(r => r.source));
