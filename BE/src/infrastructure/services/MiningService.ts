@@ -189,6 +189,8 @@ export class MiningService {
     if (job.status === JobStatus.QUEUED || (job.status === JobStatus.RUNNING && !this.running.has(jobId))) {
       const at = this.queue.indexOf(jobId);
       if (at >= 0) this.queue.splice(at, 1);
+      // A mining job left running by a dead worker set its project to ANALYZING: settle it before the job is shown ended.
+      if (job.status === JobStatus.RUNNING && (job.kind === JobKind.MINE || job.kind === JobKind.WATCH)) await this.settleProjectStatus(String(job.projectId), false);
       job.stage = options.stage ?? (job.status === JobStatus.QUEUED ? 'Cancelled before start' : 'Cancelled');
       job.status = JobStatus.CANCELLED;
       job.finishedAt = new Date();
@@ -253,12 +255,13 @@ export class MiningService {
   public static async recoverInterruptedJobs(): Promise<void> {
     const stale = await MiningJobModel.find({ status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } });
     for (const job of stale) {
+      // The project first, the job last (finishJob): a restart that dies here again finds the job still active.
+      await this.settleProjectStatus(job.projectId, false);
       job.status = JobStatus.FAILED;
       job.stage = 'Interrupted by server restart';
       job.error = 'The server restarted while this job was active. Start a new job to continue; mined commits are kept.';
       job.finishedAt = new Date();
       await job.save();
-      await this.settleProjectStatus(job.projectId, false);
     }
   }
 
@@ -515,20 +518,17 @@ export class MiningService {
       if (processedHashes.size) await this.rebaseline(project, git, commits);
       // The job's kind already says "Automatic check" wherever jobs are listed.
       const done = watching ? `${processed - failed} new commit${processed - failed === 1 ? '' : 's'} mined` : 'Completed';
-      await set({ status: JobStatus.COMPLETED, stage: failed ? `${done}, ${failed} unreadable` : done, progress: 100, processed, failedCommits: failed, finishedAt: new Date() });
-      await this.settleProjectStatus(String(project._id), false);
+      await this.finishJob(jobId, String(project._id), false, { status: JobStatus.COMPLETED, stage: failed ? `${done}, ${failed} unreadable` : done, progress: 100, processed, failedCommits: failed, finishedAt: new Date() });
       this.afterHistoryChange(String(project._id));
     } catch (error: any) {
       if (error instanceof CancelledError) {
-        await set({ status: JobStatus.CANCELLED, stage: 'Cancelled - mined commits were kept', finishedAt: new Date() });
-        await this.settleProjectStatus(String(job.projectId), false);
+        await this.finishJob(jobId, String(job.projectId), false, { status: JobStatus.CANCELLED, stage: 'Cancelled - mined commits were kept', finishedAt: new Date() });
         if (job.kind === JobKind.MINE || job.kind === JobKind.WATCH) this.afterHistoryChange(String(job.projectId));
         return;
       }
       console.error(error);
       const message = redactSecret(String(error?.message ?? error), secret);
-      await set({ status: JobStatus.FAILED, stage: 'Failed: ' + message, error: message, finishedAt: new Date() });
-      await this.settleProjectStatus(String(job.projectId), true);
+      await this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + message, error: message, finishedAt: new Date() });
     }
   }
 
@@ -777,6 +777,22 @@ export class MiningService {
       await SnapshotModel.bulkWrite(part.map(doc => ({ replaceOne: { filter: { projectId, hash: doc.hash }, replacement: doc, upsert: true } })), { ordered: false });
     }
     if (snapshotDocs.length) await EvidenceModel.deleteMany({ projectId, commit: { $in: snapshotDocs.map(doc => doc.hash) } });
+  }
+
+  /**
+   * Ends a mining job (N-03): the project's status first, the job's final status last. Whoever sees the job ended (the
+   * mining window, the workspace cards, a test) then reads the project as it now is, and a new job, which can start only
+   * once this one has ended, never has its ANALYZING overwritten by this job's late settle. A worker that dies between the
+   * two writes leaves the job active, so recoverInterruptedJobs settles the project again on restart. A project write
+   * that fails is logged and the job still ends, so the workspace is not held by a job that will never finish.
+   */
+  private static async finishJob(jobId: string, projectId: string, failed: boolean, patch: Record<string, unknown>) {
+    try {
+      await this.settleProjectStatus(projectId, failed);
+    } catch (error) {
+      console.error(`[mining] job ${jobId}: the status of project ${projectId} could not be settled`, error);
+    }
+    await MiningJobModel.updateOne({ _id: jobId }, { $set: patch });
   }
 
   private static async settleProjectStatus(projectId: string, failed: boolean) {
