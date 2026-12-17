@@ -43,7 +43,7 @@ export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRule
 
 /** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
 export interface ConfidenceReason {
-  code: 'matched-calls' | 'distinct-endpoints' | 'target-agrees' | 'target-unverified' | 'target-not-read' | 'ambiguous-calls' | 'conflicting-target'
+  code: 'matched-calls' | 'distinct-endpoints' | 'ambiguous-calls' | 'conflicting-target'
     | 'driver-call' | 'shared-library' | 'import-only' | 'url-only';
   value?: number;
 }
@@ -62,11 +62,24 @@ export interface C4Relationship {
   basis: C4Label;
   confidence?: C4Confidence;
   confidenceReasons?: ConfidenceReason[];
+  /**
+   * HTTP lines: whether the host and port the calls name point to the target server, apart from how well the endpoints
+   * match (`confidence`). Never a runtime check: a port read from code may be overridden by the environment.
+   */
+  targetCheck?: TargetCheck;
   metrics: C4Metric[];
   /** Short reason or caveat shown under the facts. */
   note?: string;
   /** Number of evidence items getRelationshipEvidence returns. */
   evidenceCount: number;
+}
+
+/** What a call's host and port agreement rests on. */
+export type TargetBasis = 'listen-literal' | 'listen-default' | 'compose-container-port' | 'compose-published-port' | 'compose-service-name';
+export interface TargetCheck {
+  status: 'agrees' | 'partial' | 'unverified' | 'not-read' | 'conflicting';
+  agrees: number; unverified: number; notRead: number; conflicts: number;
+  bases?: { basis: TargetBasis; calls: number }[];
 }
 
 /** One piece of evidence behind a relationship. */
@@ -88,7 +101,11 @@ export interface RelationshipEvidence {
   /** The routes that fit, when more than one or when none could be picked. */
   candidates?: string[];
   /** The host and port the call names, and whether they agree with the server. */
-  targetFit?: { fit: 'explicit' | 'proxy' | 'default-url' | 'configured' | 'relative'; host?: string; port?: number; agreement: 'agrees' | 'unverified' | 'none' | 'differs' };
+  targetFit?: {
+    fit: 'explicit' | 'proxy' | 'default-url' | 'configured' | 'relative'; host?: string; port?: number; agreement: 'agrees' | 'unverified' | 'none' | 'differs';
+    /** What the agreement rests on; the path after a development proxy's rewrite. */
+    basis?: TargetBasis; rewritten?: string;
+  };
   detection: string;
   snapshot: string;
   analysisVersion: string;
@@ -155,10 +172,23 @@ export interface FileView {
  * 'empty' carry the reason shown instead of a drawing.
  */
 export type C4Result<T> =
-  | { status: 'ready' | 'demo' | 'degraded'; data: T; page?: { offset: number; limit: number; stored: number; total: number } }
+  | { status: 'ready' | 'demo' | 'degraded'; data: T; page?: EvidencePage }
   | { status: 'analyzing'; reason?: string }
   | { status: 'unavailable' | 'empty'; reason: string }
   | { status: 'error'; message: string };
+
+/**
+ * Which part of a relationship's evidence an answer holds: `total` found, `stored` kept with the analysis, `matched` of
+ * them pass the filter and search, `offset` / `limit` pick the page. `counts` per status and `topTargets` cover every
+ * stored item, whatever the filter.
+ */
+export interface EvidencePage {
+  offset: number; limit: number; stored: number; total: number; matched: number;
+  counts: Partial<Record<RelationshipEvidence['status'], number>>;
+  topTargets: { file: string; items: number }[];
+}
+/** What to ask of a relationship's evidence: the statuses to keep, a text to search, the page. */
+export interface EvidenceQuery { offset?: number; limit?: number; status?: RelationshipEvidence['status'][]; q?: string }
 
 /** The page's states for a C4 view (the result's, plus loading while it is asked for). */
 export type C4UiState = 'loading' | C4Result<unknown>['status'];

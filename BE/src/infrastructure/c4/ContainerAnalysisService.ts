@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BSON } from "mongodb";
 import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
+import { pageEvidence } from "../../domain/c4/evidencePage.js";
 import type { C4Result, ContainerView, RelationshipEvidence } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
@@ -108,10 +109,8 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     if (!stored) return { status: "unavailable", reason: "not-analyzed" };
     const items = stored.evidence.find(([id]) => id === relationshipId)?.[1];
     if (!items) return { status: "unavailable", reason: "relationship-not-found" };
-    const offset = page.offset ?? 0;
-    const limit = page.limit ?? Math.max(items.length - offset, 0);
     const total = stored.evidenceTruncated?.find(([id]) => id === relationshipId)?.[1] ?? items.length;
-    return { status: "ready", data: items.slice(offset, offset + limit), page: { offset, limit, stored: items.length, total } };
+    return { status: "ready", ...pageEvidence(items, page, total) };
   }
 
   async analyze(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>> {

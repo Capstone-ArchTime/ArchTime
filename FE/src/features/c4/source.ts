@@ -1,4 +1,5 @@
-import type { C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from './types.ts';
+import { evidenceSearch } from './evidencePage.ts';
+import type { C4Result, ComponentView, ContainerView, EvidenceQuery, FileView, RelationshipEvidence } from './types.ts';
 
 /**
  * Where the C4 views of a workspace come from. The page only talks to this interface, so the demo source used for the
@@ -9,7 +10,8 @@ export interface ArchitectureC4DataSource {
   getContainers(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<ContainerView>>;
   getComponents(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<ComponentView>>;
   getComponentFiles(projectId: string, containerId: string, componentId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<FileView>>;
-  getRelationshipEvidence(projectId: string, relationshipId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<RelationshipEvidence[]>>;
+  /** One page of a relationship's evidence (200 items when `query` names no limit), filtered and searched by the source. */
+  getRelationshipEvidence(projectId: string, relationshipId: string, snapshotId?: string, signal?: AbortSignal, query?: EvidenceQuery): Promise<C4Result<RelationshipEvidence[]>>;
   /** Reads the source again (owners and maintainers; the server checks it). Only the API source has it. */
   analyze?(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<ContainerView>>;
 }
@@ -63,8 +65,10 @@ export function createApiC4Source(request: C4Request, options: { pollMs?: number
       ask(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/components${query(snapshotId)}`, { signal }),
     getComponentFiles: (projectId, _containerId, componentId, snapshotId, signal) =>
       ask(`${project(projectId)}/components/${encodeURIComponent(componentId)}/files${query(snapshotId)}`, { signal }),
-    getRelationshipEvidence: (projectId, relationshipId, snapshotId, signal) =>
-      ask(`${project(projectId)}/relationships/${encodeURIComponent(relationshipId)}/evidence${query(snapshotId)}`, { signal }),
+    getRelationshipEvidence: (projectId, relationshipId, snapshotId, signal, page) => {
+      const search = [snapshotId ? `snapshotId=${encodeURIComponent(snapshotId)}` : '', evidenceSearch(page)].filter(Boolean).join('&');
+      return ask(`${project(projectId)}/relationships/${encodeURIComponent(relationshipId)}/evidence${search ? `?${search}` : ''}`, { signal });
+    },
     analyze: async (projectId, snapshotId, signal) => {
       const first = await ask<ContainerView>(`${project(projectId)}/containers/analyze`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshotId ? { snapshotId } : {}), signal,

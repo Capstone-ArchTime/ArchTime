@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Input, Modal, Segmented, Tabs, Tag, Tooltip } from 'antd';
 import { ExternalLink, FolderOpen, ListTree } from 'lucide-react';
-import type { C4Component, C4Element, C4Label, C4Metric, C4Provenance, C4Relationship, C4Result, ConfidenceReason, FileView, RelationshipEvidence, SourceRef } from '@/features/c4/types';
+import { memoryLoader, type EvidenceLoader } from '@/features/c4/evidencePage';
+import type { C4Component, C4Element, C4Label, C4Metric, C4Provenance, C4Relationship, C4Result, ConfidenceReason, EvidencePage, FileView, RelationshipEvidence, SourceRef, TargetCheck } from '@/features/c4/types';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -38,13 +39,19 @@ const MSG = defineMessages({
   st_weak: 'Weak candidate', st_conflict: 'Names another server', st_external: 'Outside host',
   why: 'Why this confidence',
   'r_matched-calls': '{n} calls matched to a route', 'r_distinct-endpoints': '{n} distinct endpoints reached',
-  'r_target-agrees': '{n} calls name this server\'s host or port', 'r_target-unverified': '{n} calls name a local host whose port could not be checked against the server',
-  'r_target-not-read': '{n} calls name no host (a relative path or a base URL from the environment): the server is inferred from the routes only',
   'r_ambiguous-calls': '{n} calls could equally reach another server or route', 'r_conflicting-target': '{n} calls fit these routes but name another server\'s port or host',
   'r_driver-call': 'The container\'s own code creates or calls the client ({n})', 'r_shared-library': 'Only shared code the container imports uses it ({n} files): medium at most',
   'r_import-only': 'Imported ({n}) but no client creation or call was seen', 'r_url-only': 'Only service addresses written in code ({n})',
   target: 'Target', fit_explicit: 'host in the call', fit_proxy: 'development proxy', 'fit_default-url': 'default after an environment variable', fit_configured: 'base URL from the environment', fit_relative: 'relative path',
-  ag_agrees: 'agrees with the server', ag_unverified: 'server port not read', ag_none: '', ag_differs: 'another server',
+  ag_agrees: 'agrees with the server', ag_unverified: 'not verified', ag_none: '', ag_differs: 'another server',
+  matchConfidence: 'Endpoint match', targetCheck: 'Target verification', loadMore: 'Load more ({n} left)', loadingMore: 'Loading…',
+  tc_agrees: 'Agrees', tc_partial: 'Partly agrees', tc_unverified: 'Not verified', 'tc_not-read': 'Not read', tc_conflicting: 'Conflicting',
+  tcn_agrees: '{n} agree', tcn_unverified: '{n} not tied to the server', tcn_notRead: '{n} name no host', tcn_conflicts: '{n} name another server',
+  tcNote: 'A static check of the host and port written in the code, never a connection observed at run time.',
+  matchNote: 'From the distinct endpoints matched, the calls that could go elsewhere and the conflicts; the thresholds are an initial heuristic, not a measured accuracy.',
+  'b_listen-literal': 'port written in the listen call', 'b_listen-default': 'default port in the code (after an environment variable)',
+  'b_compose-container-port': 'container port in compose', 'b_compose-published-port': 'port compose publishes on the host', 'b_compose-service-name': 'compose service name only',
+  rewritten: 'rewritten to',
   unplaced: 'Calls on no line ({n})', unplacedHint: 'Calls of this container that no line carries: they could reach several servers, name another server or an outside host, or could not be read.',
   viewUnplaced: 'View these calls', truncated: 'Only {stored} of {total} items were kept with the analysis.',
 }, {
@@ -80,27 +87,35 @@ const MSG = defineMessages({
   st_weak: 'Ứng viên yếu', st_conflict: 'Chỉ tới server khác', st_external: 'Host bên ngoài',
   why: 'Vì sao có độ tin cậy này',
   'r_matched-calls': '{n} lời gọi khớp với một route', 'r_distinct-endpoints': '{n} endpoint khác nhau được gọi tới',
-  'r_target-agrees': '{n} lời gọi ghi đúng host hoặc cổng của server này', 'r_target-unverified': '{n} lời gọi ghi host cục bộ nhưng không đối chiếu được cổng với server',
-  'r_target-not-read': '{n} lời gọi không ghi host (đường dẫn tương đối hoặc base URL từ biến môi trường): server chỉ được suy ra từ route',
   'r_ambiguous-calls': '{n} lời gọi cũng có thể tới server hoặc route khác', 'r_conflicting-target': '{n} lời gọi khớp route này nhưng ghi cổng hoặc host của server khác',
   'r_driver-call': 'Chính mã của container khởi tạo hoặc gọi client ({n})', 'r_shared-library': 'Chỉ mã dùng chung mà container import có dùng ({n} tệp): tối đa mức trung bình',
   'r_import-only': 'Có import ({n}) nhưng không thấy khởi tạo hay gọi client', 'r_url-only': 'Chỉ có địa chỉ dịch vụ viết trong mã ({n})',
   target: 'Đích', fit_explicit: 'host ghi trong lời gọi', fit_proxy: 'proxy khi phát triển', 'fit_default-url': 'giá trị mặc định sau biến môi trường', fit_configured: 'base URL từ biến môi trường', fit_relative: 'đường dẫn tương đối',
-  ag_agrees: 'khớp với server', ag_unverified: 'chưa đọc được cổng server', ag_none: '', ag_differs: 'server khác',
+  ag_agrees: 'khớp với server', ag_unverified: 'chưa xác minh', ag_none: '', ag_differs: 'server khác',
+  matchConfidence: 'Độ tin cậy khớp endpoint', targetCheck: 'Xác minh đích', loadMore: 'Tải thêm (còn {n})', loadingMore: 'Đang tải…',
+  tc_agrees: 'Khớp', tc_partial: 'Khớp một phần', tc_unverified: 'Chưa xác minh', 'tc_not-read': 'Không đọc được', tc_conflicting: 'Mâu thuẫn',
+  tcn_agrees: '{n} khớp', tcn_unverified: '{n} chưa gắn được với server', tcn_notRead: '{n} không ghi host', tcn_conflicts: '{n} ghi server khác',
+  tcNote: 'Kiểm tra tĩnh host và cổng viết trong mã, không phải kết nối quan sát được lúc chạy.',
+  matchNote: 'Tính từ số endpoint khác nhau đã khớp, số lời gọi có thể tới nơi khác và số mâu thuẫn; ngưỡng là heuristic ban đầu, không phải độ chính xác đã đo.',
+  'b_listen-literal': 'cổng viết trong lệnh listen', 'b_listen-default': 'cổng mặc định trong mã (sau biến môi trường)',
+  'b_compose-container-port': 'cổng container trong compose', 'b_compose-published-port': 'cổng publish của compose', 'b_compose-service-name': 'chỉ tên service trong compose',
+  rewritten: 'viết lại thành',
   unplaced: 'Lời gọi chưa thuộc đường nào ({n})', unplacedHint: 'Các lời gọi của container này không nằm trên đường nào: có thể tới nhiều server, ghi server khác hoặc host bên ngoài, hoặc không đọc được.',
   viewUnplaced: 'Xem các lời gọi này', truncated: 'Chỉ {stored} / {total} mục được lưu cùng kết quả phân tích.',
 });
 
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 export type SourceLink = (file: string, line?: number) => string | null;
+/** Asks the source for one page of evidence (filtered and searched by the source). */
+export type { EvidenceLoader } from '@/features/c4/evidencePage';
 /** The calls of a container that no line carries, and how to load them. */
-export interface Unplaced { counts: Partial<Record<RelationshipEvidence['status'], number>>; load: () => Promise<C4Result<RelationshipEvidence[]>> }
+export interface Unplaced { counts: Partial<Record<RelationshipEvidence['status'], number>>; load: EvidenceLoader }
 export interface RelationRow { rel: C4Relationship; other: string; otherName: string; direction: 'out' | 'in' }
 
 export type InspectorTarget =
   | { type: 'view'; title: string; provenance: C4Provenance; limitations: string[]; counts: string }
   | { type: 'element'; element: C4Element; relations: RelationRow[]; onOpen?: () => void; unplaced?: Unplaced }
-  | { type: 'relationship'; rel: C4Relationship; sourceName: string; targetName: string; evidence: C4Result<RelationshipEvidence[]> | 'loading' }
+  | { type: 'relationship'; rel: C4Relationship; sourceName: string; targetName: string; evidence: C4Result<RelationshipEvidence[]> | 'loading'; loadEvidence?: EvidenceLoader }
   | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void }
   | { type: 'file'; file: FileView['files'][number]; componentName: string; imports: FileView['edges']; importedBy: FileView['edges'] };
 
@@ -144,13 +159,29 @@ const Reasons = ({ list, m }: { list?: ConfidenceReason[]; m: M }) => list?.leng
   <ul className="list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{list.map(r => <li key={r.code}>{m(`r_${r.code}`, { n: r.value ?? 0 })}</li>)}</ul>
 </section> : null;
 
-function Confidence({ basis, confidence, reasons, m, extra }: { basis: C4Label; confidence?: string; reasons?: ConfidenceReason[]; m: M; extra?: ReactNode }) {
+const TC_TONE: Record<TargetCheck['status'], string> = { agrees: 'success', partial: 'processing', unverified: 'warning', 'not-read': 'default', conflicting: 'error' };
+
+/** Target verification of an HTTP line: its status, the calls behind it and what the agreements rest on. */
+function TargetCheckValue({ check, m }: { check: TargetCheck; m: M }) {
+  const parts = ([['agrees', check.agrees], ['unverified', check.unverified], ['notRead', check.notRead], ['conflicts', check.conflicts]] as const)
+    .filter(([, n]) => n > 0).map(([k, n]) => m(`tcn_${k}`, { n }));
+  return <dd className="text-[var(--at-text)]">
+    <Tag color={TC_TONE[check.status]} className="!m-0 !text-[10px]">{m(`tc_${check.status}`)}</Tag>
+    {parts.length > 0 && <span className="ml-1.5 text-[var(--at-muted)]">{parts.join(' · ')}</span>}
+    {check.bases?.length ? <ul className="mt-1 list-disc pl-4 text-[11px] leading-snug">{check.bases.map(b => <li key={b.basis}>{m(`b_${b.basis}`)} ({b.calls})</li>)}</ul> : null}
+  </dd>;
+}
+
+function Confidence({ basis, confidence, reasons, check, m, extra }: { basis: C4Label; confidence?: string; reasons?: ConfidenceReason[]; check?: TargetCheck; m: M; extra?: ReactNode }) {
   return <div className="space-y-3 text-xs">
     <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-2">
       <dt className="text-[var(--at-muted)]">{m('basis')}</dt><dd><BasisTag basis={basis} m={m} /><p className="mt-1 leading-snug text-[var(--at-text)]">{m(`basis${basis}`)}</p></dd>
-      <dt className="text-[var(--at-muted)]">{m('level')}</dt><dd className="text-[var(--at-text)]">{m(confidence ? `level${confidence as 'high'}` : 'levelnone')}</dd>
+      <dt className="text-[var(--at-muted)]">{m(check ? 'matchConfidence' : 'level')}</dt><dd className="text-[var(--at-text)]">{m(confidence ? `level${confidence as 'high'}` : 'levelnone')}
+        {check && <p className="mt-1 leading-snug text-[var(--at-muted)]">{m('matchNote')}</p>}</dd>
+      {check && <><dt className="text-[var(--at-muted)]">{m('targetCheck')}</dt><TargetCheckValue check={check} m={m} /></>}
     </dl>
     <Reasons list={reasons} m={m} />
+    {check && <p className="leading-snug text-[var(--at-muted)]">{m('tcNote')}</p>}
     {extra}
     <p className="leading-snug text-[var(--at-muted)]">{m('staticNote')}</p>
   </div>;
@@ -169,7 +200,8 @@ function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLi
       {e.target.handler && <p className="font-mono text-[10.5px] text-[var(--at-muted)]">{m('handler')}: {e.target.handler}</p>}
     </div></div>}
     {e.targetFit && (e.targetFit.host || e.targetFit.agreement === 'differs') && <p className="text-[10.5px] text-[var(--at-muted)]">
-      {m('target')}: <span className="font-mono text-[var(--at-text)]">{e.targetFit.host}{e.targetFit.port !== undefined ? `:${e.targetFit.port}` : ''}</span> · {m(`fit_${e.targetFit.fit}`)}{m(`ag_${e.targetFit.agreement}`) ? ` · ${m(`ag_${e.targetFit.agreement}`)}` : ''}</p>}
+      {m('target')}: <span className="font-mono text-[var(--at-text)]">{e.targetFit.host}{e.targetFit.port !== undefined ? `:${e.targetFit.port}` : ''}</span> · {m(`fit_${e.targetFit.fit}`)}{m(`ag_${e.targetFit.agreement}`) ? ` · ${m(`ag_${e.targetFit.agreement}`)}` : ''}{e.targetFit.basis ? ` (${m(`b_${e.targetFit.basis}`)})` : ''}
+      {e.targetFit.rewritten && <> · {m('rewritten')} <span className="font-mono text-[var(--at-text)]">{e.targetFit.rewritten}</span></>}</p>}
     {e.candidates && (e.candidates.length > 1 || e.status === 'weak' || e.status === 'conflict') && <div><span className="text-[var(--at-muted)]">{m('candidates')}:</span>
       <ul className="ml-3 list-disc font-mono text-[10.5px] text-[var(--at-text)]">{e.candidates.map(c => <li key={c}>{c}</li>)}</ul></div>}
     <p className="text-[10.5px] text-[var(--at-muted)]">{e.detection} · {m('snapshot')} <span className="font-mono">{e.snapshot}</span> · {e.analysisVersion}</p>
@@ -177,22 +209,59 @@ function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLi
 }
 
 type Filter = 'all' | 'unique' | 'resolved' | 'ambiguous' | 'weak' | 'conflict' | 'external' | 'unmatched' | 'unresolved' | 'observed';
-const passes = (e: RelationshipEvidence, f: Filter) => f === 'all' || (f === 'resolved' ? e.status === 'specific' || e.status === 'order' : e.status === f);
+const FILTERS: Filter[] = ['all', 'unique', 'resolved', 'ambiguous', 'weak', 'conflict', 'external', 'unmatched', 'unresolved', 'observed'];
+const statusesOf = (f: Filter): RelationshipEvidence['status'][] | undefined => f === 'all' ? undefined : f === 'resolved' ? ['specific', 'order'] : [f];
+/** Items asked for at a time in the full list. */
+const PAGE_SIZE = 100;
 
-function AllEvidence({ open, onClose, items, name, link, m }: { open: boolean; onClose: () => void; items: RelationshipEvidence[]; name: string; link?: SourceLink; m: M }) {
+
+/**
+ * Every item of a relationship's evidence, a page at a time: the status filter and the search are the source's (the
+ * server's for the analysis), so they reach items past the first page; "load more" asks for the next page.
+ */
+function AllEvidence({ open, onClose, load, name, link, m }: { open: boolean; onClose: () => void; load: EvidenceLoader; name: string; link?: SourceLink; m: M }) {
   const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
-  const counts = (f: Filter) => items.filter(e => passes(e, f)).length;
-  const shown = items.filter(e => passes(e, filter) && (!query || [e.source.file, e.endpoint, e.target?.file, e.target?.handler].some(s => s?.toLowerCase().includes(query.toLowerCase()))));
-  const options = (['all', 'unique', 'resolved', 'ambiguous', 'weak', 'conflict', 'external', 'unmatched', 'unresolved', 'observed'] as Filter[]).filter(f => f === 'all' || counts(f) > 0)
-    .map(f => ({ value: f, label: `${f === 'all' ? m('all') : f === 'resolved' ? m('resolved') : m(`st_${f}`)} (${counts(f)})` }));
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [list, setList] = useState<{ items: RelationshipEvidence[]; page?: EvidencePage; busy: boolean; error?: string }>({ items: [], busy: false });
+  const loader = useRef(load);
+  useEffect(() => { loader.current = load; }, [load]);
+  useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 300); return () => clearTimeout(t); }, [text]);
+  const ask = (offset: number) => loader.current({ offset, limit: PAGE_SIZE, ...(statusesOf(filter) ? { status: statusesOf(filter) } : {}), ...(q ? { q } : {}) });
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setList(s => ({ ...s, busy: true, error: undefined }));
+    void ask(0).then(r => {
+      if (!live) return;
+      if (r.status === 'ready' || r.status === 'demo' || r.status === 'degraded') setList({ items: r.data, page: r.page, busy: false });
+      else setList({ items: [], busy: false, error: r.status === 'error' ? r.message : 'reason' in r ? r.reason ?? r.status : r.status });
+    });
+    return () => { live = false; };
+    // `ask` reads the filter and the search, which are the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, filter, q]);
+  const more = async () => {
+    setList(s => ({ ...s, busy: true }));
+    const r = await ask(list.items.length);
+    setList(s => r.status === 'ready' || r.status === 'demo' || r.status === 'degraded' ? { items: [...s.items, ...r.data], page: r.page, busy: false } : { ...s, busy: false, error: r.status === 'error' ? r.message : r.status });
+  };
+  const counts = list.page?.counts;
+  const count = (f: Filter) => f === 'all' ? list.page?.stored ?? 0 : (statusesOf(f) ?? []).reduce((s, x) => s + (counts?.[x] ?? 0), 0);
+  const options = FILTERS.filter(f => f === 'all' || f === filter || count(f) > 0)
+    .map(f => ({ value: f, label: `${f === 'all' ? m('all') : f === 'resolved' ? m('resolved') : m(`st_${f}`)}${counts ? ` (${count(f)})` : ''}` }));
+  const matched = list.page?.matched ?? list.items.length;
+  const left = matched - list.items.length;
   return <Modal open={open} onCancel={onClose} footer={null} width={860} title={m('allTitle', { name })} destroyOnHidden>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Segmented size="small" value={filter} onChange={v => setFilter(v as Filter)} options={options} />
-      <Input.Search size="small" allowClear placeholder={m('search')} aria-label={m('search')} className="!w-64" onChange={e => setQuery(e.target.value)} />
-      <span className="ml-auto text-xs text-[var(--at-muted)]" aria-live="polite">{m('shown', { n: shown.length, total: items.length })}</span>
+      <Input.Search size="small" allowClear placeholder={m('search')} aria-label={m('search')} className="!w-64" value={text} onChange={e => setText(e.target.value)} />
+      <span className="ml-auto text-xs text-[var(--at-muted)]" aria-live="polite">{m('shown', { n: list.items.length, total: matched })}</span>
     </div>
-    <ul className="max-h-[60vh] space-y-1.5 overflow-auto pr-1">{shown.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul>
+    {list.error && <p className="mb-2 text-xs text-[var(--at-danger)]">{m('evidenceFailed', { message: list.error })}</p>}
+    <ul className="max-h-[60vh] space-y-1.5 overflow-auto pr-1" aria-busy={list.busy}>{list.items.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}
+      {left > 0 && <li><Button size="small" block loading={list.busy} onClick={() => void more()}>{list.busy ? m('loadingMore') : m('loadMore', { n: left })}</Button></li>}
+    </ul>
   </Modal>;
 }
 
@@ -200,37 +269,42 @@ function RelationshipEvidenceList({ target, link, m, compact }: { target: Extrac
   const [all, setAll] = useState(false);
   const ev = target.evidence;
   const items = ev !== 'loading' && (ev.status === 'ready' || ev.status === 'demo' || ev.status === 'degraded') ? ev.data : null;
-  // The route files the calls reach, most called first; one example call to each of the three most called.
-  const files = useMemo(() => {
+  const page = ev !== 'loading' && (ev.status === 'ready' || ev.status === 'demo' || ev.status === 'degraded') ? ev.page : undefined;
+  // The route files the calls reach, most called first (over every stored item when the source counted them); one
+  // example call to each of the three most called, taken from the first page.
+  const files = useMemo((): [string, number, RelationshipEvidence[]][] => {
     if (!items) return [];
     const by = new Map<string, RelationshipEvidence[]>();
     for (const e of items) if (e.target?.file) by.set(e.target.file, [...(by.get(e.target.file) ?? []), e]);
-    return [...by].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
-  }, [items]);
+    if (page?.topTargets) return page.topTargets.map(t => [t.file, t.items, by.get(t.file) ?? []]);
+    return [...by].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1)).map(([f, list]) => [f, list.length, list]);
+  }, [items, page]);
+  const load = useMemo(() => target.loadEvidence ?? memoryLoader(items ?? []), [target.loadEvidence, items]);
   if (ev === 'loading') return <p role="status" className="text-xs text-[var(--at-muted)]">{m('loading')}</p>;
   if (ev.status === 'error') return <p className="text-xs text-[var(--at-danger)]">{m('evidenceFailed', { message: ev.message })}</p>;
   if (!items || !items.length) return <p className="text-xs text-[var(--at-muted)]">{m('evidenceNone')}</p>;
   const ambiguous = items.filter(e => e.status === 'ambiguous' || e.status === 'weak' || e.status === 'conflict');
-  const page = ev.status === 'ready' || ev.status === 'degraded' ? ev.page : undefined;
+  const ambiguousCount = page ? (page.counts.ambiguous ?? 0) + (page.counts.weak ?? 0) + (page.counts.conflict ?? 0) : ambiguous.length;
+  const stored = page?.stored ?? items.length;
   const truncated = page && page.total > page.stored ? <p className="text-[11px] text-[var(--at-warn)]">{m('truncated', { stored: page.stored, total: page.total })}</p> : null;
-  const examples = files.length ? files.slice(0, 3).map(([, list]) => list.find(e => e.status === 'unique') ?? list[0]) : items.slice(0, 3);
+  const examples = files.some(([, , list]) => list.length) ? files.filter(([, , list]) => list.length).slice(0, 3).map(([, , list]) => list.find(e => e.status === 'unique') ?? list[0]) : items.slice(0, 3);
   const viewAll = <>
-    <Button size="small" block icon={<ListTree size={13} />} onClick={() => setAll(true)}>{m('viewAll', { n: items.length })}</Button>
-    <AllEvidence open={all} onClose={() => setAll(false)} items={items} name={`${target.sourceName} → ${target.targetName}`} link={link} m={m} />
+    <Button size="small" block icon={<ListTree size={13} />} onClick={() => setAll(true)}>{m('viewAll', { n: stored })}</Button>
+    <AllEvidence open={all} onClose={() => setAll(false)} load={load} name={`${target.sourceName} → ${target.targetName}`} link={link} m={m} />
   </>;
   if (compact) {
     // One write call to the most called route file stands for the rest; every item is one click away.
-    const top = files[0]?.[1] ?? items;
+    const top = files.find(([, , list]) => list.length)?.[2] ?? items;
     const example = top.find(e => e.status === 'unique' && e.method && e.method !== 'GET' && e.method !== '?') ?? top.find(e => e.status === 'unique') ?? top[0];
     return <section className="space-y-2"><h3 className={heading}>{m('example')}</h3><ul><EvidenceItem e={example} link={link} m={m} /></ul>{truncated}{viewAll}</section>;
   }
   return <div className="space-y-4">
     {files.length > 1 && <section><h3 className={heading}>{m('routeFiles')}</h3>
-      <ul className="space-y-0.5 text-xs">{files.slice(0, 6).map(([file, list]) => <li key={file} className="flex items-center gap-2">
+      <ul className="space-y-0.5 text-xs">{files.slice(0, 6).map(([file, n]) => <li key={file} className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text)]" title={file}>{file.split('/').pop()}</span>
-        <span className="tabular-nums text-[var(--at-muted)]">{list.length}</span></li>)}</ul></section>}
+        <span className="tabular-nums text-[var(--at-muted)]">{n}</span></li>)}</ul></section>}
     <section><h3 className={heading}>{m('examples')}</h3><ul className="space-y-1.5">{examples.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>
-    {ambiguous.length > 0 && <section><h3 className={heading}>{m('ambiguousTitle', { n: ambiguous.length })}</h3>
+    {ambiguousCount > 0 && <section><h3 className={heading}>{m('ambiguousTitle', { n: ambiguousCount })}</h3>
       <ul className="space-y-1.5">{ambiguous.slice(0, 2).map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>}
     {truncated}
     {viewAll}
@@ -239,24 +313,15 @@ function RelationshipEvidenceList({ target, link, m, compact }: { target: Extrac
 
 /** The calls of a container that no line carries: counts by status, and the list on demand. */
 function UnplacedCalls({ unplaced, name, link, m }: { unplaced: Unplaced; name: string; link?: SourceLink; m: M }) {
-  const [state, setState] = useState<C4Result<RelationshipEvidence[]> | 'loading' | null>(null);
   const [open, setOpen] = useState(false);
   const entries = Object.entries(unplaced.counts) as [RelationshipEvidence['status'], number][];
   const total = entries.reduce((s, [, n]) => s + n, 0);
-  const show = async () => {
-    setOpen(true);
-    if (state && state !== 'loading' && state.status !== 'error') return;
-    setState('loading');
-    setState(await unplaced.load());
-  };
-  const items = state && state !== 'loading' && (state.status === 'ready' || state.status === 'degraded') ? state.data : [];
   return <section>
     <h3 className={heading}>{m('unplaced', { n: total })}</h3>
     <p className="mb-1.5 leading-snug text-[var(--at-muted)]">{m('unplacedHint')}</p>
     <div className="mb-2 flex flex-wrap gap-1">{entries.map(([k, n]) => <Tag key={k} color={STATUS_TONE[k]} className="!m-0 !text-[10px]">{m(`st_${k}`)} · {n}</Tag>)}</div>
-    <Button size="small" block icon={<ListTree size={13} />} loading={state === 'loading'} onClick={() => void show()}>{m('viewUnplaced')}</Button>
-    {state && state !== 'loading' && state.status === 'error' && <p className="mt-1 text-[var(--at-danger)]">{m('evidenceFailed', { message: state.message })}</p>}
-    <AllEvidence open={open && items.length > 0} onClose={() => setOpen(false)} items={items} name={name} link={link} m={m} />
+    <Button size="small" block icon={<ListTree size={13} />} onClick={() => setOpen(true)}>{m('viewUnplaced')}</Button>
+    <AllEvidence open={open} onClose={() => setOpen(false)} load={unplaced.load} name={name} link={link} m={m} />
   </section>;
 }
 
@@ -342,7 +407,8 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
             <dt className="text-[var(--at-muted)]">{m('type')}</dt><dd className="text-[var(--at-text)]">{r.type}</dd>
             {r.protocol && <><dt className="text-[var(--at-muted)]">{m('protocol')}</dt><dd className="text-[var(--at-text)]">{r.protocol}</dd></>}
             <dt className="text-[var(--at-muted)]">{m('detection')}</dt><dd className="leading-snug text-[var(--at-text)]">{r.detection}</dd>
-            <dt className="text-[var(--at-muted)]">{m('confidence')}</dt><dd className="flex items-center gap-1.5"><BasisTag basis={r.basis} m={m} /><span className="text-[var(--at-text)]">{m(r.confidence ? `level${r.confidence}` : 'levelnone')}</span></dd>
+            <dt className="text-[var(--at-muted)]">{m(r.targetCheck ? 'matchConfidence' : 'confidence')}</dt><dd className="flex items-center gap-1.5"><BasisTag basis={r.basis} m={m} /><span className="text-[var(--at-text)]">{m(r.confidence ? `level${r.confidence}` : 'levelnone')}</span></dd>
+            {r.targetCheck && <><dt className="text-[var(--at-muted)]">{m('targetCheck')}</dt><TargetCheckValue check={r.targetCheck} m={m} /></>}
           </dl>
           <Reasons list={r.confidenceReasons} m={m} />
           <Metrics list={r.metrics} m={m} />
@@ -350,7 +416,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
           {r.evidenceCount > 0 && <RelationshipEvidenceList target={target} link={sourceLink} m={m} compact />}
         </div> },
         { key: 'ev', label: `${m('evidence')} (${r.evidenceCount})`, children: <RelationshipEvidenceList target={target} link={sourceLink} m={m} /> },
-        { key: 'conf', label: m('confidence'), children: <Confidence basis={r.basis} confidence={r.confidence} reasons={r.confidenceReasons} m={m} /> },
+        { key: 'conf', label: m('confidence'), children: <Confidence basis={r.basis} confidence={r.confidence} reasons={r.confidenceReasons} check={r.targetCheck} m={m} /> },
       ])}
     </div>;
   }

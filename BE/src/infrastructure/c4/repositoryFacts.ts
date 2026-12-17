@@ -66,16 +66,30 @@ export function readManifest(file: string, text: string): ManifestFact | null {
 export function readCompose(file: string, text: string): ComposeServiceFact[] {
   const out: ComposeServiceFact[] = [];
   const lines = text.split(/\r?\n/);
-  let inServices = false, indent = -1, current: ComposeServiceFact | null = null;
+  let inServices = false, indent = -1, current: ComposeServiceFact | null = null, list: "ports" | "expose" | null = null;
   lines.forEach((raw, i) => {
     if (!raw.trim() || raw.trim().startsWith("#")) return;
     const lead = raw.length - raw.trimStart().length;
     if (lead === 0) { inServices = /^services\s*:/.test(raw); current = null; indent = -1; return; }
     if (!inServices) return;
+    // Items of a service's ports / expose list: "9000:3001", "127.0.0.1:9000:3001/tcp", "3001", 3001.
+    const item = raw.trim().match(/^-\s*["']?([^"'#\s]+)["']?/);
+    if (item && current && list && lead > indent) {
+      const parts = item[1].replace(/\/(tcp|udp)$/, "").split(":");
+      const target = Number(parts[parts.length - 1]);
+      const published = parts.length > 1 ? Number(parts[parts.length - 2]) : undefined;
+      if (Number.isInteger(target) && target > 0) {
+        if (list === "expose") (current.expose ??= []).push(target);
+        else (current.ports ??= []).push({ target, ...(published && Number.isInteger(published) ? { published } : {}) });
+      }
+      return;
+    }
     const key = raw.trim().match(/^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
     if (!key) return;
+    if (current && lead > indent) list = key[1] === "ports" || key[1] === "expose" ? key[1] : (key[1] === "target" || key[1] === "published" ? list : null);
     if (indent < 0 || lead === indent) {
       indent = lead;
+      list = null;
       current = { file, name: key[1], line: i + 1 };
       out.push(current);
     } else if (current && lead > indent) {

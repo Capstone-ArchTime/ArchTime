@@ -242,12 +242,12 @@ export function fileSignals(index: SourceIndex, mod: Mod): FileSignals {
     }
     if (!s.listen && ts.isPropertyAccessExpression(callee) && callee.name.text === "listen" && n.arguments.length && [...importsModule].some(m => SERVER_MODULES.has(m))) {
       s.listen = index.ref(mod, n);
-      const port = portOf(index, mod, n.arguments[0]);
-      if (port) s.listenPort = port;
+      const port = readPort(index, mod, n.arguments[0]);
+      if (port) { s.listenPort = port.port; if (port.fromDefault) s.listenPortFromDefault = true; }
     }
     if (ts.isPropertyAccessExpression(callee) && callee.name.text === "json" && ts.isIdentifier(callee.expression)) {
       const ob = bindingModule(mod, callee.expression.text);
-      if (ob && (ob.module === "express" || ob.module === "body-parser")) s.calls.push({ name: "http:json", line: index.line(mod, n) });
+      if (ob && (ob.module === "express" || ob.module === "body-parser")) s.calls.push({ name: "http:json-parser", line: index.line(mod, n) });
     }
     // known SDK, driver and service calls
     for (const sig of sigByModule) {
@@ -309,24 +309,31 @@ function localDecl(at: ts.Node, name: string): ts.Expression | null {
   return null;
 }
 
-/** A port written in code: a number, or the default after an environment variable (PORT ?? 3001); never the variable's value. */
-export function portOf(index: SourceIndex, mod: Mod, e: ts.Expression | undefined, depth = 0): number | null {
+/** A port written in code: a number, or the default after an environment variable (PORT ?? 3001, then fromDefault);
+ * never the variable's value. */
+export function readPort(index: SourceIndex, mod: Mod, e: ts.Expression | undefined, depth = 0): { port: number; fromDefault: boolean } | null {
   if (!e || depth > 6) return null;
-  const ok = (n: number) => (Number.isInteger(n) && n > 0 && n < 65536 ? n : null);
+  const ok = (n: number) => (Number.isInteger(n) && n > 0 && n < 65536 ? { port: n, fromDefault: false } : null);
   if (ts.isNumericLiteral(e)) return ok(Number(e.text));
   if (isStringy(e)) return /^\d+$/.test(e.text) ? ok(Number(e.text)) : null;
-  if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) return portOf(index, mod, e.expression, depth + 1);
-  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.PlusToken) return portOf(index, mod, e.operand, depth + 1);
-  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return portOf(index, mod, e.left, depth + 1) ?? portOf(index, mod, e.right, depth + 1);
-  if (ts.isCallExpression(e) && ["Number", "parseInt"].includes(nameOf(e.expression) ?? "")) return portOf(index, mod, e.arguments[0], depth + 1);
+  if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) return readPort(index, mod, e.expression, depth + 1);
+  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.PlusToken) return readPort(index, mod, e.operand, depth + 1);
+  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
+    const left = readPort(index, mod, e.left, depth + 1);
+    if (left) return left;
+    const right = readPort(index, mod, e.right, depth + 1);
+    return right ? { port: right.port, fromDefault: true } : null;
+  }
+  if (ts.isCallExpression(e) && ["Number", "parseInt"].includes(nameOf(e.expression) ?? "")) return readPort(index, mod, e.arguments[0], depth + 1);
   if (ts.isIdentifier(e)) {
     const local = localDecl(e, e.text);
-    if (local) return portOf(index, mod, local, depth + 1);
+    if (local) return readPort(index, mod, local, depth + 1);
     const d = index.declOf(mod, e.text);
-    return d && ts.isExpression(d.node) ? portOf(index, d.mod, d.node as ts.Expression, depth + 1) : null;
+    return d && ts.isExpression(d.node) ? readPort(index, d.mod, d.node as ts.Expression, depth + 1) : null;
   }
   return null;
 }
+export const portOf = (index: SourceIndex, mod: Mod, e: ts.Expression | undefined) => readPort(index, mod, e)?.port ?? null;
 
 /** The database dialect an ORM call is configured with (type: 'postgres', dialect: 'mysql', client: 'pg'), if written. */
 function dialectOf(n: ts.Node): string | undefined {
@@ -404,9 +411,17 @@ export function evalUrl(index: SourceIndex, mod: Mod, e: ts.Expression | undefin
 
 // ---------- client: request sinks, wrappers, call sites ----------
 
-interface Wrapper { urlParam: number; optsParam: number | null; methodFixed: string | null; via: string; prefix: string; sse: boolean }
+interface Wrapper { urlParam: number; optsParam: number | null; methodFixed: string | null; via: string; prefix: string; sse: boolean; json: boolean }
 /** Options that ask for a server-sent event stream (Accept: text/event-stream). */
 const asksSse = (e: ts.Node | undefined, sf: ts.SourceFile) => !!e && e.getText(sf).includes("text/event-stream");
+/** Options that send JSON (a JSON content type, a JSON.stringify body). */
+const asksJson = (e: ts.Node | undefined, sf: ts.SourceFile) => !!e && /application\/json|JSON\.stringify/.test(e.getText(sf));
+/** The response of this call is read as JSON in the same expression: fetch(url).then(r => r.json()), (await fetch(url)).json(). */
+function readsJson(call: ts.Node, sf: ts.SourceFile): boolean {
+  let top: ts.Node = call;
+  while (top.parent && (ts.isPropertyAccessExpression(top.parent) || ts.isCallExpression(top.parent) || ts.isAwaitExpression(top.parent) || ts.isParenthesizedExpression(top.parent) || ts.isNonNullExpression(top.parent) || ts.isAsExpression(top.parent))) top = top.parent;
+  return top !== call && /\.json\(\s*\)/.test(top.getText(sf).slice(call.getText(sf).length));
+}
 const METHOD_RE = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i;
 const FETCH_MODULES = new Set(["node-fetch", "cross-fetch", "isomorphic-fetch", "undici"]);
 function methodFromOpts(e: ts.Expression | undefined): string | null {
@@ -453,25 +468,26 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
   const isAxios = (mod: Mod, name: string) => { const k = keyOf(mod, name); return !!k && (axiosNames.has(k) || instancePrefix.has(k)); };
   const wrappers = new Map<string, Wrapper>();
 
-  const sinkOf = (mod: Mod, c: ts.CallExpression): { url: ts.Expression | undefined; method: string | null; via: string; opts?: ts.Expression; prefix: string; sse: boolean } | null => {
+  const sinkOf = (mod: Mod, c: ts.CallExpression): { url: ts.Expression | undefined; method: string | null; via: string; opts?: ts.Expression; prefix: string; sse: boolean; json: boolean } | null => {
     const callee = c.expression;
-    if (ts.isIdentifier(callee) && callee.text === "fetch" && (!mod.bindings.has("fetch") || FETCH_MODULES.has(moduleOf(mod.bindings.get("fetch")!.spec) ?? ""))) return { url: c.arguments[0], method: methodFromOpts(c.arguments[1]), via: "fetch", opts: c.arguments[1], prefix: "", sse: asksSse(c.arguments[1], mod.sf) };
+    if (ts.isIdentifier(callee) && callee.text === "fetch" && (!mod.bindings.has("fetch") || FETCH_MODULES.has(moduleOf(mod.bindings.get("fetch")!.spec) ?? ""))) return { url: c.arguments[0], method: methodFromOpts(c.arguments[1]), via: "fetch", opts: c.arguments[1], prefix: "", sse: asksSse(c.arguments[1], mod.sf), json: asksJson(c.arguments[1], mod.sf) };
     if (ts.isIdentifier(callee) && isAxios(mod, callee.text)) {
       const cfg = c.arguments[0];
       if (cfg && ts.isObjectLiteralExpression(cfg)) {
         const url = cfg.properties.find(x => ts.isPropertyAssignment(x) && nameOf(x.name) === "url") as ts.PropertyAssignment | undefined;
-        return { url: url?.initializer, method: methodFromOpts(cfg), via: callee.text, prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(cfg, mod.sf) };
+        // axios sends and parses JSON unless told otherwise.
+        return { url: url?.initializer, method: methodFromOpts(cfg), via: callee.text, prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(cfg, mod.sf), json: true };
       }
-      return { url: cfg, method: methodFromOpts(c.arguments[1]), via: callee.text, opts: c.arguments[1], prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(c.arguments[1], mod.sf) };
+      return { url: cfg, method: methodFromOpts(c.arguments[1]), via: callee.text, opts: c.arguments[1], prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(c.arguments[1], mod.sf), json: true };
     }
     if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && METHODS.includes(callee.name.text) && isAxios(mod, callee.expression.text))
-      return { url: c.arguments[0], method: callee.name.text.toUpperCase(), via: `${callee.expression.text}.${callee.name.text}`, prefix: instancePrefix.get(keyOf(mod, callee.expression.text)!) ?? "", sse: asksSse(c.arguments[1], mod.sf) };
+      return { url: c.arguments[0], method: callee.name.text.toUpperCase(), via: `${callee.expression.text}.${callee.name.text}`, prefix: instancePrefix.get(keyOf(mod, callee.expression.text)!) ?? "", sse: asksSse(c.arguments[c.arguments.length - 1], mod.sf), json: true };
     const key = ts.isIdentifier(callee) ? keyOf(mod, callee.text) : null;
     const w = key ? wrappers.get(key) : undefined;
     if (w && ts.isIdentifier(callee)) {
       const method = w.methodFixed ?? (w.optsParam === null ? "GET" : methodFromOpts(c.arguments[w.optsParam]));
       const opts = w.optsParam === null ? undefined : c.arguments[w.optsParam];
-      return { url: c.arguments[w.urlParam], method, via: callee.text, opts, prefix: w.prefix, sse: w.sse || asksSse(opts, mod.sf) };
+      return { url: c.arguments[w.urlParam], method, via: callee.text, opts, prefix: w.prefix, sse: w.sse || asksSse(opts, mod.sf), json: w.json || asksJson(opts, mod.sf) };
     }
     return null;
   };
@@ -498,7 +514,9 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
             if (v.endsWith(MARK) && v.indexOf(MARK) === v.length - MARK.length) {
               const optsText = sink.opts?.getText(mod.sf) ?? "";
               const optsParam = params.findIndex(x => x && new RegExp(`\\b${x}\\b`).test(optsText));
-              found = { urlParam: i, optsParam: optsParam >= 0 ? optsParam : null, methodFixed: sink.opts ? (literalMethod(sink.opts) ?? (optsParam >= 0 ? null : sink.method)) : sink.method, via: sink.via, prefix: v.slice(0, -MARK.length), sse: sink.sse };
+              // A wrapper that reads the response as JSON (return res.json()) makes every call through it JSON.
+              const json = sink.json || readsJson(n, mod.sf) || /\.json\(\s*\)|application\/json/.test(fn.body!.getText(mod.sf));
+              found = { urlParam: i, optsParam: optsParam >= 0 ? optsParam : null, methodFixed: sink.opts ? (literalMethod(sink.opts) ?? (optsParam >= 0 ? null : sink.method)) : sink.method, via: sink.via, prefix: v.slice(0, -MARK.length), sse: sink.sse, json };
             }
           }
         }
@@ -518,7 +536,7 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
       const within = inside || wrapperBodies.has(n);
       if (ts.isCallExpression(n) && !within) {
         const sink = sinkOf(mod, n);
-        if (sink) calls.push({ file: mod.file, line: index.line(mod, n), method: sink.method ?? "?", pattern: sink.prefix + evalUrl(index, mod, sink.url, new Map()), via: sink.via, code: index.code(mod, n), ...(sink.sse ? { sse: true } : {}) });
+        if (sink) calls.push({ file: mod.file, line: index.line(mod, n), method: sink.method ?? "?", pattern: sink.prefix + evalUrl(index, mod, sink.url, new Map()), via: sink.via, code: index.code(mod, n), ...(sink.sse ? { sse: true } : {}), ...(sink.json || readsJson(n, mod.sf) ? { json: true } : {}) });
       }
       // A server-sent event stream the browser opens: new EventSource(url) sends a GET.
       if (ts.isNewExpression(n) && !within && nameOf(n.expression) === "EventSource" && !mod.bindings.has("EventSource") && n.arguments?.[0])
@@ -547,6 +565,34 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
 }
 
 /**
+ * A proxy's path rewrite, read from its syntax only (never run): `rewrite: (path) => path.replace(/^\/api/, '')`, the
+ * same with a string pattern, or webpack's `pathRewrite: { '^/api': '' }`. Anything else is "unknown".
+ */
+function proxyRewrite(p: ts.PropertyAssignment | ts.MethodDeclaration): { pattern: string; replace: string } | "unknown" {
+  const fn = ts.isMethodDeclaration(p) ? p : p.initializer;
+  if (ts.isPropertyAssignment(p) && ts.isObjectLiteralExpression(p.initializer)) {
+    const entries = p.initializer.properties.filter(ts.isPropertyAssignment);
+    if (entries.length !== 1) return "unknown";
+    const [e] = entries;
+    const from = isStringy(e.name) ? e.name.text : null;
+    return from !== null && isStringy(e.initializer) ? { pattern: from, replace: e.initializer.text } : "unknown";
+  }
+  if (!(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isMethodDeclaration(fn)) || fn.parameters.length !== 1 || !ts.isIdentifier(fn.parameters[0].name)) return "unknown";
+  const param = fn.parameters[0].name.text;
+  const body = fn.body && ts.isBlock(fn.body) ? (fn.body.statements.length === 1 && ts.isReturnStatement(fn.body.statements[0]) ? fn.body.statements[0].expression : undefined) : fn.body;
+  if (!body || !ts.isCallExpression(body) || !ts.isPropertyAccessExpression(body.expression) || body.expression.name.text !== "replace") return "unknown";
+  if (!ts.isIdentifier(body.expression.expression) || body.expression.expression.text !== param || body.arguments.length !== 2 || !isStringy(body.arguments[1])) return "unknown";
+  const pattern = body.arguments[0];
+  const replace = body.arguments[1].text;
+  if (ts.isRegularExpressionLiteral(pattern)) {
+    const m = pattern.text.match(/^\/(.*)\/([a-z]*)$/s);
+    return m && !m[2].includes("g") ? { pattern: m[1], replace } : "unknown";
+  }
+  if (isStringy(pattern)) return { pattern: pattern.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), replace };
+  return "unknown";
+}
+
+/**
  * The development proxy of a web application's build configuration (vite server.proxy, webpack devServer.proxy):
  * { '/api': 'http://localhost:4000' } or { '/api': { target: ... } }. Read as written; nothing is run.
  */
@@ -558,15 +604,19 @@ export function devProxies(index: SourceIndex, files: string[]): DevProxy[] {
     if (!mod) continue;
     const visit = (n: ts.Node): void => {
       if (ts.isPropertyAssignment(n) && nameOf(n.name) === "proxy" && ts.isObjectLiteralExpression(n.initializer)) {
-        for (const prop of n.initializer.properties) {
-          if (!ts.isPropertyAssignment(prop)) continue;
-          const key = isStringy(prop.name) ? prop.name.text : nameOf(prop.name);
+        for (const entry of n.initializer.properties) {
+          if (!ts.isPropertyAssignment(entry)) continue;
+          const key = isStringy(entry.name) ? entry.name.text : nameOf(entry.name);
           if (!key) continue;
-          const v = prop.initializer;
-          const target = ts.isObjectLiteralExpression(v) ? (v.properties.find(x => ts.isPropertyAssignment(x) && nameOf(x.name) === "target") as ts.PropertyAssignment | undefined)?.initializer : v;
+          const v = entry.initializer;
+          const prop = (name: string) => ts.isObjectLiteralExpression(v) ? (v.properties.find(x => (ts.isPropertyAssignment(x) || ts.isMethodDeclaration(x)) && nameOf(x.name) === name) as ts.PropertyAssignment | ts.MethodDeclaration | undefined) : undefined;
+          const targetProp = prop("target");
+          const target = ts.isObjectLiteralExpression(v) ? (targetProp && ts.isPropertyAssignment(targetProp) ? targetProp.initializer : undefined) : v;
           const url = target ? evalUrl(index, mod, target, new Map()) : "";
           const prefix = key.replace(/^\^/, "");
-          if (/^https?:\/\//.test(url) && prefix.startsWith("/")) out.push({ prefix, url });
+          if (!/^https?:\/\//.test(url) || !prefix.startsWith("/")) continue;
+          const rw = prop("rewrite") ?? prop("pathRewrite");
+          out.push({ prefix, url, ...(rw ? { rewrite: proxyRewrite(rw) } : {}) });
         }
       }
       n.forEachChild(visit);
@@ -584,6 +634,30 @@ export function serverRoutes(index: SourceIndex, files: string[], appFiles: stri
   const routes: Omit<ServerRoute, "order">[] = [];
   const seen = new Set<string>();
   const join = (a: string, b: string) => `${a}/${b}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  // What a route's own handler shows: an event stream, JSON. Read from the handler's code (inline, a function, a method
+  // of a class instance or an object); null when it cannot be found (a parameter of a router factory, for one).
+  const handlerCode = (mod: Mod, e: ts.Expression | undefined, depth = 0): string | null => {
+    if (!e || depth > 4) return null;
+    if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return e.getText(mod.sf);
+    if (ts.isCallExpression(e)) return handlerCode(mod, e.arguments[e.arguments.length - 1] ?? e.arguments[0], depth + 1); // asyncHandler(fn)
+    if (ts.isIdentifier(e)) { const d = index.declOf(mod, e.text); return d && isFn(d.node) ? d.node.getText(d.mod.sf) : null; }
+    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression)) {
+      const member = e.name.text;
+      const d = index.declOf(mod, e.expression.text);
+      if (!d) return null;
+      let holder: ts.Node = d.node;
+      let holderMod = d.mod;
+      if (ts.isNewExpression(holder) && ts.isIdentifier(holder.expression)) { const c = index.declOf(d.mod, holder.expression.text); if (!c) return null; holder = c.node; holderMod = c.mod; }
+      if (ts.isClassDeclaration(holder) || ts.isClassExpression(holder)) { const m = holder.members.find(x => nameOf(x.name) === member); return m ? m.getText(holderMod.sf) : null; }
+      if (ts.isObjectLiteralExpression(holder)) { const m = holder.properties.find(x => nameOf(x.name) === member); return m ? m.getText(holderMod.sf) : null; }
+    }
+    return null;
+  };
+  const handlerShows = (mod: Mod, args: ts.NodeArray<ts.Expression>) => {
+    const code = handlerCode(mod, args[args.length - 1]);
+    if (code === null) return {};
+    return { ...(code.includes("text/event-stream") ? { sse: true } : {}), ...(/\.json\(|application\/json/.test(code) ? { json: true } : {}) };
+  };
   const handlerOf = (args: ts.NodeArray<ts.Expression>) => {
     const last = args[args.length - 1];
     return ts.isArrowFunction(last) || ts.isFunctionExpression(last) ? "(inline handler)" : last.getText().replace(/\s+/g, " ").slice(0, 80);
@@ -610,9 +684,9 @@ export function serverRoutes(index: SourceIndex, files: string[], appFiles: stri
         const recv = n.expression.expression;
         const chained = METHODS.includes(m) || m === "all" ? routeOf(recv) : null;
         if (chained) {
-          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, chained), file: mod.file, line: index.line(mod, n), ...(n.arguments.length ? { handler: handlerOf(n.arguments) } : {}) });
+          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, chained), file: mod.file, line: index.line(mod, n), ...(n.arguments.length ? { handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) } : {}) });
         } else if ((METHODS.includes(m) || m === "all") && lit !== null && n.arguments.length >= 2) {
-          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, lit), file: mod.file, line: index.line(mod, n), handler: handlerOf(n.arguments) });
+          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, lit), file: mod.file, line: index.line(mod, n), handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) });
         } else if (m === "use") {
           const sub = lit !== null ? (prefix === "" ? lit : join(prefix, lit)) : prefix;
           for (const arg of n.arguments.slice(lit !== null ? 1 : 0)) mountTarget(mod, arg, sub, depth + 1);
@@ -658,9 +732,12 @@ export function serverRoutes(index: SourceIndex, files: string[], appFiles: stri
             for (const d of ts.getDecorators(member) ?? []) {
               if (!ts.isCallExpression(d.expression)) continue;
               const dn = nameOf(d.expression.expression);
-              if (!dn || !METHODS.includes(dn.toLowerCase())) continue;
+              // @Sse('events') declares a GET route that streams server-sent events.
+              if (!dn || (!METHODS.includes(dn.toLowerCase()) && dn !== "Sse")) continue;
               const arg = d.expression.arguments[0];
-              routes.push({ method: dn.toUpperCase(), path: join(join(`/${globalPrefix}`, base), arg && isStringy(arg) ? arg.text : ""), file: mod.file, line: index.line(mod, member), handler: `${n.name?.text ?? "Controller"}.${nameOf(member.name) ?? "?"}` });
+              const code = member.getText(mod.sf);
+              const shows = dn === "Sse" || code.includes("text/event-stream") ? { sse: true } : /\.json\(|application\/json/.test(code) ? { json: true } : {};
+              routes.push({ method: dn === "Sse" ? "GET" : dn.toUpperCase(), path: join(join(`/${globalPrefix}`, base), arg && isStringy(arg) ? arg.text : ""), file: mod.file, line: index.line(mod, member), handler: `${n.name?.text ?? "Controller"}.${nameOf(member.name) ?? "?"}`, ...shows });
             }
           }
         }

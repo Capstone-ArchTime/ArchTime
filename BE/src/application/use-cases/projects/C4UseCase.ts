@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
-import type { C4Result, ContainerView, RelationshipEvidence } from "../../../domain/c4/types.js";
+import { EVIDENCE_PAGE_MAX, EVIDENCE_QUERY_MAX, EVIDENCE_STATUSES } from "../../../domain/c4/evidencePage.js";
+import type { C4Result, ContainerView, EvidenceStatus, RelationshipEvidence } from "../../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../../domain/interfaces/IContainerAnalysis.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
 
@@ -31,13 +32,23 @@ export class C4UseCase {
     return this.analysis.containers(projectId, snapshotOf(snapshotId));
   }
 
-  evidence(projectId: string, relationshipId: string, snapshotId?: unknown, offset?: unknown, limit?: unknown): Promise<C4Result<RelationshipEvidence[]>> {
+  /** `status`: one status or several separated by commas; `q`: text searched in the items' files, endpoints and handlers. */
+  evidence(projectId: string, relationshipId: string, snapshotId?: unknown, query: { offset?: unknown; limit?: unknown; status?: unknown; q?: unknown } = {}): Promise<C4Result<RelationshipEvidence[]>> {
     if (!RELATIONSHIP_ID.test(relationshipId)) throw new BadRequestError("Invalid relationship ID");
     const page: EvidencePageRequest = {};
-    const o = intOf(offset, "offset", 0, 1_000_000);
-    const l = intOf(limit, "limit", 1, 2000);
+    const o = intOf(query.offset, "offset", 0, 1_000_000);
+    const l = intOf(query.limit, "limit", 1, EVIDENCE_PAGE_MAX);
     if (o !== undefined) page.offset = o;
     if (l !== undefined) page.limit = l;
+    if (query.status !== undefined && query.status !== "") {
+      const list = typeof query.status === "string" ? query.status.split(",") : null;
+      if (!list || !list.every(s => (EVIDENCE_STATUSES as readonly string[]).includes(s))) throw new BadRequestError("Invalid status");
+      page.status = list as EvidenceStatus[];
+    }
+    if (query.q !== undefined && query.q !== "") {
+      if (typeof query.q !== "string" || query.q.length > EVIDENCE_QUERY_MAX) throw new BadRequestError("Invalid q");
+      page.q = query.q;
+    }
     return this.analysis.evidence(projectId, relationshipId, snapshotOf(snapshotId), page);
   }
 

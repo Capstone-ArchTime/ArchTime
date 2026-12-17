@@ -49,15 +49,24 @@ export interface C4Relationship {
   metrics: C4Metric[];
   /** Why the confidence is what it is: codes the page words ("distinct-endpoints", "conflicting-target"...), with a count. */
   confidenceReasons?: ConfidenceReason[];
+  /** HTTP lines: whether the host and port the calls name point to the target server, apart from the endpoint match. */
+  targetCheck?: TargetCheck;
   note?: string;
   evidenceCount: number;
 }
 
 export interface ConfidenceReason { code: ConfidenceReasonCode; value?: number }
+/** What a call's host and port agreement rests on (see endpoints.ts AgreementBasis). */
+export type TargetBasis = "listen-literal" | "listen-default" | "compose-container-port" | "compose-published-port" | "compose-service-name";
+export interface TargetCheck {
+  status: "agrees" | "partial" | "unverified" | "not-read" | "conflicting";
+  /** Matched calls whose host and port agree / are named but not tied to the server / name no host; conflicting calls. */
+  agrees: number; unverified: number; notRead: number; conflicts: number;
+  bases?: { basis: TargetBasis; calls: number }[];
+}
 export type ConfidenceReasonCode =
   // HTTP lines
-  | "matched-calls" | "distinct-endpoints" | "target-agrees" | "target-unverified" | "target-not-read" | "ambiguous-calls"
-  | "conflicting-target"
+  | "matched-calls" | "distinct-endpoints" | "ambiguous-calls" | "conflicting-target"
   // data stores and external systems
   | "driver-call" | "shared-library" | "import-only" | "url-only";
 
@@ -78,7 +87,12 @@ export interface RelationshipEvidence {
   status: EvidenceStatus;
   candidates?: string[];
   /** The host and port the call names, and whether they agree with the server (HTTP calls). */
-  targetFit?: { fit: "explicit" | "proxy" | "default-url" | "configured" | "relative"; host?: string; port?: number; agreement: "agrees" | "unverified" | "none" | "differs" };
+  targetFit?: {
+    fit: "explicit" | "proxy" | "default-url" | "configured" | "relative"; host?: string; port?: number;
+    agreement: "agrees" | "unverified" | "none" | "differs";
+    /** What the agreement rests on; the path after a development proxy's rewrite. */
+    basis?: TargetBasis; rewritten?: string;
+  };
   detection: string;
   snapshot: string;
   analysisVersion: string;
@@ -125,7 +139,9 @@ export interface ManifestFact {
   lines: Record<string, number>;
 }
 
-export interface ComposeServiceFact { file: string; name: string; image?: string; build?: string; line: number }
+/** A compose service: `ports` maps a published host port to the container's own port ("9000:3001"); `expose` lists
+ * container ports other services reach. */
+export interface ComposeServiceFact { file: string; name: string; image?: string; build?: string; line: number; ports?: { published?: number; target: number }[]; expose?: number[] }
 
 /** What one source file shows about runtime structure, read from its syntax tree. */
 export interface FileSignals {
@@ -149,6 +165,8 @@ export interface FileSignals {
   /** The port written in the listen call, or its default after an environment variable (PORT ?? 3001); the value of
    * the variable itself is never read. */
   listenPort?: number;
+  /** The listen port is the default written after an environment variable (PORT ?? 3001), not a literal. */
+  listenPortFromDefault?: boolean;
   /** Calls of known SDK, driver and service functions (see integrations.ts), with the line. */
   calls: { name: string; line: number; code?: string; /** The database dialect an ORM is configured with (type: 'postgres'). */ dialect?: string }[];
   /** URL literals and templates written in code: full URLs (https://host/path) and REST paths of known services. */
@@ -225,8 +243,14 @@ export type C4Result<T> =
   | { status: "error"; message: string };
 
 /** Which part of a relationship's evidence an answer holds: `total` items were found, `stored` were kept (fewer when
- * the record had to be shortened to fit), `offset` and `limit` pick the page. */
-export interface EvidencePage { offset: number; limit: number; stored: number; total: number }
+ * the record had to be shortened to fit), `matched` of them pass the status filter and the search, `offset` and `limit`
+ * pick the page among those. `counts` (per status) and `topTargets` (the route files most items reach) cover every
+ * stored item, whatever the filter. */
+export interface EvidencePage {
+  offset: number; limit: number; stored: number; total: number; matched: number;
+  counts: Partial<Record<EvidenceStatus, number>>;
+  topTargets: { file: string; items: number }[];
+}
 
 /** About the stored analysis a view comes from (shown in the Inspector and the export). */
 export interface AnalysisMeta {

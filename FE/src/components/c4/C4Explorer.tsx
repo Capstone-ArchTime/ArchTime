@@ -4,7 +4,7 @@ import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, Ref
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
-import type { InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
+import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
 import { layoutComponents, layoutContainers, layoutFiles } from '@/features/c4/layout';
 import type { DiagramLayout, KindWords } from '@/features/c4/layout';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
@@ -267,6 +267,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     if (!drawn) return null;
     const view: InspectorTarget = { type: 'view', title: drawn.title, provenance: drawn.provenance, limitations: drawn.limitations, counts: drawn.counts };
     if (!selected) return view;
+    // A page of a relationship's evidence (or of a container's unplaced calls), filtered and searched by the source.
+    const pageOf = (id: string): EvidenceLoader => async q => {
+      const r = await source!.getRelationshipEvidence(projectId, id, analysedSnapshot, undefined, q);
+      return r.status === 'ready' || r.status === 'degraded' || r.status === 'demo' ? { ...r, data: localizeEvidence(r.data, m.language) } : r;
+    };
     const rowsFor = (id: string, rels: C4Relationship[], name: (id: string) => string): RelationRow[] => rels.filter(r => r.source === id || r.target === id)
       .map(r => ({ rel: r, direction: r.source === id ? 'out' : 'in', other: r.source === id ? r.target : r.source, otherName: name(r.source === id ? r.target : r.source) }));
     if (place.level === 'containers' && hasData(containers)) {
@@ -275,14 +280,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       if (selected.type === 'node') {
         const e = v.elements.find(x => x.id === selected.id);
         const calls = v.unplacedCalls?.find(u => u.client === selected.id);
-        const unplaced = calls && source ? { counts: calls.counts, load: async () => {
-          const r = await source.getRelationshipEvidence(projectId, calls.evidenceId, analysedSnapshot);
-          return r.status === 'ready' || r.status === 'degraded' ? { ...r, data: localizeEvidence(r.data, m.language) } : r;
-        } } : undefined;
+        const unplaced = calls && source ? { counts: calls.counts, load: pageOf(calls.evidenceId) } : undefined;
         return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}), ...(unplaced ? { unplaced } : {}) } : view;
       }
       const r = v.relationships.find(x => x.id === selected.id);
-      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence, ...(source ? { loadEvidence: pageOf(r.id) } : {}) } : view;
     }
     if (place.level === 'components' && hasData(components)) {
       const v = components.data;
@@ -294,7 +296,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         return n ? { type: 'element', element: n, relations: rowsFor(n.id, v.relationships, name) } : view;
       }
       const r = v.relationships.find(x => x.id === selected.id);
-      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence, ...(source ? { loadEvidence: pageOf(r.id) } : {}) } : view;
     }
     if (place.level === 'files' && hasData(files)) {
       const v = files.data;

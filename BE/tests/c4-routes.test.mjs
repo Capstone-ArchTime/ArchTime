@@ -34,7 +34,7 @@ async function world(t) {
   const calls = [];
   const analysis = {
     containers: async (projectId, snapshotId) => (calls.push(["containers", projectId, snapshotId]), { status: "ready", data: { projectId } }),
-    evidence: async (projectId, relationshipId, snapshotId) => (calls.push(["evidence", projectId, relationshipId, snapshotId]), { status: "ready", data: [] }),
+    evidence: async (projectId, relationshipId, snapshotId, page) => (calls.push(["evidence", projectId, relationshipId, snapshotId, page]), { status: "ready", data: [] }),
     analyze: async (projectId, snapshotId) => (calls.push(["analyze", projectId, snapshotId]), { status: "ready", data: { projectId } }),
   };
   const jwt = new JwtTokenService("test-jwt-secret", "15m", "7d");
@@ -101,8 +101,17 @@ test("ids are checked before the analysis is asked", async (t) => {
   assert.equal((await call("alice", "GET", `${containers}?snapshotId=not-an-id`)).status, 400);
   assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/${encodeURIComponent("../../x")}/evidence`)).status, 400);
   assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/REL%20X/evidence`)).status, 400);
-  for (const q of ["offset=-1", "offset=x", "limit=0", "limit=5000", "limit=2.5"]) assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/rel-a/evidence?${q}`)).status, 400, q);
+  for (const q of ["offset=-1", "offset=x", "limit=0", "limit=5000", "limit=2.5", "status=nope", "status=unique,bogus", "status=unique&status=weak", `q=${"x".repeat(201)}`]) assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/rel-a/evidence?${q}`)).status, 400, q);
   assert.equal(calls.length, 0);
+});
+
+test("C4-BE-08A: the evidence page, its status filter and its search reach the analysis as read", async (t) => {
+  const { call, calls } = await world(t);
+  const r = await call("alice", "GET", `${evidence}?offset=200&limit=50&status=ambiguous,weak&q=users`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls.at(-1)[4], { offset: 200, limit: 50, status: ["ambiguous", "weak"], q: "users" });
+  await call("alice", "GET", evidence);
+  assert.deepEqual(calls.at(-1)[4], {});
 });
 
 test("C3 is not built yet and says so instead of drawing components", async (t) => {

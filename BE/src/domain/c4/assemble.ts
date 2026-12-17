@@ -6,15 +6,18 @@ import type { CallMatch } from "./endpoints.js";
 import { DIALECTS, INTEGRATIONS, ORM_OF, SERVICE_PATHS, hostPath, moduleOf, type IntegrationRule } from "./integrations.js";
 import type {
   C4Confidence, C4Element, C4Metric, C4Relationship, ConfidenceReason, ContainerDetection, ContainerView, EvidenceStatus,
-  RelationshipEvidence, RepositoryFacts, SourceRef,
+  RelationshipEvidence, RepositoryFacts, SourceRef, TargetCheck,
 } from "./types.js";
 
 /**
  * Bumped whenever the detection rules or the stored shape change: cached analyses of another version are recomputed.
  * v2: host, port and proxy of a call; weak, conflicting and external calls; calls of every container; confidence from
  * target fit, endpoints and ambiguity; protocols per pair; shared code followed by imported names.
+ * v3: compose ports (container and published) and listen-port provenance; a default URL keeps its host; proxy path
+ * rewrites; protocols from the call, its wrapper and the route handler only; endpoint match confidence apart from
+ * target verification (targetCheck).
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v2";
+export const C4_ANALYSIS_VERSION = "c4-static-v3";
 
 export interface HttpReading {
   /** The container making the calls. */
@@ -129,30 +132,44 @@ function lineLabel(rule: IntegrationRule, hits: Hit[]): string {
 }
 
 /**
- * How strong an HTTP line is, and why: the number of distinct endpoints its calls reach, whether the host and port the
- * calls name agree with the server, how many calls could equally reach another server, and how many name another
- * server's port or host. Many call sites to one endpoint count as one endpoint; a call alone never makes a line high.
+ * Endpoint match confidence of an HTTP line, and why: how many distinct endpoints its calls reach, how many calls could
+ * equally reach another server, how many name another server's port or host. Many call sites to one endpoint count as
+ * one endpoint. The thresholds (5 endpoints, at most a quarter ambiguous) are an initial heuristic, not a measured
+ * accuracy. Whether the host and port agree with the server is a separate question: `targetCheck`.
  */
 export function httpConfidence(mine: CallMatch[], related: CallMatch[], endpoints: number): { confidence: C4Confidence; reasons: ConfidenceReason[] } {
   const matched = mine.length;
-  const agrees = mine.filter(m => m.target.agreement === "agrees").length;
-  const unverified = mine.filter(m => m.target.agreement === "unverified").length;
-  const notRead = mine.filter(m => m.target.agreement === "none").length;
   const ambiguous = related.filter(m => m.kind === "ambiguous" || m.kind === "weak").length;
   const conflicts = related.filter(m => m.kind === "conflict").length;
   const reasons: ConfidenceReason[] = [{ code: "matched-calls", value: matched }, { code: "distinct-endpoints", value: endpoints }];
-  if (agrees) reasons.push({ code: "target-agrees", value: agrees });
-  if (unverified) reasons.push({ code: "target-unverified", value: unverified });
-  if (notRead) reasons.push({ code: "target-not-read", value: notRead });
   if (ambiguous) reasons.push({ code: "ambiguous-calls", value: ambiguous });
   if (conflicts) reasons.push({ code: "conflicting-target", value: conflicts });
   let confidence: C4Confidence;
   if (conflicts && conflicts >= matched) confidence = "low";
   else if (conflicts) confidence = "medium";
-  else if (endpoints >= 3 && ambiguous <= (matched + ambiguous) * 0.25 && (agrees > 0 || endpoints >= 5)) confidence = "high";
-  else if (endpoints <= 1 && agrees === 0) confidence = "low";
+  else if (endpoints >= 5 && ambiguous <= (matched + ambiguous) * 0.25) confidence = "high";
+  else if (endpoints <= 1) confidence = "low";
   else confidence = "medium";
   return { confidence, reasons };
+}
+
+/**
+ * Target verification of an HTTP line: do the host and port its calls name point to this server, and on what. agrees:
+ * every matched call names a host and port that agree; partial: some do; unverified: hosts or ports are named but cannot
+ * be tied to the server; not-read: the calls name no host (relative paths, base URLs from the environment); conflicting:
+ * calls whose path fits name another server's port or host. Never a runtime check: a port from code may be overridden.
+ */
+export function targetCheck(mine: CallMatch[], related: CallMatch[]): TargetCheck {
+  const count = (a: CallMatch["target"]["agreement"]) => mine.filter(m => m.target.agreement === a).length;
+  const agrees = count("agrees"), unverified = count("unverified"), notRead = count("none");
+  const conflicts = related.filter(m => m.kind === "conflict").length;
+  const bases = new Map<string, number>();
+  for (const m of mine) if (m.target.basis) bases.set(m.target.basis, (bases.get(m.target.basis) ?? 0) + 1);
+  const status: TargetCheck["status"] = conflicts ? "conflicting" : agrees === mine.length ? "agrees" : agrees ? "partial" : unverified ? "unverified" : "not-read";
+  return {
+    status, agrees, unverified, notRead, conflicts,
+    ...(bases.size ? { bases: [...bases].map(([basis, calls]) => ({ basis: basis as NonNullable<TargetCheck["bases"]>[number]["basis"], calls })).sort((a, b) => b.calls - a.calls || a.basis.localeCompare(b.basis)) } : {}),
+  };
 }
 
 export function assembleContainerView(input: AssembleInput): AssembleResult {
@@ -181,7 +198,8 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
   const servers = detection.containers.filter(c => c.kind === "api");
   const stats: AnalysisStats["http"] = { callSites: 0, unique: 0, resolvedByRules: 0, ambiguous: 0, weak: 0, conflict: 0, external: 0, unmatched: 0, unresolved: 0 };
   const unplacedCalls: NonNullable<ContainerView["unplacedCalls"]> = [];
-  const hasJson = (f: string) => !!facts.signals.get(f)?.calls.some(x => x.name === "http:json");
+  /** A JSON body parser the server app registers (express.json()): it applies to every route of that server. */
+  const parsesJson = (f: string) => !!facts.signals.get(f)?.calls.some(x => x.name === "http:json-parser");
   const itemsOf = (relId: string, items: CallMatch[]) => ev(relId, items.map(m => ({
     kind: "http-call" as const,
     source: ref(m.call.file, m.call.line, m.call.code, m.call.via !== "fetch" ? `via ${m.call.via}` : undefined),
@@ -190,7 +208,10 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     ...(m.path ? { endpoint: m.path } : { endpoint: m.call.pattern }),
     status: m.kind as EvidenceStatus,
     ...(m.candidates ? { candidates: m.candidates } : {}),
-    targetFit: { fit: m.target.fit, ...(m.target.host ? { host: m.target.host } : {}), ...(m.target.port !== undefined ? { port: m.target.port } : {}), agreement: m.target.agreement },
+    targetFit: {
+      fit: m.target.fit, ...(m.target.host ? { host: m.target.host } : {}), ...(m.target.port !== undefined ? { port: m.target.port } : {}),
+      agreement: m.target.agreement, ...(m.target.basis ? { basis: m.target.basis } : {}), ...(m.target.rewritten ? { rewritten: m.target.rewritten } : {}),
+    },
     detection: m.rule ? `${STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : STATUS_DETECTION,
   })));
   for (const h of input.http) {
@@ -217,11 +238,11 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       const count = (k: CallMatch["kind"][]) => items.filter(m => k.includes(m.kind)).length;
       const endpoints = new Set(mine.filter(m => m.route).map(m => `${m.route!.method} ${m.route!.path}`));
       const { confidence, reasons } = httpConfidence(mine, related, endpoints.size);
-      // Protocols of this pair only: the files of its calls, of the routes they reach, and of the server's app setup.
-      const routeFiles = uniq(mine.map(m => m.route!.file));
+      // Only what these calls and the handlers of the routes they reach show; a server-wide JSON body parser counts for
+      // the requests that send a body. Nothing else in the same files does.
       const appFiles = (members.get(server.id) ?? []).filter(f => facts.signals.get(f)?.serverApp);
-      const json = [...uniq(mine.map(m => m.call.file)), ...routeFiles, ...appFiles].some(hasJson);
-      const sse = mine.some(m => m.call.sse) || routeFiles.some(f => facts.signals.get(f)?.sse);
+      const json = mine.some(m => m.call.json || m.route?.json) || (appFiles.some(parsesJson) && mine.some(m => ["POST", "PUT", "PATCH"].includes(m.call.method)));
+      const sse = mine.some(m => m.call.sse || m.route?.sse);
       const protocols = ["HTTP", ...(json ? ["JSON"] : [])];
       evidence[id] = itemsOf(id, items);
       relationships.push({
@@ -229,6 +250,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
         label: `${protocols.join(" / ")}${sse ? ", SSE" : ""}`,
         type: "http-request", protocol: [...protocols, ...(sse ? ["SSE"] : [])].join(", "),
         detection: "static-http-matching", basis: "INFERENCE", confidence, confidenceReasons: reasons,
+        targetCheck: targetCheck(mine, related),
         metrics: [
           metric("callSites", items.length), metric("uniqueMatches", count(["unique"])), metric("resolvedByRules", count(["specific", "order"])),
           metric("ambiguous", count(["ambiguous"])), metric("weak", count(["weak"])), metric("conflicts", count(["conflict"])),

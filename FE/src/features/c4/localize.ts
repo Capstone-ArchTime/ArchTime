@@ -71,6 +71,7 @@ const LIMITATIONS: Words = {
   'ports-from-code-defaults': { en: 'Server ports are the values written in the code (or their defaults); an environment variable may change them', vi: 'Cổng của server là giá trị viết trong mã (hoặc giá trị mặc định); biến môi trường có thể đổi chúng' },
   'http-calls-in-unreached-code': { en: 'HTTP calls in shared code that no container\'s imports reach (for example code run in a web worker or over IPC) are not attributed to any line', vi: 'Lời gọi HTTP trong mã dùng chung mà không container nào import tới (ví dụ mã chạy trong web worker hoặc qua IPC) không được gán cho đường nào' },
   'manifest-unreadable': { en: 'A manifest could not be read', vi: 'Không đọc được một manifest' },
+  'proxy-rewrite-not-read': { en: 'The development proxy rewrites paths in a way the analysis does not read; its calls are left unresolved', vi: 'Proxy phát triển viết lại đường dẫn theo cách phân tích không đọc được; các lời gọi qua nó để ở trạng thái chưa đọc được địa chỉ' },
 };
 
 const say = (words: Words, code: string, lang: Lang) => words[code]?.[lang];

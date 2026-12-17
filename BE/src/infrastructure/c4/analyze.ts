@@ -18,17 +18,17 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
 
   // The host names a server is known by: the compose services built from its folder.
   const buildDir = (file: string, build: string) => norm(path.posix.join(path.posix.dirname(file), build));
-  const hostsOf = (c: ContainerDetection["containers"][number]) => facts.compose
+  const servicesOf = (c: ContainerDetection["containers"][number]) => facts.compose
     .filter(s => s.build !== undefined && buildDir(s.file, s.build) === (c.scope ?? c.root))
-    .map(s => s.name.toLowerCase());
+    .map(s => ({ name: s.name.toLowerCase(), containerPorts: [...new Set([...(s.ports ?? []).map(p => p.target), ...(s.expose ?? [])])].sort((a, b) => a - b), publishedPorts: [...new Set((s.ports ?? []).flatMap(p => (p.published ? [p.published] : [])))].sort((a, b) => a - b) }));
   const servers = detection.containers.filter(c => c.kind === "api").map(c => {
     const files = membersOf(c.id);
     const apps = files.filter(f => facts.signals.get(f)?.serverApp);
     const { routes, unmounted } = serverRoutes(index, files, apps);
     if (unmounted) detection.limitations.push(`${c.id}: routes-without-known-prefix (${unmounted} route declarations under no mount the analysis could follow)`);
-    const ports = [...new Set(files.map(f => facts.signals.get(f)?.listenPort).filter((x): x is number => !!x))].sort((a, b) => a - b);
-    const hosts = hostsOf(c);
-    return { container: c.id, routes, files, ...(ports.length ? { ports } : {}), ...(hosts.length ? { hosts } : {}) } satisfies ServerSpec & { files: string[] };
+    const ports = [...new Map(files.map(f => facts.signals.get(f)).filter(s => s?.listenPort).map(s => [s!.listenPort!, { port: s!.listenPort!, ...(s!.listenPortFromDefault ? { fromDefault: true } : {}) }])).values()].sort((a, b) => a.port - b.port);
+    const services = servicesOf(c);
+    return { container: c.id, routes, files, ...(ports.length ? { ports } : {}), ...(services.length ? { services } : {}) } satisfies ServerSpec & { files: string[] };
   });
   if (servers.some(s => s.ports)) detection.limitations.push("ports-from-code-defaults (a port is the value written in the listen call or its default; an environment variable may change it)");
 
@@ -39,6 +39,7 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
     const browser = c.kind === "web-app";
     const { calls, basePath } = clientCalls(index, files);
     const proxies = browser ? devProxies(index, facts.files.filter(f => path.posix.dirname(f) === (c.root || ".") || path.posix.dirname(f) === (c.scope ?? c.root))) : [];
+    for (const x of proxies) if (x.rewrite === "unknown") detection.limitations.push(`${c.id}: proxy-rewrite-not-read (${x.prefix}: the development proxy rewrites paths in a way the analysis does not read; its calls are left unresolved)`);
     return { client: c.id, browser, matches: matchCalls(calls, servers, basePath, { self: c.id, browser, proxies }) };
   });
 

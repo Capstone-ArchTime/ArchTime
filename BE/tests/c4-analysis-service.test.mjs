@@ -137,10 +137,15 @@ test("C4-BE-08: evidence is served by pages; an analysis of the previous version
   assert.ok(!result.data.elements.some((e) => e.id === "stale"));
   const http = result.data.relationships.find((r) => r.type === "http-request");
   const all = await service().evidence(projectId, http.id, snapshotId);
-  assert.deepEqual(all.page, { offset: 0, limit: 1, stored: 1, total: 1 });
+  // No limit named: a default page (200), never the whole list.
+  assert.equal(all.page.limit, 200);
+  assert.deepEqual({ ...all.page, topTargets: undefined }, { offset: 0, limit: 200, stored: 1, total: 1, matched: 1, counts: { unique: 1 }, topTargets: undefined });
+  assert.equal(all.page.topTargets.length, 1);
   const none = await service().evidence(projectId, http.id, snapshotId, { offset: 1, limit: 10 });
   assert.deepEqual(none.data, []);
-  assert.deepEqual(none.page, { offset: 1, limit: 10, stored: 1, total: 1 });
+  assert.equal(none.page.matched, 1);
+  const filtered = await service().evidence(projectId, http.id, snapshotId, { status: ["conflict"] });
+  assert.deepEqual([filtered.data.length, filtered.page.matched, filtered.page.counts], [0, 0, { unique: 1 }]);
 });
 
 test("a stored result is served without the clone, until the snapshot's graph or commit changes", async (t) => {

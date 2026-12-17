@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { c4DemoEnabled, c4SourceFor, createApiC4Source, C4_DEMO_ID } from '../src/features/c4/source.ts';
 import { limitationText, localizeContainerView, localizeEvidence } from '../src/features/c4/localize.ts';
 import { demoC4Source } from '../src/features/c4/demo/archtime.ts';
+import { evidenceSearch, pageEvidence } from '../src/features/c4/evidencePage.ts';
 import { boundaryTitleBox, labelBox, layoutComponents, layoutContainers, layoutFiles, wrap } from '../src/features/c4/layout.ts';
 
 const words = { person: 'Person', 'web-app': 'Container', api: 'Container', worker: 'Container', datastore: 'Container: Data store', external: 'External system', component: 'Component', file: 'File' };
@@ -15,6 +16,9 @@ const overlap = (a, b, gap = 0) => a.x < b.x + b.width + gap && b.x < a.x + a.wi
 // The longest subtitle each level shows (C4Explorer messages), so labels are checked against the real title width.
 const SUB = { c2: '[Software system] Containers: the applications and data stores it is made of', c3: '[Container] Các thành phần bên trong', files: '[Thành phần] Các tệp và import qua lại với thành phần khác' };
 const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+/** The whole evidence list of a demo relationship (the source gives 200 items when no limit is asked for). */
+const ALL = { limit: 2000 };
 
 test('the demo is offered only on the development server or in a preview built with VITE_C4_DEMO=true', async () => {
   assert.equal(c4DemoEnabled({ DEV: true }), true);
@@ -45,6 +49,9 @@ test('the API source returns the server\'s answer, follows an analysis in progre
   assert.deepEqual(sent.map(([, p]) => p), Array(3).fill('/projects/p%201/architecture/containers?snapshotId=s1'), 'asked again while the server was analysing');
   assert.deepEqual(await source.getRelationshipEvidence('p1', 'rel-a:b', 's1'), { status: 'unavailable', reason: 'not-analyzed' });
   assert.equal(sent.at(-1)[1], '/projects/p1/architecture/relationships/rel-a%3Ab/evidence?snapshotId=s1');
+  // C4-BE-08A: the page, the status filter and the search go to the server.
+  await source.getRelationshipEvidence('p1', 'rel-a', undefined, undefined, { offset: 100, limit: 100, status: ['specific', 'order'], q: ' users ' });
+  assert.equal(sent.at(-1)[1], '/projects/p1/architecture/relationships/rel-a/evidence?offset=100&limit=100&status=specific%2Corder&q=users');
   assert.deepEqual(await source.getComponents('p1', 'api-be'), { status: 'unavailable', reason: 'not-built' });
   assert.deepEqual(await source.getComponentFiles('p1', 'api-be', 'c1'), { status: 'unavailable', reason: 'not-built' });
   const odd = createApiC4Source(async () => ({ success: true, data: { nonsense: true } }));
@@ -139,7 +146,7 @@ test('demo C2: every relationship joins drawn elements, and the Web -> Backend c
   assert.equal(metric.uniqueMatches + metric.resolvedByRules + metric.ambiguous + metric.unmatched, metric.callSites);
   assert.doesNotMatch(JSON.stringify(web), /accuracy"|precision"|recall"/i, 'match rates are never named accuracy');
 
-  const evidence = data(await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, 'web-api'));
+  const evidence = data(await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, 'web-api', undefined, undefined, ALL));
   assert.equal(evidence.length, web.evidenceCount);
   const count = s => evidence.filter(e => s.includes(e.status)).length;
   assert.equal(count(['unique']), 200);
@@ -158,7 +165,7 @@ test('demo C2: every relationship joins drawn elements, and the Web -> Backend c
 test('demo C3 and files: components are DEMO, relationships and file imports join known boxes, and every count matches its evidence', async () => {
   const c2 = data(await demoC4Source.getContainers(C4_DEMO_ID));
   for (const r of c2.relationships) {
-    const ev = await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id);
+    const ev = await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id, undefined, undefined, ALL);
     if (r.evidenceCount) assert.equal(data(ev).length, r.evidenceCount, r.id);
   }
   const view = data(await demoC4Source.getComponents(C4_DEMO_ID, 'api'));
@@ -167,7 +174,7 @@ test('demo C3 and files: components are DEMO, relationships and file imports joi
   const known = new Set([...view.components.map(c => c.id), ...view.neighbors.map(n => n.id)]);
   for (const r of view.relationships) {
     assert.ok(known.has(r.source) && known.has(r.target), r.id);
-    if (r.evidenceCount) assert.equal(data(await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id)).length, r.evidenceCount, r.id);
+    if (r.evidenceCount) assert.equal(data(await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id, undefined, undefined, ALL)).length, r.evidenceCount, r.id);
   }
   for (const f of view.focus) for (const id of f.componentIds) assert.ok(view.components.some(c => c.id === id), `${f.id}: ${id}`);
   // A member file belongs to one component only.
@@ -189,7 +196,7 @@ test('the demo shows no configuration, environment file or secret: only code lin
   const c3 = data(await demoC4Source.getComponents(C4_DEMO_ID, 'api'));
   const refs = [...c2.elements.flatMap(e => e.evidence)];
   for (const r of [...c2.relationships, ...c3.relationships]) {
-    const ev = await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id);
+    const ev = await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, r.id, undefined, undefined, ALL);
     if (ev.status === 'demo') for (const e of ev.data) refs.push(e.source, ...(e.target ? [e.target] : []));
   }
   assert.ok(refs.length > 216);
@@ -259,7 +266,7 @@ test('the C4 views only read, and stay outside the research path: requests go th
   // The demo data quotes client code (its evidence), so it is checked by what it imports, not by its text.
   const demo = readFileSync(new URL('../src/features/c4/demo/archtime.ts', import.meta.url), 'utf8');
   const imports = [...demo.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]);
-  assert.deepEqual(imports, ['../../../i18n/index.ts', '../source.ts', '../types.ts']);
+  assert.deepEqual(imports, ['../../../i18n/index.ts', '../evidencePage.ts', '../source.ts', '../types.ts']);
   assert.match(demo, /^import type \{ ArchitectureC4DataSource \}/m);
   const dirs = ['src/features/c4', 'src/components/c4'];
   for (const dir of dirs) for (const name of readdirSync(new URL(`../${dir}/`, import.meta.url))) {
@@ -278,4 +285,20 @@ test('the C4 views only read, and stay outside the research path: requests go th
   const page = readFileSync(new URL('../src/pages/developer-analyst/ArchitectureWorkspace.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /c4\/demo/);
   assert.match(page, /c4SourceFor\(/);
+});
+
+test('C4-BE-08A: the demo pages its evidence as the server does: filter and search reach past the first page; counts cover all', async () => {
+  const all = data(await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, 'web-api', undefined, undefined, ALL));
+  const first = await demoC4Source.getRelationshipEvidence(C4_DEMO_ID, 'web-api');
+  assert.equal(first.data.length, Math.min(200, all.length));
+  assert.deepEqual([first.page.stored, first.page.matched], [all.length, all.length]);
+  assert.equal(Object.values(first.page.counts).reduce((a, b) => a + b, 0), all.length);
+  const last = all.at(-1);
+  const found = pageEvidence(all, { q: last.endpoint.toUpperCase() });
+  assert.ok(found.data.some((e) => e.id === last.id), 'an item past the first page is found, case ignored');
+  const ambiguous = pageEvidence(all, { status: ['ambiguous'], limit: 1 });
+  assert.equal(ambiguous.page.matched, all.filter((e) => e.status === 'ambiguous').length);
+  assert.ok(ambiguous.data.every((e) => e.status === 'ambiguous'));
+  assert.equal(evidenceSearch({}), '');
+  assert.equal(evidenceSearch({ offset: 0, limit: 50, q: '  ' }), 'limit=50');
 });
