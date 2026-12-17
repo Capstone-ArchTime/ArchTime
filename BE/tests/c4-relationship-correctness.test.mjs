@@ -52,7 +52,7 @@ function web(body, { extraFiles = {}, deps = {} } = {}) {
 }
 
 test("the analysis version changed with the semantics, so results of the old rules are recomputed", () => {
-  assert.equal(C4_ANALYSIS_VERSION, "c4-static-v4");
+  assert.equal(C4_ANALYSIS_VERSION, "c4-static-v5");
 });
 
 // ── C4-BE-01: host, port and proxy of a call ──────────────────────────────────────────────────────────────────────────

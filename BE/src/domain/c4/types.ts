@@ -82,7 +82,9 @@ export interface RelationshipEvidence {
   id: string;
   kind: "http-call" | "import" | "sdk" | "driver" | "wiring" | "config";
   source: SourceRef;
-  target?: SourceRef & { handler?: string };
+  /** Where the matched route is declared; `route` is its method and full path, prefixes included (one declaration line
+   * can make several routes: a router mounted under two prefixes, or one line declaring two methods). */
+  target?: SourceRef & { handler?: string; route?: { method: string; path: string } };
   method?: string;
   endpoint?: string;
   status: EvidenceStatus;
@@ -135,7 +137,16 @@ export interface C4Component {
   elsewhere?: { owner: string; files: number }[];
   /** Its HTTP interface (empty lists: none found); absent when the analysis kept no routes to read it from. */
   interface?: ComponentInterface;
+  /** How its name was found: an inference from paths and file names, never a confirmed business responsibility. */
+  naming?: ComponentNaming;
 }
+
+/**
+ * The basis of a component's name. `path-term`: the word the grouping keyed the group by, with how many member paths
+ * contain it; `folder`: the folder and most imported files of a group the clustering formed; `saved`: the name of a
+ * saved mapping (a person may have written it).
+ */
+export interface ComponentNaming { method: "path-term" | "folder" | "saved"; term?: string; filesWithTerm?: number; files: number; basis?: string }
 
 /** Where the grouping of files comes from, and whether it still fits the snapshot. */
 export interface ComponentMappingInfo {
@@ -204,10 +215,22 @@ export interface StoredRoute { method: string; path: string; file: string; line:
  */
 export interface ComponentInterface {
   provides: { method: string; path: string; file: string; line: number; handler?: string; calls: number }[];
-  requires: { method: string; path: string; target: string; calls: number; file: string; line: number }[];
+  /** `file`/`line`: the first calling file of the component; `declared`: where the route is declared in `target`. */
+  requires: { method: string; path: string; target: string; calls: number; file: string; line: number; declared: { file: string; line: number } }[];
   /** Totals before the lists were cut to keep the view small. */
   providesTotal: number; requiresTotal: number;
+  /** False when the call counts come from shortened evidence or an analysis without call statistics: they may be low. */
+  complete: boolean;
 }
+
+/** A route, told apart from the others: a declaration line can make several routes. */
+export interface RouteKey { container: string; method: string; path: string; file: string; line: number }
+
+/**
+ * HTTP calls matched to a route, counted per relationship, calling file and route over all the evidence, before any of
+ * it is shortened for storage. `shared`: the call is in shared code the client runs.
+ */
+export interface HttpCallStat { rel: string; file: string; line: number; shared: boolean; route: RouteKey; calls: number }
 
 /** What the component view needs of each source file, kept with the container analysis: its lines and its resolved imports. */
 export interface StoredFile { path: string; lines?: number; imports: { to: string; line: number; typeOnly: boolean }[] }

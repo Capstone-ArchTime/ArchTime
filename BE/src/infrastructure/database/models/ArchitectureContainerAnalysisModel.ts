@@ -26,6 +26,9 @@ const ArchitectureContainerAnalysisSchema = new Schema(
     files: { type: Schema.Types.Mixed, default: [] },
     /** [container, [method, path, file, line, handler | null][]] pairs: the routes each server declares (C3 interfaces). */
     routes: { type: Schema.Types.Mixed, default: [] },
+    /** [relationship, [file, line, shared 0|1, method, path, routeFile, routeLine, calls][]] pairs: matched HTTP calls
+     * counted over all the evidence before it is shortened (C3 interfaces). */
+    calls: { type: Schema.Types.Mixed, default: null },
     stats: { type: Schema.Types.Mixed, default: {} },
     durationMs: { type: Number, default: 0 },
     computedAt: { type: Date, required: true },

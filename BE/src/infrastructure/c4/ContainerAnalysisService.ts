@@ -12,9 +12,9 @@ import { BSON } from "mongodb";
 import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
 import { pageEvidence } from "../../domain/c4/evidencePage.js";
 import { proposeContainerGroups } from "../../domain/c4/grouping.js";
-import { componentFiles, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
+import { componentFiles, httpCallStats, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
 import { ALGORITHM_VERSION, fileDependencies, graphHash, type SnapshotGraph } from "../../domain/architecture/buildView.js";
-import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, RelationshipEvidence, StoredFile } from "../../domain/c4/types.js";
+import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, HttpCallStat, RelationshipEvidence, StoredFile } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
@@ -65,6 +65,22 @@ interface Stored {
   files?: [string, number, [string, number, number][]][];
   /** [container, [method, path, file, line, handler | null][]] (see the model). */
   routes?: [string, [string, string, string, number, string | null][]][];
+  /** [relationship, [file, line, shared 0|1, method, path, routeFile, routeLine, calls][]] (see the model). */
+  calls?: [string, [string, number, number, string, string, string, number, number][]][] | null;
+}
+
+type StoredCalls = NonNullable<Stored["calls"]>;
+/** Call statistics in the record's compact form, by relationship, and back. */
+export function packCalls(stats: HttpCallStat[]): StoredCalls {
+  const byRel = new Map<string, StoredCalls[number][1]>();
+  for (const s of stats) byRel.set(s.rel, [...(byRel.get(s.rel) ?? []), [s.file, s.line, s.shared ? 1 : 0, s.route.method, s.route.path, s.route.file, s.route.line, s.calls]]);
+  return [...byRel].sort((a, b) => a[0].localeCompare(b[0]));
+}
+export function unpackCalls(stored: StoredCalls, view: Pick<ContainerView, "relationships">): HttpCallStat[] {
+  const target = new Map(view.relationships.map(r => [r.id, r.target]));
+  return stored.flatMap(([rel, list]) => list.map(([file, line, shared, method, path, routeFile, routeLine, calls]) => ({
+    rel, file, line, shared: shared === 1, route: { container: target.get(rel) ?? "", method, path, file: routeFile, line: routeLine }, calls,
+  })));
 }
 
 /** The largest snapshot graph grouped in memory, as on the architecture page. */
@@ -202,6 +218,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
       evidence: new Map(stored.evidence), truncated: new Set((stored.evidenceTruncated ?? []).map(([id]) => id)),
       owners: new Map(stored.owners), shared: new Map(stored.shared ?? []), files, mapping,
       routes: new Map((stored.routes ?? []).map(([c, list]) => [c, list.map(([method, path, file, line, handler]) => ({ method, path, file, line, ...(handler ? { handler } : {}) }))])),
+      ...(stored.calls ? { calls: unpackCalls(stored.calls, stored.view) } : {}),
     };
     const projection = projectComponents(input);
     return projection ? { input, projection } : { status: "unavailable", reason: "container-not-found" };
@@ -315,8 +332,10 @@ export class ContainerAnalysisService implements IContainerAnalysis {
       const shared = [...run.detection.shared].filter(([, files]) => files.length).sort((a, b) => a[0].localeCompare(b[0]));
       const files = run.files.map(f => [f.path, f.lines ?? 0, f.imports.map(i => [i.to, i.line, i.typeOnly ? 1 : 0])]);
       const routes = run.serverRoutes.map(([c, list]) => [c, list.map(r => [r.method, r.path, r.file, r.line, r.handler ?? null])]);
+      // Counted over all the evidence, before it is shortened to fit the record.
+      const calls = packCalls(httpCallStats(view, Object.entries(run.evidence)));
       // Everything but the evidence must fit with room to spare; the evidence gets what is left.
-      const rest = BSON.calculateObjectSize({ view, owners: ownerList, shared, files, routes, stats: { ...run.stats, routes: run.routes } }) + 4096;
+      const rest = BSON.calculateObjectSize({ view, owners: ownerList, shared, files, routes, calls, stats: { ...run.stats, routes: run.routes } }) + 4096;
       const fitted = fitEvidence(Object.entries(run.evidence), this.maxRecordBytes - rest);
       const evidence = fitted.evidence;
       for (const [id, total] of fitted.truncated) view.limitations.push(`${id}: evidence-truncated (${evidence.find(([x]) => x === id)![1].length} of ${total} items kept)`);
@@ -324,7 +343,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
       const record = {
         projectId, snapshotId: String(snapshot._id), analysisVersion: C4_ANALYSIS_VERSION, fullHash, graphHash: snapshot.graphHash ?? null,
         status, reason: status === "empty" ? (view.limitations.find(l => l === "no-manifest" || l === "no-application-container") ?? "no-application-container") : null,
-        view, evidence, evidenceTruncated: fitted.truncated, owners: ownerList, shared, files, routes, stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
+        view, evidence, evidenceTruncated: fitted.truncated, owners: ownerList, shared, files, routes, calls, stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
       };
       await ArchitectureContainerAnalysisModel.replaceOne({ projectId, snapshotId: record.snapshotId, analysisVersion: C4_ANALYSIS_VERSION }, record, { upsert: true });
       return this.answer(projectId, snapshot, record as unknown as Stored);

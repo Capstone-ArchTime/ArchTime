@@ -18,8 +18,10 @@ import type {
  * target verification (targetCheck).
  * v4: the record keeps each container file's lines and resolved imports and the shared code each container runs, so
  * the component view (C3) is projected without reading the clone again; containers are drillable.
+ * v5: the evidence of a matched call names the route's method and full path (a declaration line can make several
+ * routes); the record keeps call statistics counted before the evidence is shortened (C3 interfaces).
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v4";
+export const C4_ANALYSIS_VERSION = "c4-static-v5";
 
 export interface HttpReading {
   /** The container making the calls. */
@@ -205,7 +207,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
   const itemsOf = (relId: string, items: CallMatch[]) => ev(relId, items.map(m => ({
     kind: "http-call" as const,
     source: ref(m.call.file, m.call.line, m.call.code, m.call.via !== "fetch" ? `via ${m.call.via}` : undefined),
-    ...(m.route ? { target: { ...ref(m.route.file, m.route.line), ...(m.route.handler ? { handler: m.route.handler } : {}) } } : {}),
+    ...(m.route ? { target: { ...ref(m.route.file, m.route.line), ...(m.route.handler ? { handler: m.route.handler } : {}), route: { method: m.route.method, path: m.route.path } } } : {}),
     ...(m.call.method !== "?" ? { method: m.call.method } : {}),
     ...(m.path ? { endpoint: m.path } : { endpoint: m.call.pattern }),
     status: m.kind as EvidenceStatus,

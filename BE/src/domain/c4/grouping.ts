@@ -182,7 +182,11 @@ export function proposeContainerGroups(owned: string[], dependencies: Edge[], ev
     while (usedNames.has(name)) name = label + ' ' + (++suffix);
     usedNames.add(name);
     const memberIds = [...g.members].sort();
-    return {id:componentId(lexical ? key : undefined, memberIds, importance),name,memberIds,role:g.role,label:'INFERENCE',description:g.description};
+    // The basis of the name, shown with it: the key word and the member paths that contain it, or the clustering's folder.
+    const naming = lexical
+      ? {method:'path-term' as const, term:key, filesWithTerm:memberIds.filter(p => terms(p).includes(key)).length, files:memberIds.length}
+      : {method:'folder' as const, files:memberIds.length, basis:g.description};
+    return {id:componentId(lexical ? key : undefined, memberIds, importance),name,memberIds,role:g.role,label:'INFERENCE',description:g.description,naming};
   });
   return {components,info:{source:'proposed',generator:lexical ? 'feature-imports' : 'container-louvain',
     algorithmVersion:C3_GROUPING_VERSION,stale:false,confirmed:null,

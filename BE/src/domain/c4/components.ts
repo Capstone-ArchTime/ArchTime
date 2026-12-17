@@ -7,12 +7,12 @@
 // component keeps the mapping's id, name and description.
 import { C4_ANALYSIS_VERSION } from "./assemble.js";
 import type {
-  C4Component, C4Element, C4Label, C4Metric, C4Relationship, ComponentCoverage, ComponentInterface, ComponentMappingInfo, ComponentView, ContainerView,
-  FileView, RelationshipEvidence, StoredFile, StoredRoute, UnattributedRelationship,
+  C4Component, C4Element, ComponentNaming, C4Label, C4Metric, C4Relationship, ComponentCoverage, ComponentInterface, ComponentMappingInfo, ComponentView, ContainerView,
+  FileView, HttpCallStat, RelationshipEvidence, RouteKey, StoredFile, StoredRoute, UnattributedRelationship,
 } from "./types.js";
 
 /** A component of the mapping, as stored (ArchitectureMapping) or proposed (proposeMapping). */
-export interface MappingInput { id: string; name: string; role: string; label: string; description: string; memberIds: string[] }
+export interface MappingInput { id: string; name: string; role: string; label: string; description: string; memberIds: string[]; naming?: ComponentNaming }
 
 export interface ProjectionInput {
   containerId: string;
@@ -32,6 +32,8 @@ export interface ProjectionInput {
   mapping: { components: MappingInput[]; info: ComponentMappingInfo };
   /** Container -> the routes it declares (absent in analyses stored before routes were kept). */
   routes?: Map<string, StoredRoute[]>;
+  /** Matched HTTP calls counted over all the evidence (absent in analyses stored before they were kept). */
+  calls?: HttpCallStat[];
 }
 
 export interface Projection { view: ComponentView; evidence: Map<string, RelationshipEvidence[]>; componentOf: Map<string, string> }
@@ -48,47 +50,78 @@ const metric = (key: C4Metric["key"], value: number): C4Metric => ({ key, value 
 /** Entries an interface list keeps (the totals say how many there are). */
 const INTERFACE_LIMIT = 100;
 
+/** A route's identity: its container, method, full path and declaration (a declaration line can make several routes). */
+export const routeKeyOf = (r: RouteKey) => [r.container, r.method, r.path, r.file, r.line].join("\u0000");
+
+/**
+ * The matched HTTP calls of a C2 view, counted per relationship, calling file and route. Run over all the evidence,
+ * before it is shortened for storage. The route comes from the evidence's own match (method and full path), never from
+ * the declaration line alone; evidence without it (an older analysis) is left out.
+ */
+export function httpCallStats(view: Pick<ContainerView, "relationships">, evidence: Iterable<[string, RelationshipEvidence[]]>): HttpCallStat[] {
+  const http = new Map(view.relationships.filter(r => r.type === "http-request").map(r => [r.id, r]));
+  const out = new Map<string, HttpCallStat>();
+  for (const [rel, items] of evidence) {
+    const r = http.get(rel);
+    if (!r) continue;
+    for (const e of items) {
+      if (!MATCHED.has(e.status) || !e.target?.route) continue;
+      const route: RouteKey = { container: r.target, method: e.target.route.method, path: e.target.route.path, file: e.target.file, line: e.target.line ?? 0 };
+      const shared = e.source.note === "shared code";
+      const key = [rel, e.source.file, shared ? 1 : 0, routeKeyOf(route)].join("\u0001");
+      const seen = out.get(key);
+      if (seen) { seen.calls++; seen.line = Math.min(seen.line, e.source.line ?? 0); }
+      else out.set(key, { rel, file: e.source.file, line: e.source.line ?? 0, shared, route, calls: 1 });
+    }
+  }
+  return [...out.values()];
+}
+
+/** Call counts are complete only with the statistics kept before the evidence was shortened; counted from the stored
+ * evidence (an analysis without them) they may be low, and evidence without its route is not counted at all. */
+const interfacesComplete = (input: ProjectionInput) => !!input.calls;
+
 /**
  * The HTTP interface of each component: the routes its member files declare (with the client calls matched to each)
- * and the routes of other containers its member files' calls were matched to. Read from the stored routes and the C2
- * evidence only; nothing is inferred from names.
+ * and the routes of other containers its member files' calls were matched to. Read from the stored routes and the call
+ * statistics (else the stored evidence, marked incomplete); nothing is inferred from names. A route is identified by
+ * container, method, full path and declaration, so a router mounted twice gives two routes with their own calls.
  */
 function interfacesOf(input: ProjectionInput, componentOf: Map<string, string>): Map<string, ComponentInterface> {
   const { containerId, view } = input;
   const routes = input.routes ?? new Map<string, StoredRoute[]>();
-  const at = (file: string, line: number) => `${file}\u0000${line}`;
+  const http = new Map(view.relationships.filter(r => r.type === "http-request").map(r => [r.id, r]));
+  const calls = input.calls ?? httpCallStats(view, input.evidence);
+  const complete = interfacesComplete(input);
   const calledAt = new Map<string, number>();
   const requires = new Map<string, Map<string, ComponentInterface["requires"][number]>>();
-  for (const r of view.relationships) {
-    if (r.type !== "http-request") continue;
-    for (const e of input.evidence.get(r.id) ?? []) {
-      if (!MATCHED.has(e.status) || !e.target) continue;
-      if (r.target === containerId) calledAt.set(at(e.target.file, e.target.line ?? 0), (calledAt.get(at(e.target.file, e.target.line ?? 0)) ?? 0) + 1);
-      if (r.source !== containerId || e.source.note === "shared code") continue;
-      const c = componentOf.get(e.source.file);
-      if (!c) continue;
-      const route = routes.get(r.target)?.find(x => x.file === e.target!.file && x.line === e.target!.line);
-      const method = route?.method ?? e.method ?? "?";
-      const path = route?.path ?? e.endpoint ?? "";
-      const key = `${r.target} ${method} ${path}`;
-      const list = requires.get(c) ?? new Map<string, ComponentInterface["requires"][number]>();
-      const seen = list.get(key);
-      if (seen) seen.calls++;
-      else list.set(key, { method, path, target: r.target, calls: 1, file: e.source.file, line: e.source.line ?? 0 });
-      requires.set(c, list);
-    }
+  for (const s of calls) {
+    const r = http.get(s.rel);
+    if (!r) continue;
+    if (r.target === containerId) calledAt.set(routeKeyOf(s.route), (calledAt.get(routeKeyOf(s.route)) ?? 0) + s.calls);
+    if (r.source !== containerId || s.shared) continue;
+    const c = componentOf.get(s.file);
+    if (!c) continue;
+    const key = routeKeyOf(s.route);
+    const list = requires.get(c) ?? new Map<string, ComponentInterface["requires"][number]>();
+    const seen = list.get(key);
+    if (seen) {
+      seen.calls += s.calls;
+      if (s.file < seen.file || (s.file === seen.file && s.line < seen.line)) { seen.file = s.file; seen.line = s.line; }
+    } else list.set(key, { method: s.route.method, path: s.route.path, target: s.route.container, calls: s.calls, file: s.file, line: s.line, declared: { file: s.route.file, line: s.route.line } });
+    requires.set(c, list);
   }
   const provides = new Map<string, ComponentInterface["provides"]>();
   for (const route of routes.get(containerId) ?? []) {
     const c = componentOf.get(route.file);
     if (!c) continue;
-    provides.set(c, [...(provides.get(c) ?? []), { ...route, calls: calledAt.get(at(route.file, route.line)) ?? 0 }]);
+    provides.set(c, [...(provides.get(c) ?? []), { ...route, calls: calledAt.get(routeKeyOf({ container: containerId, ...route })) ?? 0 }]);
   }
   const out = new Map<string, ComponentInterface>();
   for (const c of new Set([...provides.keys(), ...requires.keys()])) {
     const p = (provides.get(c) ?? []).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method) || a.line - b.line);
     const q = [...(requires.get(c)?.values() ?? [])].sort((a, b) => a.target.localeCompare(b.target) || a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-    out.set(c, { provides: p.slice(0, INTERFACE_LIMIT), requires: q.slice(0, INTERFACE_LIMIT), providesTotal: p.length, requiresTotal: q.length });
+    out.set(c, { provides: p.slice(0, INTERFACE_LIMIT), requires: q.slice(0, INTERFACE_LIMIT), providesTotal: p.length, requiresTotal: q.length, complete });
   }
   return out;
 }
@@ -119,12 +152,13 @@ export function projectComponents(input: ProjectionInput): Projection | null {
     components.push({
       id: m.id, name: m.name, responsibility: m.description, basis, role: m.role,
       members: members.map(path => ({ path, ...(input.files.get(path)?.lines ? { lines: input.files.get(path)!.lines } : {}) })),
+      naming: m.naming ?? { method: "saved", files: members.length },
       ...(away.size ? { elsewhere: [...away].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([owner, files]) => ({ owner, files })) } : {}),
     });
   }
   const interfaces = interfacesOf(input, componentOf);
   // Without stored routes (an older analysis) no interface is given rather than an empty one.
-  if (input.routes) for (const c of components) c.interface = interfaces.get(c.id) ?? { provides: [], requires: [], providesTotal: 0, requiresTotal: 0 };
+  if (input.routes) for (const c of components) c.interface = interfaces.get(c.id) ?? { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: interfacesComplete(input) };
   const unassignedFiles = own.filter(f => !componentOf.has(f));
   const sharedFiles = input.shared.get(containerId) ?? [];
   const coverage: ComponentCoverage = {

@@ -88,7 +88,7 @@ export interface RelationshipEvidence {
   /** "http-call" (client call matched to routes), "import", "sdk", "driver", "wiring" (dependency injection), "config". */
   kind: 'http-call' | 'import' | 'sdk' | 'driver' | 'wiring' | 'config';
   source: SourceRef;
-  target?: SourceRef & { handler?: string };
+  target?: SourceRef & { handler?: string; route?: { method: string; path: string } };
   method?: string;
   endpoint?: string;
   /**
@@ -150,9 +150,14 @@ export interface C4Component {
    */
   interface?: {
     provides: { method: string; path: string; file: string; line: number; handler?: string; calls: number }[];
-    requires: { method: string; path: string; target: string; calls: number; file: string; line: number }[];
+    /** `declared`: where the route is declared in the target container (older analyses: absent). */
+    requires: { method: string; path: string; target: string; calls: number; file: string; line: number; declared?: { file: string; line: number } }[];
     providesTotal: number; requiresTotal: number;
+    /** False: the call counts were read from shortened evidence or an analysis without call statistics, and may be low. */
+    complete?: boolean;
   };
+  /** How its name was found: inferred from paths and file names (path-term, folder) or a saved mapping's name. */
+  naming?: { method: 'path-term' | 'folder' | 'saved'; term?: string; filesWithTerm?: number; files: number; basis?: string };
 }
 
 export interface ComponentView {

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { c4DemoEnabled, c4SourceFor, createApiC4Source, C4_DEMO_ID } from '../src/features/c4/source.ts';
 import { overviewIds, focusFiles, defaultFileFocus } from '../src/features/c4/layout.ts';
-import { limitationText, localizeContainerView, localizeEvidence } from '../src/features/c4/localize.ts';
+import { folderBasisText, limitationText, localizeContainerView, localizeEvidence } from '../src/features/c4/localize.ts';
 import { demoC4Source } from '../src/features/c4/demo/archtime.ts';
 import { evidenceSearch, pageEvidence } from '../src/features/c4/evidencePage.ts';
 import { boundaryTitleBox, labelBox, layoutComponents, layoutContainers, layoutFiles, wrap } from '../src/features/c4/layout.ts';
@@ -334,4 +334,10 @@ test('Large proposed C3 diagrams start with the six largest groups and retain th
   assert.equal(view.components.length, 18);
   assert.equal(overviewIds({ ...view, mapping: { source: 'saved' } }), undefined);
   assert.equal(overviewIds({ ...view, components: components.slice(0, 15) }), undefined);
+});
+
+test('A component name inferred from its folder says so in the language shown', () => {
+  assert.equal(folderBasisText('4 files in src/orders. Most depended on: a.ts, b.ts. No folder naming convention identifies a role.', 'vi'),
+    '4 tệp trong src/orders. Được phụ thuộc nhiều nhất: a.ts, b.ts. Không có quy ước tên thư mục nào cho biết vai trò.');
+  assert.equal(folderBasisText('2 files in several folders. Most depended on: a.ts.', 'en'), '2 files in several folders. Most depended on: a.ts.');
 });

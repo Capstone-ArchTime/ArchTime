@@ -127,13 +127,24 @@ export function localizeContainerView(view: ContainerView, lang: Lang): Containe
   };
 }
 
+/** The clustering's description of a group ("12 files in src/x. Most depended on: a.ts, b.ts."), in the language shown. */
+export function folderBasisText(basis: string, lang: Lang): string {
+  const hit = /^(\d+) files in (.+?)\. Most depended on: (.*?)\.( No folder naming convention identifies a role\.)?$/.exec(basis);
+  if (!hit || lang !== 'vi') return basis;
+  const place = hit[2] === 'several folders' ? 'nhiều thư mục' : hit[2];
+  return `${hit[1]} tệp trong ${place}. Được phụ thuộc nhiều nhất: ${hit[3]}.${hit[4] ? ' Không có quy ước tên thư mục nào cho biết vai trò.' : ''}`;
+}
+
 export function localizeComponentView(view: ComponentView, lang: Lang): ComponentView {
   if (view.provenance.source === 'demo') return view;
   return {
     ...view,
-    components: view.components.map(c => view.mapping?.source === 'proposed'
-      ? { ...c, responsibility: lang === 'vi' ? `${c.members.length} tệp trong container` : `${c.members.length} files in this container` }
-      : c),
+    components: view.components.map(c => {
+      const named = c.naming?.basis ? { ...c, naming: { ...c.naming, basis: folderBasisText(c.naming.basis, lang) } } : c;
+      return view.mapping?.source === 'proposed'
+        ? { ...named, responsibility: lang === 'vi' ? `${c.members.length} tệp trong container` : `${c.members.length} files in this container` }
+        : named;
+    }),
     container: element(view.container, lang), neighbors: view.neighbors.map(e => element(e, lang)),
     relationships: view.relationships.map(r => {
       if (r.detection !== 'static-import') return relationship(r, lang);

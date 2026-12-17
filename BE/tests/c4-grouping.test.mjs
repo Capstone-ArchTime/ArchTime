@@ -64,6 +64,9 @@ test('C3 component ids survive files being added or removed: a key word, else th
   const ids = r => Object.fromEntries(r.components.map(c => [c.name, c.id]));
   const before = proposeContainerGroups(files, deps, []);
   assert.deepEqual(ids(before), { Invoice: 'auto-invoice', Order: 'auto-order', Payment: 'auto-payment', Ticket: 'auto-ticket' });
+  // The name is an inference shown with its basis: the key word and the member paths that contain it.
+  const order = before.components.find(c => c.id === 'auto-order');
+  assert.deepEqual(order.naming, { method: 'path-term', term: 'order', filesWithTerm: order.memberIds.length, files: order.memberIds.length });
   const controllers = resources.map(r => 'controllers/' + r + '.ts');
   const grown = proposeContainerGroups([...files, ...controllers], [...deps, ...resources.map(r => ({ source: 'controllers/' + r + '.ts', target: 'services/' + r + '.ts' }))], []);
   assert.equal(membership(grown, 'controllers/tickets.ts').memberIds.length, membership(before, 'services/tickets.ts').memberIds.length + 1);
@@ -79,6 +82,7 @@ test('C3 component ids survive files being added or removed: a key word, else th
   assert.equal(louvain.info.generator, 'container-louvain');
   assert.ok(louvain.components.every(c => /^auto-f-[a-z0-9-]+-[0-9a-f]{8}$/.test(c.id)), JSON.stringify(louvain.components.map(c => c.id)));
   assert.equal(new Set(louvain.components.map(c => c.id)).size, louvain.components.length, 'ids are unique');
+  assert.ok(louvain.components.every(c => c.naming.method === 'folder' && c.naming.basis === c.description && c.naming.files === c.memberIds.length));
   const plus = proposeContainerGroups([...paths, 'dir11/extra.ts'], [...edges, { source: 'dir11/extra.ts', target: paths[11] }], []);
   const anchored = louvain.components.find(c => c.memberIds.includes(paths[0]));
   assert.equal(plus.components.find(c => c.memberIds.includes(paths[0])).id, anchored.id, 'the group holding the anchor keeps its id');

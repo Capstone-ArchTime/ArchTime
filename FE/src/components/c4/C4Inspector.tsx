@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Input, Modal, Segmented, Tabs, Tag, Tooltip } from 'antd';
+import { Alert, Button, Input, Modal, Segmented, Tabs, Tag, Tooltip } from 'antd';
 import { ExternalLink, FolderOpen, ListTree } from 'lucide-react';
 import { memoryLoader, type EvidenceLoader } from '@/features/c4/evidencePage';
 import type { C4Component, C4Element, C4Label, C4Metric, C4Provenance, C4Relationship, C4Result, ConfidenceReason, EvidencePage, FileView, RelationshipEvidence, SourceRef, TargetCheck } from '@/features/c4/types';
@@ -32,7 +32,10 @@ const MSG = defineMessages({
   routeFiles: 'Server route files reached', examples: 'Examples', example: 'Example', ambiguousTitle: 'Ambiguous calls ({n})', snapshot: 'Snapshot', version: 'Analysis version',
   search: 'Search path, endpoint or handler', shown: '{n} of {total} shown', allTitle: 'Evidence: {name}', method: 'Method', call: 'Call', route: 'Route',
   iface: 'Interface', provides: 'Routes it declares ({n})', requires: 'Routes it calls ({n})', calls: '{n} calls', ifaceNone: 'No route is declared in its files and none of its calls was matched to a route.', ifaceUnread: 'The interface is not available for this view (an older analysis, or demo data).',
-  ifaceNote: 'Read from the code: routes declared in member files, and calls matched to routes of other containers. A route is listed where it is declared; its handler may live in another file.',
+  ifaceNote: 'Read from the code: routes declared in member files, and calls matched to routes of other containers. A route is listed where it is declared; the code doing the work may live in another file or component.',
+  ifaceIncomplete: 'Call counts may be low: this analysis kept only part of its evidence, without call statistics. Analyse again to count every call.',
+  namingTerm: 'Name inferred from the word "{term}" in {n} of {total} file paths.', namingFolder: 'Name inferred from the folder and most imported files: {basis}', namingSaved: 'Name from the saved grouping.',
+  namingNote: 'An inference from paths and file names, not a confirmed business responsibility.',
   ifaceCut: 'Showing {n} of {total}.', declaredAt: 'declared in {file}, line {line}', calledFrom: 'called from {file}, line {line}',
   responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
   member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
@@ -83,7 +86,10 @@ const MSG = defineMessages({
   routeFiles: 'Các tệp route phía server được gọi tới', examples: 'Ví dụ', example: 'Ví dụ', ambiguousTitle: 'Lời gọi mơ hồ ({n})', snapshot: 'Snapshot', version: 'Phiên bản phân tích',
   search: 'Tìm theo đường dẫn, endpoint hoặc hàm xử lý', shown: 'Hiển thị {n} / {total}', allTitle: 'Bằng chứng: {name}', method: 'Phương thức', call: 'Lời gọi', route: 'Route',
   iface: 'Giao diện', provides: 'Route khai báo ({n})', requires: 'Route gọi tới ({n})', calls: '{n} lời gọi', ifaceNone: 'Tệp của thành phần này không khai báo route nào và không lời gọi nào của nó khớp với route.', ifaceUnread: 'Không có thông tin giao diện cho góc nhìn này (kết quả phân tích cũ hoặc dữ liệu demo).',
-  ifaceNote: 'Đọc từ mã nguồn: route khai báo trong tệp thành viên, và lời gọi khớp với route của container khác. Route được ghi ở nơi khai báo; hàm xử lý có thể nằm ở tệp khác.',
+  ifaceNote: 'Đọc từ mã nguồn: route khai báo trong tệp thành viên, và lời gọi khớp với route của container khác. Route được ghi ở nơi khai báo; phần mã thực hiện nghiệp vụ có thể nằm ở tệp hoặc thành phần khác.',
+  ifaceIncomplete: 'Số lời gọi có thể thấp hơn thực tế: kết quả phân tích này chỉ giữ một phần bằng chứng và không có thống kê lời gọi. Phân tích lại để đếm đủ.',
+  namingTerm: 'Tên suy luận từ từ khóa "{term}" có trong {n}/{total} đường dẫn tệp.', namingFolder: 'Tên suy luận từ thư mục và các tệp được import nhiều nhất: {basis}', namingSaved: 'Tên lấy từ cách nhóm đã lưu.',
+  namingNote: 'Đây là suy luận từ đường dẫn và tên tệp, không phải trách nhiệm nghiệp vụ đã được xác nhận.',
   ifaceCut: 'Hiển thị {n} / {total}.', declaredAt: 'khai báo ở {file}, dòng {line}', calledFrom: 'gọi từ {file}, dòng {line}',
   responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
   member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
@@ -348,12 +354,13 @@ function Interface({ iface, link, nameOf, m }: { iface?: C4Component['interface'
     </li>;
   };
   return <div className="space-y-3 text-xs">
+    {iface.complete === false && <Alert type="warning" showIcon className="text-xs" title={m('ifaceIncomplete')} />}
     {iface.providesTotal > 0 && <section><h3 className={heading}>{m('provides', { n: iface.providesTotal })}</h3>
-      <ul className="space-y-1">{iface.provides.map(r => row(`${r.file}:${r.line}`, r.method, r.path, m('calls', { n: r.calls }), r,
+      <ul className="space-y-1">{iface.provides.map(r => row(`${r.method} ${r.path} ${r.file}:${r.line}`, r.method, r.path, m('calls', { n: r.calls }), r,
         `${m('declaredAt', { file: file(r.file), line: r.line })}${r.handler ? ` · ${r.handler}` : ''}`))}</ul>
       {iface.provides.length < iface.providesTotal && <p className="mt-1 text-[var(--at-muted)]">{m('ifaceCut', { n: iface.provides.length, total: iface.providesTotal })}</p>}</section>}
     {iface.requiresTotal > 0 && <section><h3 className={heading}>{m('requires', { n: iface.requiresTotal })}</h3>
-      <ul className="space-y-1">{iface.requires.map(r => row(`${r.target} ${r.method} ${r.path}`, r.method, r.path, `→ ${nameOf?.(r.target) ?? r.target}`, r,
+      <ul className="space-y-1">{iface.requires.map(r => row(`${r.target} ${r.method} ${r.path} ${r.declared ? `${r.declared.file}:${r.declared.line}` : ''}`, r.method, r.path, `→ ${nameOf?.(r.target) ?? r.target}`, r,
         `${m('calledFrom', { file: file(r.file), line: r.line })} · ${m('calls', { n: r.calls })}`))}</ul>
       {iface.requires.length < iface.requiresTotal && <p className="mt-1 text-[var(--at-muted)]">{m('ifaceCut', { n: iface.requires.length, total: iface.requiresTotal })}</p>}</section>}
     <p className="leading-snug text-[var(--at-muted)]">{m('ifaceNote')}</p>
@@ -463,6 +470,10 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
       <div className="mb-3">
         <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-[var(--at-text-strong)]">{c.name}</h2><BasisTag basis={c.basis} m={m} /></div>
         <p className="text-xs text-[var(--at-muted)]">{m('kind_component')} · {m('members', { n: c.members.length })}{total ? ` · ${m('lines', { n: total })}` : ''}</p>
+        {c.naming && <p className="mt-1 text-[11px] leading-snug text-[var(--at-muted)]">
+          {c.naming.method === 'path-term' ? m('namingTerm', { term: c.naming.term ?? '', n: c.naming.filesWithTerm ?? 0, total: c.naming.files })
+            : c.naming.method === 'folder' ? m('namingFolder', { basis: c.naming.basis ?? '' }) : m('namingSaved')}
+          {c.basis !== 'USER_CONFIRMED' && <> {m('namingNote')}</>}</p>}
         <Button type="primary" size="small" className="mt-2" icon={<FolderOpen size={13} />} onClick={target.onOpen} title={m('drillHint')}>{m('openFiles')}</Button>
       </div>
       {tabs([
