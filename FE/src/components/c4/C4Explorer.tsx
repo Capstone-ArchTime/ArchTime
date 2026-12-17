@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Button, Select, Spin, Tag, Tooltip } from 'antd';
+import { Boxes, ChevronRight, FlaskConical } from 'lucide-react';
+import C4Canvas from './C4Canvas';
+import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
+import C4Inspector from './C4Inspector';
+import type { InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
+import { layoutComponents, layoutContainers, layoutFiles } from '@/features/c4/layout';
+import type { DiagramLayout, KindWords } from '@/features/c4/layout';
+import type { ArchitectureC4DataSource } from '@/features/c4/source';
+import type { C4Relationship, C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from '@/features/c4/types';
+import { useThemeDefinition } from '@/features/ui-theme';
+import { readDiagramTheme } from '@/features/display-prefs';
+import { sourceUrl } from '@/features/architecture/navigation';
+import { defineMessages, useMessages } from '@/i18n/define';
+
+const MSG = defineMessages({
+  project: 'Project', architecture: 'Architecture', containers: 'Containers', components: 'Components', files: 'Files & Dependencies', breadcrumb: 'Where you are', inspector: 'Details',
+  k_person: 'Person', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_datastore: 'Container: Data store', k_external: 'External system', k_component: 'Component', k_file: 'File',
+  c2Subtitle: '[Software system] Containers: the applications and data stores it is made of',
+  c3Subtitle: '[Container] Components inside it',
+  filesSubtitle: '[Component] Its files and the imports to and from other components',
+  demo: 'DEMO DATA', demoHelp: 'Hand-made for the prototype from ArchTime\'s own repository at commit {hash}: files, lines, routes and imports were read from that commit; the boxes and their grouping were chosen by hand. Not a result of ArchTime\'s analysis.',
+  degraded: 'Part of this view could not be read; its limitations say which parts.',
+  loading: 'Loading the C4 view…', retry: 'Retry', failed: 'The C4 view could not be loaded',
+  unavailableTitle: 'C4 views are not available for this workspace yet',
+  'reason_not-built': 'The container analysis that reads applications, data stores and external systems from the repository is not built yet. Until it is, this view stays empty: demo data is never shown in place of a real result.',
+  'reason_no-demo-components': 'The demo has components only for the Backend API.',
+  reason_other: 'This view has no data ({reason}).',
+  emptyTitle: 'Nothing to draw', useDeps: 'Open Dependencies',
+  focus: 'Focus', focusAll: 'All components', snapshot: 'Snapshot', branch: 'Branch',
+  ariaC2: 'Container diagram (C2) of {name}', ariaC3: 'Component diagram (C3) of {name}', ariaFiles: 'Files of the component {name}',
+  countsC2: '{elements} elements · {relations} relationships', countsC3: '{components} components · {relations} relationships', countsFiles: '{files} files · {edges} imports',
+  importType: 'Static import', importDetection: 'TypeScript import statement, line {line}', typeOnlyNote: 'Imports only types: no call at run time.',
+}, {
+  project: 'Dự án', architecture: 'Kiến trúc', containers: 'Container', components: 'Thành phần', files: 'Tệp & Phụ thuộc', breadcrumb: 'Vị trí hiện tại', inspector: 'Chi tiết',
+  k_person: 'Người', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_datastore: 'Container: Kho dữ liệu', k_external: 'Hệ thống ngoài', k_component: 'Thành phần', k_file: 'Tệp',
+  c2Subtitle: '[Hệ thống phần mềm] Container: các ứng dụng và kho dữ liệu tạo nên hệ thống',
+  c3Subtitle: '[Container] Các thành phần bên trong',
+  filesSubtitle: '[Thành phần] Các tệp và import qua lại với thành phần khác',
+  demo: 'DỮ LIỆU DEMO', demoHelp: 'Dựng tay cho bản prototype từ chính repository ArchTime tại commit {hash}: tệp, dòng, route và import được đọc từ commit đó; các ô và cách nhóm do người chọn. Không phải kết quả phân tích của ArchTime.',
+  degraded: 'Một phần góc nhìn này không đọc được; mục giới hạn cho biết phần nào.',
+  loading: 'Đang tải góc nhìn C4…', retry: 'Thử lại', failed: 'Không tải được góc nhìn C4',
+  unavailableTitle: 'Chưa có góc nhìn C4 cho không gian làm việc này',
+  'reason_not-built': 'Phần phân tích container (đọc ứng dụng, kho dữ liệu và hệ thống ngoài từ repository) chưa được xây dựng. Trước khi có, góc nhìn này để trống: dữ liệu demo không bao giờ được hiển thị thay cho kết quả thật.',
+  'reason_no-demo-components': 'Bản demo chỉ có thành phần cho Backend API.',
+  reason_other: 'Góc nhìn này chưa có dữ liệu ({reason}).',
+  emptyTitle: 'Không có gì để vẽ', useDeps: 'Mở Phụ thuộc',
+  focus: 'Tập trung', focusAll: 'Tất cả thành phần', snapshot: 'Snapshot', branch: 'Nhánh',
+  ariaC2: 'Sơ đồ container (C2) của {name}', ariaC3: 'Sơ đồ thành phần (C3) của {name}', ariaFiles: 'Các tệp của thành phần {name}',
+  countsC2: '{elements} phần tử · {relations} quan hệ', countsC3: '{components} thành phần · {relations} quan hệ', countsFiles: '{files} tệp · {edges} import',
+  importType: 'Import tĩnh', importDetection: 'Câu lệnh import TypeScript, dòng {line}', typeOnlyNote: 'Chỉ import kiểu: không phải lời gọi khi chạy.',
+});
+
+export type C4Level = 'containers' | 'components' | 'files';
+export interface C4Place { level: C4Level; container?: string; component?: string; focus?: string }
+
+interface Props {
+  source: ArchitectureC4DataSource | null;
+  projectId: string;
+  projectName: string;
+  place: C4Place;
+  onPlace: (next: C4Place) => void;
+  /** Leaves the C4 views for the Dependencies view (real workspaces). */
+  onDependencies?: () => void;
+  exportBase: string;
+}
+
+type Loaded<T> = C4Result<T> | { status: 'loading' };
+const hasData = <T,>(r: Loaded<T> | undefined): r is { status: 'ready' | 'demo' | 'degraded'; data: T } => !!r && (r.status === 'ready' || r.status === 'demo' || r.status === 'degraded');
+
+/** Loads `run` again whenever `key` changes; a newer request aborts the older one. */
+function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4Result<T>>, reloads: number): Loaded<T> | undefined {
+  const [state, setState] = useState<{ key: string; value: Loaded<T> } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    setState({ key, value: { status: 'loading' } });
+    run(controller.signal)
+      .then(value => { if (!controller.signal.aborted) setState({ key, value }); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) setState({ key, value: { status: 'error', message: error instanceof Error ? error.message : String(error) } }); });
+    return () => controller.abort();
+    // `run` is rebuilt every render; `key` says when the request changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, reloads]);
+  return key && state?.key === key ? state.value : key ? { status: 'loading' } : undefined;
+}
+
+const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
+
+export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase }: Props) {
+  const m = useMessages(MSG);
+  const theme = useThemeDefinition().diagram[readDiagramTheme()];
+  const [reloads, setReloads] = useState(0);
+  const [selected, setSelected] = useState<C4Selection>(null);
+  const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? ''}`;
+  useEffect(() => { setSelected(null); }, [placeKey]);
+
+  const srcKey = source ? `${source.kind}:${projectId}` : null;
+  const containers = useLoad<ContainerView>(srcKey && `${srcKey}:c2`, s => source!.getContainers(projectId, undefined, s), reloads);
+  const componentsKey = srcKey && place.level !== 'containers' && place.container ? `${srcKey}:c3:${place.container}` : null;
+  const components = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, undefined, s), reloads);
+  const filesKey = srcKey && place.level === 'files' && place.container && place.component ? `${srcKey}:files:${place.container}:${place.component}` : null;
+  const files = useLoad<FileView>(filesKey, s => source!.getComponentFiles(projectId, place.container!, place.component!, undefined, s), reloads);
+
+  const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
+  const current = place.level === 'containers' ? containers : place.level === 'components' ? components : files;
+
+  // The drawing of the level shown, with what the canvas needs to colour and badge it.
+  const drawn = useMemo(() => {
+    if (place.level === 'containers' && hasData(containers)) {
+      const v = containers.data;
+      return {
+        layout: layoutContainers(v, words, m('c2Subtitle')),
+        nodes: new Map<string, NodeMeta>(v.elements.map(e => [e.id, { basis: e.basis, drillable: e.drillable }])),
+        edges: new Map<string, EdgeMeta>(v.relationships.map(r => [r.id, { basis: r.basis, dashed: dashedRel(r) }])),
+        aria: m('ariaC2', { name: v.system.name }), counts: m('countsC2', { elements: v.elements.length, relations: v.relationships.length }),
+        title: v.system.name, provenance: v.provenance, limitations: v.limitations,
+      };
+    }
+    if (place.level === 'components' && hasData(components)) {
+      const v = components.data;
+      const focus = v.focus.find(f => f.id === place.focus);
+      const layout = layoutComponents(v, words, m('c3Subtitle'), focus?.componentIds);
+      return {
+        layout,
+        nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
+        edges: new Map<string, EdgeMeta>(v.relationships.map(r => [r.id, { basis: r.basis, dashed: dashedRel(r) }])),
+        // A dense drawing names the imports between its own components only on the line selected (the Inspector has them all).
+        quiet: layout.edges.length > 12 ? new Set(layout.edges.filter(e => v.components.some(c => c.id === e.source) && v.components.some(c => c.id === e.target)).map(e => e.id)) : undefined,
+        aria: m('ariaC3', { name: v.container.name }), counts: m('countsC3', { components: layout.nodes.filter(n => n.kind === 'component').length, relations: layout.edges.length }),
+        title: v.container.name, provenance: v.provenance, limitations: v.limitations,
+      };
+    }
+    if (place.level === 'files' && hasData(files) && hasData(components)) {
+      const v = files.data;
+      const nameOf = (id: string) => components.data.components.find(c => c.id === id)?.name ?? id;
+      return {
+        layout: layoutFiles(v, words, m('filesSubtitle'), nameOf),
+        nodes: new Map<string, NodeMeta>(v.files.map(f => [f.path, { basis: 'FACT', member: f.member }])),
+        edges: new Map<string, EdgeMeta>(v.edges.map((e, i) => [`f${i}`, { basis: 'FACT', dashed: e.typeOnly }])),
+        aria: m('ariaFiles', { name: v.component.name }), counts: m('countsFiles', { files: v.files.length, edges: v.edges.length }),
+        title: v.component.name, provenance: v.provenance, limitations: v.limitations,
+      };
+    }
+    return null;
+    // `words` and `m` follow the language, which `m.language` stands for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place.level, place.focus, containers, components, files, m.language]);
+
+  // Evidence of the selected relationship, asked for when it is selected.
+  const relKey = selected?.type === 'edge' && place.level !== 'files' && srcKey ? `${srcKey}:ev:${selected.id}` : null;
+  const evidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, s), reloads);
+
+  // The Components tab opened without a container: show the first container that has components.
+  useEffect(() => {
+    if (place.level === 'components' && !place.container && hasData(containers)) {
+      const first = containers.data.elements.find(e => e.drillable);
+      if (first) onPlace({ level: 'components', container: first.id });
+    }
+  }, [place.level, place.container, containers, onPlace]);
+
+  const open = (id: string) => {
+    if (place.level === 'containers') onPlace({ level: 'components', container: id });
+    else if (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === id)) onPlace({ level: 'files', container: place.container, component: id });
+  };
+
+  const target = useMemo((): InspectorTarget | null => {
+    if (!drawn) return null;
+    const view: InspectorTarget = { type: 'view', title: drawn.title, provenance: drawn.provenance, limitations: drawn.limitations, counts: drawn.counts };
+    if (!selected) return view;
+    const rowsFor = (id: string, rels: C4Relationship[], name: (id: string) => string): RelationRow[] => rels.filter(r => r.source === id || r.target === id)
+      .map(r => ({ rel: r, direction: r.source === id ? 'out' : 'in', other: r.source === id ? r.target : r.source, otherName: name(r.source === id ? r.target : r.source) }));
+    if (place.level === 'containers' && hasData(containers)) {
+      const v = containers.data;
+      const name = (id: string) => v.elements.find(e => e.id === id)?.name ?? id;
+      if (selected.type === 'node') {
+        const e = v.elements.find(x => x.id === selected.id);
+        return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}) } : view;
+      }
+      const r = v.relationships.find(x => x.id === selected.id);
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+    }
+    if (place.level === 'components' && hasData(components)) {
+      const v = components.data;
+      const name = (id: string) => v.components.find(c => c.id === id)?.name ?? v.neighbors.find(n => n.id === id)?.name ?? id;
+      if (selected.type === 'node') {
+        const c = v.components.find(x => x.id === selected.id);
+        if (c) return { type: 'component', component: c, relations: rowsFor(c.id, v.relationships, name), onOpen: () => open(c.id) };
+        const n = v.neighbors.find(x => x.id === selected.id);
+        return n ? { type: 'element', element: n, relations: rowsFor(n.id, v.relationships, name) } : view;
+      }
+      const r = v.relationships.find(x => x.id === selected.id);
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+    }
+    if (place.level === 'files' && hasData(files)) {
+      const v = files.data;
+      const compName = (id: string) => (hasData(components) ? components.data.components.find(c => c.id === id)?.name : undefined) ?? id;
+      if (selected.type === 'node') {
+        const f = v.files.find(x => x.path === selected.id);
+        return f ? { type: 'file', file: f, componentName: compName(f.componentId), imports: v.edges.filter(e => e.from === f.path), importedBy: v.edges.filter(e => e.to === f.path) } : view;
+      }
+      const e = v.edges[Number(selected.id.slice(1))];
+      if (!e) return view;
+      // An import between two files is a fact of the source: its one piece of evidence is the import line itself.
+      const rel: C4Relationship = { id: selected.id, source: e.from, target: e.to, label: '', type: m('importType'), detection: m('importDetection', { line: e.line }), basis: 'FACT', confidence: 'high', metrics: [], evidenceCount: 1, ...(e.typeOnly ? { note: m('typeOnlyNote') } : {}) };
+      const item: RelationshipEvidence = { id: selected.id, kind: 'import', source: { file: e.from, line: e.line }, target: { file: e.to }, status: 'observed', detection: m('importDetection', { line: e.line }), snapshot: v.provenance.snapshot.hash, analysisVersion: v.provenance.analysisVersion };
+      return { type: 'relationship', rel, sourceName: e.from.split('/').pop()!, targetName: e.to.split('/').pop()!, evidence: { status: v.provenance.source === 'demo' ? 'demo' : 'ready', data: [item] } };
+    }
+    return view;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, selected, evidence, containers, components, files, m.language]);
+
+  // Breadcrumb: Project › Architecture › Containers › <container> › Components › <component> › Files & Dependencies.
+  const containerName = hasData(containers) ? containers.data.elements.find(e => e.id === place.container)?.name ?? place.container : place.container;
+  const componentName = hasData(components) ? components.data.components.find(c => c.id === place.component)?.name ?? place.component : place.component;
+  const crumbs: { label: string; go?: () => void }[] = [
+    { label: projectName },
+    { label: m('architecture') },
+    { label: m('containers'), go: place.level !== 'containers' ? () => onPlace({ level: 'containers' }) : undefined },
+    ...(place.level !== 'containers' && containerName ? [{ label: containerName, go: () => onPlace({ level: 'containers' }) }, { label: m('components'), go: place.level === 'files' ? () => onPlace({ level: 'components', container: place.container }) : undefined }] : []),
+    ...(place.level === 'files' && componentName ? [{ label: componentName, go: () => onPlace({ level: 'components', container: place.container }) }, { label: m('files') }] : []),
+  ];
+  const provenance = drawn?.provenance ?? (hasData(containers) ? containers.data.provenance : null);
+  // Files link to the Git host at the commit the view was read at, never at another snapshot.
+  const repo = provenance?.repository;
+  const sourceLink: SourceLink | undefined = repo ? (file, line) => sourceUrl(repo.url, repo.commit, file, line) : undefined;
+  const isDemo = current?.status === 'demo' || source?.kind === 'demo';
+
+  const focusOptions = hasData(components) && place.level === 'components' && components.data.focus.length
+    ? [{ value: '', label: m('focusAll') }, ...components.data.focus.map(f => ({ value: f.id, label: f.name }))] : null;
+
+  let body;
+  if (!source || !current || current.status === 'loading') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{m('loading')}</p></div>;
+  else if (current.status === 'error') body = <div className="mx-auto max-w-xl p-10"><Alert type="error" showIcon title={m('failed')} description={current.message} action={<Button onClick={() => setReloads(n => n + 1)}>{m('retry')}</Button>} /></div>;
+  else if (current.status === 'unavailable' || current.status === 'empty') {
+    const reason = current.reason;
+    const known = reason === 'not-built' || reason === 'no-demo-components';
+    body = <div className="flex h-full items-center justify-center p-6">
+      <section aria-labelledby="c4-unavailable" className="w-full max-w-lg rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-link)]"><Boxes size={22} aria-hidden /></span>
+        <h2 id="c4-unavailable" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{current.status === 'empty' ? m('emptyTitle') : m('unavailableTitle')}</h2>
+        <p className="mt-3 text-sm leading-relaxed text-[var(--at-muted)]">{known ? m(`reason_${reason as 'not-built'}`) : m('reason_other', { reason })}</p>
+        {onDependencies && <Button className="mt-6" onClick={onDependencies}>{m('useDeps')}</Button>}
+      </section>
+    </div>;
+  } else if (drawn) {
+    const layout: DiagramLayout = drawn.layout;
+    body = <div className="flex h-full min-h-0">
+      <div className="relative min-w-0 flex-1">
+        {current.status === 'degraded' && <Alert type="warning" showIcon banner title={m('degraded')} className="!absolute inset-x-0 top-0 z-10" />}
+        <C4Canvas layout={layout} theme={theme} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open}
+          quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
+      </div>
+      <aside aria-label={m('inspector')} className="w-[21rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+        {target && <C4Inspector target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
+      </aside>
+    </div>;
+  }
+
+  return <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
+      <nav aria-label={m('breadcrumb')} className="min-w-0 flex-1">
+        <ol className="flex min-w-0 flex-wrap items-center gap-0.5 text-xs">
+          {crumbs.map((c, i) => <li key={`${c.label}-${i}`} className="flex items-center gap-0.5">
+            {i > 0 && <ChevronRight size={12} aria-hidden className="text-[var(--at-muted)]" />}
+            {c.go ? <button type="button" onClick={c.go} className="rounded px-1 py-0.5 text-[var(--at-link)] hover:bg-[var(--at-hover)] hover:underline">{c.label}</button>
+              : <span aria-current={i === crumbs.length - 1 ? 'location' : undefined} className={`px-1 py-0.5 ${i === crumbs.length - 1 ? 'font-semibold text-[var(--at-text-strong)]' : 'text-[var(--at-muted)]'}`}>{c.label}</span>}
+          </li>)}
+        </ol>
+      </nav>
+      {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
+        <Select size="small" className="w-56" value={place.focus ?? ''} options={focusOptions} onChange={(v: string) => onPlace({ ...place, focus: v || undefined })} aria-label={m('focus')} /></label>}
+      {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+        {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
+        <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-fill)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
+      </span>}
+      {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
+        <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
+      </Tooltip>}
+    </div>
+    <div className="min-h-0 flex-1">{body}</div>
+  </div>;
+}
