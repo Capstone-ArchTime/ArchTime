@@ -11,7 +11,7 @@ import { StepRevisionService } from '../src/infrastructure/services/StepRevision
 import { MongoSnapshotRepository } from '../src/infrastructure/repositories/MongoSnapshotRepository.ts';
 import { latestMinedCommit } from '../src/infrastructure/services/latestCommit.ts';
 import { mentorData, productMentorData } from '../src/infrastructure/services/projectChatSources.ts';
-import { mentorProjectData, namedHashes } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
+import { mentorProjectData, namedHashes, resolveNamedCommits } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
 import { chooseSnapshot, defaultSnapshot, timelineInfo } from '../src/infrastructure/services/snapshotPolicy.ts';
 
 // Decision Q-30 (review ARCH-03 / BIZ-02): when no snapshot is asked for, every page shows the same one, the newest mined
@@ -214,8 +214,10 @@ test('the product mentor brings commits the question names into its data, from a
   const project = { id: P, name: 'Timeline', description: '', repoUrl: 'https://example.com/team/timeline' };
   const asked = await mentorProjectData(project, productMentorData, { question: 'What did `fffffff` change, and eeeeeee?' });
   assert.match(asked.context.text, /COMMITS NAMED IN THE QUESTION/);
-  assert.match(asked.context.text, /`fffffff` \(not on the default branch\)/);
-  assert.equal(asked.context.text.includes('eeeeeee'), false, 'the removed commit stays out');
+  assert.match(asked.context.text, /`fffffff` \(not on the first-parent line of the default branch; it may still be in that branch's history through a merge\)/);
+  assert.equal(/not on the default branch/.test(asked.context.text), false, 'first-parent position is not branch membership (M-02)');
+  assert.match(asked.context.text, /`eeeeeee`: UNKNOWN/, 'the removed commit is named unknown');
+  assert.equal(asked.context.text.includes('"commit e"'), false, 'and its data stays out');
   assert.equal(asked.snapshots.some(s => s.hash === 'fffffff'), true, 'so the answer can cite it');
   const plain = await mentorProjectData(project, productMentorData, { question: 'What changed lately?' });
   assert.equal(plain.context.text.includes('COMMITS NAMED IN THE QUESTION'), false);
@@ -225,8 +227,64 @@ test('the product mentor brings commits the question names into its data, from a
   assert.equal(research.context.text.includes('COMMITS NAMED IN THE QUESTION'), false, 'research context unchanged');
 });
 
-test('commit-like tokens of a question become short hashes, at most five', () => {
-  assert.deepEqual(namedHashes('look at a1b2c3d4e5 and `DEADBEEF`, not the word facade'), ['a1b2c3d', 'deadbee']);
+test('commit-like tokens of a question keep the length typed, at most five', () => {
+  assert.deepEqual(namedHashes('look at a1b2c3d4e5 and `DEADBEEF`, not the word facade'), ['a1b2c3d4e5', 'deadbeef']);
+  assert.deepEqual(namedHashes('abc1234def0 or abc1234fff9?'), ['abc1234def0', 'abc1234fff9'], 'two hashes sharing 7 characters stay apart (M-01)');
   assert.deepEqual(namedHashes(undefined), []);
   assert.equal(namedHashes('1111111 2222222 3333333 4444444 5555555 6666666').length, 5);
+});
+
+// M-01: a token names the mined commits whose full hash starts with it. Several make it ambiguous (no data, ask for a
+// longer hash), none makes it unknown; a snapshot kept before full hashes can only be compared on 7 characters.
+test('named tokens resolve on full hashes: found, ambiguous, unknown, and older snapshots compared on 7 characters', () => {
+  const snap = (hash, fullHash, title) => ({ hash, ...(fullHash ? { fullHash } : {}), title, author: 'dev', date: new Date(0), files: 1, archChanges: 0, depAdded: 0, depRemoved: 0 });
+  const twinD = snap('abc1234', 'abc1234' + 'd'.repeat(33), 'twin d');
+  const twinE = snap('abc1234', 'abc1234' + 'e'.repeat(33), 'twin e');
+  const legacy = snap('5555555', null, 'legacy');
+  const pick = (tokens, cands) => resolveNamedCommits(tokens, cands).map(n => n.status === 'found' ? [n.token, n.snapshot.title, !!n.prefixOnly] : n.status === 'ambiguous' ? [n.token, n.candidates] : [n.token, n.status]);
+  assert.deepEqual(pick(['abc1234', 'abc1234eee', 'abc1234' + 'e'.repeat(33), 'abc1234fff', '5555555', '5555555abc'], [twinD, twinE, legacy]), [
+    ['abc1234', ['abc1234ddddd', 'abc1234eeeee']],
+    ['abc1234eee', 'twin e', false],
+    ['abc1234' + 'e'.repeat(33), 'twin e', false],
+    ['abc1234fff', 'unknown'],
+    ['5555555', 'legacy', false],
+    ['5555555abc', 'legacy', true],
+  ]);
+  // An older snapshot cannot be told apart from a newer commit sharing its 7 characters, whatever the token's length.
+  const oldTwin = snap('abc1234', null, 'old twin');
+  assert.deepEqual(pick(['abc1234eee'], [oldTwin, twinE]), [['abc1234eee', ['abc1234', 'abc1234eeeee']]]);
+});
+
+test('the product mentor gives named commits on their full hash, and never data for an ambiguous or unknown one', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const Q = new mongoose.Types.ObjectId().toString();
+  await ProjectModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(Q), timeline: { branch: 'main', head: 'abc1234' + 'd'.repeat(33), readAt: new Date() } });
+  const base = { projectId: Q, author: 'dev', nodes, edges: [] };
+  await SnapshotModel.create({ ...base, hash: 'abc1234', fullHash: 'abc1234' + 'd'.repeat(33), title: 'twin on main', date: new Date(Date.UTC(2026, 9, 5)), timelineIndex: 0 });
+  await SnapshotModel.create({ ...base, hash: 'abc1234', fullHash: 'abc1234' + 'e'.repeat(33), title: 'twin on a feature branch', date: new Date(Date.UTC(2026, 9, 6)), timelineIndex: null });
+  await SnapshotModel.create({ ...base, hash: '7777777', fullHash: '7'.repeat(40), title: 'seven', date: new Date(Date.UTC(2026, 9, 7)), timelineIndex: null });
+  await SnapshotModel.create({ ...base, hash: '5555555', title: 'legacy without full hash', date: new Date(Date.UTC(2026, 9, 8)), timelineIndex: null });
+  await SnapshotModel.create({ ...base, hash: '6666666', fullHash: '6'.repeat(40), title: 'removed', date: new Date(Date.UTC(2026, 9, 9)), timelineIndex: null, missingSince: new Date() });
+  const project = { id: Q, name: 'Twins', description: '', repoUrl: 'https://example.com/team/twins' };
+  const ask = q => mentorProjectData(project, productMentorData, { question: q });
+
+  const many = await ask(`Compare abc1234eeee with ${'7'.repeat(40)}, 5555555abc, 0123456789 and 6666666`);
+  const text = many.context.text;
+  assert.match(text, /`abc1234eeee` \(not on the first-parent line of the default branch; it may still be in that branch's history through a merge\) 2026-10-06 "twin on a feature branch"/);
+  assert.ok(text.includes(`\`${'7'.repeat(40)}\` (not on the first-parent line`), 'a full hash is matched and shown whole');
+  assert.match(text, /`5555555` \(not on the first-parent line[^)]*\) \(older snapshot without a full hash: only its first 7 characters could be compared\) 2026-10-08 "legacy without full hash"/);
+  assert.match(text, /`0123456789`: UNKNOWN, no mined commit still in the repository starts with it/);
+  assert.match(text, /`6666666`: UNKNOWN/, 'a commit removed from the history is not given');
+  assert.equal(text.includes('"removed"'), false);
+  assert.deepEqual(many.snapshots.map(s => s.title).sort(), ['legacy without full hash', 'seven', 'twin on a feature branch', 'twin on main']);
+
+  const short = await ask('What did abc1234 change?');
+  assert.match(short.context.text, /`abc1234`: AMBIGUOUS, 2 mined commits start with it \(`abc1234ddddd`, `abc1234eeeee`\)\. No data is given for it: ask the user for a longer hash\./);
+  assert.equal(short.context.text.includes('twin on a feature branch'), false, 'no data for an ambiguous token');
+  assert.equal(short.snapshots.some(s => s.title === 'twin on a feature branch'), false);
+
+  const listed = await ask('And abc1234ddd?');
+  assert.equal(listed.context.text.includes('COMMITS NAMED IN THE QUESTION'), false, 'the commit of main already listed is not repeated');
+  const twice = await ask('abc1234eee, that is abc1234eeeeeee');
+  assert.equal(twice.context.text.match(/twin on a feature branch/g).length, 1, 'one commit named twice is given once');
 });

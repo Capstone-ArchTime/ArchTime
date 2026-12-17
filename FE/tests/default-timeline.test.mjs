@@ -55,3 +55,20 @@ test('the evolution note comes from the snapshot\'s own place on the timeline, n
   assert.equal(lineageNote(byDate, { ...old, onTimeline: false }, false), null, 'nothing to say before mining read the branch');
   assert.equal(lineageNote(null, old, false), null);
 });
+
+// Review M-02: the server knows a commit's place on the default branch's first-parent line, not which branches hold it
+// (a commit merged in through a second parent is in main's history yet off that line). The page says only the former.
+test('timeline messages speak of the first-parent line, never of branch membership, in English and Vietnamese', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/pages/developer-analyst/ArchitectureWorkspace.tsx', import.meta.url), 'utf8');
+  const text = key => [...src.matchAll(new RegExp(`\\b${key}: '([^']*)'`, 'g'))].map(m => m[1]);
+  for (const key of ['tlTipHelp', 'tlUnminedHelp', 'noLineMapped', 'offTimeline', 'offTimelineCount']) {
+    const [en, vi] = text(key);
+    assert.ok(en && vi, `${key} has both languages`);
+    assert.match(en, /first-parent line/, `${key} (EN)`);
+    assert.match(vi, /dòng first-parent/, `${key} (VI)`);
+    assert.doesNotMatch(en, /other branch|another branch|not on \{branch\}/, `${key} (EN) claims no branch membership`);
+    assert.doesNotMatch(vi, /nhánh khác|thuộc nhánh/, `${key} (VI) claims no branch membership`);
+  }
+  assert.match(text('offTimeline')[1], /Bạn vẫn có thể mở và so sánh commit này/);
+});

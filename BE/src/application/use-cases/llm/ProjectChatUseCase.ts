@@ -8,7 +8,7 @@ import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.j
 import { AppError, BadRequestError } from "../../../shared/errors/AppError.js";
 import {
   buildProjectContext, CHAT_LIMITS, citedEvidence, parseChatMessages,
-  type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure,
+  shortHash, type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure, type NamedCommit,
 } from "./ProjectChatContext.js";
 import { ChatHistoryUseCases, parseConversationId } from "./ChatHistoryUseCases.js";
 import { citedHashes, enforceClaimLabels, minedCommitMatcher, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
@@ -61,8 +61,10 @@ export interface MentorDataSource {
   countBasis?: CountBasis;
   countedTopChanges?(projectId: string, limit: number): Promise<{ basis: CountBasis; changes: TopChange[] }>;
   /**
-   * Product only: the mined commits (still in the repository, any branch) among some short hashes, so a question about a
-   * specific commit keeps its data when the snapshot list follows the default branch. The research source leaves it out.
+   * Product only: every mined commit (still in the repository, any branch) whose 7-character hash is among `shortHashes`,
+   * so a question about a specific commit keeps its data when the snapshot list follows the default branch's first-parent
+   * line. Commits sharing those 7 characters all come back: `resolveNamedCommits` tells them apart. The research source
+   * leaves it out.
    */
   namedSnapshots?(projectId: string, shortHashes: string[]): Promise<ChatSnapshot[]>;
 }
@@ -70,15 +72,40 @@ export interface MentorDataSource {
 /** Most commits a question can bring into the context by naming them. */
 export const MAX_NAMED_COMMITS = 5;
 
-/** Short hashes (first 7 characters) of the commit-like tokens of a question, at most MAX_NAMED_COMMITS. */
+/**
+ * The commit-like tokens of a question, lower case and as long as typed (7 to 40 hex characters), at most
+ * MAX_NAMED_COMMITS. They are not cut to 7 characters: two commits sharing their first 7 must stay apart.
+ */
 export function namedHashes(question: string | undefined): string[] {
   if (!question) return [];
   const found = new Set<string>();
   for (const m of question.matchAll(/(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/gi)) {
-    found.add(m[0].slice(0, 7).toLowerCase());
+    found.add(m[0].toLowerCase());
     if (found.size >= MAX_NAMED_COMMITS) break;
   }
   return [...found];
+}
+
+const commitKey = (s: Pick<ChatSnapshot, "hash" | "fullHash">) => String(s.fullHash || s.hash).toLowerCase();
+
+/**
+ * What each named token names among `candidates` (the mined commits sharing its first 7 characters): a token matches a
+ * commit whose full hash starts with it; a snapshot kept before full hashes were stored can only be compared on its 7
+ * characters, and says so. Two or more commits make the token ambiguous, none makes it unknown.
+ */
+export function resolveNamedCommits(tokens: string[], candidates: ChatSnapshot[]): NamedCommit[] {
+  return tokens.map((token): NamedCommit => {
+    const seen = new Map<string, ChatSnapshot>();
+    for (const c of candidates) {
+      const matches = c.fullHash ? c.fullHash.toLowerCase().startsWith(token) : shortHash(c.hash) === token.slice(0, 7);
+      if (matches && !seen.has(commitKey(c))) seen.set(commitKey(c), c);
+    }
+    const found = [...seen.values()];
+    if (!found.length) return { token, status: "unknown" };
+    if (found.length > 1) return { token, status: "ambiguous", candidates: found.map(c => commitKey(c).slice(0, 12)).sort() };
+    const [snapshot] = found;
+    return { token, status: "found", snapshot, ...(!snapshot.fullHash && token.length > 7 ? { prefixOnly: true } : {}) };
+  });
 }
 
 export async function mentorProjectData(
@@ -99,9 +126,17 @@ export async function mentorProjectData(
     ? { hash: latest.hash, title: latest.title, nodeCount: latest.nodes.length, edgeCount: latest.edges?.length ?? 0, nodes: latest.nodes }
     : null;
   const counts: CountBasis = data.countBasis ?? "raw";
-  const listed = new Set(snapshots.map(s => s.hash));
-  const asked = data.namedSnapshots ? namedHashes(options.question).filter(h => !listed.has(h)) : [];
-  const named = asked.length && data.namedSnapshots ? await data.namedSnapshots(projectId, asked) : [];
+  // A commit already in the SNAPSHOTS list, or named twice (a short and a longer form), is given once.
+  const tokens = data.namedSnapshots ? namedHashes(options.question) : [];
+  const candidates = tokens.length && data.namedSnapshots ? await data.namedSnapshots(projectId, [...new Set(tokens.map(t => t.slice(0, 7)))]) : [];
+  const given = new Set(snapshots.map(commitKey));
+  const named = resolveNamedCommits(tokens, candidates).filter(n => {
+    if (n.status !== "found") return true;
+    if (given.has(commitKey(n.snapshot))) return false;
+    given.add(commitKey(n.snapshot));
+    return true;
+  });
+  const namedFound = named.flatMap(n => (n.status === "found" ? [n.snapshot] : []));
   const contextInput = {
     project: { name: project.name, description: project.description, repoUrl: project.repoUrl },
     snapshots, snapshotTotal, evidences, evidenceTotal, structure,
@@ -109,13 +144,13 @@ export async function mentorProjectData(
   };
   if (version === "1.2") {
     const base = buildProjectContext(contextInput, { version, counts });
-    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots: [...snapshots, ...named], evidences, counts };
+    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots: [...snapshots, ...namedFound], evidences, counts };
   }
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
   const found = withheld ? null : await architectureForMentor(data, projectId, latest);
   const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
-  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...named], evidences, counts };
+  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...namedFound], evidences, counts };
 }
 
 /**

@@ -78,11 +78,22 @@ export interface ChatContextInput {
   evidences: ChatEvidence[]; evidenceTotal: number;
   structure: ChatStructure | null;
   /**
-   * Product only: mined commits the question names that the SNAPSHOTS list leaves out, whatever their branch (the list
-   * follows the default branch, decision Q-30). The research path never sets it, so its context is unchanged.
+   * Product only: the commits the question names (decision Q-30 keeps the SNAPSHOTS list on the default branch's
+   * first-parent line), each found, ambiguous or unknown. The research path never sets it, so its context is unchanged.
    */
-  named?: ChatSnapshot[];
+  named?: NamedCommit[];
 }
+
+/**
+ * A commit-like token of the question (7 to 40 hex characters, as typed) and what it names among the mined commits that
+ * are still in the repository: one commit ('found'), several ('ambiguous': no data is given, the user is asked for a
+ * longer hash) or none ('unknown'). `prefixOnly`: the commit's snapshot predates full hashes, so only its first 7
+ * characters could be compared.
+ */
+export type NamedCommit =
+  | { token: string; status: "found"; snapshot: ChatSnapshot; prefixOnly?: boolean }
+  | { token: string; status: "ambiguous"; candidates: string[] }
+  | { token: string; status: "unknown" };
 
 /** Validates what the browser sent and keeps the most recent turns, starting and ending with the user. */
 export function parseChatMessages(input: unknown): ChatTurn[] {
@@ -174,11 +185,24 @@ export function buildProjectContext(
   }
 
   if (input.named?.length) {
-    lines.push("", "COMMITS NAMED IN THE QUESTION (any branch; the SNAPSHOTS list above follows the default branch):");
-    for (const s of input.named) {
+    lines.push("", "COMMITS NAMED IN THE QUESTION (any branch; the SNAPSHOTS list above follows the first-parent line of the default branch):");
+    for (const n of input.named) {
+      if (n.status === "ambiguous") {
+        lines.push(`- \`${n.token}\`: AMBIGUOUS, ${n.candidates.length} mined commits start with it (${n.candidates.map(c => `\`${c}\``).join(", ")}). No data is given for it: ask the user for a longer hash.`);
+        continue;
+      }
+      if (n.status === "unknown") {
+        lines.push(`- \`${n.token}\`: UNKNOWN, no mined commit still in the repository starts with it (not mined, removed from the history, or mistyped).`);
+        continue;
+      }
+      const s = n.snapshot;
       if (shortHash(s.hash)) known.add(shortHash(s.hash));
-      const branch = s.timelineIndex === null ? " (not on the default branch)" : typeof s.timelineIndex === "number" ? " (on the default branch)" : "";
-      lines.push(`- \`${shortHash(s.hash)}\`${branch} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
+      const shown = String(s.fullHash || s.hash).toLowerCase().slice(0, Math.max(7, n.prefixOnly ? 7 : n.token.length));
+      // First-parent position only: a commit off that line may still be in the branch's history through a merge.
+      const line = s.timelineIndex === null ? " (not on the first-parent line of the default branch; it may still be in that branch's history through a merge)"
+        : typeof s.timelineIndex === "number" ? " (on the first-parent line of the default branch)" : "";
+      const prefix = n.prefixOnly ? " (older snapshot without a full hash: only its first 7 characters could be compared)" : "";
+      lines.push(`- \`${shown}\`${line}${prefix} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
     }
   }
 
