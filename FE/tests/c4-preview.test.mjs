@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { c4DemoEnabled, c4SourceFor, createApiC4Source, C4_DEMO_ID } from '../src/features/c4/source.ts';
+import { overviewIds, focusFiles, defaultFileFocus } from '../src/features/c4/layout.ts';
 import { limitationText, localizeContainerView, localizeEvidence } from '../src/features/c4/localize.ts';
 import { demoC4Source } from '../src/features/c4/demo/archtime.ts';
 import { evidenceSearch, pageEvidence } from '../src/features/c4/evidencePage.ts';
@@ -40,7 +41,7 @@ test('the API source returns the server\'s answer, follows an analysis in progre
     sent.push([init.method ?? 'GET', path]);
     if (path.includes('/containers?') || path.endsWith('/containers')) return { success: true, data: analyzing-- > 0 ? { status: 'analyzing' } : { status: 'ready', data: view } };
     if (path.includes('/evidence')) return { success: true, data: { status: 'unavailable', reason: 'not-analyzed' } };
-    if (path.includes('/components')) return { success: true, data: { status: 'unavailable', reason: 'not-built' } };
+    if (path.includes('/components')) return { success: true, data: { status: 'ready', data: path.includes('/files') ? { files: [] } : { components: [] } } };
     return { success: true, data: { nonsense: true } };
   };
   const source = createApiC4Source(request, { pollMs: 1 });
@@ -52,8 +53,10 @@ test('the API source returns the server\'s answer, follows an analysis in progre
   // C4-BE-08A: the page, the status filter and the search go to the server.
   await source.getRelationshipEvidence('p1', 'rel-a', undefined, undefined, { offset: 100, limit: 100, status: ['specific', 'order'], q: ' users ' });
   assert.equal(sent.at(-1)[1], '/projects/p1/architecture/relationships/rel-a/evidence?offset=100&limit=100&status=specific%2Corder&q=users');
-  assert.deepEqual(await source.getComponents('p1', 'api-be'), { status: 'unavailable', reason: 'not-built' });
-  assert.deepEqual(await source.getComponentFiles('p1', 'api-be', 'c1'), { status: 'unavailable', reason: 'not-built' });
+  assert.deepEqual(await source.getComponents('p1', 'api-be', 's1'), { status: 'ready', data: { components: [] } });
+  assert.equal(sent.at(-1)[1], '/projects/p1/architecture/containers/api-be/components?snapshotId=s1');
+  assert.deepEqual(await source.getComponentFiles('p1', 'api-be', 'c1', 's1'), { status: 'ready', data: { files: [] } });
+  assert.equal(sent.at(-1)[1], '/projects/p1/architecture/containers/api-be/components/c1/files?snapshotId=s1');
   const odd = createApiC4Source(async () => ({ success: true, data: { nonsense: true } }));
   assert.equal((await odd.getContainers('p1')).status, 'error', 'an answer it cannot read is an error, not a drawing');
   const failing = createApiC4Source(async () => { throw new Error('Không tìm thấy workspace'); });
@@ -99,7 +102,7 @@ test('the server\'s codes are said in the reader\'s language; a demo view is lef
   assert.match(vi.elements[0].description, /^Backend API\. Ứng dụng phía server/);
   assert.match(vi.elements[0].assumptions[0], /triển khai/);
   assert.equal(vi.relationships[0].type, 'Yêu cầu HTTP');
-  assert.match(vi.limitations[0], /^api-be: Một số route .*\(1 route declarations/);
+  assert.match(vi.limitations[0], /^api-be: Một số route .*\(1 khai báo\)$/);
   assert.match(vi.limitations[1], /package\.json/);
   assert.equal(vi.limitations[2], 'something new', 'an unknown code is shown as sent');
   assert.deepEqual(vi.provenance.notes, ['Suy ra bằng phân tích tĩnh mã nguồn tại commit của snapshot.', 'other-note']);
@@ -279,7 +282,7 @@ test('the C4 views only read, and stay outside the research path: requests go th
   // The source asks only the C4 endpoints; its one write is "analyse again", which replaces the stored C4 analysis only.
   const source = readFileSync(new URL('../src/features/c4/source.ts', import.meta.url), 'utf8');
   const paths = [...source.matchAll(/`\$\{project\(projectId\)\}(\/[^`$?]*)/g)].map(m => m[1]);
-  assert.deepEqual([...new Set(paths)].sort(), ['/components/', '/containers', '/containers/', '/containers/analyze', '/relationships/']);
+  assert.deepEqual([...new Set(paths)].sort(), ['/containers', '/containers/', '/containers/analyze', '/relationships/']);
   assert.deepEqual([...source.matchAll(/method:\s*'(POST|PUT|PATCH|DELETE)'/g)].map(m => m[1]), ['POST']);
   // The workspace loads the demo only through the source, never by importing the fixture.
   const page = readFileSync(new URL('../src/pages/developer-analyst/ArchitectureWorkspace.tsx', import.meta.url), 'utf8');
@@ -301,4 +304,34 @@ test('C4-BE-08A: the demo pages its evidence as the server does: filter and sear
   assert.ok(ambiguous.data.every((e) => e.status === 'ambiguous'));
   assert.equal(evidenceSearch({}), '');
   assert.equal(evidenceSearch({ offset: 0, limit: 50, q: '  ' }), 'limit=50');
+});
+
+test('C3 translates static grouping limits and keeps only direct imports in file focus', () => {
+  assert.match(limitationText("mapping-proposed (computed now)", 'vi'), /bộ nhớ/);
+  assert.match(limitationText("incoming-http-by-route-file (server)", 'vi'), /khai báo route/);
+  assert.match(localizeEvidence([{ source: {}, detection: 'Static import between member files' }], 'vi')[0].detection, /Import tĩnh/);
+  const files = ['a','b','c','d','e'].map(path => ({ path, member: path !== 'd' }));
+  const edges = [{from:'a',to:'b'}, {from:'b',to:'d'}, {from:'d',to:'c'}];
+  const view = { files, edges };
+  assert.deepEqual(focusFiles(view, 'b').edges, edges.slice(0,2));
+  assert.deepEqual(focusFiles(view, 'b').files.map(f => f.path), ['a','b','d']);
+  assert.deepEqual(focusFiles(view, 'e').files, [files[4]]);
+  assert.equal(focusFiles(view, 'd'), view);
+  // Its own files only: the imports leaving the component are left out of the drawing.
+  assert.deepEqual(focusFiles(view, '@members').files.map(f => f.path), ['a','b','c','e']);
+  assert.deepEqual(focusFiles(view, '@members').edges, [edges[0]]);
+  assert.equal(defaultFileFocus(view), '');
+  const many = { files: Array.from({ length: 41 }, (_, i) => ({ path: `f${i}`, member: i < 30 })) };
+  assert.equal(defaultFileFocus(many), '@members');
+  assert.equal(defaultFileFocus({ files: many.files.map(f => ({ ...f, member: true })) }), '');
+});
+
+test('Large proposed C3 diagrams start with the six largest groups and retain the full mapping', () => {
+  const components = Array.from({ length: 18 }, (_, i) => ({ id: String(i), members: Array(i + 1) }));
+  const view = { components, mapping: { source: 'proposed' }, focus: [] };
+  assert.deepEqual(overviewIds(view), ['17','16','15','14','13','12']);
+  assert.equal(view.components[0].id, '0');
+  assert.equal(view.components.length, 18);
+  assert.equal(overviewIds({ ...view, mapping: { source: 'saved' } }), undefined);
+  assert.equal(overviewIds({ ...view, components: components.slice(0, 15) }), undefined);
 });

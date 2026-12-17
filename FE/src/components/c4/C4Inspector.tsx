@@ -25,12 +25,15 @@ const MSG = defineMessages({
   openComponents: 'Open its components', openFiles: 'Open the files', drillHint: 'Double-click the box on the diagram does the same.',
   relationship: 'Relationship', type: 'Type', protocol: 'Protocol', detection: 'Detection', counts: 'Counts',
   m_callSites: 'Call sites in the client', m_uniqueMatches: 'Matched to one route', m_resolvedByRules: 'Resolved by a rule', m_ambiguous: 'Still ambiguous',
-  m_unmatched: 'Not matched', m_unresolved: 'Address not read', m_endpoints: 'Distinct endpoints', m_imports: 'Imports', m_runtimeImports: 'Imports used at run time', m_files: 'Files', m_routes: 'Routes',
+  m_unmatched: 'Not matched', m_unresolved: 'Address not read', m_endpoints: 'Distinct endpoints', m_imports: 'Imports', m_filePairs: 'Distinct file pairs', m_typeOnlyPairs: 'Type-only pairs', m_runtimeImports: 'Value imports', m_files: 'Files', m_routes: 'Routes',
   st_unique: 'One route fits', st_specific: 'Rule: most specific route', st_order: 'Rule: route order', st_ambiguous: 'Ambiguous', st_unmatched: 'No route fits', st_unresolved: 'Address not read', st_observed: 'Seen in the code',
   all: 'All', resolved: 'By a rule', viewAll: 'View all evidence ({n})', loading: 'Loading the evidence…', evidenceFailed: 'The evidence could not be loaded ({message}).',
   evidenceNone: 'No evidence is recorded for this relationship.', candidates: 'Routes that fit', handler: 'Handler',
   routeFiles: 'Server route files reached', examples: 'Examples', example: 'Example', ambiguousTitle: 'Ambiguous calls ({n})', snapshot: 'Snapshot', version: 'Analysis version',
   search: 'Search path, endpoint or handler', shown: '{n} of {total} shown', allTitle: 'Evidence: {name}', method: 'Method', call: 'Call', route: 'Route',
+  iface: 'Interface', provides: 'Routes it declares ({n})', requires: 'Routes it calls ({n})', calls: '{n} calls', ifaceNone: 'No route is declared in its files and none of its calls was matched to a route.', ifaceUnread: 'The interface is not available for this view (an older analysis, or demo data).',
+  ifaceNote: 'Read from the code: routes declared in member files, and calls matched to routes of other containers. A route is listed where it is declared; its handler may live in another file.',
+  ifaceCut: 'Showing {n} of {total}.', declaredAt: 'declared in {file}, line {line}', calledFrom: 'called from {file}, line {line}',
   responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
   member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
   view: 'This view', provenance: 'Provenance', source: 'Source', demoSource: 'Demo data (hand-made)', analysisSource: 'ArchTime analysis', limitations: 'Limitations',
@@ -73,12 +76,15 @@ const MSG = defineMessages({
   openComponents: 'Mở các thành phần', openFiles: 'Mở các tệp', drillHint: 'Nhấp đúp vào ô trên sơ đồ cũng có tác dụng như vậy.',
   relationship: 'Quan hệ', type: 'Loại', protocol: 'Giao thức', detection: 'Cách phát hiện', counts: 'Số liệu',
   m_callSites: 'Vị trí gọi phía client', m_uniqueMatches: 'Khớp đúng một route', m_resolvedByRules: 'Giải quyết bằng luật', m_ambiguous: 'Vẫn còn mơ hồ',
-  m_unmatched: 'Không khớp', m_unresolved: 'Không đọc được địa chỉ', m_endpoints: 'Endpoint khác nhau', m_imports: 'Import', m_runtimeImports: 'Import dùng khi chạy', m_files: 'Tệp', m_routes: 'Route',
+  m_unmatched: 'Không khớp', m_unresolved: 'Không đọc được địa chỉ', m_endpoints: 'Endpoint khác nhau', m_imports: 'Import', m_filePairs: 'Cặp tệp phân biệt', m_typeOnlyPairs: 'Cặp chỉ import kiểu', m_runtimeImports: 'Import giá trị', m_files: 'Tệp', m_routes: 'Route',
   st_unique: 'Khớp một route', st_specific: 'Luật: route cụ thể nhất', st_order: 'Luật: thứ tự route', st_ambiguous: 'Mơ hồ', st_unmatched: 'Không route nào khớp', st_unresolved: 'Không đọc được địa chỉ', st_observed: 'Thấy trong mã',
   all: 'Tất cả', resolved: 'Theo luật', viewAll: 'Xem tất cả bằng chứng ({n})', loading: 'Đang tải bằng chứng…', evidenceFailed: 'Không tải được bằng chứng ({message}).',
   evidenceNone: 'Chưa ghi nhận bằng chứng nào cho quan hệ này.', candidates: 'Các route phù hợp', handler: 'Hàm xử lý',
   routeFiles: 'Các tệp route phía server được gọi tới', examples: 'Ví dụ', example: 'Ví dụ', ambiguousTitle: 'Lời gọi mơ hồ ({n})', snapshot: 'Snapshot', version: 'Phiên bản phân tích',
   search: 'Tìm theo đường dẫn, endpoint hoặc hàm xử lý', shown: 'Hiển thị {n} / {total}', allTitle: 'Bằng chứng: {name}', method: 'Phương thức', call: 'Lời gọi', route: 'Route',
+  iface: 'Giao diện', provides: 'Route khai báo ({n})', requires: 'Route gọi tới ({n})', calls: '{n} lời gọi', ifaceNone: 'Tệp của thành phần này không khai báo route nào và không lời gọi nào của nó khớp với route.', ifaceUnread: 'Không có thông tin giao diện cho góc nhìn này (kết quả phân tích cũ hoặc dữ liệu demo).',
+  ifaceNote: 'Đọc từ mã nguồn: route khai báo trong tệp thành viên, và lời gọi khớp với route của container khác. Route được ghi ở nơi khai báo; hàm xử lý có thể nằm ở tệp khác.',
+  ifaceCut: 'Hiển thị {n} / {total}.', declaredAt: 'khai báo ở {file}, dòng {line}', calledFrom: 'gọi từ {file}, dòng {line}',
   responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
   member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
   view: 'Góc nhìn này', provenance: 'Nguồn gốc', source: 'Nguồn', demoSource: 'Dữ liệu demo (dựng tay)', analysisSource: 'Phân tích của ArchTime', limitations: 'Giới hạn',
@@ -116,7 +122,7 @@ export type InspectorTarget =
   | { type: 'view'; title: string; provenance: C4Provenance; limitations: string[]; counts: string }
   | { type: 'element'; element: C4Element; relations: RelationRow[]; onOpen?: () => void; unplaced?: Unplaced }
   | { type: 'relationship'; rel: C4Relationship; sourceName: string; targetName: string; evidence: C4Result<RelationshipEvidence[]> | 'loading'; loadEvidence?: EvidenceLoader }
-  | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void }
+  | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void; nameOf?: (id: string) => string }
   | { type: 'file'; file: FileView['files'][number]; componentName: string; imports: FileView['edges']; importedBy: FileView['edges'] };
 
 const heading = 'mb-2 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
@@ -325,6 +331,35 @@ function UnplacedCalls({ unplaced, name, link, m }: { unplaced: Unplaced; name: 
   </section>;
 }
 
+/** A component's HTTP interface: the routes its files declare and the routes of other containers its calls reach. */
+function Interface({ iface, link, nameOf, m }: { iface?: C4Component['interface']; link?: SourceLink; nameOf?: (id: string) => string; m: M }) {
+  if (!iface || (!iface.providesTotal && !iface.requiresTotal)) return <p className="text-xs leading-snug text-[var(--at-muted)]">{m(iface ? 'ifaceNone' : 'ifaceUnread')}</p>;
+  const file = (f: string) => f.split('/').pop() ?? f;
+  const row = (key: string, method: string, path: string, aside: string, at: { file: string; line: number }, sub: string) => {
+    const href = link?.(at.file, at.line);
+    return <li key={key} className="rounded-lg border border-[var(--at-line)] px-2 py-1.5">
+      <div className="flex items-center gap-1.5">
+        <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10.5px] font-semibold text-[var(--at-text-strong)]">{method}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={path}>{path}</span>
+        <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--at-muted)]">{aside}</span>
+        {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${at.file}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
+      </div>
+      <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={at.file}>{sub}</p>
+    </li>;
+  };
+  return <div className="space-y-3 text-xs">
+    {iface.providesTotal > 0 && <section><h3 className={heading}>{m('provides', { n: iface.providesTotal })}</h3>
+      <ul className="space-y-1">{iface.provides.map(r => row(`${r.file}:${r.line}`, r.method, r.path, m('calls', { n: r.calls }), r,
+        `${m('declaredAt', { file: file(r.file), line: r.line })}${r.handler ? ` · ${r.handler}` : ''}`))}</ul>
+      {iface.provides.length < iface.providesTotal && <p className="mt-1 text-[var(--at-muted)]">{m('ifaceCut', { n: iface.provides.length, total: iface.providesTotal })}</p>}</section>}
+    {iface.requiresTotal > 0 && <section><h3 className={heading}>{m('requires', { n: iface.requiresTotal })}</h3>
+      <ul className="space-y-1">{iface.requires.map(r => row(`${r.target} ${r.method} ${r.path}`, r.method, r.path, `→ ${nameOf?.(r.target) ?? r.target}`, r,
+        `${m('calledFrom', { file: file(r.file), line: r.line })} · ${m('calls', { n: r.calls })}`))}</ul>
+      {iface.requires.length < iface.requiresTotal && <p className="mt-1 text-[var(--at-muted)]">{m('ifaceCut', { n: iface.requires.length, total: iface.requiresTotal })}</p>}</section>}
+    <p className="leading-snug text-[var(--at-muted)]">{m('ifaceNote')}</p>
+  </div>;
+}
+
 const Metrics = ({ list, m }: { list: C4Metric[]; m: M }) => list.length ? <section>
   <h3 className={heading}>{m('counts')}</h3>
   <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">{list.map(x => <div key={x.key} className="contents">
@@ -446,6 +481,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
             </li>;
           })}</ul>
         </div> },
+        { key: 'iface', label: m('iface'), children: <Interface iface={c.interface} link={sourceLink} nameOf={target.nameOf} m={m} /> },
         { key: 'rel', label: m('relations'), children: <Relations rows={target.relations} m={m} onSelectEdge={onSelectEdge} /> },
         { key: 'conf', label: m('confidence'), children: <Confidence basis={c.basis} m={m} /> },
       ])}

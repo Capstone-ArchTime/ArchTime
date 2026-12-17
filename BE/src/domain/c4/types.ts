@@ -33,7 +33,8 @@ export interface C4Element {
 export type C4MetricKey =
   | "callSites" | "uniqueMatches" | "resolvedByRules" | "ambiguous" | "unmatched" | "unresolved" | "endpoints"
   | "weak" | "conflicts" | "external"
-  | "imports" | "runtimeImports" | "files" | "routes";
+  | "imports" | "runtimeImports" | "files" | "routes"
+  | "filePairs" | "typeOnlyPairs";
 export interface C4Metric { key: C4MetricKey; value: number }
 
 export interface C4Relationship {
@@ -117,6 +118,99 @@ export interface ContainerView {
    * evidence id lists them with their candidates and the reason. */
   unplacedCalls?: { client: string; evidenceId: string; counts: Partial<Record<EvidenceStatus, number>> }[];
 }
+
+// ---------- C3: components of one container, projected from the file-to-component mapping ----------
+
+/** A component of one container: the files of a mapping component that belong to it. `id` is the mapping's own id. */
+export interface C4Component {
+  id: string;
+  name: string;
+  /** The mapping component's description (what its files have in common), never a business label made up from names. */
+  responsibility: string;
+  basis: C4Label;
+  /** The mapping's role word ("service", "model"...), as the grouping gave it. */
+  role?: string;
+  members: { path: string; lines?: number }[];
+  /** Files of the same mapping component that belong to other containers or to shared libraries. */
+  elsewhere?: { owner: string; files: number }[];
+  /** Its HTTP interface (empty lists: none found); absent when the analysis kept no routes to read it from. */
+  interface?: ComponentInterface;
+}
+
+/** Where the grouping of files comes from, and whether it still fits the snapshot. */
+export interface ComponentMappingInfo {
+  /** saved: the grouping stored for this snapshot; proposed: computed now from the snapshot graph, never saved. */
+  source: "saved" | "proposed";
+  generator: string;
+  signals?: { repeated: number; files: number; dominant: number; apiFiles: number; preservedFolders: number };
+  algorithmVersion: string;
+  updatedAt?: string;
+  stale: boolean;
+  /** graph-changed: the snapshot's dependency graph is not the one it was computed from; algorithm-changed: another version. */
+  staleReasons?: ("graph-changed" | "algorithm-changed")[];
+  /** A project manager confirmed this snapshot's version after the grouping was last saved. */
+  confirmed?: { by: string; at: string } | null;
+}
+
+export interface ComponentCoverage {
+  /** Source files of the container (tests, tooling and shared libraries apart). */
+  files: number;
+  assigned: number;
+  unassigned: number;
+  /** Files of shared libraries the container runs: counted, not drawn as its components. */
+  shared: number;
+  /** assigned / files (0 when the container has no file). */
+  ratio: number;
+  unassignedFiles: string[];
+}
+
+/** A relationship of the container that could not be tied to one of its components. */
+export interface UnattributedRelationship {
+  relationship: string; neighbor: string; direction: "out" | "in"; items: number;
+  reason: "unassigned-files" | "shared-code" | "no-file";
+}
+
+export interface ComponentView {
+  container: C4Element;
+  components: C4Component[];
+  /** Other containers, data stores and external systems the components are traced to. */
+  neighbors: C4Element[];
+  relationships: C4Relationship[];
+  focus: { id: string; name: string; componentIds: string[] }[];
+  limitations: string[];
+  provenance: C4Provenance;
+  mapping: ComponentMappingInfo;
+  coverage: ComponentCoverage;
+  unattributed: UnattributedRelationship[];
+}
+
+/** The files of one component, and the imports between them and the files of other components of the container. */
+export interface FileView {
+  containerId: string;
+  component: C4Component;
+  files: { path: string; lines?: number; componentId: string; member: boolean }[];
+  edges: { from: string; to: string; line: number; typeOnly: boolean }[];
+  limitations: string[];
+  provenance: C4Provenance;
+}
+
+/** A route a server declares, as kept for the component view (its HTTP interface). */
+export interface StoredRoute { method: string; path: string; file: string; line: number; handler?: string }
+
+/**
+ * The HTTP interface of a component, read from the code. `provides`: routes declared in its member files, with the
+ * client calls the analysis matched to each; `requires`: routes of other containers its member files' calls were
+ * matched to. A route is listed where it is declared; its handler may live in another file.
+ */
+export interface ComponentInterface {
+  provides: { method: string; path: string; file: string; line: number; handler?: string; calls: number }[];
+  requires: { method: string; path: string; target: string; calls: number; file: string; line: number }[];
+  /** Totals before the lists were cut to keep the view small. */
+  providesTotal: number; requiresTotal: number;
+}
+
+/** What the component view needs of each source file, kept with the container analysis: its lines and its resolved imports. */
+export interface StoredFile { path: string; lines?: number; imports: { to: string; line: number; typeOnly: boolean }[] }
 
 // ---------- facts read from the repository (input of the pure detection) ----------
 

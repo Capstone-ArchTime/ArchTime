@@ -33,6 +33,8 @@ async function world(t) {
   t.mock.method(MongoUserRepository.prototype, "findById", async (id) => users.get(id) ?? null);
   const calls = [];
   const analysis = {
+    components: async (...args) => (calls.push(["components", ...args]), { status: "ready", data: { components: [] } }),
+    componentFiles: async (...args) => (calls.push(["files", ...args]), { status: "ready", data: { files: [] } }),
     containers: async (projectId, snapshotId) => (calls.push(["containers", projectId, snapshotId]), { status: "ready", data: { projectId } }),
     evidence: async (projectId, relationshipId, snapshotId, page) => (calls.push(["evidence", projectId, relationshipId, snapshotId, page]), { status: "ready", data: [] }),
     analyze: async (projectId, snapshotId) => (calls.push(["analyze", projectId, snapshotId]), { status: "ready", data: { projectId } }),
@@ -66,7 +68,7 @@ const evidence = `/projects/${PROJECT}/architecture/relationships/rel-web-app-we
 
 test("C4 views need signing in", async (t) => {
   const { call, calls } = await world(t);
-  for (const [method, path] of [["GET", containers], ["POST", `${containers}/analyze`], ["GET", evidence], ["GET", `${containers}/api-api/components`]]) {
+  for (const [method, path] of [["GET", containers], ["POST", `${containers}/analyze`], ["GET", evidence], ["GET", `${containers}/api-api/components`], ["GET", `${containers}/api-api/components/c1/files`]]) {
     assert.equal((await call(undefined, method, path, method === "POST" ? {} : undefined)).status, 401, `${method} ${path}`);
   }
   assert.equal(calls.length, 0);
@@ -114,9 +116,15 @@ test("C4-BE-08A: the evidence page, its status filter and its search reach the a
   assert.deepEqual(calls.at(-1)[4], {});
 });
 
-test("C3 is not built yet and says so instead of drawing components", async (t) => {
-  const { call } = await world(t);
-  const r = await call("alice", "GET", `${containers}/api-api/components`);
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.body.data, { status: "unavailable", reason: "not-built" });
+test("C3 and files carry the container, component, project and requested snapshot through read authorization", async t => {
+  const { call, calls } = await world(t);
+  const url = containers + "/api-api/components";
+  const files = url + "/Group-1/files";
+  assert.equal((await call("alice", "GET", url + "?snapshotId=" + SNAPSHOT)).status, 200);
+  assert.deepEqual(calls.at(-1), ["components", PROJECT, "api-api", SNAPSHOT]);
+  assert.equal((await call("alice", "GET", files + "?snapshotId=" + SNAPSHOT)).status, 200);
+  assert.deepEqual(calls.at(-1), ["files", PROJECT, "api-api", "Group-1", SNAPSHOT]);
+  assert.equal((await call("alice", "GET", files.replace(PROJECT, OTHER))).status, 404);
+  assert.equal((await call("alice", "GET", files + "?snapshotId=bad")).status, 400);
+  assert.equal(calls.length, 2);
 });

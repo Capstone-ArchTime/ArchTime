@@ -225,3 +225,72 @@ test("the analysis writes nothing but its own collection: snapshots and mappings
   assert.equal(await ArchitectureMappingModel.countDocuments({}), mappings);
   assert.equal(await ArchitectureContainerAnalysisModel.countDocuments({ projectId }), 1, "analysing again replaces the result");
 });
+
+test("C3 projects the saved grouping onto the chosen container, reads evidence and files from cache, and leaves history alone", async t => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const [main, api, server] = ["web/src/main.tsx", "web/src/api.ts", "api/src/server.ts"];
+  const graph = { nodes: [main, api, server].map(id => ({ id })), edges: [{ source: main, target: "web/src/api", type: "imports" }] };
+  const snapshotId = await snapshot(projectId, graph);
+  const scope = { projectId, snapshotId };
+  const before = await SnapshotModel.findById(snapshotId).lean();
+  const s = service();
+  const web = "web-app-web";
+  const first = await s.components(projectId, web, snapshotId);
+  assert.equal(first.status, "ready", JSON.stringify(first));
+  assert.equal(first.data.mapping.source, "proposed");
+  assert.equal(first.data.mapping.generator, "container-louvain");
+  assert.equal(first.data.mapping.signals.files, 2);
+  const apiResult = await s.components(projectId, "api-api", snapshotId);
+  assert.equal(apiResult.data.mapping.signals.files, 1);
+  assert.equal(apiResult.data.components.length, 0);
+  assert.equal(first.data.mapping.stale, false);
+  assert.equal(await ArchitectureMappingModel.countDocuments(scope), 0);
+  const { ALGORITHM_VERSION, graphHash } = await import("../src/domain/architecture/buildView.ts");
+  const group = (id, memberIds) => ({ id, name: id, label: "UNKNOWN", role: "service", memberIds });
+  await ArchitectureMappingModel.create({ ...scope, generator: "manual", algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(graph),
+    components: [group("Main", [main, server]), group("Client", [api])] });
+  const cached = service(repoDir + "-missing");
+  const result = await cached.components(projectId, web, snapshotId);
+  assert.equal(result.status, "ready");
+  const v = result.data;
+  assert.equal(v.mapping.source, "saved");
+  assert.equal(v.mapping.stale, false);
+  assert.equal(v.coverage.assigned, 2);
+  assert.deepEqual(v.components[0].members.map(m => m.path), [main]);
+  assert.deepEqual(v.components[0].elsewhere, [{ owner: "api-api", files: 1 }]);
+  const rel = v.relationships.find(r => r.source === "Main" && r.target === "Client");
+  assert.equal(rel.evidenceCount, 1);
+  const ev = await cached.evidence(projectId, rel.id, snapshotId);
+  assert.equal(ev.data[0].source.file, main);
+  assert.equal(ev.data[0].target.file, api);
+  assert.equal(ev.data[0].source.line, 2);
+  assert.ok(v.relationships.some(r => r.source === "Client" && r.target === "api-api"));
+  // HTTP interfaces, read from the stored routes and evidence: the web client calls the route the server's file declares.
+  assert.deepEqual(v.components.find(c => c.id === "Client").interface.requires.map(r => [r.method, r.path, r.target, r.calls, r.file]), [["GET", "/api/items", "api-api", 1, api]]);
+  const served = (await cached.components(projectId, "api-api", snapshotId)).data.components.find(c => c.id === "Main").interface;
+  assert.deepEqual(served.provides.map(r => [r.method, r.path, r.file, r.line, r.calls]), [["GET", "/api/items", server, 4, 1]]);
+  assert.deepEqual(v.components.find(c => c.id === "Main").interface, { provides: [], requires: [], providesTotal: 0, requiresTotal: 0 });
+  const files = await cached.componentFiles(projectId, web, "Main", snapshotId);
+  assert.deepEqual(files.data.edges, [{ from: main, to: api, line: 2, typeOnly: false }]);
+  assert.equal((await cached.componentFiles(projectId, "api-api", "Client", snapshotId)).reason, "component-not-found");
+  assert.equal((await cached.components(await project(), web, snapshotId)).reason, "snapshot-not-found");
+  assert.equal((await cached.components(projectId, "store-mongodb", snapshotId)).reason, "container-not-found");
+  await ArchitectureMappingModel.updateOne(scope, { $set: { graphHash: "old", components: [group("Main", [main])] } });
+  const stale = (await cached.components(projectId, web, snapshotId)).data;
+  assert.equal(stale.mapping.stale, true);
+  assert.deepEqual(stale.coverage.unassignedFiles, [api]);
+  assert.equal(stale.relationships.length, 0);
+  assert.equal((await cached.evidence(projectId, rel.id, snapshotId)).reason, "relationship-not-found");
+  assert.deepEqual(await SnapshotModel.findById(snapshotId).lean(), before);
+  assert.equal(await ArchitectureContainerAnalysisModel.countDocuments(scope), 1);
+});
+
+test("C3 reports a missing dependency graph and does not create a grouping", async t => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const result = await service().components(projectId, "web-app-web", snapshotId);
+  assert.equal(result.reason, "no-dependency-graph");
+  assert.equal(await ArchitectureMappingModel.countDocuments({ projectId, snapshotId }), 0);
+});

@@ -1,11 +1,15 @@
 import mongoose from "mongoose";
 import { EVIDENCE_PAGE_MAX, EVIDENCE_QUERY_MAX, EVIDENCE_STATUSES } from "../../../domain/c4/evidencePage.js";
-import type { C4Result, ContainerView, EvidenceStatus, RelationshipEvidence } from "../../../domain/c4/types.js";
+import type { C4Result, ComponentView, ContainerView, EvidenceStatus, FileView, RelationshipEvidence } from "../../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../../domain/interfaces/IContainerAnalysis.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
 
 /** Ids of relationships and evidence are made of lower-case words, digits and - : . _ (see domain/c4/assemble). */
-const RELATIONSHIP_ID = /^[a-z0-9][a-z0-9:._-]{0,199}$/;
+const RELATIONSHIP_ID = /^[a-z0-9][A-Za-z0-9:._-]{0,619}$/;
+/** Container ids are made of lower-case words, digits and - (see domain/c4/containers). */
+const ELEMENT_ID = /^[a-z0-9][a-z0-9._-]{0,199}$/;
+/** Component ids are the grouping's own ids (slugs of their names). */
+const COMPONENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 function snapshotOf(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
@@ -56,8 +60,16 @@ export class C4UseCase {
     return this.analysis.analyze(projectId, snapshotOf(snapshotId));
   }
 
-  /** C3 is not built yet: the page says so instead of drawing components it cannot trace. */
-  components(): C4Result<never> {
-    return { status: "unavailable", reason: "not-built" };
+  /** C3: the components of one container, projected from the snapshot's grouping of files. */
+  components(projectId: string, containerId: string, snapshotId?: unknown): Promise<C4Result<ComponentView>> {
+    if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
+    return this.analysis.components(projectId, containerId, snapshotOf(snapshotId));
+  }
+
+  /** The files of one component of a container and the imports around them. */
+  componentFiles(projectId: string, containerId: string, componentId: string, snapshotId?: unknown): Promise<C4Result<FileView>> {
+    if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
+    if (!COMPONENT_ID.test(componentId)) throw new BadRequestError("Invalid component ID");
+    return this.analysis.componentFiles(projectId, containerId, componentId, snapshotOf(snapshotId));
   }
 }

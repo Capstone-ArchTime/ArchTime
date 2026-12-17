@@ -62,9 +62,9 @@ export function createApiC4Source(request: C4Request, options: { pollMs?: number
     kind: 'api',
     getContainers: (projectId, snapshotId, signal) => polled(`${project(projectId)}/containers${query(snapshotId)}`, { signal }),
     getComponents: (projectId, containerId, snapshotId, signal) =>
-      ask(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/components${query(snapshotId)}`, { signal }),
-    getComponentFiles: (projectId, _containerId, componentId, snapshotId, signal) =>
-      ask(`${project(projectId)}/components/${encodeURIComponent(componentId)}/files${query(snapshotId)}`, { signal }),
+      polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/components${query(snapshotId)}`, { signal }),
+    getComponentFiles: (projectId, containerId, componentId, snapshotId, signal) =>
+      polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/components/${encodeURIComponent(componentId)}/files${query(snapshotId)}`, { signal }),
     getRelationshipEvidence: (projectId, relationshipId, snapshotId, signal, page) => {
       const search = [snapshotId ? `snapshotId=${encodeURIComponent(snapshotId)}` : '', evidenceSearch(page)].filter(Boolean).join('&');
       return ask(`${project(projectId)}/relationships/${encodeURIComponent(relationshipId)}/evidence${search ? `?${search}` : ''}`, { signal });

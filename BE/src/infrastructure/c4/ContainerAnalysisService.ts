@@ -11,9 +11,15 @@ import path from "node:path";
 import { BSON } from "mongodb";
 import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
 import { pageEvidence } from "../../domain/c4/evidencePage.js";
-import type { C4Result, ContainerView, RelationshipEvidence } from "../../domain/c4/types.js";
+import { proposeContainerGroups } from "../../domain/c4/grouping.js";
+import { componentFiles, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
+import { ALGORITHM_VERSION, fileDependencies, graphHash, type SnapshotGraph } from "../../domain/architecture/buildView.js";
+import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, RelationshipEvidence, StoredFile } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
+import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
+import { ArchitectureVersionModel } from "../database/models/ArchitectureReviewModels.js";
+import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { JobKind, JobStatus, MiningJobModel } from "../database/models/MiningJobModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { MiningService } from "../services/MiningService.js";
@@ -54,7 +60,15 @@ interface Snapshot { _id: unknown; hash: string; fullHash?: string | null; graph
 interface Stored {
   status: "ready" | "degraded" | "empty"; reason?: string | null; view: ContainerView; fullHash: string; graphHash?: string | null;
   evidence: [string, RelationshipEvidence[]][]; evidenceTruncated?: [string, number][]; owners: [string, string[]][]; stats: Record<string, unknown>; durationMs: number; computedAt: Date;
+  shared?: [string, string[]][];
+  /** [path, lines, [target, line, typeOnly 0|1][]] (see the model). */
+  files?: [string, number, [string, number, number][]][];
+  /** [container, [method, path, file, line, handler | null][]] (see the model). */
+  routes?: [string, [string, string, string, number, string | null][]][];
 }
+
+/** The largest snapshot graph grouped in memory, as on the architecture page. */
+const MAX_GROUPED_FILES = 20_000;
 
 export interface ContainerAnalysisOptions {
   /** Where a project's clone is (MiningService's cache by default). */
@@ -86,6 +100,8 @@ export class ContainerAnalysisService implements IContainerAnalysis {
   private readonly waitMs: number;
   private readonly reanalyzeIntervalMs: number;
   private readonly maxRecordBytes: number;
+  /** Groupings proposed in memory, by project, snapshot, container, analysis and graph hash (a few kept: Louvain on a large graph takes time). */
+  private readonly proposals = new Map<string, ReturnType<typeof proposeContainerGroups>>();
 
   constructor(options: ContainerAnalysisOptions = {}) {
     this.cloneDir = options.cloneDir ?? (id => MiningService.cloneDir(id));
@@ -107,6 +123,14 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     if (!snapshot) return { status: "unavailable", reason: "snapshot-not-found" };
     const stored = await this.stored(projectId, snapshot);
     if (!stored) return { status: "unavailable", reason: "not-analyzed" };
+    if (relationshipId.startsWith("c3:")) {
+      // A relationship of a component view: projected again from the stored analysis and the snapshot's grouping.
+      const containerId = relationshipId.split(":")[1];
+      const projected = await this.project(projectId, snapshot, stored, containerId);
+      if ("status" in projected) return projected;
+      const items = projected.projection.evidence.get(relationshipId);
+      return items ? { status: "ready", ...pageEvidence(items, page) } : { status: "unavailable", reason: "relationship-not-found" };
+    }
     const items = stored.evidence.find(([id]) => id === relationshipId)?.[1];
     if (!items) return { status: "unavailable", reason: "relationship-not-found" };
     const total = stored.evidenceTruncated?.find(([id]) => id === relationshipId)?.[1] ?? items.length;
@@ -130,6 +154,95 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     const snapshot = await chooseSnapshot<Snapshot>(projectId, snapshotId, SNAPSHOT_FIELDS);
     const stored = snapshot ? await this.stored(projectId, snapshot) : null;
     return stored ? new Map(stored.owners) : null;
+  }
+
+  /** The component view (C3) of one container of a snapshot: its grouping projected onto the container's files. */
+  async components(projectId: string, containerId: string, snapshotId?: string): Promise<C4Result<ComponentView>> {
+    const ready = await this.analysed(projectId, snapshotId);
+    if ("status" in ready) return ready;
+    const projected = await this.project(projectId, ready.snapshot, ready.stored, containerId);
+    if ("status" in projected) return projected;
+    return { status: ready.stored.status === "degraded" ? "degraded" : "ready", data: projected.projection.view };
+  }
+
+  /** The files of one component of a container, with the imports between them and the container's other files. */
+  async componentFiles(projectId: string, containerId: string, componentId: string, snapshotId?: string): Promise<C4Result<FileView>> {
+    const ready = await this.analysed(projectId, snapshotId);
+    if ("status" in ready) return ready;
+    const projected = await this.project(projectId, ready.snapshot, ready.stored, containerId);
+    if ("status" in projected) return projected;
+    const view = componentFiles(projected.input, projected.projection, componentId);
+    return view ? { status: "ready", data: view } : { status: "unavailable", reason: "component-not-found" };
+  }
+
+  /** The snapshot and its stored container analysis, analysed now when it was not (C3 needs C2 first). */
+  private async analysed(projectId: string, snapshotId?: string): Promise<{ snapshot: Snapshot; stored: Stored } | Exclude<C4Result<never>, { status: "ready" | "degraded" }>> {
+    const snapshot = await chooseSnapshot<Snapshot>(projectId, snapshotId, SNAPSHOT_FIELDS);
+    if (!snapshot) return snapshotId ? { status: "unavailable", reason: "snapshot-not-found" } : { status: "empty", reason: "no-snapshot" };
+    let stored = await this.stored(projectId, snapshot);
+    if (!stored) {
+      const result = await this.run(projectId, snapshot, false);
+      if (result.status === "analyzing" || result.status === "unavailable" || result.status === "empty" || result.status === "error") return result;
+      stored = await this.stored(projectId, snapshot);
+      if (!stored) return { status: "unavailable", reason: "not-analyzed" };
+    }
+    if (stored.status === "empty") return { status: "empty", reason: stored.reason ?? "no-application-container" };
+    return { snapshot, stored };
+  }
+
+  /** Projects the snapshot's grouping (saved, else proposed in memory and never saved) onto one container. */
+  private async project(projectId: string, snapshot: Snapshot, stored: Stored, containerId: string): Promise<{ input: ProjectionInput; projection: Projection } | Exclude<C4Result<never>, { status: "ready" | "degraded" }>> {
+    if (stored.status === "empty" || !stored.files) return { status: "unavailable", reason: "not-analyzed" };
+    const mapping = await this.mappingOf(projectId, String(snapshot._id), containerId, stored);
+    if ("status" in mapping) return mapping;
+    const files = new Map<string, StoredFile>(stored.files.map(([path, lines, imports]) => [path, { path, ...(lines ? { lines } : {}), imports: imports.map(([to, line, t]) => ({ to, line, typeOnly: t === 1 })) }]));
+    const input: ProjectionInput = {
+      dependencies: mapping.dependencies,
+      containerId, view: (await this.answer(projectId, snapshot, stored) as { data: ContainerView }).data,
+      evidence: new Map(stored.evidence), truncated: new Set((stored.evidenceTruncated ?? []).map(([id]) => id)),
+      owners: new Map(stored.owners), shared: new Map(stored.shared ?? []), files, mapping,
+      routes: new Map((stored.routes ?? []).map(([c, list]) => [c, list.map(([method, path, file, line, handler]) => ({ method, path, file, line, ...(handler ? { handler } : {}) }))])),
+    };
+    const projection = projectComponents(input);
+    return projection ? { input, projection } : { status: "unavailable", reason: "container-not-found" };
+  }
+
+  /** The grouping of a snapshot's files: the saved one (stale when its graph or algorithm changed), else one proposed now. */
+  private async mappingOf(projectId: string, snapshotId: string, containerId: string, stored: Stored): Promise<{ components: MappingInput[]; dependencies: ReturnType<typeof fileDependencies>["edges"]; info: ComponentMappingInfo } | { status: "unavailable"; reason: string }> {
+    const [saved, snap] = await Promise.all([
+      ArchitectureMappingModel.findOne({ projectId, snapshotId }).lean(),
+      SnapshotModel.findOne({ _id: snapshotId, projectId }).select("nodes edges").lean<{ nodes?: SnapshotGraph["nodes"]; edges?: SnapshotGraph["edges"] } | null>(),
+    ]);
+    const graph: SnapshotGraph = { nodes: snap?.nodes ?? [], edges: snap?.edges ?? [] };
+    if (!snap) return { status: "unavailable", reason: "snapshot-not-found" };
+    const owned = stored.owners.find(([id]) => id === containerId)?.[1] ?? [];
+    if (!saved && owned.length > MAX_GROUPED_FILES) return { status: "unavailable", reason: "too-many-files" };
+    const dependencies = fileDependencies(graph).edges;
+    if (saved) {
+      const staleReasons: ("graph-changed" | "algorithm-changed")[] = [];
+      if (saved.graphHash !== graphHash(graph)) staleReasons.push("graph-changed");
+      if (saved.algorithmVersion !== ALGORITHM_VERSION) staleReasons.push("algorithm-changed");
+      const savedAt = (saved as { updatedAt?: Date }).updatedAt ?? (saved as { createdAt?: Date }).createdAt;
+      const version = await ArchitectureVersionModel.findOne({ projectId, snapshotId, confirmedBy: { $ne: null } }).lean();
+      const confirmed = !staleReasons.length && version?.confirmedBy && version.confirmedAt && savedAt && new Date(version.confirmedAt) >= new Date(savedAt)
+        ? { by: version.confirmedBy, at: new Date(version.confirmedAt).toISOString() } : null;
+      return {
+        dependencies, components: saved.components.map(c => ({ id: c.id, name: c.name, role: c.role, label: c.label, description: c.description ?? "", memberIds: c.memberIds ?? [] })),
+        info: {
+          source: "saved", generator: saved.generator, algorithmVersion: saved.algorithmVersion, ...(savedAt ? { updatedAt: new Date(savedAt).toISOString() } : {}),
+          stale: staleReasons.length > 0, ...(staleReasons.length ? { staleReasons } : {}), confirmed,
+        },
+      };
+    }
+    if (!graph.nodes.length) return { status: "unavailable", reason: "no-dependency-graph" };
+    const key = JSON.stringify([projectId, snapshotId, containerId, stored.fullHash, stored.computedAt, graphHash(graph)]);
+    let proposal = this.proposals.get(key);
+    if (!proposal) {
+      proposal = proposeContainerGroups(owned, dependencies, new Map(stored.evidence).values());
+      this.proposals.set(key, proposal);
+      while (this.proposals.size > 6) this.proposals.delete(this.proposals.keys().next().value!);
+    }
+    return { ...proposal, dependencies };
   }
 
   private async stored(projectId: string, snapshot: Snapshot): Promise<Stored | null> {
@@ -188,17 +301,22 @@ export class ContainerAnalysisService implements IContainerAnalysis {
         system: { name: project?.name ?? "System" },
         snapshot: { fullHash, hash: snapshot.hash.slice(0, 7), ...(snapshot.title ? { title: snapshot.title } : {}) },
         generatedAt: new Date().toISOString(),
-        componentsAvailable: false,
+        componentsAvailable: true,
       });
       const owners = new Map<string, string[]>();
       for (const [file, owner] of run.detection.owners) {
         const k = "container" in owner ? owner.container : `none:${owner.none}`;
-        owners.set(k, [...(owners.get(k) ?? []), file]);
+        const bucket = owners.get(k);
+        if (bucket) bucket.push(file);
+        else owners.set(k, [file]);
       }
       const view = run.view;
       const ownerList = [...owners].sort((a, b) => a[0].localeCompare(b[0]));
+      const shared = [...run.detection.shared].filter(([, files]) => files.length).sort((a, b) => a[0].localeCompare(b[0]));
+      const files = run.files.map(f => [f.path, f.lines ?? 0, f.imports.map(i => [i.to, i.line, i.typeOnly ? 1 : 0])]);
+      const routes = run.serverRoutes.map(([c, list]) => [c, list.map(r => [r.method, r.path, r.file, r.line, r.handler ?? null])]);
       // Everything but the evidence must fit with room to spare; the evidence gets what is left.
-      const rest = BSON.calculateObjectSize({ view, owners: ownerList, stats: { ...run.stats, routes: run.routes } }) + 4096;
+      const rest = BSON.calculateObjectSize({ view, owners: ownerList, shared, files, routes, stats: { ...run.stats, routes: run.routes } }) + 4096;
       const fitted = fitEvidence(Object.entries(run.evidence), this.maxRecordBytes - rest);
       const evidence = fitted.evidence;
       for (const [id, total] of fitted.truncated) view.limitations.push(`${id}: evidence-truncated (${evidence.find(([x]) => x === id)![1].length} of ${total} items kept)`);
@@ -206,7 +324,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
       const record = {
         projectId, snapshotId: String(snapshot._id), analysisVersion: C4_ANALYSIS_VERSION, fullHash, graphHash: snapshot.graphHash ?? null,
         status, reason: status === "empty" ? (view.limitations.find(l => l === "no-manifest" || l === "no-application-container") ?? "no-application-container") : null,
-        view, evidence, evidenceTruncated: fitted.truncated, owners: ownerList, stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
+        view, evidence, evidenceTruncated: fitted.truncated, owners: ownerList, shared, files, routes, stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
       };
       await ArchitectureContainerAnalysisModel.replaceOne({ projectId, snapshotId: record.snapshotId, analysisVersion: C4_ANALYSIS_VERSION }, record, { upsert: true });
       return this.answer(projectId, snapshot, record as unknown as Stored);

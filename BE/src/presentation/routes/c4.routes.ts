@@ -70,18 +70,31 @@ export function createC4Router(
    * /api/projects/{id}/architecture/containers/{containerId}/components:
    *   get:
    *     tags: [C4]
-   *     summary: Sơ đồ component (C3) của một container (chưa có, trả về unavailable not-built)
+   *     summary: Sơ đồ component (C3) của một container, chiếu mapping tệp→component của snapshot (đã lưu, hoặc đề xuất trong bộ nhớ và không lưu) lên các tệp của container
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
    *       - { in: path, name: containerId, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ status: unavailable, reason: not-built }" }
+   *       200: { description: "{ status: ready | degraded, data: ComponentView (components, neighbors, relationships, mapping { source, generator, stale, confirmed }, coverage, unattributed, limitations) } · { status: analyzing } · { status: unavailable, reason: container-not-found | no-dependency-graph | too-many-files | not-analyzed | source-not-available } · { status: empty }" }
+   * /api/projects/{id}/architecture/containers/{containerId}/components/{componentId}/files:
+   *   get:
+   *     tags: [C4]
+   *     summary: Các tệp của một component trong container, và import giữa chúng với tệp của component khác (có dòng, có đánh dấu import chỉ kiểu)
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: containerId, required: true, schema: { type: string } }
+   *       - { in: path, name: componentId, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ status: ready, data: FileView } · { status: unavailable, reason: component-not-found | container-not-found }" }
    */
   router.get("/:id/architecture/containers", ...read, controller.containers);
   router.post("/:id/architecture/containers/analyze", ...write, controller.analyze);
   router.get("/:id/architecture/relationships/:relationshipId/evidence", ...read, controller.evidence);
   router.get("/:id/architecture/containers/:containerId/components", ...read, controller.components);
-  router.get("/:id/architecture/components/:componentId/files", ...read, controller.components);
+  router.get("/:id/architecture/containers/:containerId/components/:componentId/files", ...read, controller.componentFiles);
   return router;
 }

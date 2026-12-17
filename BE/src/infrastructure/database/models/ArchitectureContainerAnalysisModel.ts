@@ -20,6 +20,12 @@ const ArchitectureContainerAnalysisSchema = new Schema(
     evidenceTruncated: { type: Schema.Types.Mixed, default: [] },
     /** [owner, files[]] pairs: a container id, or "none:test" / "none:tooling" / "none:library" / "none:unassigned". */
     owners: { type: Schema.Types.Mixed, default: [] },
+    /** [container, files[]] pairs: files of shared libraries each container runs (C3 counts them, never draws them). */
+    shared: { type: Schema.Types.Mixed, default: [] },
+    /** [path, lines, [target, line, typeOnly 0|1][]] of every file a container owns or runs: what C3 projects from. */
+    files: { type: Schema.Types.Mixed, default: [] },
+    /** [container, [method, path, file, line, handler | null][]] pairs: the routes each server declares (C3 interfaces). */
+    routes: { type: Schema.Types.Mixed, default: [] },
     stats: { type: Schema.Types.Mixed, default: {} },
     durationMs: { type: Number, default: 0 },
     computedAt: { type: Date, required: true },

@@ -338,3 +338,33 @@ export function layoutFiles(view: Pick<FileView, 'component' | 'files' | 'edges'
   });
   return layered(items, view.edges.map((e, i) => ({ id: `f${i}`, source: e.from, target: e.to, text: '' })), { title: view.component.name, subtitle });
 }
+
+/** Above this many files, a component's files open on its own files only (a reversible filter, as for C3). */
+export const FILES_OVERVIEW = 40;
+/** The first filter of a component's files: its own files only when the drawing would be large. */
+export function defaultFileFocus(view: Pick<FileView, 'files'>): string {
+  return view.files.length > FILES_OVERVIEW && view.files.some(f => !f.member) ? MEMBERS_ONLY : '';
+}
+export const MEMBERS_ONLY = '@members';
+
+/**
+ * Keep the selected file even if it has no imports. Preserve edge order for the inspector. `@members` keeps the component's
+ * own files and the imports between them; the files of other components are left out of the drawing, not of the data.
+ */
+export function focusFiles(view: FileView, path?: string): FileView {
+  if (path === MEMBERS_ONLY) {
+    const members = new Set(view.files.filter(f => f.member).map(f => f.path));
+    return { ...view, files: view.files.filter(f => members.has(f.path)), edges: view.edges.filter(e => members.has(e.from) && members.has(e.to)) };
+  }
+  if (!path || !view.files.some(f => f.path === path && f.member)) return view;
+  const edges = view.edges.filter(e => e.from === path || e.to === path);
+  const paths = new Set([path, ...edges.flatMap(e => [e.from, e.to])]);
+  return { ...view, files: view.files.filter(f => paths.has(f.path)), edges };
+}
+
+/** A reversible initial filter for large automatic diagrams. Never truncate the actual mapping. */
+export function overviewIds(view: ComponentView): string[] | undefined {
+  if (view.mapping?.source !== 'proposed' || view.components.length <= 15 || view.focus.length) return undefined;
+  return [...view.components].sort((a, b) => b.members.length - a.members.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, 6).map(c => c.id);
+}

@@ -5,11 +5,11 @@ import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
 import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
-import { layoutComponents, layoutContainers, layoutFiles } from '@/features/c4/layout';
+import { overviewIds, defaultFileFocus, focusFiles, layoutComponents, layoutContainers, layoutFiles, MEMBERS_ONLY } from '@/features/c4/layout';
 import type { DiagramLayout, KindWords } from '@/features/c4/layout';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
 import type { C4Relationship, C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from '@/features/c4/types';
-import { localizeContainerView, localizeEvidence } from '@/features/c4/localize';
+import { localizeContainerView, localizeComponentView, localizeEvidence, limitationText } from '@/features/c4/localize';
 import { useThemeDefinition } from '@/features/ui-theme';
 import { readDiagramTheme, writeDiagramTheme } from '@/features/display-prefs';
 import { sourceUrl } from '@/features/architecture/navigation';
@@ -27,7 +27,18 @@ const MSG = defineMessages({
   analyzingTitle: 'Reading the source of this snapshot…', analyzingHelp: 'The first opening of a snapshot reads its source code at the snapshot\'s commit; this can take from a few seconds to a few minutes. The result is kept and reused.',
   analyzingLong: 'The analysis is still running on the server. Check again in a moment.', checkAgain: 'Check again',
   unavailableTitle: 'C4 views are not available for this snapshot',
-  'reason_not-built': 'The component diagram (C3) from the real analysis is not built yet. Until it is, this view stays empty: demo data is never shown in place of a real result.',
+  'reason_not-built': 'No application container is available for this view.',
+  'reason_container-not-found': 'This container is not in the snapshot.',
+  'reason_component-not-found': 'This component is no longer part of the selected container.',
+  'reason_no-dependency-graph': 'No dependency graph is available for this snapshot.',
+  'reason_no-groups': 'No files in this container are grouped. Review unassigned files in Dependencies.',
+  'reason_too-many-files': 'The graph is too large to group in memory. Save a mapping first.',
+  largestGroups: 'Largest {shown} of {total} by file count', memberFiles: 'Its own files only ({n})', allFilesN: 'All files, with related ones ({n})',
+  featureGrouping: 'Feature names and imports', graphGrouping: 'Louvain within this container',
+  signalStats: '{n}/{total} files have a leading keyword used across at least three folders. The most common keyword occurs in {top} files.',
+  signalUse: 'API hints used for {n} files. Kept {folders} cohesive folders together.',
+  proposed: 'Automatically inferred · unsaved', saved: 'Saved grouping', confirmed: 'User confirmed', stale: 'Outdated grouping',
+  coverage: '{assigned}/{files} files grouped · {shared} shared', unassigned: 'Unassigned files ({n})',
   'reason_no-demo-components': 'The demo has components only for the Backend API.',
   'reason_no-snapshot': 'No snapshot has been mined yet. Scan and mine the repository first.',
   'reason_snapshot-not-found': 'This snapshot does not belong to this workspace or no longer exists.',
@@ -62,7 +73,18 @@ const MSG = defineMessages({
   analyzingTitle: 'Đang đọc mã nguồn của snapshot…', analyzingHelp: 'Lần đầu mở một snapshot, hệ thống đọc mã nguồn tại commit của snapshot; việc này mất từ vài giây đến vài phút. Kết quả được lưu lại và dùng lại.',
   analyzingLong: 'Phân tích vẫn đang chạy trên server. Hãy kiểm tra lại sau ít phút.', checkAgain: 'Kiểm tra lại',
   unavailableTitle: 'Chưa có góc nhìn C4 cho snapshot này',
-  'reason_not-built': 'Sơ đồ thành phần (C3) từ phân tích thật chưa được xây dựng. Trước khi có, góc nhìn này để trống: dữ liệu demo không bao giờ được hiển thị thay cho kết quả thật.',
+  'reason_not-built': 'Chưa có container ứng dụng để mở sơ đồ thành phần.',
+  'reason_container-not-found': 'Không tìm thấy container trong snapshot này.',
+  'reason_component-not-found': 'Thành phần này không còn thuộc container đã chọn.',
+  'reason_no-dependency-graph': 'Snapshot này chưa có đồ thị phụ thuộc.',
+  'reason_no-groups': 'Chưa nhóm được tệp nào trong container này. Xem các tệp chưa gán ở mục Phụ thuộc.',
+  'reason_too-many-files': 'Đồ thị quá lớn để nhóm trong bộ nhớ. Hãy lưu cách nhóm trước.',
+  largestGroups: '{shown}/{total} nhóm nhiều tệp nhất', memberFiles: 'Chỉ tệp của thành phần ({n})', allFilesN: 'Tất cả tệp, kể cả tệp liên quan ({n})',
+  featureGrouping: 'Tên chức năng và import', graphGrouping: 'Louvain trong container',
+  signalStats: '{n}/{total} tệp có từ khóa đầu xuất hiện ở ít nhất ba thư mục. Từ khóa đầu phổ biến nhất có trong {top} tệp.',
+  signalUse: 'Đã dùng gợi ý API cho {n} tệp và giữ nguyên {folders} thư mục có liên kết chặt.',
+  proposed: 'Tự suy luận · chưa lưu', saved: 'Cách nhóm đã lưu', confirmed: 'Người dùng đã xác nhận', stale: 'Cách nhóm đã cũ',
+  coverage: 'Đã nhóm {assigned}/{files} tệp · {shared} dùng chung', unassigned: 'Tệp chưa gán ({n})',
   'reason_no-demo-components': 'Bản demo chỉ có thành phần cho Backend API.',
   'reason_no-snapshot': 'Chưa có snapshot nào được mine. Hãy quét và mine repository trước.',
   'reason_snapshot-not-found': 'Snapshot này không thuộc không gian làm việc này hoặc không còn tồn tại.',
@@ -162,7 +184,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   }, [presenting, present, onPresent]);
   const [reloads, setReloads] = useState(0);
   const [selected, setSelected] = useState<C4Selection>(null);
-  const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? ''}`;
+  const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? '@default'}`;
   useEffect(() => { setSelected(null); }, [placeKey]);
 
   // Every request names the project and the snapshot, so an answer for another one is never shown (stale responses).
@@ -172,11 +194,18 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const containers = useMemo((): Loaded<ContainerView> | undefined => hasData(loadedContainers)
     ? { ...loadedContainers, data: localizeContainerView(loadedContainers.data, m.language) } : loadedContainers, [loadedContainers, m.language]);
   const analysedSnapshot = hasData(loadedContainers) ? loadedContainers.data.analysis?.snapshotId ?? snapshotId : snapshotId;
-  const componentsKey = srcKey && place.level !== 'containers' && place.container ? `${srcKey}:c3:${place.container}` : null;
-  const components = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, analysedSnapshot, s), reloads);
-  const filesKey = srcKey && place.level === 'files' && place.container && place.component ? `${srcKey}:files:${place.container}:${place.component}` : null;
-  const files = useLoad<FileView>(filesKey, s => source!.getComponentFiles(projectId, place.container!, place.component!, analysedSnapshot, s), reloads);
-  // No container has components yet (C3 of the real analysis is not built): say so instead of waiting for one.
+  const pinnedKey = srcKey && hasData(containers) ? srcKey + ':' + (analysedSnapshot ?? 'sample') : null;
+  const componentsKey = pinnedKey && place.level !== 'containers' && place.container ? `${pinnedKey}:c3:${place.container}` : null;
+  const loadedComponents = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, analysedSnapshot, s), reloads);
+  const components = useMemo(() => hasData(loadedComponents)
+    ? { ...loadedComponents, data: localizeComponentView(loadedComponents.data, m.language) } : loadedComponents, [loadedComponents, m.language]);
+  const overview = useMemo(() => hasData(components) && place.level === 'components' ? overviewIds(components.data) : undefined, [components, place.level]);
+  const filesKey = pinnedKey && hasData(components) && place.level === 'files' && place.container && place.component ? `${pinnedKey}:files:${place.container}:${place.component}` : null;
+  const loadedFiles = useLoad<FileView>(filesKey, s => source!.getComponentFiles(projectId, place.container!, place.component!, analysedSnapshot, s), reloads);
+  // Large drawings open on a reversible filter: the largest groups (C3), a component's own files (its files).
+  const focusId = place.focus ?? (overview ? '@largest' : place.level === 'files' && hasData(loadedFiles) ? defaultFileFocus(loadedFiles.data) : '');
+  const files = useMemo(() => hasData(loadedFiles)
+    ? { ...loadedFiles, data: focusFiles(loadedFiles.data, focusId) } : loadedFiles, [loadedFiles, focusId]);
   const noComponents = place.level !== 'containers' && !place.container && hasData(containers) && !containers.data.elements.some(e => e.drillable);
 
   // Analyse again (owners and maintainers): the stored result is replaced, then read again.
@@ -194,13 +223,17 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       setAnalysis({ running: false, note: error instanceof Error ? error.message : String(error) });
     }
   };
-  const KNOWN_REASONS = ['not-built', 'no-demo-components', 'no-snapshot', 'snapshot-not-found', 'source-not-available', 'commit-not-in-clone', 'no-manifest', 'no-application-container', 'mining-in-progress', 'reanalyze-too-soon'] as const;
+  const KNOWN_REASONS = ['not-built', 'no-dependency-graph', 'too-many-files', 'no-groups', 'container-not-found', 'component-not-found', 'no-demo-components', 'no-snapshot', 'snapshot-not-found', 'source-not-available', 'commit-not-in-clone', 'no-manifest', 'no-application-container', 'mining-in-progress', 'reanalyze-too-soon'] as const;
   function reasonText(reason: string) {
     return (KNOWN_REASONS as readonly string[]).includes(reason) ? m(`reason_${reason as typeof KNOWN_REASONS[number]}`) : m('reason_other', { reason });
   }
 
   const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
-  const current: Loaded<unknown> | undefined = noComponents ? { status: 'unavailable', reason: 'not-built' } : place.level === 'containers' ? containers : place.level === 'components' ? components : files;
+  const current: Loaded<unknown> | undefined = place.level === 'containers' || !hasData(containers) ? containers
+    : noComponents ? { status: 'unavailable', reason: 'not-built' }
+    : !hasData(components) ? components
+    : !components.data.components.length ? { status: 'empty', reason: 'no-groups' }
+    : place.level === 'components' ? components : files;
 
   // The drawing of the level shown, with what the canvas needs to colour and badge it.
   const drawn = useMemo(() => {
@@ -214,10 +247,13 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         title: v.system.name, provenance: v.provenance, limitations: v.limitations,
       };
     }
-    if (place.level === 'components' && hasData(components)) {
+    if (place.level === 'components' && hasData(components) && components.data.components.length) {
       const v = components.data;
-      const focus = v.focus.find(f => f.id === place.focus);
-      const layout = layoutComponents(v, words, m('c3Subtitle'), focus?.componentIds, context);
+      const focus = v.focus.find(f => f.id === focusId);
+      const center = !v.focus.length && v.components.find(c => c.id === focusId);
+      const relationships = center ? v.relationships.filter(r => r.source === center.id || r.target === center.id) : v.relationships;
+      const ids = center ? [center.id, ...relationships.flatMap(r => [r.source, r.target])] : focusId === '@largest' ? overview : focus?.componentIds;
+      const layout = layoutComponents({ ...v, relationships }, words, m('c3Subtitle'), ids, context);
       return {
         layout,
         nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
@@ -236,16 +272,16 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         nodes: new Map<string, NodeMeta>(v.files.map(f => [f.path, { basis: 'FACT', member: f.member }])),
         edges: new Map<string, EdgeMeta>(v.edges.map((e, i) => [`f${i}`, { basis: 'FACT', dashed: e.typeOnly }])),
         aria: m('ariaFiles', { name: v.component.name }), counts: m('countsFiles', { files: v.files.length, edges: v.edges.length }),
-        title: v.component.name, provenance: v.provenance, limitations: v.limitations,
+        title: v.component.name, provenance: { ...v.provenance, notes: components.data.provenance.notes }, limitations: v.limitations.map(l => limitationText(l, m.language)),
       };
     }
     return null;
     // `words` and `m` follow the language, which `m.language` stands for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.level, place.focus, containers, components, files, context, m.language]);
+  }, [place.level, focusId, overview, containers, components, files, context, m.language]);
 
   // Evidence of the selected relationship, asked for when it is selected.
-  const relKey = selected?.type === 'edge' && place.level !== 'files' && srcKey ? `${srcKey}:ev:${selected.id}` : null;
+  const relKey = selected?.type === 'edge' && place.level !== 'files' && pinnedKey ? `${pinnedKey}:ev:${selected.id}` : null;
   const loadedEvidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, analysedSnapshot, s), reloads);
   const evidence = useMemo((): Loaded<RelationshipEvidence[]> | undefined => hasData(loadedEvidence)
     ? { ...loadedEvidence, data: localizeEvidence(loadedEvidence.data, m.language) } : loadedEvidence, [loadedEvidence, m.language]);
@@ -291,7 +327,9 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       const name = (id: string) => v.components.find(c => c.id === id)?.name ?? v.neighbors.find(n => n.id === id)?.name ?? id;
       if (selected.type === 'node') {
         const c = v.components.find(x => x.id === selected.id);
-        if (c) return { type: 'component', component: c, relations: rowsFor(c.id, v.relationships, name), onOpen: () => open(c.id) };
+        // Containers a component's calls reach are named as on the container view.
+        const containerName = (id: string) => (hasData(containers) ? containers.data.elements.find(e => e.id === id)?.name : undefined) ?? name(id);
+        if (c) return { type: 'component', component: c, relations: rowsFor(c.id, v.relationships, name), onOpen: () => open(c.id), nameOf: containerName };
         const n = v.neighbors.find(x => x.id === selected.id);
         return n ? { type: 'element', element: n, relations: rowsFor(n.id, v.relationships, name) } : view;
       }
@@ -333,8 +371,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const isDemo = current?.status === 'demo' || source?.kind === 'demo';
   const isAnalysis = !isDemo && provenance?.source === 'analysis';
 
-  const focusOptions = hasData(components) && place.level === 'components' && components.data.focus.length
-    ? [{ value: '', label: m('focusAll') }, ...components.data.focus.map(f => ({ value: f.id, label: f.name }))] : null;
+  const focusOptions = hasData(components) && place.level === 'components'
+    ? [...(overview ? [{ value: '@largest', label: m('largestGroups', { shown: overview.length, total: components.data.components.length }) }] : []), { value: '', label: m('focusAll') }, ...(components.data.focus.length ? components.data.focus : components.data.components).map(f => ({ value: f.id, label: f.name }))]
+    : hasData(loadedFiles) && place.level === 'files'
+      ? [...(loadedFiles.data.files.some(f => !f.member) ? [{ value: MEMBERS_ONLY, label: m('memberFiles', { n: loadedFiles.data.files.filter(f => f.member).length }) }] : []),
+        { value: '', label: m('allFilesN', { n: loadedFiles.data.files.length }) }, ...loadedFiles.data.files.filter(f => f.member).map(f => ({ value: f.path, label: f.path }))] : null;
 
   let body;
   // The first opening of a snapshot may read its source on the server: say so while it runs.
@@ -364,7 +405,13 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     </div>;
   } else if (drawn) {
     const layout: DiagramLayout = drawn.layout;
-    const levelTitle = place.level === 'containers' ? m('levelC2') : place.level === 'components' ? m('levelC3', { name: drawn.title }) : m('levelFiles', { name: drawn.title });
+    const baseTitle = place.level === 'containers' ? m('levelC2') : place.level === 'components' ? m('levelC3', { name: drawn.title }) : m('levelFiles', { name: drawn.title });
+    const focusName = focusId && focusOptions?.find(o => o.value === focusId)?.label;
+    const levelTitle = focusName ? `${baseTitle} · ${m('focus')} · ${focusName}` : baseTitle;
+    const mapping = hasData(components) ? components.data.mapping : undefined;
+    const coverage = hasData(components) ? components.data.coverage : undefined;
+    const mappingLabel = mapping && m(mapping.stale ? 'stale' : mapping.confirmed ? 'confirmed' : mapping.source);
+    const method = mapping?.signals ? m(mapping.generator === 'feature-imports' ? 'featureGrouping' : 'graphGrouping') : mapping?.generator;
     const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
     </Tooltip> : isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
@@ -375,6 +422,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         <span className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1 text-sm font-semibold text-[var(--at-text-strong)] shadow">{projectName} · {levelTitle}</span>
         {provenance && <code className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-2.5 py-1 text-xs text-[var(--at-link)] shadow">{provenance.snapshot.hash}</code>}
         {demoPill}
+        {mappingLabel && <Tag color={mapping?.stale ? 'orange' : 'blue'}>{mappingLabel}</Tag>}
         <Button size="small" className="ml-auto shadow" icon={<X size={13} />} onClick={() => present(false)}>{m('exitPresent')}</Button>
       </>
       : demoPill;
@@ -383,6 +431,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       facts: [
         ...(provenance ? [m('factSnapshot', { hash: `${provenance.snapshot.hash}${provenance.snapshot.branch ? ` (${provenance.snapshot.branch})` : ''}` }), m('factVersion', { version: provenance.analysisVersion })] : []),
         isDemo ? m('factDemo') : current.status === 'degraded' ? m('factDegraded') : m('factAnalysis'),
+        ...(mappingLabel ? [mappingLabel, [method, mapping?.algorithmVersion].filter(Boolean).join(' · ')] : []),
         m('factExported', { date: new Date().toISOString().slice(0, 10) }),
       ],
       ...(isDemo ? { demo: { label: m('demo'), note: m('demoNote') } } : {}),
@@ -395,6 +444,17 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
       {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+        {coverage && mapping && <section className="mb-4 border-b border-[var(--at-line)] pb-3 text-xs text-[var(--at-muted)]">
+          <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
+          <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
+          <p className="mt-1 break-all">{method} · {mapping.algorithmVersion}</p>
+          {mapping.signals && <>
+            <p className="mt-1">{m('signalStats', { n: mapping.signals.repeated, total: mapping.signals.files, top: mapping.signals.dominant })}</p>
+            {mapping.generator === 'feature-imports' && <p className="mt-1">{m('signalUse', { n: mapping.signals.apiFiles, folders: mapping.signals.preservedFolders })}</p>}
+          </>}
+          {coverage.unassigned > 0 && <details className="mt-2"><summary className="cursor-pointer">{m('unassigned', { n: coverage.unassigned })}</summary>
+            <ul className="max-h-40 overflow-auto break-all font-mono">{coverage.unassignedFiles.map(f => <li key={f}>{f}</li>)}</ul></details>}
+        </section>}
         {target && <C4Inspector target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
       </aside>}
     </div>;
@@ -414,7 +474,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       {place.level === 'components' && hasData(components) && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
-        <Select size="small" className="w-56" value={place.focus ?? ''} options={focusOptions} onChange={(v: string) => onPlace({ ...place, focus: v || undefined })} aria-label={m('focus')} /></label>}
+        <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, focus: v })} aria-label={m('focus')} /></label>}
       {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
         <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-fill)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>

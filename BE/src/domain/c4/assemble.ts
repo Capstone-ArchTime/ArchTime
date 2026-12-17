@@ -16,8 +16,10 @@ import type {
  * v3: compose ports (container and published) and listen-port provenance; a default URL keeps its host; proxy path
  * rewrites; protocols from the call, its wrapper and the route handler only; endpoint match confidence apart from
  * target verification (targetCheck).
+ * v4: the record keeps each container file's lines and resolved imports and the shared code each container runs, so
+ * the component view (C3) is projected without reading the clone again; containers are drillable.
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v3";
+export const C4_ANALYSIS_VERSION = "c4-static-v4";
 
 export interface HttpReading {
   /** The container making the calls. */
