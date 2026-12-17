@@ -101,6 +101,7 @@ test("ids are checked before the analysis is asked", async (t) => {
   assert.equal((await call("alice", "GET", `${containers}?snapshotId=not-an-id`)).status, 400);
   assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/${encodeURIComponent("../../x")}/evidence`)).status, 400);
   assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/REL%20X/evidence`)).status, 400);
+  for (const q of ["offset=-1", "offset=x", "limit=0", "limit=5000", "limit=2.5"]) assert.equal((await call("alice", "GET", `/projects/${PROJECT}/architecture/relationships/rel-a/evidence?${q}`)).status, 400, q);
   assert.equal(calls.length, 0);
 });
 

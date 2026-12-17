@@ -6,8 +6,8 @@
 // environment variables are never read (an import.meta.env or process.env reference stays a placeholder).
 import path from "node:path";
 import ts from "typescript";
-import { BASE, type ClientCall, type ServerRoute } from "../../domain/c4/endpoints.js";
-import { CALL_SIGNATURES, SERVICE_PATHS, moduleOf } from "../../domain/c4/integrations.js";
+import { BASE, fallbackPath, type ClientCall, type DevProxy, type ServerRoute } from "../../domain/c4/endpoints.js";
+import { CALL_SIGNATURES, DIALECTS, SERVICE_PATHS, moduleOf } from "../../domain/c4/integrations.js";
 import type { FileSignals, SourceRef } from "../../domain/c4/types.js";
 
 const p = path.posix;
@@ -174,22 +174,29 @@ function staticText(e: ts.Node): string | null {
 
 export function fileSignals(index: SourceIndex, mod: Mod): FileSignals {
   const s: FileSignals = { file: mod.file, imports: [], calls: [], urls: [] };
-  const addImport = (spec: string, node: ts.Node, typeOnly: boolean, dynamic: boolean) => {
+  const addImport = (spec: string, node: ts.Node, typeOnly: boolean, dynamic: boolean, extra: { names?: string[]; reexport?: "*" | Record<string, string> } = {}) => {
     const resolved = index.resolve(mod.file, spec);
-    s.imports.push({ spec, line: index.line(mod, node), typeOnly, dynamic, ...(resolved ? { resolved } : {}) });
+    s.imports.push({ spec, line: index.line(mod, node), typeOnly, dynamic, ...(resolved ? { resolved } : {}), ...extra });
   };
   const importsModule = new Set<string>();
   for (const b of mod.bindings.values()) { const m = moduleOf(b.spec); if (m) importsModule.add(m); }
   const sigByModule = CALL_SIGNATURES.filter(sig => importsModule.has(sig.module));
-  const call = (name: string, node: ts.Node) => s.calls.push({ name, line: index.line(mod, node), code: index.code(mod, node) });
+  const call = (name: string, node: ts.Node) => { const dialect = dialectOf(node); s.calls.push({ name, line: index.line(mod, node), code: index.code(mod, node), ...(dialect ? { dialect } : {}) }); };
 
   const visit = (n: ts.Node): void => {
     if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
       const clause = n.importClause;
       const typeOnly = !!clause && (clause.isTypeOnly || (!clause.name && !!clause.namedBindings && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.length > 0 && clause.namedBindings.elements.every(e => e.isTypeOnly)));
-      addImport(n.moduleSpecifier.text, n, typeOnly, false);
+      // The names it uses from the module; a namespace import or a bare `import "x"` takes the whole module.
+      const nb = clause?.namedBindings;
+      const whole = !clause || (!!nb && ts.isNamespaceImport(nb));
+      const names = whole ? undefined : [...(clause!.name ? ["default"] : []), ...(nb && ts.isNamedImports(nb) ? nb.elements.filter(e => !e.isTypeOnly).map(e => (e.propertyName ?? e.name).text) : [])];
+      addImport(n.moduleSpecifier.text, n, typeOnly, false, names ? { names } : {});
     } else if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
-      addImport(n.moduleSpecifier.text, n, n.isTypeOnly, false);
+      const ec = n.exportClause;
+      const reexport: "*" | Record<string, string> = !ec ? "*" : ts.isNamespaceExport(ec) ? { [ec.name.text]: "*" }
+        : Object.fromEntries(ec.elements.filter(e => !e.isTypeOnly).map(e => [e.name.text, (e.propertyName ?? e.name).text]));
+      addImport(n.moduleSpecifier.text, n, n.isTypeOnly || (typeof reexport === "object" && !Object.keys(reexport).length), false, { reexport });
     } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference) && ts.isStringLiteral(n.moduleReference.expression)) {
       addImport(n.moduleReference.expression.text, n, n.isTypeOnly, false);
     } else if (ts.isCallExpression(n)) {
@@ -233,7 +240,11 @@ export function fileSignals(index: SourceIndex, mod: Mod): FileSignals {
         if (ob && SERVER_APPS.some(a => a.module === ob.module && a.member?.some(([imp, member]) => (imp === ob.imported || imp === callee.expression.getText()) && member === callee.name.text))) s.serverApp = index.ref(mod, n);
       }
     }
-    if (!s.listen && ts.isPropertyAccessExpression(callee) && callee.name.text === "listen" && n.arguments.length && [...importsModule].some(m => SERVER_MODULES.has(m))) s.listen = index.ref(mod, n);
+    if (!s.listen && ts.isPropertyAccessExpression(callee) && callee.name.text === "listen" && n.arguments.length && [...importsModule].some(m => SERVER_MODULES.has(m))) {
+      s.listen = index.ref(mod, n);
+      const port = portOf(index, mod, n.arguments[0]);
+      if (port) s.listenPort = port;
+    }
     if (ts.isPropertyAccessExpression(callee) && callee.name.text === "json" && ts.isIdentifier(callee.expression)) {
       const ob = bindingModule(mod, callee.expression.text);
       if (ob && (ob.module === "express" || ob.module === "body-parser")) s.calls.push({ name: "http:json", line: index.line(mod, n) });
@@ -246,6 +257,9 @@ export function fileSignals(index: SourceIndex, mod: Mod): FileSignals {
         const ob = bindingModule(mod, callee.expression.text); hit = !!ob && ob.module === sig.module && (ob.imported === "default" || ob.imported === "*");
       }
       if (!hit && sig.anyReceiver && ts.isPropertyAccessExpression(callee) && sig.anyReceiver.includes(callee.name.text)) hit = true;
+      if (!hit && sig.staticOf && ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && sig.staticOf.members.includes(callee.name.text)) {
+        const ob = bindingModule(mod, callee.expression.text); hit = !!ob && ob.module === sig.module && ob.imported === sig.staticOf.name;
+      }
       if (hit && sig.command) hit = isStringy(n.arguments[0]) && n.arguments[0].text === sig.command;
       if (hit) { call(sig.name, n); break; }
     }
@@ -261,7 +275,69 @@ export function fileSignals(index: SourceIndex, mod: Mod): FileSignals {
   }
 
   visit(mod.sf);
+  const exported = exportedNames(mod);
+  if (exported.length) s.exports = exported;
   return s;
+}
+
+const hasModifier = (n: ts.Node, kind: ts.SyntaxKind) => !!(ts.canHaveModifiers(n) && ts.getModifiers(n)?.some(m => m.kind === kind));
+/** The names a module declares and exports itself (ES exports and CommonJS exports.x / module.exports). */
+function exportedNames(mod: Mod): string[] {
+  const out = new Set<string>();
+  for (const st of mod.sf.statements) {
+    if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) {
+      if (hasModifier(st, ts.SyntaxKind.DefaultKeyword)) out.add("default");
+      else if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) { if (ts.isIdentifier(d.name)) out.add(d.name.text); }
+      else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isModuleDeclaration(st)) && st.name && ts.isIdentifier(st.name)) out.add(st.name.text);
+    }
+    if (ts.isExportAssignment(st)) out.add("default");
+    if (ts.isExportDeclaration(st) && !st.moduleSpecifier && st.exportClause && ts.isNamedExports(st.exportClause)) for (const e of st.exportClause.elements) out.add(e.name.text);
+  }
+  for (const k of mod.decls.keys()) if (k === "default" && /module\.exports|exports\./.test(mod.sf.text)) out.add("default");
+  for (const m of mod.sf.text.matchAll(/(?:^|[^.\w])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) out.add(m[1]);
+  return [...out].sort();
+}
+
+/** The value of a `const` named `name` in the blocks around `at` (a const inside the function that calls listen); a
+ * `let` or `var` may be assigned again, so it is not read. */
+function localDecl(at: ts.Node, name: string): ts.Expression | null {
+  for (let n: ts.Node | undefined = at.parent; n; n = n.parent) {
+    const statements = ts.isBlock(n) || ts.isSourceFile(n) ? n.statements : null;
+    if (!statements) continue;
+    for (const st of statements) if (ts.isVariableStatement(st) && st.declarationList.flags & ts.NodeFlags.Const) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer) return d.initializer;
+  }
+  return null;
+}
+
+/** A port written in code: a number, or the default after an environment variable (PORT ?? 3001); never the variable's value. */
+export function portOf(index: SourceIndex, mod: Mod, e: ts.Expression | undefined, depth = 0): number | null {
+  if (!e || depth > 6) return null;
+  const ok = (n: number) => (Number.isInteger(n) && n > 0 && n < 65536 ? n : null);
+  if (ts.isNumericLiteral(e)) return ok(Number(e.text));
+  if (isStringy(e)) return /^\d+$/.test(e.text) ? ok(Number(e.text)) : null;
+  if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) return portOf(index, mod, e.expression, depth + 1);
+  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.PlusToken) return portOf(index, mod, e.operand, depth + 1);
+  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return portOf(index, mod, e.left, depth + 1) ?? portOf(index, mod, e.right, depth + 1);
+  if (ts.isCallExpression(e) && ["Number", "parseInt"].includes(nameOf(e.expression) ?? "")) return portOf(index, mod, e.arguments[0], depth + 1);
+  if (ts.isIdentifier(e)) {
+    const local = localDecl(e, e.text);
+    if (local) return portOf(index, mod, local, depth + 1);
+    const d = index.declOf(mod, e.text);
+    return d && ts.isExpression(d.node) ? portOf(index, d.mod, d.node as ts.Expression, depth + 1) : null;
+  }
+  return null;
+}
+
+/** The database dialect an ORM call is configured with (type: 'postgres', dialect: 'mysql', client: 'pg'), if written. */
+function dialectOf(n: ts.Node): string | undefined {
+  let found: string | undefined;
+  const visit = (x: ts.Node): void => {
+    if (found) return;
+    if (ts.isPropertyAssignment(x) && ["type", "dialect", "client"].includes(nameOf(x.name) ?? (isStringy(x.name) ? x.name.text : "")) && isStringy(x.initializer) && DIALECTS[x.initializer.text]) found = x.initializer.text;
+    x.forEachChild(visit);
+  };
+  n.forEachChild(visit);
+  return found;
 }
 
 // ---------- URL expressions into patterns ----------
@@ -284,9 +360,10 @@ export function evalUrl(index: SourceIndex, mod: Mod, e: ts.Expression | undefin
   if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
     const left = evalUrl(index, mod, e.left, env, depth + 1);
     if (left.startsWith(BASE)) {
-      // The default written after an environment variable: only its path is kept ("http://localhost:3000/api" -> "(/api)").
-      const fallback = evalUrl(index, mod, e.right, env, depth + 1).match(/^https?:\/\/[^/]+(\/.*)?$/);
-      return BASE + (fallback ? `(${fallback[1] ?? ""})` : "");
+      // The default written after an environment variable, kept whole: its host and port say which server it names
+      // (the variable may override it), its path is the base path ("{BASE}(http://localhost:3000/api)").
+      const fallback = evalUrl(index, mod, e.right, env, depth + 1);
+      return BASE + (/^https?:\/\/[^()\s]+$/.test(fallback) || /^\/[^()\s]*$/.test(fallback) ? `(${fallback})` : "");
     }
     return left === "*" ? evalUrl(index, mod, e.right, env, depth + 1) : left;
   }
@@ -298,6 +375,9 @@ export function evalUrl(index: SourceIndex, mod: Mod, e: ts.Expression | undefin
   }
   if (ts.isIdentifier(e)) {
     if (env.has(e.text)) return env.get(e.text)!;
+    // A const declared in the function around the call (const API = import.meta.env.X ?? "http://localhost:3000").
+    const local = localDecl(e, e.text);
+    if (local && !isFn(local) && !ts.isObjectLiteralExpression(local) && !(ts.isCallExpression(local) && !["encodeURIComponent", "String", "encodeURI"].includes(nameOf(local.expression) ?? ""))) return evalUrl(index, mod, local, env, depth + 1);
     const d = index.declOf(mod, e.text);
     if (d && ts.isExpression(d.node) && !isFn(d.node) && !ts.isCallExpression(d.node) && !ts.isObjectLiteralExpression(d.node)) return evalUrl(index, d.mod, d.node as ts.Expression, new Map(), depth + 1);
     return `{${e.text}}`;
@@ -324,7 +404,9 @@ export function evalUrl(index: SourceIndex, mod: Mod, e: ts.Expression | undefin
 
 // ---------- client: request sinks, wrappers, call sites ----------
 
-interface Wrapper { urlParam: number; optsParam: number | null; methodFixed: string | null; via: string; prefix: string }
+interface Wrapper { urlParam: number; optsParam: number | null; methodFixed: string | null; via: string; prefix: string; sse: boolean }
+/** Options that ask for a server-sent event stream (Accept: text/event-stream). */
+const asksSse = (e: ts.Node | undefined, sf: ts.SourceFile) => !!e && e.getText(sf).includes("text/event-stream");
 const METHOD_RE = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i;
 const FETCH_MODULES = new Set(["node-fetch", "cross-fetch", "isomorphic-fetch", "undici"]);
 function methodFromOpts(e: ts.Expression | undefined): string | null {
@@ -371,24 +453,25 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
   const isAxios = (mod: Mod, name: string) => { const k = keyOf(mod, name); return !!k && (axiosNames.has(k) || instancePrefix.has(k)); };
   const wrappers = new Map<string, Wrapper>();
 
-  const sinkOf = (mod: Mod, c: ts.CallExpression): { url: ts.Expression | undefined; method: string | null; via: string; opts?: ts.Expression; prefix: string } | null => {
+  const sinkOf = (mod: Mod, c: ts.CallExpression): { url: ts.Expression | undefined; method: string | null; via: string; opts?: ts.Expression; prefix: string; sse: boolean } | null => {
     const callee = c.expression;
-    if (ts.isIdentifier(callee) && callee.text === "fetch" && (!mod.bindings.has("fetch") || FETCH_MODULES.has(moduleOf(mod.bindings.get("fetch")!.spec) ?? ""))) return { url: c.arguments[0], method: methodFromOpts(c.arguments[1]), via: "fetch", opts: c.arguments[1], prefix: "" };
+    if (ts.isIdentifier(callee) && callee.text === "fetch" && (!mod.bindings.has("fetch") || FETCH_MODULES.has(moduleOf(mod.bindings.get("fetch")!.spec) ?? ""))) return { url: c.arguments[0], method: methodFromOpts(c.arguments[1]), via: "fetch", opts: c.arguments[1], prefix: "", sse: asksSse(c.arguments[1], mod.sf) };
     if (ts.isIdentifier(callee) && isAxios(mod, callee.text)) {
       const cfg = c.arguments[0];
       if (cfg && ts.isObjectLiteralExpression(cfg)) {
         const url = cfg.properties.find(x => ts.isPropertyAssignment(x) && nameOf(x.name) === "url") as ts.PropertyAssignment | undefined;
-        return { url: url?.initializer, method: methodFromOpts(cfg), via: callee.text, prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "" };
+        return { url: url?.initializer, method: methodFromOpts(cfg), via: callee.text, prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(cfg, mod.sf) };
       }
-      return { url: cfg, method: methodFromOpts(c.arguments[1]), via: callee.text, opts: c.arguments[1], prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "" };
+      return { url: cfg, method: methodFromOpts(c.arguments[1]), via: callee.text, opts: c.arguments[1], prefix: instancePrefix.get(keyOf(mod, callee.text)!) ?? "", sse: asksSse(c.arguments[1], mod.sf) };
     }
     if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && METHODS.includes(callee.name.text) && isAxios(mod, callee.expression.text))
-      return { url: c.arguments[0], method: callee.name.text.toUpperCase(), via: `${callee.expression.text}.${callee.name.text}`, prefix: instancePrefix.get(keyOf(mod, callee.expression.text)!) ?? "" };
+      return { url: c.arguments[0], method: callee.name.text.toUpperCase(), via: `${callee.expression.text}.${callee.name.text}`, prefix: instancePrefix.get(keyOf(mod, callee.expression.text)!) ?? "", sse: asksSse(c.arguments[1], mod.sf) };
     const key = ts.isIdentifier(callee) ? keyOf(mod, callee.text) : null;
     const w = key ? wrappers.get(key) : undefined;
     if (w && ts.isIdentifier(callee)) {
       const method = w.methodFixed ?? (w.optsParam === null ? "GET" : methodFromOpts(c.arguments[w.optsParam]));
-      return { url: c.arguments[w.urlParam], method, via: callee.text, opts: w.optsParam === null ? undefined : c.arguments[w.optsParam], prefix: w.prefix };
+      const opts = w.optsParam === null ? undefined : c.arguments[w.optsParam];
+      return { url: c.arguments[w.urlParam], method, via: callee.text, opts, prefix: w.prefix, sse: w.sse || asksSse(opts, mod.sf) };
     }
     return null;
   };
@@ -415,7 +498,7 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
             if (v.endsWith(MARK) && v.indexOf(MARK) === v.length - MARK.length) {
               const optsText = sink.opts?.getText(mod.sf) ?? "";
               const optsParam = params.findIndex(x => x && new RegExp(`\\b${x}\\b`).test(optsText));
-              found = { urlParam: i, optsParam: optsParam >= 0 ? optsParam : null, methodFixed: sink.opts ? (literalMethod(sink.opts) ?? (optsParam >= 0 ? null : sink.method)) : sink.method, via: sink.via, prefix: v.slice(0, -MARK.length) };
+              found = { urlParam: i, optsParam: optsParam >= 0 ? optsParam : null, methodFixed: sink.opts ? (literalMethod(sink.opts) ?? (optsParam >= 0 ? null : sink.method)) : sink.method, via: sink.via, prefix: v.slice(0, -MARK.length), sse: sink.sse };
             }
           }
         }
@@ -435,8 +518,11 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
       const within = inside || wrapperBodies.has(n);
       if (ts.isCallExpression(n) && !within) {
         const sink = sinkOf(mod, n);
-        if (sink) calls.push({ file: mod.file, line: index.line(mod, n), method: sink.method ?? "?", pattern: sink.prefix + evalUrl(index, mod, sink.url, new Map()), via: sink.via, code: index.code(mod, n) });
+        if (sink) calls.push({ file: mod.file, line: index.line(mod, n), method: sink.method ?? "?", pattern: sink.prefix + evalUrl(index, mod, sink.url, new Map()), via: sink.via, code: index.code(mod, n), ...(sink.sse ? { sse: true } : {}) });
       }
+      // A server-sent event stream the browser opens: new EventSource(url) sends a GET.
+      if (ts.isNewExpression(n) && !within && nameOf(n.expression) === "EventSource" && !mod.bindings.has("EventSource") && n.arguments?.[0])
+        calls.push({ file: mod.file, line: index.line(mod, n), method: "GET", pattern: evalUrl(index, mod, n.arguments[0], new Map()), via: "EventSource", code: index.code(mod, n), sse: true });
       n.forEachChild(c => visit(c, within));
     };
     visit(mod.sf, false);
@@ -449,15 +535,45 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
     const visit = (n: ts.Node): void => {
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "fetch" && n.arguments[0]) {
         const m = evalUrl(index, mod, n.arguments[0], new Map()).match(/^\{BASE\}\(([^)]*)\)/);
-        if (m) basePath = m[1];
+        if (m) basePath = fallbackPath(m[1]) ?? basePath;
       }
       n.forEachChild(visit);
     };
     visit(fn.body);
   }
-  for (const prefix of instancePrefix.values()) { const m = prefix.match(/\(([^)]*)\)$/) ?? prefix.match(/^(\/[^{]*)$/); if (m) basePath = m[1]; }
+  for (const prefix of instancePrefix.values()) { const m = prefix.match(/\(([^)]*)\)$/) ?? prefix.match(/^(\/[^{]*)$/); if (m) basePath = fallbackPath(m[1]) ?? basePath; }
   calls.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   return { calls, basePath };
+}
+
+/**
+ * The development proxy of a web application's build configuration (vite server.proxy, webpack devServer.proxy):
+ * { '/api': 'http://localhost:4000' } or { '/api': { target: ... } }. Read as written; nothing is run.
+ */
+export function devProxies(index: SourceIndex, files: string[]): DevProxy[] {
+  const out: DevProxy[] = [];
+  for (const f of files) {
+    if (!/(^|\/)(vite|webpack|vue)\.config\.[cm]?[jt]s$/.test(f)) continue;
+    const mod = index.mods.get(f);
+    if (!mod) continue;
+    const visit = (n: ts.Node): void => {
+      if (ts.isPropertyAssignment(n) && nameOf(n.name) === "proxy" && ts.isObjectLiteralExpression(n.initializer)) {
+        for (const prop of n.initializer.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue;
+          const key = isStringy(prop.name) ? prop.name.text : nameOf(prop.name);
+          if (!key) continue;
+          const v = prop.initializer;
+          const target = ts.isObjectLiteralExpression(v) ? (v.properties.find(x => ts.isPropertyAssignment(x) && nameOf(x.name) === "target") as ts.PropertyAssignment | undefined)?.initializer : v;
+          const url = target ? evalUrl(index, mod, target, new Map()) : "";
+          const prefix = key.replace(/^\^/, "");
+          if (/^https?:\/\//.test(url) && prefix.startsWith("/")) out.push({ prefix, url });
+        }
+      }
+      n.forEachChild(visit);
+    };
+    visit(mod.sf);
+  }
+  return out;
 }
 
 // ---------- server: Express (and Koa/Fastify style) routers, NestJS controllers ----------

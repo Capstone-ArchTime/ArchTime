@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
-import { ContainerAnalysisService, browsableRepoUrl } from "../src/infrastructure/c4/ContainerAnalysisService.ts";
+import { BSON } from "mongodb";
+import { ContainerAnalysisService, browsableRepoUrl, fitEvidence } from "../src/infrastructure/c4/ContainerAnalysisService.ts";
 import { ArchitectureContainerAnalysisModel } from "../src/infrastructure/database/models/ArchitectureContainerAnalysisModel.ts";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.ts";
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.ts";
@@ -109,6 +110,37 @@ test("the first request analyses the snapshot's commit and stores one finished r
   assert.equal(evidence.data[0].source.file, "web/src/api.ts");
   assert.equal(evidence.data[0].target.file, "api/src/server.ts");
   assert.equal((await service().evidence(projectId, "rel-nope", snapshotId)).reason, "relationship-not-found");
+});
+
+test("C4-BE-08: evidence lists are shortened by their BSON size, longest first, and the record says how many were found", () => {
+  const item = (i) => ({ id: `rel-a:${i}`, kind: "http-call", source: { file: `web/src/f${i}.ts`, line: i, code: "x".repeat(150) }, status: "unique", detection: "d", snapshot: "s", analysisVersion: "v" });
+  const long = Array.from({ length: 3000 }, (_, i) => item(i + 1));
+  const short = [item(1), item(2)];
+  const budget = 120_000;
+  const { evidence, truncated } = fitEvidence([["rel-a", long], ["rel-b", short]], budget);
+  assert.ok(BSON.calculateObjectSize({ e: evidence }) <= budget);
+  assert.deepEqual(truncated, [["rel-a", 3000]]);
+  assert.equal(evidence[1][1].length, 2, "a short list is kept whole");
+  assert.ok(evidence[0][1].length < 3000 && evidence[0][1][0].id === "rel-a:1", "the first items are kept, in order");
+  assert.deepEqual(fitEvidence([["rel-b", short]], budget).truncated, []);
+  assert.throws(() => fitEvidence([["rel-a", long]], 100), /analysis-too-large/);
+});
+
+test("C4-BE-08: evidence is served by pages; an analysis of the previous version is not served again", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  // A result stored by the previous rules for this very snapshot: never answered, the snapshot is analysed again.
+  await ArchitectureContainerAnalysisModel.create({ projectId, snapshotId, analysisVersion: "c4-static-v1", fullHash: commit, graphHash: "g1", status: "ready", view: { elements: [{ id: "stale" }], relationships: [], limitations: [] }, computedAt: new Date() });
+  const result = await service().containers(projectId, snapshotId);
+  assert.equal(result.status, "ready");
+  assert.ok(!result.data.elements.some((e) => e.id === "stale"));
+  const http = result.data.relationships.find((r) => r.type === "http-request");
+  const all = await service().evidence(projectId, http.id, snapshotId);
+  assert.deepEqual(all.page, { offset: 0, limit: 1, stored: 1, total: 1 });
+  const none = await service().evidence(projectId, http.id, snapshotId, { offset: 1, limit: 10 });
+  assert.deepEqual(none.data, []);
+  assert.deepEqual(none.page, { offset: 1, limit: 10, stored: 1, total: 1 });
 });
 
 test("a stored result is served without the clone, until the snapshot's graph or commit changes", async (t) => {

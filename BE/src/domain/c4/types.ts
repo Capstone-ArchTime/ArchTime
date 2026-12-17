@@ -32,6 +32,7 @@ export interface C4Element {
 
 export type C4MetricKey =
   | "callSites" | "uniqueMatches" | "resolvedByRules" | "ambiguous" | "unmatched" | "unresolved" | "endpoints"
+  | "weak" | "conflicts" | "external"
   | "imports" | "runtimeImports" | "files" | "routes";
 export interface C4Metric { key: C4MetricKey; value: number }
 
@@ -46,13 +47,26 @@ export interface C4Relationship {
   basis: C4Label;
   confidence?: C4Confidence;
   metrics: C4Metric[];
+  /** Why the confidence is what it is: codes the page words ("distinct-endpoints", "conflicting-target"...), with a count. */
+  confidenceReasons?: ConfidenceReason[];
   note?: string;
   evidenceCount: number;
 }
 
-/** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; unmatched:
- * the path was read but no route fits; unresolved: the path could not be read; observed: an import, a call or a driver. */
-export type EvidenceStatus = "unique" | "specific" | "order" | "ambiguous" | "unmatched" | "unresolved" | "observed";
+export interface ConfidenceReason { code: ConfidenceReasonCode; value?: number }
+export type ConfidenceReasonCode =
+  // HTTP lines
+  | "matched-calls" | "distinct-endpoints" | "target-agrees" | "target-unverified" | "target-not-read" | "ambiguous-calls"
+  | "conflicting-target"
+  // data stores and external systems
+  | "driver-call" | "shared-library" | "import-only" | "url-only";
+
+/** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
+ * route fits only where a placeholder of the call lands on a literal of the route; conflict: a route fits but the host
+ * or port the call names is another server's; external: the call names a host no container of the repository is known
+ * by; unmatched: the path was read but no route fits; unresolved: the path could not be read; observed: an import, a
+ * call or a driver. */
+export type EvidenceStatus = "unique" | "specific" | "order" | "ambiguous" | "weak" | "conflict" | "external" | "unmatched" | "unresolved" | "observed";
 
 export interface RelationshipEvidence {
   id: string;
@@ -63,6 +77,8 @@ export interface RelationshipEvidence {
   endpoint?: string;
   status: EvidenceStatus;
   candidates?: string[];
+  /** The host and port the call names, and whether they agree with the server (HTTP calls). */
+  targetFit?: { fit: "explicit" | "proxy" | "default-url" | "configured" | "relative"; host?: string; port?: number; agreement: "agrees" | "unverified" | "none" | "differs" };
   detection: string;
   snapshot: string;
   analysisVersion: string;
@@ -83,6 +99,9 @@ export interface ContainerView {
   relationships: C4Relationship[];
   limitations: string[];
   provenance: C4Provenance;
+  /** HTTP calls of a container that no line carries (ambiguous between servers, conflicting, external, unmatched): the
+   * evidence id lists them with their candidates and the reason. */
+  unplacedCalls?: { client: string; evidenceId: string; counts: Partial<Record<EvidenceStatus, number>> }[];
 }
 
 // ---------- facts read from the repository (input of the pure detection) ----------
@@ -112,15 +131,26 @@ export interface ComposeServiceFact { file: string; name: string; image?: string
 export interface FileSignals {
   file: string;
   /** Module specifiers it imports or requires (packages and relative paths), with the line. */
-  imports: { spec: string; line: number; typeOnly: boolean; dynamic: boolean; resolved?: string }[];
+  imports: {
+    spec: string; line: number; typeOnly: boolean; dynamic: boolean; resolved?: string;
+    /** The names imported ("default" for a default import); absent when the whole module is (namespace, require, side effect). */
+    names?: string[];
+    /** A re-export (export ... from): "*" for export *, otherwise exposed name -> name in the target ("*" for export * as ns). */
+    reexport?: "*" | Record<string, string>;
+  }[];
+  /** Names the file declares and exports itself ("default" for a default export); re-exports are in `imports`. */
+  exports?: string[];
   /** Starts a browser application: createRoot(...).render, ReactDOM.render, createApp(...).mount, bootstrapApplication... */
   clientRoot?: SourceRef;
   /** Creates an HTTP server application: express(), new Koa(), fastify(), NestFactory.create... */
   serverApp?: SourceRef;
   /** Listens on a port: app.listen(...), server.listen(...). */
   listen?: SourceRef;
+  /** The port written in the listen call, or its default after an environment variable (PORT ?? 3001); the value of
+   * the variable itself is never read. */
+  listenPort?: number;
   /** Calls of known SDK, driver and service functions (see integrations.ts), with the line. */
-  calls: { name: string; line: number; code?: string }[];
+  calls: { name: string; line: number; code?: string; /** The database dialect an ORM is configured with (type: 'postgres'). */ dialect?: string }[];
   /** URL literals and templates written in code: full URLs (https://host/path) and REST paths of known services. */
   urls: { url: string; line: number; code?: string }[];
   /** Mentions the SSE content type (text/event-stream) or creates an EventSource. */
@@ -175,8 +205,11 @@ export interface ContainerDetection {
   /** Packages that are not containers, and why (shown as limitations / in the Inspector). */
   packages: { dir: string; manifest: string; role: PackageRole; reason: string }[];
   owners: Map<string, FileOwner>;
-  /** Shared files (owned by no container) each container's entries reach: its integrations count there too. */
+  /** Shared files (owned by no container) whose code each container runs: reached from its entries through the names
+   * it imports (a barrel's other re-exports are not followed), never through a type-only import. */
   shared: Map<string, string[]>;
+  /** Files whose code each container runs (its own and shared ones), with the import in its own code that leads there. */
+  runtime: Map<string, Map<string, SourceRef | null>>;
   limitations: string[];
 }
 
@@ -186,10 +219,14 @@ export interface ContainerDetection {
  * carry the reason shown instead of a drawing.
  */
 export type C4Result<T> =
-  | { status: "ready" | "degraded"; data: T }
+  | { status: "ready" | "degraded"; data: T; page?: EvidencePage }
   | { status: "analyzing"; reason?: string }
   | { status: "unavailable" | "empty"; reason: string }
   | { status: "error"; message: string };
+
+/** Which part of a relationship's evidence an answer holds: `total` items were found, `stored` were kept (fewer when
+ * the record had to be shortened to fit), `offset` and `limit` pick the page. */
+export interface EvidencePage { offset: number; limit: number; stored: number; total: number }
 
 /** About the stored analysis a view comes from (shown in the Inspector and the export). */
 export interface AnalysisMeta {

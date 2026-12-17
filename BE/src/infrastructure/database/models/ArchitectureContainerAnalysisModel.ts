@@ -16,6 +16,8 @@ const ArchitectureContainerAnalysisSchema = new Schema(
     view: { type: Schema.Types.Mixed, required: true },
     /** [relationshipId, evidence[]] pairs (relationship ids are not used as keys: they come from folder names). */
     evidence: { type: Schema.Types.Mixed, default: [] },
+    /** [relationshipId, items found] of evidence lists shortened so the record fits (MongoDB stores 16 MB at most). */
+    evidenceTruncated: { type: Schema.Types.Mixed, default: [] },
     /** [owner, files[]] pairs: a container id, or "none:test" / "none:tooling" / "none:library" / "none:unassigned". */
     owners: { type: Schema.Types.Mixed, default: [] },
     stats: { type: Schema.Types.Mixed, default: {} },

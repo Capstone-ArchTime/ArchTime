@@ -274,7 +274,12 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       const name = (id: string) => v.elements.find(e => e.id === id)?.name ?? id;
       if (selected.type === 'node') {
         const e = v.elements.find(x => x.id === selected.id);
-        return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}) } : view;
+        const calls = v.unplacedCalls?.find(u => u.client === selected.id);
+        const unplaced = calls && source ? { counts: calls.counts, load: async () => {
+          const r = await source.getRelationshipEvidence(projectId, calls.evidenceId, analysedSnapshot);
+          return r.status === 'ready' || r.status === 'degraded' ? { ...r, data: localizeEvidence(r.data, m.language) } : r;
+        } } : undefined;
+        return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}), ...(unplaced ? { unplaced } : {}) } : view;
       }
       const r = v.relationships.find(x => x.id === selected.id);
       return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
@@ -307,7 +312,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     }
     return view;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawn, selected, evidence, containers, components, files, m.language]);
+  }, [drawn, selected, evidence, containers, components, files, m.language, source, projectId, analysedSnapshot]);
 
   // Breadcrumb: Project › Architecture › Containers › <container> › Components › <component> › Files & Dependencies.
   const containerName = hasData(containers) ? containers.data.elements.find(e => e.id === place.container)?.name ?? place.container : place.container;

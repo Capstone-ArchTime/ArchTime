@@ -55,14 +55,16 @@ export function createC4Router(
    * /api/projects/{id}/architecture/relationships/{relationshipId}/evidence:
    *   get:
    *     tags: [C4]
-   *     summary: Bằng chứng mã nguồn của một quan hệ trong sơ đồ container (tệp, dòng, handler, trạng thái khớp)
+   *     summary: Bằng chứng mã nguồn của một quan hệ (hoặc các lời gọi chưa xếp được của một container, id calls-<container>) trong sơ đồ container (tệp, dòng, handler, host/port, trạng thái khớp)
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
    *       - { in: path, name: relationshipId, required: true, schema: { type: string } }
    *       - { in: query, name: snapshotId, schema: { type: string } }
+   *       - { in: query, name: offset, schema: { type: integer, minimum: 0 } }
+   *       - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 2000 } }
    *     responses:
-   *       200: { description: "{ status: ready, data: RelationshipEvidence[] } · { status: unavailable, reason: not-analyzed | relationship-not-found }" }
+   *       200: { description: "{ status: ready, data: RelationshipEvidence[], page: { offset, limit, stored, total } } (total > stored khi danh sách đã bị rút gọn cho vừa bản ghi) · { status: unavailable, reason: not-analyzed | relationship-not-found }" }
    * /api/projects/{id}/architecture/containers/{containerId}/components:
    *   get:
    *     tags: [C4]

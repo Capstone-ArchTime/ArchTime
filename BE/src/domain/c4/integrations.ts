@@ -17,7 +17,19 @@ export interface CallSignature {
   anyReceiver?: string[];
   /** child_process call whose first argument is this command ("git"). */
   command?: string;
+  /** Called as a static member of a named import (TypeOrmModule.forRoot from @nestjs/typeorm). */
+  staticOf?: { name: string; members: string[] };
 }
+
+/** Database dialects an ORM can be configured with (type / dialect / client), and the data store each one is. */
+export const DIALECTS: Record<string, string> = {
+  postgres: "postgresql", postgresql: "postgresql", pg: "postgresql", cockroachdb: "postgresql",
+  mysql: "mysql", mysql2: "mysql", mariadb: "mysql",
+  sqlite: "sqlite", sqlite3: "sqlite", "better-sqlite3": "sqlite",
+  mongodb: "mongodb", mssql: "sql", oracle: "sql",
+};
+/** The ORM a configured call belongs to, for the technology shown. */
+export const ORM_OF: Record<string, string> = { "typeorm.source": "TypeORM", "sequelize.client": "Sequelize", "knex.client": "Knex", "mongoose.connect": "Mongoose" };
 
 export const CALL_SIGNATURES: CallSignature[] = [
   { name: "mongoose.connect", module: "mongoose", members: ["connect", "createConnection"] },
@@ -32,6 +44,10 @@ export const CALL_SIGNATURES: CallSignature[] = [
   { name: "prisma.client", module: "@prisma/client", constructors: ["PrismaClient"] },
   { name: "sequelize.client", module: "sequelize", constructors: ["Sequelize"] },
   { name: "typeorm.source", module: "typeorm", constructors: ["DataSource"], members: ["createConnection"] },
+  { name: "typeorm.source", module: "@nestjs/typeorm", staticOf: { name: "TypeOrmModule", members: ["forRoot", "forRootAsync"] } },
+  { name: "sequelize.client", module: "@nestjs/sequelize", staticOf: { name: "SequelizeModule", members: ["forRoot", "forRootAsync"] } },
+  { name: "mongoose.connect", module: "@nestjs/mongoose", staticOf: { name: "MongooseModule", members: ["forRoot", "forRootAsync"] } },
+  { name: "knex.client", module: "knex", members: ["default", "knex"] },
   { name: "nodemailer.transport", module: "nodemailer", members: ["createTransport"] },
   { name: "sendgrid.send", module: "@sendgrid/mail", members: ["send", "setApiKey"] },
   { name: "resend.client", module: "resend", constructors: ["Resend"] },
@@ -90,7 +106,7 @@ export const INTEGRATIONS: IntegrationRule[] = [
   { key: "sqlite", kind: "datastore", name: "SQLite", label: "SQLite", type: "Database driver",
     packages: { "better-sqlite3": "better-sqlite3", sqlite3: "sqlite3" }, calls: { "sqlite.open": "SQLite" } },
   { key: "sql", kind: "datastore", name: "SQL database", label: "ORM", type: "ORM",
-    packages: { "@prisma/client": "Prisma", sequelize: "Sequelize", typeorm: "TypeORM", knex: "Knex" }, calls: { "prisma.client": "Prisma", "sequelize.client": "Sequelize", "typeorm.source": "TypeORM" } },
+    packages: { "@prisma/client": "Prisma", sequelize: "Sequelize", typeorm: "TypeORM", knex: "Knex" }, calls: { "prisma.client": "Prisma", "sequelize.client": "Sequelize", "typeorm.source": "TypeORM", "knex.client": "Knex" } },
   { key: "git", kind: "external", name: "Git Repository", label: "Git", type: "Git client",
     packages: { "simple-git": "simple-git", "isomorphic-git": "isomorphic-git", nodegit: "NodeGit" }, calls: { "git.clone": "Git", "git.fetch": "Git", "git.cli": "git CLI" } },
   { key: "jira", kind: "external", name: "Jira Cloud", label: "REST API", type: "HTTP API",

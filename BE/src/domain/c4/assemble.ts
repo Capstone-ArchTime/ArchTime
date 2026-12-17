@@ -3,22 +3,25 @@
 // evidence; ids and order are deterministic, so the same commit and analysis version always give the same view.
 import { isTestPath } from "./containers.js";
 import type { CallMatch } from "./endpoints.js";
-import { INTEGRATIONS, SERVICE_PATHS, hostPath, moduleOf, type IntegrationRule } from "./integrations.js";
+import { DIALECTS, INTEGRATIONS, ORM_OF, SERVICE_PATHS, hostPath, moduleOf, type IntegrationRule } from "./integrations.js";
 import type {
-  C4Element, C4Metric, C4Relationship, ContainerDetection, ContainerView, RelationshipEvidence, RepositoryFacts, SourceRef,
+  C4Confidence, C4Element, C4Metric, C4Relationship, ConfidenceReason, ContainerDetection, ContainerView, EvidenceStatus,
+  RelationshipEvidence, RepositoryFacts, SourceRef,
 } from "./types.js";
 
-/** Bumped whenever the detection rules or the stored shape change: cached analyses of another version are recomputed. */
-export const C4_ANALYSIS_VERSION = "c4-static-v1";
+/**
+ * Bumped whenever the detection rules or the stored shape change: cached analyses of another version are recomputed.
+ * v2: host, port and proxy of a call; weak, conflicting and external calls; calls of every container; confidence from
+ * target fit, endpoints and ambiguity; protocols per pair; shared code followed by imported names.
+ */
+export const C4_ANALYSIS_VERSION = "c4-static-v2";
 
 export interface HttpReading {
-  /** The client container. */
+  /** The container making the calls. */
   client: string;
   matches: CallMatch[];
-  /** Where a container shows server-sent events (text/event-stream, EventSource). */
-  sse: SourceRef[];
-  /** Where JSON bodies are sent or parsed (application/json, express.json()). */
-  json: SourceRef[];
+  /** Whether its calls run in a browser (a web application). */
+  browser?: boolean;
 }
 
 export interface AssembleInput {
@@ -40,7 +43,7 @@ export interface AnalysisStats {
   dataStores: number;
   externalSystems: number;
   relationships: number;
-  http: { callSites: number; unique: number; resolvedByRules: number; ambiguous: number; unmatched: number; unresolved: number };
+  http: { callSites: number; unique: number; resolvedByRules: number; ambiguous: number; weak: number; conflict: number; external: number; unmatched: number; unresolved: number };
   unassignedFiles: number;
   toolingFiles: number;
   testFiles: number;
@@ -48,7 +51,7 @@ export interface AnalysisStats {
 
 export interface AssembleResult { view: ContainerView; evidence: Record<string, RelationshipEvidence[]>; stats: AnalysisStats }
 
-const STATUS_DETECTION = "Static analysis (TypeScript compiler API): client call matched to a declared server route";
+const STATUS_DETECTION = "Static analysis (TypeScript compiler API): client call compared with the routes servers declare";
 const SECRET_HINT = /(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|authorization|bearer|credential)/i;
 /** A code excerpt safe to show: one line, at most 160 characters, never a line that names a secret. */
 export function excerpt(code: string | undefined): string | undefined {
@@ -65,10 +68,17 @@ const sortRefs = (a: SourceRef, b: SourceRef) => a.file.localeCompare(b.file) ||
 const metric = (key: C4Metric["key"], value: number): C4Metric => ({ key, value });
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 
+/** Packages of the ORMs that can be configured with a dialect. */
+const ORM_PACKAGES: Record<string, string> = { typeorm: "TypeORM", "@nestjs/typeorm": "TypeORM", sequelize: "Sequelize", "@nestjs/sequelize": "Sequelize", knex: "Knex" };
+
 interface Hit { file: string; line: number; tech: string; strong: boolean; via: "import" | "call" | "url"; code?: string; name?: string }
 
-/** What `rule` finds in the runtime files of one container. */
-function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts, urlsCount: boolean): Hit[] {
+/**
+ * What `rule` finds in the runtime files of one container. An ORM configured with a dialect (type: 'postgres') counts
+ * for that data store, not for the generic SQL one; `configuredOrms`: ORMs seen with a dialect, whose imports then
+ * name nothing more.
+ */
+function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts, urlsCount: boolean, configuredOrms: Map<string, string>): Hit[] {
   const out: Hit[] = [];
   const primaryUrl = (u: string) => {
     const hp = hostPath(u);
@@ -81,9 +91,18 @@ function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts,
     if (!s) continue;
     for (const i of s.imports) {
       const mod = moduleOf(i.spec);
-      if (mod && !i.typeOnly && rule.packages?.[mod]) out.push({ file, line: i.line, tech: rule.packages[mod], strong: false, via: "import", code: `import "${i.spec}"` });
+      if (!mod || i.typeOnly || i.reexport) continue;
+      // An ORM configured with a dialect: importing it is a use of that data store (TypeORM with type: 'postgres').
+      const orm = Object.entries(ORM_PACKAGES).find(([pkg]) => pkg === mod)?.[1];
+      const store = orm ? configuredOrms.get(orm) : undefined;
+      if (store && store !== "sql") { if (store === rule.key) out.push({ file, line: i.line, tech: orm!, strong: false, via: "import", code: `import "${i.spec}"` }); continue; }
+      if (rule.packages?.[mod]) out.push({ file, line: i.line, tech: rule.packages[mod], strong: false, via: "import", code: `import "${i.spec}"` });
     }
-    for (const c of s.calls) if (rule.calls?.[c.name]) out.push({ file, line: c.line, tech: rule.calls[c.name], strong: true, via: "call", code: c.code, name: c.name });
+    for (const c of s.calls) {
+      const store = c.dialect ? DIALECTS[c.dialect] : undefined;
+      if (store && store !== "sql") { if (store === rule.key) out.push({ file, line: c.line, tech: ORM_OF[c.name] ?? rule.label, strong: true, via: "call", code: c.code, name: c.name }); continue; }
+      if (rule.calls?.[c.name]) out.push({ file, line: c.line, tech: rule.calls[c.name], strong: true, via: "call", code: c.code, name: c.name });
+    }
     if (urlsCount) for (const u of s.urls) { const tech = primaryUrl(u.url); if (tech && !out.some(h => h.via === "url" && h.file === file && h.line === u.line)) out.push({ file, line: u.line, tech, strong: false, via: "url", code: u.code }); }
   }
   if (!out.length) return out;
@@ -109,6 +128,33 @@ function lineLabel(rule: IntegrationRule, hits: Hit[]): string {
   return rule.label;
 }
 
+/**
+ * How strong an HTTP line is, and why: the number of distinct endpoints its calls reach, whether the host and port the
+ * calls name agree with the server, how many calls could equally reach another server, and how many name another
+ * server's port or host. Many call sites to one endpoint count as one endpoint; a call alone never makes a line high.
+ */
+export function httpConfidence(mine: CallMatch[], related: CallMatch[], endpoints: number): { confidence: C4Confidence; reasons: ConfidenceReason[] } {
+  const matched = mine.length;
+  const agrees = mine.filter(m => m.target.agreement === "agrees").length;
+  const unverified = mine.filter(m => m.target.agreement === "unverified").length;
+  const notRead = mine.filter(m => m.target.agreement === "none").length;
+  const ambiguous = related.filter(m => m.kind === "ambiguous" || m.kind === "weak").length;
+  const conflicts = related.filter(m => m.kind === "conflict").length;
+  const reasons: ConfidenceReason[] = [{ code: "matched-calls", value: matched }, { code: "distinct-endpoints", value: endpoints }];
+  if (agrees) reasons.push({ code: "target-agrees", value: agrees });
+  if (unverified) reasons.push({ code: "target-unverified", value: unverified });
+  if (notRead) reasons.push({ code: "target-not-read", value: notRead });
+  if (ambiguous) reasons.push({ code: "ambiguous-calls", value: ambiguous });
+  if (conflicts) reasons.push({ code: "conflicting-target", value: conflicts });
+  let confidence: C4Confidence;
+  if (conflicts && conflicts >= matched) confidence = "low";
+  else if (conflicts) confidence = "medium";
+  else if (endpoints >= 3 && ambiguous <= (matched + ambiguous) * 0.25 && (agrees > 0 || endpoints >= 5)) confidence = "high";
+  else if (endpoints <= 1 && agrees === 0) confidence = "low";
+  else confidence = "medium";
+  return { confidence, reasons };
+}
+
 export function assembleContainerView(input: AssembleInput): AssembleResult {
   const { facts, detection, snapshot } = input;
   const elements: C4Element[] = [];
@@ -131,83 +177,125 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     });
   }
 
-  // HTTP: client container -> server container, from calls matched to the server's routes.
+  // HTTP: container -> server container, from calls matched to the server's routes.
   const servers = detection.containers.filter(c => c.kind === "api");
-  const stats: AnalysisStats["http"] = { callSites: 0, unique: 0, resolvedByRules: 0, ambiguous: 0, unmatched: 0, unresolved: 0 };
+  const stats: AnalysisStats["http"] = { callSites: 0, unique: 0, resolvedByRules: 0, ambiguous: 0, weak: 0, conflict: 0, external: 0, unmatched: 0, unresolved: 0 };
+  const unplacedCalls: NonNullable<ContainerView["unplacedCalls"]> = [];
+  const hasJson = (f: string) => !!facts.signals.get(f)?.calls.some(x => x.name === "http:json");
+  const itemsOf = (relId: string, items: CallMatch[]) => ev(relId, items.map(m => ({
+    kind: "http-call" as const,
+    source: ref(m.call.file, m.call.line, m.call.code, m.call.via !== "fetch" ? `via ${m.call.via}` : undefined),
+    ...(m.route ? { target: { ...ref(m.route.file, m.route.line), ...(m.route.handler ? { handler: m.route.handler } : {}) } } : {}),
+    ...(m.call.method !== "?" ? { method: m.call.method } : {}),
+    ...(m.path ? { endpoint: m.path } : { endpoint: m.call.pattern }),
+    status: m.kind as EvidenceStatus,
+    ...(m.candidates ? { candidates: m.candidates } : {}),
+    targetFit: { fit: m.target.fit, ...(m.target.host ? { host: m.target.host } : {}), ...(m.target.port !== undefined ? { port: m.target.port } : {}), agreement: m.target.agreement },
+    detection: m.rule ? `${STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : STATUS_DETECTION,
+  })));
   for (const h of input.http) {
     const all = h.matches;
     stats.callSites += all.length;
     for (const m of all) {
       if (m.kind === "unique") stats.unique++;
       else if (m.kind === "specific" || m.kind === "order") stats.resolvedByRules++;
-      else if (m.kind === "ambiguous") stats.ambiguous++;
-      else if (m.kind === "unmatched") stats.unmatched++;
-      else stats.unresolved++;
+      else stats[m.kind]++;
     }
-    const unplaced = all.filter(m => !m.container);
-    if (!servers.length && all.length) limitations.push(`${h.client}: http-calls-without-server (${all.length})`);
-    for (const server of servers) {
+    const targets = servers.filter(s => s.id !== h.client);
+    if (!targets.length && all.length && h.browser) limitations.push(`${h.client}: http-calls-without-server (${all.length})`);
+    const placed = new Set<CallMatch>();
+    for (const server of targets) {
       const mine = all.filter(m => m.container === server.id);
       if (!mine.length) continue;
-      // With a single server, the calls that reach no route are this line's too (shown as unmatched / unresolved).
-      const rest = servers.length === 1 ? unplaced : unplaced.filter(m => m.kind === "ambiguous" && m.candidates?.some(c => c.endsWith(`(${server.id})`)));
-      const items = [...mine, ...rest].sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);
+      // Calls that name this server among others (ambiguous, weak, conflicting); with a single server, a browser's
+      // calls that reach no route are this line's too (shown as unmatched / unresolved).
+      const related = all.filter(m => !m.container && (m.candidateServers?.includes(server.id)
+        || (targets.length === 1 && h.browser && ((m.kind === "unmatched" && m.rule !== "self-call") || (m.kind === "unresolved" && m.rule !== "no-literal-segment")))));
+      const items = [...mine, ...related].sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);
+      items.forEach(m => placed.add(m));
       const id = `rel-${h.client}-${server.id}`;
       const count = (k: CallMatch["kind"][]) => items.filter(m => k.includes(m.kind)).length;
       const endpoints = new Set(mine.filter(m => m.route).map(m => `${m.route!.method} ${m.route!.path}`));
-      const protocols = ["HTTP", ...(h.json.length ? ["JSON"] : [])];
-      evidence[id] = ev(id, items.map(m => ({
-        kind: "http-call" as const,
-        source: ref(m.call.file, m.call.line, m.call.code, m.call.via !== "fetch" ? `via ${m.call.via}` : undefined),
-        ...(m.route ? { target: { ...ref(m.route.file, m.route.line), ...(m.route.handler ? { handler: m.route.handler } : {}) } } : {}),
-        ...(m.call.method !== "?" ? { method: m.call.method } : {}),
-        ...(m.path ? { endpoint: m.path } : { endpoint: m.call.pattern }),
-        status: m.kind === "unique" || m.kind === "specific" || m.kind === "order" || m.kind === "ambiguous" || m.kind === "unmatched" ? m.kind : "unresolved",
-        ...(m.candidates ? { candidates: m.candidates } : {}),
-        detection: m.rule ? `${STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : STATUS_DETECTION,
-      })));
+      const { confidence, reasons } = httpConfidence(mine, related, endpoints.size);
+      // Protocols of this pair only: the files of its calls, of the routes they reach, and of the server's app setup.
+      const routeFiles = uniq(mine.map(m => m.route!.file));
+      const appFiles = (members.get(server.id) ?? []).filter(f => facts.signals.get(f)?.serverApp);
+      const json = [...uniq(mine.map(m => m.call.file)), ...routeFiles, ...appFiles].some(hasJson);
+      const sse = mine.some(m => m.call.sse) || routeFiles.some(f => facts.signals.get(f)?.sse);
+      const protocols = ["HTTP", ...(json ? ["JSON"] : [])];
+      evidence[id] = itemsOf(id, items);
       relationships.push({
         id, source: h.client, target: server.id,
-        label: `${protocols.join(" / ")}${h.sse.length ? ", SSE" : ""}`,
-        type: "http-request", protocol: [...protocols, ...(h.sse.length ? ["SSE"] : [])].join(", "),
-        detection: "static-http-matching", basis: "INFERENCE", confidence: count(["unique", "specific", "order"]) >= 3 ? "high" : "medium",
+        label: `${protocols.join(" / ")}${sse ? ", SSE" : ""}`,
+        type: "http-request", protocol: [...protocols, ...(sse ? ["SSE"] : [])].join(", "),
+        detection: "static-http-matching", basis: "INFERENCE", confidence, confidenceReasons: reasons,
         metrics: [
           metric("callSites", items.length), metric("uniqueMatches", count(["unique"])), metric("resolvedByRules", count(["specific", "order"])),
-          metric("ambiguous", count(["ambiguous"])), metric("unmatched", count(["unmatched"])), metric("unresolved", count(["unresolved"])),
+          metric("ambiguous", count(["ambiguous"])), metric("weak", count(["weak"])), metric("conflicts", count(["conflict"])),
+          metric("unmatched", count(["unmatched"])), metric("unresolved", count(["unresolved"])),
           metric("endpoints", endpoints.size),
         ],
         evidenceCount: evidence[id].length,
       });
     }
+    // Calls no line carries stay visible: ambiguous between servers, conflicting, external, unmatched, unresolved.
+    const rest = all.filter(m => !placed.has(m)).sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);
+    if (rest.length) {
+      const evidenceId = `calls-${h.client}`;
+      evidence[evidenceId] = itemsOf(evidenceId, rest);
+      const counts: Partial<Record<EvidenceStatus, number>> = {};
+      for (const m of rest) counts[m.kind] = (counts[m.kind] ?? 0) + 1;
+      unplacedCalls.push({ client: h.client, evidenceId, counts });
+    }
   }
 
   // Data stores and external systems, from each container's runtime files.
+  // Only code the container runs counts: its own files its entries reach (by imported names, not type-only imports),
+  // and the shared files they reach by name. A driver called only in shared code is not the container's own use.
   const used = new Map<string, { rule: IntegrationRule; techs: string[]; evidence: SourceRef[]; strong: boolean }>();
   for (const c of detection.containers) {
-    const files = [...(members.get(c.id) ?? []), ...(detection.shared.get(c.id) ?? [])].filter(f => !isTestPath(f)).sort();
+    const runtime = detection.runtime.get(c.id);
+    const own = (members.get(c.id) ?? []).filter(f => !isTestPath(f) && (!runtime?.size || runtime.has(f)));
+    const ownSet = new Set(own);
+    const files = uniq([...own, ...(detection.shared.get(c.id) ?? [])].filter(f => !isTestPath(f))).sort();
+    const configuredOrms = new Map(files.flatMap(f => (facts.signals.get(f)?.calls ?? []).filter(x => x.dialect && ORM_OF[x.name]).map(x => [ORM_OF[x.name], DIALECTS[x.dialect!]] as const)));
     for (const rule of INTEGRATIONS) {
       // In a browser application a URL is often a link or a form placeholder: only an SDK it imports or calls counts there.
-      const hits = hitsFor(rule, files, facts, c.kind !== "web-app");
+      const hits = hitsFor(rule, files, facts, c.kind !== "web-app", configuredOrms);
       if (!hits.length) continue;
       // A data store needs code that uses its driver; a URL alone does not make one.
       if (rule.kind === "datastore" && !hits.some(x => x.via !== "url")) continue;
       const target = `${rule.kind === "datastore" ? "store" : "ext"}-${rule.key}`;
+      const ownCalls = hits.filter(x => x.strong && ownSet.has(x.file));
+      const sharedCalls = hits.filter(x => x.strong && !ownSet.has(x.file));
+      const confidence: C4Confidence = ownCalls.length ? "high" : "medium";
+      const reasons: ConfidenceReason[] = ownCalls.length ? [{ code: "driver-call", value: ownCalls.length }]
+        : sharedCalls.length ? [{ code: "shared-library", value: uniq(sharedCalls.map(x => x.file)).length }]
+        : hits.some(x => x.via === "import") ? [{ code: "import-only", value: hits.filter(x => x.via === "import").length }]
+        : [{ code: "url-only", value: hits.length }];
+      if (ownCalls.length && sharedCalls.length) reasons.push({ code: "shared-library", value: uniq(sharedCalls.map(x => x.file)).length });
+      const ownImports = hits.filter(x => x.via === "import" && ownSet.has(x.file)).length;
+      if (!ownCalls.length && sharedCalls.length && ownImports) reasons.push({ code: "import-only", value: ownImports });
       const entry = used.get(target) ?? { rule, techs: [], evidence: [], strong: false };
       entry.techs.push(...hits.map(x => x.tech));
       entry.evidence.push(...hits.filter(x => x.via !== "import" || !hits.some(y => y.via === "call")).slice(0, 4).map(x => ref(x.file, x.line, x.code)));
-      entry.strong ||= hits.some(x => x.strong);
+      entry.strong ||= ownCalls.length > 0;
       used.set(target, entry);
       const id = `rel-${c.id}-${target}`;
-      const strong = hits.some(x => x.strong);
-      evidence[id] = ev(id, hits.map(x => ({
-        kind: x.via === "url" ? "config" as const : rule.kind === "datastore" ? "driver" as const : "sdk" as const,
-        source: ref(x.file, x.line, x.code), status: "observed" as const,
-        detection: x.via === "import" ? `Imports ${x.tech}` : x.via === "call" ? `Creates or calls a ${x.tech} client` : `URL of ${x.tech} written in code`,
-      })));
+      // The import in the container's own code that brings in the shared module using the driver.
+      const links = uniq(hits.filter(x => !ownSet.has(x.file)).map(x => runtime?.get(x.file)).filter((r): r is SourceRef => !!r).map(r => JSON.stringify(r))).map(r => JSON.parse(r) as SourceRef);
+      evidence[id] = ev(id, [
+        ...links.map(l => ({ kind: "import" as const, source: ref(l.file, l.line, l.code), status: "observed" as const, detection: "Imports the shared module that uses it (only the names it imports are followed)" })),
+        ...hits.map(x => ({
+          kind: x.via === "url" ? "config" as const : rule.kind === "datastore" ? "driver" as const : "sdk" as const,
+          source: ref(x.file, x.line, x.code, ownSet.has(x.file) ? undefined : "shared code"), status: "observed" as const,
+          detection: x.via === "import" ? `Imports ${x.tech}` : x.via === "call" ? `Creates or calls a ${x.tech} client` : `URL of ${x.tech} written in code`,
+        })),
+      ]);
       relationships.push({
         id, source: c.id, target, label: lineLabel(rule, hits), type: rule.type,
         detection: rule.kind === "datastore" ? "static-driver-usage" : "static-integration-usage", basis: "INFERENCE",
-        confidence: strong ? "high" : "medium",
+        confidence, confidenceReasons: reasons,
         metrics: [metric("files", new Set(hits.map(x => x.file)).size), metric("imports", hits.filter(x => x.via === "import").length)],
         evidenceCount: evidence[id].length,
       });
@@ -232,6 +320,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       elements,
       relationships: relationships.sort((a, b) => a.id.localeCompare(b.id)),
       limitations: uniq(limitations),
+      ...(unplacedCalls.length ? { unplacedCalls } : {}),
       provenance: {
         source: "analysis", analysisVersion: C4_ANALYSIS_VERSION,
         snapshot: { hash: snapshot.hash, ...(snapshot.branch ? { branch: snapshot.branch } : {}), ...(snapshot.title ? { title: snapshot.title } : {}) },

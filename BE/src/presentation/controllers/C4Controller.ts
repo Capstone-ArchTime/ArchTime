@@ -31,7 +31,7 @@ export class C4Controller {
   });
 
   public evidence = this.handle(async (req, res) => {
-    sendSuccess(res, await this.c4.evidence(this.projectId(req), String(req.params.relationshipId ?? ""), req.query.snapshotId));
+    sendSuccess(res, await this.c4.evidence(this.projectId(req), String(req.params.relationshipId ?? ""), req.query.snapshotId, req.query.offset, req.query.limit));
   });
 
   public components = this.handle(async (req, res) => {

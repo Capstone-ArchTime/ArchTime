@@ -137,6 +137,88 @@ function reachable(facts: RepositoryFacts, entries: string[]): Set<string> {
   return seen;
 }
 
+/**
+ * Files whose code runs when `entries` run, and for each the import in the container's own code (`own`) that leads
+ * there. Unlike `reachable`, this follows names: importing { RedisModule } from a barrel runs the module that declares
+ * RedisModule, not every module the barrel re-exports; a type-only import runs nothing. A namespace import, a require,
+ * a dynamic or a bare import takes the whole module. A name no re-export is known to provide keeps the module itself.
+ */
+export function runtimeReach(facts: RepositoryFacts, entries: string[], own: (file: string) => boolean): Map<string, SourceRef | null> {
+  type Need = "local" | "all" | string[];
+  const via = new Map<string, SourceRef | null>();
+  const localDone = new Set<string>();
+  const allDone = new Set<string>();
+  const namesDone = new Map<string, Set<string>>();
+  const memo = new Map<string, boolean>();
+  const provides = (file: string, name: string, depth = 0): boolean => {
+    const key = `${file}#${name}`;
+    if (memo.has(key)) return memo.get(key)!;
+    memo.set(key, false); // a cycle of re-exports provides nothing more
+    const s = facts.signals.get(file);
+    let found = false;
+    if (s && depth < 12) {
+      if (s.exports?.includes(name)) found = true;
+      for (const i of s.imports) {
+        if (found) break;
+        if (!i.reexport || i.typeOnly || !i.resolved) continue;
+        if (i.reexport === "*") found = name !== "default" && provides(i.resolved, name, depth + 1);
+        else found = name in i.reexport;
+      }
+    }
+    memo.set(key, found);
+    return found;
+  };
+  const stack: { file: string; need: Need; from: SourceRef | null }[] = entries.map(file => ({ file, need: "local" as Need, from: null }));
+  while (stack.length) {
+    const { file, need, from } = stack.pop()!;
+    const s = facts.signals.get(file);
+    if (!s) continue;
+    if (!via.has(file)) via.set(file, from);
+    const link = (i: { spec: string; line: number }): SourceRef | null => (own(file) ? { file, line: i.line, code: `import "${i.spec}"` } : from);
+    const plain = s.imports.filter(i => !i.reexport && !i.typeOnly && i.resolved);
+    const re = s.imports.filter(i => i.reexport && !i.typeOnly && i.resolved);
+    const runLocal = () => {
+      if (localDone.has(file)) return;
+      localDone.add(file);
+      for (const i of plain) stack.push({ file: i.resolved!, need: i.names ?? "all", from: link(i) });
+    };
+    if (need === "local") { runLocal(); continue; }
+    if (need === "all") {
+      if (allDone.has(file)) continue;
+      allDone.add(file);
+      runLocal();
+      for (const i of re) {
+        const targets = i.reexport === "*" ? "*" : Object.values(i.reexport!);
+        stack.push({ file: i.resolved!, need: targets === "*" || targets.includes("*") ? "all" : targets, from: link(i) });
+      }
+      continue;
+    }
+    if (allDone.has(file)) continue;
+    const done = namesDone.get(file) ?? new Set<string>();
+    namesDone.set(file, done);
+    const fresh = need.filter(n => !done.has(n));
+    if (!fresh.length) continue;
+    fresh.forEach(n => done.add(n));
+    const local = new Set(s.exports ?? []);
+    if (!re.length) { runLocal(); continue; }
+    for (const n of fresh) {
+      let provided = local.has(n);
+      if (provided) runLocal();
+      for (const i of re) {
+        if (i.reexport === "*") {
+          if (n !== "default" && provides(i.resolved!, n)) { provided = true; stack.push({ file: i.resolved!, need: [n], from: link(i) }); }
+        } else if (n in i.reexport!) {
+          provided = true;
+          const t = i.reexport![n];
+          stack.push({ file: i.resolved!, need: t === "*" ? "all" : [t], from: link(i) });
+        }
+      }
+      if (!provided) runLocal();
+    }
+  }
+  return via;
+}
+
 const DEFAULT_NAMES = { "web-app": "Web Application", api: "Backend API", worker: "Worker" } as const;
 
 /** The containers of the repository, and the container (or the reason for none) of every source file. */
@@ -149,7 +231,7 @@ export function detectContainers(facts: RepositoryFacts): ContainerDetection {
   const sourceFiles = [...facts.signals.keys()].sort();
   if (!facts.manifests.length) {
     for (const f of sourceFiles) owners.set(f, { none: isTestPath(f) ? "test" : "unassigned" });
-    return { containers: [], packages: [], owners, shared: new Map(), limitations: [...limitations, "no-manifest"] };
+    return { containers: [], packages: [], owners, shared: new Map(), runtime: new Map(), limitations: [...limitations, "no-manifest"] };
   }
 
   const manifests = [...facts.manifests].sort((a, b) => a.dir.localeCompare(b.dir));
@@ -226,12 +308,16 @@ export function detectContainers(facts: RepositoryFacts): ContainerDetection {
   // Each source file: tests out; inside an application package, the files its entries reach; the rest by folder rules.
   const byPackage = new Map(readings.map(r => [r.manifest.dir, r]));
   const reach = new Map(containers.map(c => [c.id, reachable(facts, c.entries)]));
+  const runtime = new Map(containers.map(c => [c.id, runtimeReach(facts, c.entries, f => within(c.scope ?? c.root, f) && !isTestPath(f))]));
   for (const c of containers) {
     const pkgSource = (filesOf.get(c.root) ?? []).filter(f => facts.signals.has(f) && !isTestPath(f) && within(c.scope ?? c.root, f));
     const reached = pkgSource.filter(f => reach.get(c.id)!.has(f)).length;
     if (!c.entries.length || reached < pkgSource.length * 0.5) {
       limitations.push(`${c.id}: entry-reachability-low (${reached}/${pkgSource.length} files reached from the entry; the rest assigned by folder)`);
       reach.set(c.id, new Set(pkgSource.filter(f => !isToolingPath(f.slice(c.root ? c.root.length + 1 : 0)))));
+      // Assigned by folder: its files are taken to run, the shared code they reach by name as well.
+      const byFolder = runtimeReach(facts, [...reach.get(c.id)!], f => within(c.scope ?? c.root, f) && !isTestPath(f));
+      runtime.set(c.id, byFolder);
     }
   }
   const importers = importedBy;
@@ -262,6 +348,6 @@ export function detectContainers(facts: RepositoryFacts): ContainerDetection {
 
   const packages = readings.filter(r => r.reason !== "application").map(r => ({ dir: r.manifest.dir, manifest: r.manifest.path, role: r.role, reason: r.reason }));
   if (!containers.length) limitations.push("no-application-container");
-  const shared = new Map(containers.map(c => [c.id, [...reach.get(c.id)!].filter(f => { const o = owners.get(f); return !!o && "none" in o && o.none === "library"; }).sort()]));
-  return { containers, packages, owners, shared, limitations };
+  const shared = new Map(containers.map(c => [c.id, [...runtime.get(c.id)!.keys()].filter(f => { const o = owners.get(f); return !!o && "none" in o && o.none === "library" && !isTestPath(f); }).sort()]));
+  return { containers, packages, owners, shared, runtime, limitations };
 }

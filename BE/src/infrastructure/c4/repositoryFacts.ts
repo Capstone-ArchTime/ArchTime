@@ -82,6 +82,7 @@ export function readCompose(file: string, text: string): ComposeServiceFact[] {
       const value = key[2].replace(/^["']|["']$/g, "").trim();
       if (key[1] === "image" && value) current.image = value;
       if (key[1] === "build") current.build = value || ".";
+      if (key[1] === "context" && value && current.build === ".") current.build = value; // build: { context: ./api }
     }
   });
   return out;

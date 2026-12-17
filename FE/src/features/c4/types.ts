@@ -39,7 +39,14 @@ export interface C4Element {
   drillable?: boolean;
 }
 
-export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'weak' | 'conflicts' | 'external' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+
+/** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
+export interface ConfidenceReason {
+  code: 'matched-calls' | 'distinct-endpoints' | 'target-agrees' | 'target-unverified' | 'target-not-read' | 'ambiguous-calls' | 'conflicting-target'
+    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only';
+  value?: number;
+}
 
 export interface C4Relationship {
   id: string;
@@ -54,6 +61,7 @@ export interface C4Relationship {
   detection: string;
   basis: C4Label;
   confidence?: C4Confidence;
+  confidenceReasons?: ConfidenceReason[];
   metrics: C4Metric[];
   /** Short reason or caveat shown under the facts. */
   note?: string;
@@ -71,12 +79,16 @@ export interface RelationshipEvidence {
   method?: string;
   endpoint?: string;
   /**
-   * unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; unmatched:
-   * the address was read but no route fits; unresolved: the address could not be read; observed: seen in the code.
+   * unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
+   * route fits only where a placeholder of the call lands on a literal; conflict: a route fits but the call names another
+   * server's port or host; external: the call names a host of no container; unmatched: the address was read but no route
+   * fits; unresolved: the address could not be read; observed: seen in the code.
    */
-  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'unmatched' | 'unresolved' | 'observed';
-  /** The routes that fit, when more than one. */
+  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'weak' | 'conflict' | 'external' | 'unmatched' | 'unresolved' | 'observed';
+  /** The routes that fit, when more than one or when none could be picked. */
   candidates?: string[];
+  /** The host and port the call names, and whether they agree with the server. */
+  targetFit?: { fit: 'explicit' | 'proxy' | 'default-url' | 'configured' | 'relative'; host?: string; port?: number; agreement: 'agrees' | 'unverified' | 'none' | 'differs' };
   detection: string;
   snapshot: string;
   analysisVersion: string;
@@ -100,6 +112,8 @@ export interface ContainerView {
   relationships: C4Relationship[];
   limitations: string[];
   provenance: C4Provenance;
+  /** HTTP calls of a container no line carries (ambiguous, conflicting, external...): counts, and the evidence id listing them. */
+  unplacedCalls?: { client: string; evidenceId: string; counts: Partial<Record<RelationshipEvidence['status'], number>> }[];
   /** The stored analysis the view comes from (API source only). */
   analysis?: { snapshotId: string; fullHash: string; computedAt: string; durationMs: number; stats?: Record<string, unknown> };
 }
@@ -141,7 +155,7 @@ export interface FileView {
  * 'empty' carry the reason shown instead of a drawing.
  */
 export type C4Result<T> =
-  | { status: 'ready' | 'demo' | 'degraded'; data: T }
+  | { status: 'ready' | 'demo' | 'degraded'; data: T; page?: { offset: number; limit: number; stored: number; total: number } }
   | { status: 'analyzing'; reason?: string }
   | { status: 'unavailable' | 'empty'; reason: string }
   | { status: 'error'; message: string };

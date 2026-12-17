@@ -104,6 +104,18 @@ test('the server\'s codes are said in the reader\'s language; a demo view is lef
   const [ev] = localizeEvidence([{ id: 'r:1', kind: 'http-call', source: { file: 'a.ts', note: 'via apiRequest' }, status: 'order', detection: 'Static analysis (TypeScript compiler API): client call matched to a declared server route (rule: order; a static route registered later is shadowed)', snapshot: 'h', analysisVersion: 'v' }], 'vi');
   assert.match(ev.detection, /^Phân tích tĩnh .*\(luật: order; một route tĩnh khai báo sau bị che khuất\)$/);
   assert.equal(ev.source.note, 'qua apiRequest');
+  // c4-static-v2: truncation per relationship, server ports, unreached shared code, shared-library evidence.
+  assert.equal(limitationText('rel-web-app-fe-api-be: evidence-truncated (500 of 2400 items kept)', 'vi'), 'rel-web-app-fe-api-be: Danh sách bằng chứng được rút gọn để kết quả lưu trữ không quá lớn (500 of 2400 items kept)');
+  assert.match(limitationText('ports-from-code-defaults (a port is the value written in the listen call)', 'vi'), /^Cổng của server là giá trị viết trong mã/);
+  assert.match(limitationText('http-calls-in-unreached-code (9 calls in 1 files)', 'vi'), /web worker hoặc qua IPC.*\(9 calls in 1 files\)$/);
+  const [link, call] = localizeEvidence([
+    { id: 'r:1', kind: 'import', source: { file: 'apps/gw/main.ts', line: 2 }, status: 'observed', detection: 'Imports the shared module that uses it (only the names it imports are followed)', snapshot: 'h', analysisVersion: 'v' },
+    { id: 'r:2', kind: 'driver', source: { file: 'libs/redis.ts', line: 1, note: 'shared code' }, status: 'observed', detection: 'Creates or calls a Redis client client', snapshot: 'h', analysisVersion: 'v' },
+  ], 'vi');
+  assert.match(link.detection, /^Import module dùng chung/);
+  assert.equal(call.source.note, 'mã dùng chung');
+  const [weak] = localizeEvidence([{ id: 'c:1', kind: 'http-call', source: { file: 'a.ts' }, status: 'weak', candidates: ['GET /users/me'], targetFit: { fit: 'relative', agreement: 'none' }, detection: 'Static analysis (TypeScript compiler API): client call compared with the routes servers declare (rule: placeholder-on-literal)', snapshot: 'h', analysisVersion: 'v' }], 'vi');
+  assert.equal(weak.detection, 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được so với các route mà server khai báo (luật: placeholder-on-literal)');
 });
 
 test('demo C2: every relationship joins drawn elements, and the Web -> Backend counts add up as the inspector states them', async () => {

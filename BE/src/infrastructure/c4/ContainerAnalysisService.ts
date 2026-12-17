@@ -8,9 +8,10 @@
 // It writes nothing but its own collection: no snapshot, mapping, mining result or research output is touched.
 import fs from "node:fs";
 import path from "node:path";
+import { BSON } from "mongodb";
 import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
 import type { C4Result, ContainerView, RelationshipEvidence } from "../../domain/c4/types.js";
-import type { IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
+import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
 import { JobKind, JobStatus, MiningJobModel } from "../database/models/MiningJobModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
@@ -21,13 +22,37 @@ import { resolveCommit } from "./gitTree.js";
 import { readCommitFacts } from "./repositoryFacts.js";
 
 const SNAPSHOT_FIELDS = "hash fullHash graphHash title timelineIndex missingSince date";
-/** The largest stored record (MongoDB allows 16 MB): beyond it the evidence lists are shortened, and the view says so. */
+/** The largest stored record, in BSON bytes (MongoDB allows 16 MB): beyond it the longest evidence lists are
+ * shortened, the record says by how much, and the view says so. */
 const MAX_RECORD_BYTES = 12_000_000;
+/** Lengths an evidence list is cut to, longest first, until the record fits. */
+const CAPS = [5000, 2000, 1000, 500, 200, 100, 50, 20];
+
+type EvidenceList = [string, RelationshipEvidence[]][];
+/**
+ * Shortens the longest evidence lists until `budget` BSON bytes hold them all; returns what was kept and, for each list
+ * cut, how many items it had. Throws when even the shortest lists do not fit (the analysis is then not stored).
+ */
+export function fitEvidence(evidence: EvidenceList, budget: number): { evidence: EvidenceList; truncated: [string, number][] } {
+  const sizeOf = (e: EvidenceList) => BSON.calculateObjectSize({ e });
+  let kept = evidence;
+  const truncated = new Map<string, number>();
+  for (const cap of CAPS) {
+    if (sizeOf(kept) <= budget) break;
+    kept = kept.map(([id, items]) => {
+      if (items.length <= cap) return [id, items];
+      if (!truncated.has(id)) truncated.set(id, items.length);
+      return [id, items.slice(0, cap)];
+    });
+  }
+  if (sizeOf(kept) > budget) throw new Error("analysis-too-large");
+  return { evidence: kept, truncated: [...truncated].sort((a, b) => a[0].localeCompare(b[0])) };
+}
 
 interface Snapshot { _id: unknown; hash: string; fullHash?: string | null; graphHash?: string | null; title?: string; timelineIndex?: number | null; missingSince?: unknown }
 interface Stored {
   status: "ready" | "degraded" | "empty"; reason?: string | null; view: ContainerView; fullHash: string; graphHash?: string | null;
-  evidence: [string, RelationshipEvidence[]][]; owners: [string, string[]][]; stats: Record<string, unknown>; durationMs: number; computedAt: Date;
+  evidence: [string, RelationshipEvidence[]][]; evidenceTruncated?: [string, number][]; owners: [string, string[]][]; stats: Record<string, unknown>; durationMs: number; computedAt: Date;
 }
 
 export interface ContainerAnalysisOptions {
@@ -37,6 +62,8 @@ export interface ContainerAnalysisOptions {
   waitMs?: number;
   /** The least time between two forced analyses of one project. */
   reanalyzeIntervalMs?: number;
+  /** The largest stored record in BSON bytes (tests lower it). */
+  maxRecordBytes?: number;
 }
 
 /** A repository web address fit for "View source" links: https only, no credentials, no ".git". */
@@ -57,11 +84,13 @@ export class ContainerAnalysisService implements IContainerAnalysis {
   private readonly cloneDir: (projectId: string) => string;
   private readonly waitMs: number;
   private readonly reanalyzeIntervalMs: number;
+  private readonly maxRecordBytes: number;
 
   constructor(options: ContainerAnalysisOptions = {}) {
     this.cloneDir = options.cloneDir ?? (id => MiningService.cloneDir(id));
     this.waitMs = options.waitMs ?? 20_000;
     this.reanalyzeIntervalMs = options.reanalyzeIntervalMs ?? 30_000;
+    this.maxRecordBytes = options.maxRecordBytes ?? MAX_RECORD_BYTES;
   }
 
   async containers(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>> {
@@ -72,13 +101,17 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     return this.run(projectId, snapshot, false);
   }
 
-  async evidence(projectId: string, relationshipId: string, snapshotId?: string): Promise<C4Result<RelationshipEvidence[]>> {
+  async evidence(projectId: string, relationshipId: string, snapshotId?: string, page: EvidencePageRequest = {}): Promise<C4Result<RelationshipEvidence[]>> {
     const snapshot = await chooseSnapshot<Snapshot>(projectId, snapshotId, SNAPSHOT_FIELDS);
     if (!snapshot) return { status: "unavailable", reason: "snapshot-not-found" };
     const stored = await this.stored(projectId, snapshot);
     if (!stored) return { status: "unavailable", reason: "not-analyzed" };
     const items = stored.evidence.find(([id]) => id === relationshipId)?.[1];
-    return items ? { status: "ready", data: items } : { status: "unavailable", reason: "relationship-not-found" };
+    if (!items) return { status: "unavailable", reason: "relationship-not-found" };
+    const offset = page.offset ?? 0;
+    const limit = page.limit ?? Math.max(items.length - offset, 0);
+    const total = stored.evidenceTruncated?.find(([id]) => id === relationshipId)?.[1] ?? items.length;
+    return { status: "ready", data: items.slice(offset, offset + limit), page: { offset, limit, stored: items.length, total } };
   }
 
   async analyze(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>> {
@@ -163,17 +196,18 @@ export class ContainerAnalysisService implements IContainerAnalysis {
         const k = "container" in owner ? owner.container : `none:${owner.none}`;
         owners.set(k, [...(owners.get(k) ?? []), file]);
       }
-      let evidence = Object.entries(run.evidence);
       const view = run.view;
-      if (JSON.stringify(evidence).length > MAX_RECORD_BYTES) {
-        evidence = evidence.map(([id, items]) => [id, items.slice(0, 1000)]);
-        view.limitations.push("evidence-truncated (only the first 1000 items of each relationship are kept)");
-      }
+      const ownerList = [...owners].sort((a, b) => a[0].localeCompare(b[0]));
+      // Everything but the evidence must fit with room to spare; the evidence gets what is left.
+      const rest = BSON.calculateObjectSize({ view, owners: ownerList, stats: { ...run.stats, routes: run.routes } }) + 4096;
+      const fitted = fitEvidence(Object.entries(run.evidence), this.maxRecordBytes - rest);
+      const evidence = fitted.evidence;
+      for (const [id, total] of fitted.truncated) view.limitations.push(`${id}: evidence-truncated (${evidence.find(([x]) => x === id)![1].length} of ${total} items kept)`);
       const status = !view.elements.length ? "empty" : view.limitations.some(l => /^(source-limit|files-too-large|manifest-limit)/.test(l)) ? "degraded" : "ready";
       const record = {
         projectId, snapshotId: String(snapshot._id), analysisVersion: C4_ANALYSIS_VERSION, fullHash, graphHash: snapshot.graphHash ?? null,
         status, reason: status === "empty" ? (view.limitations.find(l => l === "no-manifest" || l === "no-application-container") ?? "no-application-container") : null,
-        view, evidence, owners: [...owners].sort((a, b) => a[0].localeCompare(b[0])), stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
+        view, evidence, evidenceTruncated: fitted.truncated, owners: ownerList, stats: { ...run.stats, routes: run.routes }, durationMs: Date.now() - started, computedAt: new Date(),
       };
       await ArchitectureContainerAnalysisModel.replaceOne({ projectId, snapshotId: record.snapshotId, analysisVersion: C4_ANALYSIS_VERSION }, record, { upsert: true });
       return this.answer(projectId, snapshot, record as unknown as Stored);

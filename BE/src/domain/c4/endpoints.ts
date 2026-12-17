@@ -1,17 +1,32 @@
-// Matches the HTTP calls a client container makes to the routes server containers declare (C4-F02, probe v7 made
-// production code). A call's URL is a pattern read statically ("/projects/{id}/architecture", "{BASE}/auth/me"): it
-// is normalised to path segments and compared with each route's segments. What is reported is a matching of declared
-// code, never a count of requests at runtime, and never called accuracy (no labelled ground truth yet).
+// Matches the HTTP calls a container makes to the routes server containers declare (C4-F02, probe v7 made production
+// code). A call's URL is a pattern read statically ("/projects/{id}/architecture", "{BASE}/auth/me",
+// "http://localhost:3001/users"): its host and port, when written, say which server it can reach; its path is compared
+// with each route's segments. What is reported is a matching of declared code, never a count of requests at runtime,
+// and never called accuracy (no labelled ground truth yet).
 
 /** A call that sends a request, as the client analysis read it. method "?" when the method could not be read. */
-export interface ClientCall { file: string; line: number; method: string; pattern: string; via: string; code?: string }
+export interface ClientCall { file: string; line: number; method: string; pattern: string; via: string; code?: string; /** Asks for a server-sent event stream (EventSource, Accept: text/event-stream). */ sse?: boolean }
 /** A route a server declares, with its full path (mount prefixes included) and its registration order in that server. */
 export interface ServerRoute { method: string; path: string; file: string; line: number; handler?: string; order: number }
+/** A server container: its routes, the ports its listen calls name (defaults written in code), the host names it is known by. */
+export interface ServerSpec { container: string; routes: ServerRoute[]; ports?: number[]; hosts?: string[] }
+/** A development proxy of a web application (vite server.proxy): requests under `prefix` go to `url`. */
+export interface DevProxy { prefix: string; url: string }
 
 /** The placeholder for a base URL read from the environment (import.meta.env, process.env): its value is never read. */
 export const BASE = "{BASE}";
 
-export type MatchKind = "unique" | "specific" | "order" | "ambiguous" | "unmatched" | "unresolved";
+export type MatchKind = "unique" | "specific" | "order" | "ambiguous" | "weak" | "conflict" | "external" | "unmatched" | "unresolved";
+
+/**
+ * Where a call is sent, as far as its URL says. explicit: a host written in the call; proxy: a relative path the web
+ * application's development proxy forwards; default-url: the default written after an environment variable (the
+ * variable may override it); configured: a base URL from the environment, value not read; relative: a path only.
+ */
+export type TargetFitKind = "explicit" | "proxy" | "default-url" | "configured" | "relative";
+/** agrees: the server listens on that port or is known by that host; unverified: the server's port could not be read;
+ * none: the call names no host; differs: the call names another server's port or host. */
+export type TargetAgreement = "agrees" | "unverified" | "none" | "differs";
 
 export interface CallMatch {
   call: ClientCall;
@@ -22,46 +37,89 @@ export interface CallMatch {
   container?: string;
   /** The route the request reaches (unique, specific, order). */
   route?: ServerRoute;
-  /** Every route that fits, when more than one ("GET /api/x (api-be)"). */
+  /** Every route that fits, when more than one or when none could be picked ("GET /api/x (api-be)"). */
   candidates?: string[];
+  /** The server containers the candidates belong to. */
+  candidateServers?: string[];
   /** The rule that picked the route, or why none was picked. */
-  rule?: "literal-over-placeholder" | "registration-order" | "method-differs" | "placeholder-on-literal" | "several-servers";
+  rule?: "literal-over-placeholder" | "registration-order" | "method-differs" | "placeholder-on-literal" | "several-servers"
+    | "port-differs" | "host-differs" | "external-host" | "self-call" | "no-literal-segment" | "relative-url-outside-browser";
   /** A static route registered after the parameter route that wins: it never receives this request. */
   shadowed?: boolean;
+  target: { fit: TargetFitKind; host?: string; port?: number; agreement: TargetAgreement };
 }
 
-/** The call's path segments ("p" for a placeholder), or null when no path can be read (an unknown base, a bare variable). */
-export function normalizeCall(pattern: string, basePath: string | null): string[] | null {
-  let p = pattern;
-  // An unresolved identifier in front of the path (`${API_URL}/comments`) is a base URL that could not be folded.
-  if (/^\{[A-Za-z_$][\w$.]*\}\//.test(p) && !p.startsWith(BASE)) p = BASE + p.replace(/^\{[^}]*\}/, "");
-  if (p.startsWith(BASE)) { p = p.slice(BASE.length).replace(/^\([^)]*\)/, ""); p = (basePath ?? "") + p; }
-  p = p.replace(/^https?:\/\/[^/]+/, "");
-  if (!p.startsWith("/")) return null;
-  p = p.split("?")[0].split("#")[0];
+export interface CallTarget { segs: string[] | null; fit: TargetFitKind; host?: string; port?: number }
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1", "host.docker.internal"]);
+export const isLoopback = (host: string) => LOOPBACK.has(host);
+
+/** "http://Host:3001/api" -> { host: "host", port: 3001, path: "/api" }; a template placeholder in the port leaves it unknown. */
+function origin(url: string): { host: string; port?: number; path: string } | null {
+  const m = url.match(/^(https?|wss?):\/\/([^/:?#{}]+|\[[^\]]+\])(?::(\d+|\{[^}]*\}))?(.*)$/i);
+  if (!m) return null;
+  const port = m[3] && /^\d+$/.test(m[3]) ? Number(m[3]) : m[3] ? undefined : /^(https|wss)$/i.test(m[1]) ? 443 : 80;
+  return { host: m[2].toLowerCase(), ...(port !== undefined ? { port } : {}), path: m[4] || "" };
+}
+
+const segmentsOf = (path: string): string[] | null => {
+  if (!path.startsWith("/")) return null;
+  let p = path.split("?")[0].split("#")[0];
   // A placeholder glued to the end of a segment is a query suffix (`/overview${query}`).
   p = p.replace(/([^/{}])(\{[^{}]*\}|\*)$/, "$1");
   return p.split("/").filter(Boolean).map(s => (s.startsWith(":") || s.includes("{") ? ":p" : s));
+};
+
+/**
+ * Reads where a call goes: its path segments (":p" for a placeholder; null when no path can be read: an unknown base,
+ * a bare variable) and the host and port it names. `basePath`: the path a client's wrappers put after an environment
+ * base URL; `proxies`: the development proxy of a web application.
+ */
+export function readCallTarget(pattern: string, basePath: string | null, proxies: DevProxy[] = []): CallTarget {
+  let p = pattern;
+  // An unresolved identifier in front of the path (`${API_URL}/comments`) is a base URL that could not be folded.
+  if (/^\{[A-Za-z_$][\w$.]*\}\//.test(p) && !p.startsWith(BASE)) p = BASE + p.replace(/^\{[^}]*\}/, "");
+  if (p.startsWith(BASE)) {
+    const fallback = p.slice(BASE.length).match(/^\(([^)]*)\)/);
+    const rest = fallback ? p.slice(BASE.length + fallback[0].length) : p.slice(BASE.length);
+    const def = fallback ? origin(fallback[1]) : null;
+    // The default after the variable names a local server: its port is a hint (the variable may override it).
+    if (def && isLoopback(def.host)) return { segs: segmentsOf((def.path.replace(/\/$/, "") || "") + rest || "/"), fit: "default-url", host: def.host, ...(def.port !== undefined ? { port: def.port } : {}) };
+    const path = (def ? def.path.replace(/\/$/, "") : fallback ? fallback[1] : basePath ?? "") + rest;
+    return { segs: segmentsOf(path), fit: "configured" };
+  }
+  const o = origin(p);
+  if (o) return { segs: segmentsOf(o.path || "/"), fit: "explicit", host: o.host, ...(o.port !== undefined ? { port: o.port } : {}) };
+  const proxy = proxies.filter(x => p === x.prefix || p.startsWith(x.prefix.endsWith("/") ? x.prefix : `${x.prefix}/`) || p.startsWith(`${x.prefix}?`))
+    .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  const po = proxy ? origin(proxy.url) : null;
+  if (po) return { segs: segmentsOf(p), fit: "proxy", host: po.host, ...(po.port !== undefined ? { port: po.port } : {}) };
+  // No path to read: a base that could not be folded (`${url}`, a call result) is configured elsewhere.
+  return { segs: segmentsOf(p), fit: p.startsWith("/") ? "relative" : "configured" };
 }
+
+/** The call's path segments, or null when no path can be read (kept for callers that need the path only). */
+export const normalizeCall = (pattern: string, basePath: string | null) => readCallTarget(pattern, basePath).segs;
 
 export const routeSegments = (path: string) => path.split("/").filter(Boolean).map(s => (s.startsWith(":") ? ":p" : s === "*" ? "*" : s));
 
 const fits = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i] || s === ":p" || b[i] === ":p" || s === "*" || b[i] === "*");
+/** A route the call fits only where one of its placeholders lands on a literal of the route (its value cannot be known). */
+const weakFit = (segs: string[], r: ServerRoute) => routeSegments(r.path).some((t, i) => (segs[i] === ":p" || segs[i] === "*") && t !== ":p" && t !== "*");
 
 /**
  * Picks among the routes of one server that fit a call. Express sends a request to the first registered route whose
  * method and path match; before that, a route whose segments match by kind (literal to literal, placeholder to
- * parameter) is preferred to one where a client placeholder lands on a route literal (its value cannot be known).
+ * parameter) is preferred to one where a client placeholder lands on a route literal. A call that fits only such
+ * routes is weak: a candidate, never a match.
  */
 function resolve(segs: string[], cand: ServerRoute[]): Pick<CallMatch, "kind" | "route" | "rule" | "shadowed"> {
+  const strong = cand.filter(r => !weakFit(segs, r));
+  if (!strong.length) return { kind: "weak", rule: "placeholder-on-literal" };
   if (cand.length === 1) return { kind: "unique", route: cand[0] };
-  const weak = (r: ServerRoute) => routeSegments(r.path).some((t, i) => (segs[i] === ":p" || segs[i] === "*") && t !== ":p" && t !== "*");
-  const strong = cand.filter(r => !weak(r));
-  const pool = strong.length ? strong : cand;
-  if (new Set(pool.map(r => r.method)).size > 1) return { kind: "ambiguous", rule: "method-differs" };
-  if (pool.length === 1) return { kind: "specific", route: pool[0], rule: "literal-over-placeholder" };
-  if (!strong.length) return { kind: "ambiguous", rule: "placeholder-on-literal" };
-  const ordered = [...pool].sort((a, b) => a.order - b.order);
+  if (new Set(strong.map(r => r.method)).size > 1) return { kind: "ambiguous", rule: "method-differs" };
+  if (strong.length === 1) return { kind: "specific", route: strong[0], rule: "literal-over-placeholder" };
+  const ordered = [...strong].sort((a, b) => a.order - b.order);
   const pick = ordered[0];
   const pickSegs = routeSegments(pick.path);
   const shadowed = ordered.slice(1).some(r => routeSegments(r.path).every((t, i) => t === segs[i]) && pickSegs.some((t, i) => t === ":p" && segs[i] !== ":p"));
@@ -70,24 +128,70 @@ function resolve(segs: string[], cand: ServerRoute[]): Pick<CallMatch, "kind" | 
 
 const label = (r: ServerRoute, container: string, many: boolean) => `${r.method} ${r.path}${many ? ` (${container})` : ""}`;
 
+export interface MatchOptions {
+  /** The container making the calls: its own routes are not a target (a call to itself is reported as such). */
+  self?: string;
+  /** Whether the calls run in a browser: elsewhere a relative URL names no server. */
+  browser?: boolean;
+  proxies?: DevProxy[];
+}
+
 /**
- * Matches every call against the routes of every server container. A call whose fitting routes sit in more than one
- * server is ambiguous: nothing in the call says which server it reaches (a host, a base URL, a proxy would).
+ * Matches every call against the routes of every server container. The host and port a call names come first: a host
+ * no container is known by is outside the repository (external); a port another server listens on is a conflict, not
+ * a match. A call whose fitting routes sit in more than one server, with nothing in the call to choose, is ambiguous.
  */
-export function matchCalls(calls: ClientCall[], servers: { container: string; routes: ServerRoute[] }[], basePath: string | null): CallMatch[] {
-  const many = servers.length > 1;
-  return calls.map(call => {
-    const segs = normalizeCall(call.pattern, basePath);
-    if (!segs) return { call, kind: "unresolved" as const };
-    const path = `/${segs.join("/")}`;
-    const byServer = servers
-      .map(s => ({ container: s.container, cand: s.routes.filter(r => (call.method === "?" || r.method === call.method) && fits(segs, routeSegments(r.path))) }))
-      .filter(s => s.cand.length);
-    if (!byServer.length) return { call, path, kind: "unmatched" as const };
-    const candidates = byServer.flatMap(s => s.cand.map(r => label(r, s.container, many)));
-    if (byServer.length > 1) return { call, path, kind: "ambiguous" as const, rule: "several-servers" as const, candidates };
-    const { container, cand } = byServer[0];
-    const r = resolve(segs, cand);
-    return { call, path, container, ...r, ...(cand.length > 1 ? { candidates } : {}) };
+export function matchCalls(calls: ClientCall[], servers: ServerSpec[], basePath: string | null, options: MatchOptions = {}): CallMatch[] {
+  const browser = options.browser ?? true;
+  const others = servers.filter(s => s.container !== options.self);
+  const self = servers.find(s => s.container === options.self);
+  const many = others.length > 1;
+  return calls.map((call): CallMatch => {
+    const t = readCallTarget(call.pattern, basePath, browser ? options.proxies : []);
+    const target: CallMatch["target"] = { fit: t.fit, ...(t.host ? { host: t.host } : {}), ...(t.port !== undefined ? { port: t.port } : {}), agreement: "none" };
+    if (!t.segs) return { call, kind: "unresolved", target };
+    const path = `/${t.segs.join("/")}`;
+    if (t.fit === "relative" && !browser) return { call, path, kind: "unresolved", rule: "relative-url-outside-browser", target };
+    if (t.segs.length && t.segs.every(s => s === ":p" || s === "*")) return { call, path, kind: "unresolved", rule: "no-literal-segment", target };
+
+    // Which servers the host and port point to: agrees / unverified (port not read) / differs.
+    const named = t.host !== undefined && t.fit !== "configured";
+    const local = named && isLoopback(t.host!);
+    const known = named && !local ? others.filter(s => s.hosts?.includes(t.host!)) : [];
+    if (named && !local && !known.length && !(self?.hosts?.includes(t.host!))) return { call, path, kind: "external", rule: "external-host", target };
+    const agreementOf = (s: ServerSpec): TargetAgreement => {
+      if (!named) return "none";
+      if (!local) return s.hosts?.includes(t.host!) ? "agrees" : "differs";
+      if (t.port === undefined || !s.ports?.length) return "unverified";
+      return s.ports.includes(t.port) ? "agrees" : "differs";
+    };
+    const fitting = (s: ServerSpec) => s.routes.filter(r => (call.method === "?" || r.method === call.method) && fits(t.segs!, routeSegments(r.path)));
+    if (self && named && agreementOf(self) === "agrees" && fitting(self).length) return { call, path, kind: "unmatched", rule: "self-call", target: { ...target, agreement: "agrees" } };
+
+    const byServer = others.map(s => ({ container: s.container, cand: fitting(s), agreement: agreementOf(s) })).filter(s => s.cand.length);
+    if (!byServer.length) return { call, path, kind: "unmatched", target };
+    const agreeing = byServer.filter(s => s.agreement === "agrees");
+    const open = byServer.filter(s => s.agreement === "unverified" || s.agreement === "none");
+    const pool = agreeing.length ? agreeing : open;
+    const labelsOf = (xs: typeof byServer) => ({ candidates: xs.flatMap(s => s.cand.map(r => label(r, s.container, many))), candidateServers: xs.map(s => s.container) });
+    if (!pool.length) return { call, path, kind: "conflict", rule: local ? "port-differs" : "host-differs", ...labelsOf(byServer), target: { ...target, agreement: "differs" } };
+    // A server where the call fits by kind (literal to literal) is preferred to one where it fits only weakly.
+    const strongPool = pool.filter(s => s.cand.some(r => !weakFit(t.segs!, r)));
+    const chosen = strongPool.length ? strongPool : pool;
+    if (chosen.length > 1) return { call, path, kind: "ambiguous", rule: "several-servers", ...labelsOf(chosen), target };
+    const { container, cand, agreement } = chosen[0];
+    const r = resolve(t.segs, cand);
+    const withCandidates = cand.length > 1 || r.kind === "weak" || pool.length > 1 ? labelsOf(pool.length > 1 ? pool : chosen) : {};
+    if (r.kind === "weak" || r.kind === "ambiguous") return { call, path, ...r, ...withCandidates, target: { ...target, agreement } };
+    // Other servers fit only weakly: this one is picked by the literal-over-placeholder rule, not because it is alone.
+    const picked = pool.length > 1 && r.kind === "unique" ? { kind: "specific" as const, rule: "literal-over-placeholder" as const } : {};
+    return { call, path, container, ...r, ...picked, ...withCandidates, target: { ...target, agreement } };
   });
+}
+
+/** The path of a base URL's default ("http://localhost:4000/api" -> "/api", "/api" -> "/api"), or null. */
+export function fallbackPath(text: string): string | null {
+  const o = origin(text);
+  if (o) return o.path.replace(/\/$/, "");
+  return text.startsWith("/") ? text.replace(/\/$/, "") : null;
 }

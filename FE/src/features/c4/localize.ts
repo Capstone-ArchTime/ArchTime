@@ -68,6 +68,8 @@ const LIMITATIONS: Words = {
   'source-limit': { en: 'Source files beyond the analysis limit were not read', vi: 'Các tệp nguồn vượt giới hạn phân tích không được đọc' },
   'manifest-limit': { en: 'Manifests beyond the limit were not read', vi: 'Các manifest vượt giới hạn không được đọc' },
   'evidence-truncated': { en: 'Evidence lists were shortened to keep the stored result small', vi: 'Danh sách bằng chứng được rút gọn để kết quả lưu trữ không quá lớn' },
+  'ports-from-code-defaults': { en: 'Server ports are the values written in the code (or their defaults); an environment variable may change them', vi: 'Cổng của server là giá trị viết trong mã (hoặc giá trị mặc định); biến môi trường có thể đổi chúng' },
+  'http-calls-in-unreached-code': { en: 'HTTP calls in shared code that no container\'s imports reach (for example code run in a web worker or over IPC) are not attributed to any line', vi: 'Lời gọi HTTP trong mã dùng chung mà không container nào import tới (ví dụ mã chạy trong web worker hoặc qua IPC) không được gán cho đường nào' },
   'manifest-unreadable': { en: 'A manifest could not be read', vi: 'Không đọc được một manifest' },
 };
 
@@ -113,6 +115,7 @@ export function localizeContainerView(view: ContainerView, lang: Lang): Containe
 
 const EVIDENCE: [RegExp, { en: string; vi: string }][] = [
   [/^Static analysis \(TypeScript compiler API\): client call matched to a declared server route/, { en: 'Static analysis (TypeScript compiler API): client call matched to a declared server route', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được khớp với route server khai báo' }],
+  [/^Static analysis \(TypeScript compiler API\): client call compared with the routes servers declare/, { en: 'Static analysis (TypeScript compiler API): client call compared with the routes servers declare', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được so với các route mà server khai báo' }],
 ];
 
 /** Evidence in the reader's language: the fixed part of its detection is translated, rule names are kept. */
@@ -121,6 +124,8 @@ export function localizeEvidence(items: RelationshipEvidence[], lang: Lang): Rel
   return items.map(item => {
     let e = item;
     if (e.source.note?.startsWith('via ')) e = { ...e, source: { ...e.source, note: `qua ${e.source.note.slice(4)}` } };
+    if (e.source.note === 'shared code') e = { ...e, source: { ...e.source, note: 'mã dùng chung' } };
+    if (e.detection.startsWith('Imports the shared module that uses it')) return { ...e, detection: 'Import module dùng chung có sử dụng nó (chỉ lần theo các tên được import)' };
     for (const [re, words] of EVIDENCE) if (re.test(e.detection)) return { ...e, detection: e.detection.replace(re, words[lang]).replace('(rule:', '(luật:').replace('; a static route registered later is shadowed', '; một route tĩnh khai báo sau bị che khuất') };
     const imports = /^Imports (.+)$/.exec(e.detection);
     if (imports) return { ...e, detection: `Import ${imports[1]}` };
