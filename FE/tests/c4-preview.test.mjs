@@ -1,10 +1,11 @@
 // C4 UI prototype (PO decision, C4 phase 1): C2 containers, C3 components and a component's files, read through one
 // data-source interface. The demo source is ArchTime's own repository, labelled DEMO, offered only in development or an
-// approved preview; real workspaces get the API source, which says "unavailable" and never falls back to the demo.
+// approved preview; real workspaces get the API source (the server's static analysis), which never falls back to the demo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { apiC4Source, c4DemoEnabled, c4SourceFor, C4_DEMO_ID } from '../src/features/c4/source.ts';
+import { c4DemoEnabled, c4SourceFor, createApiC4Source, C4_DEMO_ID } from '../src/features/c4/source.ts';
+import { limitationText, localizeContainerView, localizeEvidence } from '../src/features/c4/localize.ts';
 import { demoC4Source } from '../src/features/c4/demo/archtime.ts';
 import { boundaryTitleBox, labelBox, layoutComponents, layoutContainers, layoutFiles, wrap } from '../src/features/c4/layout.ts';
 
@@ -27,16 +28,82 @@ test('the demo is offered only on the development server or in a preview built w
   assert.equal((await c4SourceFor({}, { DEV: true })).kind, 'api', 'a real workspace never reads the demo');
 });
 
-test('the API source says the analysis is not built, asks nothing over the network, and never answers with demo data', async () => {
-  const realFetch = globalThis.fetch;
+test('the API source returns the server\'s answer, follows an analysis in progress, and never answers with demo data', async () => {
+  const sent = [];
+  let analyzing = 2;
+  const view = { system: { name: 'Shop' }, elements: [], relationships: [], limitations: [], provenance: { source: 'analysis', analysisVersion: 'c4-static-v1', snapshot: { hash: 'abc1234' }, generatedAt: 'x', notes: [] } };
+  const request = async (path, init) => {
+    sent.push([init.method ?? 'GET', path]);
+    if (path.includes('/containers?') || path.endsWith('/containers')) return { success: true, data: analyzing-- > 0 ? { status: 'analyzing' } : { status: 'ready', data: view } };
+    if (path.includes('/evidence')) return { success: true, data: { status: 'unavailable', reason: 'not-analyzed' } };
+    if (path.includes('/components')) return { success: true, data: { status: 'unavailable', reason: 'not-built' } };
+    return { success: true, data: { nonsense: true } };
+  };
+  const source = createApiC4Source(request, { pollMs: 1 });
+  assert.equal(source.kind, 'api');
+  assert.deepEqual(await source.getContainers('p 1', 's1'), { status: 'ready', data: view });
+  assert.deepEqual(sent.map(([, p]) => p), Array(3).fill('/projects/p%201/architecture/containers?snapshotId=s1'), 'asked again while the server was analysing');
+  assert.deepEqual(await source.getRelationshipEvidence('p1', 'rel-a:b', 's1'), { status: 'unavailable', reason: 'not-analyzed' });
+  assert.equal(sent.at(-1)[1], '/projects/p1/architecture/relationships/rel-a%3Ab/evidence?snapshotId=s1');
+  assert.deepEqual(await source.getComponents('p1', 'api-be'), { status: 'unavailable', reason: 'not-built' });
+  assert.deepEqual(await source.getComponentFiles('p1', 'api-be', 'c1'), { status: 'unavailable', reason: 'not-built' });
+  const odd = createApiC4Source(async () => ({ success: true, data: { nonsense: true } }));
+  assert.equal((await odd.getContainers('p1')).status, 'error', 'an answer it cannot read is an error, not a drawing');
+  const failing = createApiC4Source(async () => { throw new Error('Không tìm thấy workspace'); });
+  assert.deepEqual(await failing.getContainers('p1'), { status: 'error', message: 'Không tìm thấy workspace' });
+});
+
+test('the API source stops asking as soon as the page no longer needs the answer', async () => {
   let calls = 0;
-  globalThis.fetch = async () => { calls++; throw new Error('no network in this test'); };
-  try {
-    for (const result of [await apiC4Source.getContainers('p1'), await apiC4Source.getComponents('p1', 'api'), await apiC4Source.getComponentFiles('p1', 'api', 'x'), await apiC4Source.getRelationshipEvidence('p1', 'web-api')]) {
-      assert.deepEqual(result, { status: 'unavailable', reason: 'not-built' });
-    }
-  } finally { globalThis.fetch = realFetch; }
-  assert.equal(calls, 0);
+  const source = createApiC4Source(async () => { calls++; return { data: { status: 'analyzing' } }; }, { pollMs: 20, polls: 100 });
+  const controller = new AbortController();
+  const pending = source.getContainers('p1', undefined, controller.signal);
+  setTimeout(() => controller.abort(), 30);
+  await assert.rejects(pending);
+  const seen = calls;
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(calls, seen, 'no request after the abort');
+  assert.ok(seen <= 3);
+});
+
+test('analysing again posts to the server and follows a long run', async () => {
+  const sent = [];
+  const source = createApiC4Source(async (path, init) => {
+    sent.push([init.method ?? 'GET', path, init.body]);
+    return init.method === 'POST' ? { data: { status: 'analyzing' } } : { data: { status: 'empty', reason: 'no-manifest' } };
+  }, { pollMs: 1 });
+  assert.deepEqual(await source.analyze('p1', 's1'), { status: 'empty', reason: 'no-manifest' });
+  assert.deepEqual(sent.map(([m, p, b]) => [m, p, b]), [['POST', '/projects/p1/architecture/containers/analyze', '{"snapshotId":"s1"}'], ['GET', '/projects/p1/architecture/containers?snapshotId=s1', undefined]]);
+});
+
+test('the server\'s codes are said in the reader\'s language; a demo view is left as written', () => {
+  const view = {
+    system: { name: 'Shop' },
+    elements: [
+      { id: 'api-apps-auth', name: 'Backend API (auth)', key: 'api', qualifier: 'auth', kind: 'api', technology: [], outside: false, basis: 'INFERENCE', evidence: [], assumptions: ['deployed-separately'] },
+      { id: 'store-sql', name: 'SQL database', key: 'store:sql', kind: 'datastore', technology: [], outside: false, basis: 'INFERENCE', evidence: [] },
+    ],
+    relationships: [{ id: 'r', source: 'a', target: 'b', label: 'HTTP / JSON', type: 'http-request', detection: 'static-http-matching', basis: 'INFERENCE', metrics: [], evidenceCount: 0 }],
+    limitations: ['api-be: routes-without-known-prefix (1 route declarations under no mount the analysis could follow)', 'no-manifest', 'something new'],
+    provenance: { source: 'analysis', analysisVersion: 'v', snapshot: { hash: 'h' }, generatedAt: 'g', notes: ['static-analysis', 'other-note'] },
+  };
+  const vi = localizeContainerView(view, 'vi');
+  assert.deepEqual(vi.elements.map(e => e.name), ['auth', 'Cơ sở dữ liệu SQL'], 'one of several APIs is named by its own folder');
+  assert.match(vi.elements[0].description, /^Backend API\. Ứng dụng phía server/);
+  assert.match(vi.elements[0].assumptions[0], /triển khai/);
+  assert.equal(vi.relationships[0].type, 'Yêu cầu HTTP');
+  assert.match(vi.limitations[0], /^api-be: Một số route .*\(1 route declarations/);
+  assert.match(vi.limitations[1], /package\.json/);
+  assert.equal(vi.limitations[2], 'something new', 'an unknown code is shown as sent');
+  assert.deepEqual(vi.provenance.notes, ['Suy ra bằng phân tích tĩnh mã nguồn tại commit của snapshot.', 'other-note']);
+  assert.equal(localizeContainerView(view, 'en').elements[0].name, 'auth');
+  assert.equal(localizeContainerView(view, 'en').elements[1].name, 'SQL database');
+  assert.equal(limitationText('evidence-truncated (only the first 1000 items)', 'en'), 'Evidence lists were shortened to keep the stored result small (only the first 1000 items)');
+  const demo = { ...view, provenance: { ...view.provenance, source: 'demo' } };
+  assert.equal(localizeContainerView(demo, 'vi'), demo);
+  const [ev] = localizeEvidence([{ id: 'r:1', kind: 'http-call', source: { file: 'a.ts', note: 'via apiRequest' }, status: 'order', detection: 'Static analysis (TypeScript compiler API): client call matched to a declared server route (rule: order; a static route registered later is shadowed)', snapshot: 'h', analysisVersion: 'v' }], 'vi');
+  assert.match(ev.detection, /^Phân tích tĩnh .*\(luật: order; một route tĩnh khai báo sau bị che khuất\)$/);
+  assert.equal(ev.source.note, 'qua apiRequest');
 });
 
 test('demo C2: every relationship joins drawn elements, and the Web -> Backend counts add up as the inspector states them', async () => {
@@ -176,7 +243,7 @@ test('box text wraps on spaces and ends a cut line with an ellipsis', () => {
   assert.match(cut[1], /…$/);
 });
 
-test('the C4 prototype is read-only and outside the research path: no network call, no write, no mining or architecture service', () => {
+test('the C4 views only read, and stay outside the research path: requests go through the source, to the C4 endpoints only', () => {
   // The demo data quotes client code (its evidence), so it is checked by what it imports, not by its text.
   const demo = readFileSync(new URL('../src/features/c4/demo/archtime.ts', import.meta.url), 'utf8');
   const imports = [...demo.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]);
@@ -186,9 +253,15 @@ test('the C4 prototype is read-only and outside the research path: no network ca
   for (const dir of dirs) for (const name of readdirSync(new URL(`../${dir}/`, import.meta.url))) {
     if (!/\.tsx?$/.test(name)) continue;
     const text = readFileSync(new URL(`../${dir}/${name}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(text, /\bfetch\(|apiRequest|XMLHttpRequest|method:\s*['"](POST|PUT|PATCH|DELETE)/, `${dir}/${name} makes no request`);
     assert.doesNotMatch(text, /from ['"][^'"]*(?:features\/architecture\/api|BE\/src)/, `${dir}/${name} imports no server or architecture API`);
+    if (`${dir}/${name}` === 'src/features/c4/source.ts') continue;
+    assert.doesNotMatch(text, /\bfetch\(|apiRequest|XMLHttpRequest|method:\s*['"](POST|PUT|PATCH|DELETE)/, `${dir}/${name} makes no request of its own`);
   }
+  // The source asks only the C4 endpoints; its one write is "analyse again", which replaces the stored C4 analysis only.
+  const source = readFileSync(new URL('../src/features/c4/source.ts', import.meta.url), 'utf8');
+  const paths = [...source.matchAll(/`\$\{project\(projectId\)\}(\/[^`$?]*)/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(paths)].sort(), ['/components/', '/containers', '/containers/', '/containers/analyze', '/relationships/']);
+  assert.deepEqual([...source.matchAll(/method:\s*'(POST|PUT|PATCH|DELETE)'/g)].map(m => m[1]), ['POST']);
   // The workspace loads the demo only through the source, never by importing the fixture.
   const page = readFileSync(new URL('../src/pages/developer-analyst/ArchitectureWorkspace.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /c4\/demo/);

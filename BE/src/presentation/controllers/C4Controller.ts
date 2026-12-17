@@ -1,0 +1,41 @@
+import type { NextFunction, Request, Response } from "express";
+import type { C4UseCase } from "../../application/use-cases/projects/C4UseCase.js";
+import { NotFoundError } from "../../shared/errors/AppError.js";
+import { sendSuccess } from "../../shared/utils/apiResponse.js";
+
+/** The C4 views of a workspace. Every answer is a C4Result: { status, data? | reason? | message? }. */
+export class C4Controller {
+  constructor(private readonly c4: C4UseCase) {}
+
+  private projectId(req: Request): string {
+    if (!req.project) throw new NotFoundError("Workspace not found.");
+    return req.project.id;
+  }
+
+  private handle(action: (req: Request, res: Response) => Promise<void>) {
+    return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        await action(req, res);
+      } catch (error) {
+        next(error);
+      }
+    };
+  }
+
+  public containers = this.handle(async (req, res) => {
+    sendSuccess(res, await this.c4.containers(this.projectId(req), req.query.snapshotId));
+  });
+
+  public analyze = this.handle(async (req, res) => {
+    sendSuccess(res, await this.c4.analyze(this.projectId(req), req.body?.snapshotId ?? req.query.snapshotId));
+  });
+
+  public evidence = this.handle(async (req, res) => {
+    sendSuccess(res, await this.c4.evidence(this.projectId(req), String(req.params.relationshipId ?? ""), req.query.snapshotId));
+  });
+
+  public components = this.handle(async (req, res) => {
+    this.projectId(req);
+    sendSuccess(res, this.c4.components());
+  });
+}

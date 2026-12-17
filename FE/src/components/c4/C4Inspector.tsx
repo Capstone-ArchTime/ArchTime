@@ -24,8 +24,8 @@ const MSG = defineMessages({
   openComponents: 'Open its components', openFiles: 'Open the files', drillHint: 'Double-click the box on the diagram does the same.',
   relationship: 'Relationship', type: 'Type', protocol: 'Protocol', detection: 'Detection', counts: 'Counts',
   m_callSites: 'Call sites in the client', m_uniqueMatches: 'Matched to one route', m_resolvedByRules: 'Resolved by a rule', m_ambiguous: 'Still ambiguous',
-  m_unmatched: 'Not matched', m_imports: 'Imports', m_runtimeImports: 'Imports used at run time', m_files: 'Files', m_routes: 'Routes',
-  st_unique: 'One route fits', st_specific: 'Rule: most specific route', st_order: 'Rule: route order', st_ambiguous: 'Ambiguous', st_observed: 'Seen in the code',
+  m_unmatched: 'Not matched', m_unresolved: 'Address not read', m_endpoints: 'Distinct endpoints', m_imports: 'Imports', m_runtimeImports: 'Imports used at run time', m_files: 'Files', m_routes: 'Routes',
+  st_unique: 'One route fits', st_specific: 'Rule: most specific route', st_order: 'Rule: route order', st_ambiguous: 'Ambiguous', st_unmatched: 'No route fits', st_unresolved: 'Address not read', st_observed: 'Seen in the code',
   all: 'All', resolved: 'By a rule', viewAll: 'View all evidence ({n})', loading: 'Loading the evidence…', evidenceFailed: 'The evidence could not be loaded ({message}).',
   evidenceNone: 'No evidence is recorded for this relationship.', candidates: 'Routes that fit', handler: 'Handler',
   routeFiles: 'Server route files reached', examples: 'Examples', example: 'Example', ambiguousTitle: 'Ambiguous calls ({n})', snapshot: 'Snapshot', version: 'Analysis version',
@@ -53,8 +53,8 @@ const MSG = defineMessages({
   openComponents: 'Mở các thành phần', openFiles: 'Mở các tệp', drillHint: 'Nhấp đúp vào ô trên sơ đồ cũng có tác dụng như vậy.',
   relationship: 'Quan hệ', type: 'Loại', protocol: 'Giao thức', detection: 'Cách phát hiện', counts: 'Số liệu',
   m_callSites: 'Vị trí gọi phía client', m_uniqueMatches: 'Khớp đúng một route', m_resolvedByRules: 'Giải quyết bằng luật', m_ambiguous: 'Vẫn còn mơ hồ',
-  m_unmatched: 'Không khớp', m_imports: 'Import', m_runtimeImports: 'Import dùng khi chạy', m_files: 'Tệp', m_routes: 'Route',
-  st_unique: 'Khớp một route', st_specific: 'Luật: route cụ thể nhất', st_order: 'Luật: thứ tự route', st_ambiguous: 'Mơ hồ', st_observed: 'Thấy trong mã',
+  m_unmatched: 'Không khớp', m_unresolved: 'Không đọc được địa chỉ', m_endpoints: 'Endpoint khác nhau', m_imports: 'Import', m_runtimeImports: 'Import dùng khi chạy', m_files: 'Tệp', m_routes: 'Route',
+  st_unique: 'Khớp một route', st_specific: 'Luật: route cụ thể nhất', st_order: 'Luật: thứ tự route', st_ambiguous: 'Mơ hồ', st_unmatched: 'Không route nào khớp', st_unresolved: 'Không đọc được địa chỉ', st_observed: 'Thấy trong mã',
   all: 'Tất cả', resolved: 'Theo luật', viewAll: 'Xem tất cả bằng chứng ({n})', loading: 'Đang tải bằng chứng…', evidenceFailed: 'Không tải được bằng chứng ({message}).',
   evidenceNone: 'Chưa ghi nhận bằng chứng nào cho quan hệ này.', candidates: 'Các route phù hợp', handler: 'Hàm xử lý',
   routeFiles: 'Các tệp route phía server được gọi tới', examples: 'Ví dụ', example: 'Ví dụ', ambiguousTitle: 'Lời gọi mơ hồ ({n})', snapshot: 'Snapshot', version: 'Phiên bản phân tích',
@@ -78,7 +78,7 @@ export type InspectorTarget =
 
 const heading = 'mb-2 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
 const BASIS_TONE: Record<C4Label, string> = { FACT: 'success', INFERENCE: 'processing', USER_CONFIRMED: 'success', UNKNOWN: 'default', AMBIGUOUS: 'warning', DEMO: 'purple' };
-const STATUS_TONE: Record<RelationshipEvidence['status'], string> = { unique: 'success', specific: 'processing', order: 'processing', ambiguous: 'warning', observed: 'default' };
+const STATUS_TONE: Record<RelationshipEvidence['status'], string> = { unique: 'success', specific: 'processing', order: 'processing', ambiguous: 'warning', unmatched: 'error', unresolved: 'default', observed: 'default' };
 
 export function BasisTag({ basis, m }: { basis: C4Label; m: M }) {
   return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis.replace('_', ' ')}</Tag></Tooltip>;
@@ -140,7 +140,7 @@ function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLi
   </li>;
 }
 
-type Filter = 'all' | 'unique' | 'resolved' | 'ambiguous' | 'observed';
+type Filter = 'all' | 'unique' | 'resolved' | 'ambiguous' | 'unmatched' | 'unresolved' | 'observed';
 const passes = (e: RelationshipEvidence, f: Filter) => f === 'all' || (f === 'resolved' ? e.status === 'specific' || e.status === 'order' : e.status === f);
 
 function AllEvidence({ open, onClose, items, name, link, m }: { open: boolean; onClose: () => void; items: RelationshipEvidence[]; name: string; link?: SourceLink; m: M }) {
@@ -148,7 +148,7 @@ function AllEvidence({ open, onClose, items, name, link, m }: { open: boolean; o
   const [query, setQuery] = useState('');
   const counts = (f: Filter) => items.filter(e => passes(e, f)).length;
   const shown = items.filter(e => passes(e, filter) && (!query || [e.source.file, e.endpoint, e.target?.file, e.target?.handler].some(s => s?.toLowerCase().includes(query.toLowerCase()))));
-  const options = (['all', 'unique', 'resolved', 'ambiguous', 'observed'] as Filter[]).filter(f => f === 'all' || counts(f) > 0)
+  const options = (['all', 'unique', 'resolved', 'ambiguous', 'unmatched', 'unresolved', 'observed'] as Filter[]).filter(f => f === 'all' || counts(f) > 0)
     .map(f => ({ value: f, label: `${f === 'all' ? m('all') : f === 'resolved' ? m('resolved') : m(`st_${f}`)} (${counts(f)})` }));
   return <Modal open={open} onCancel={onClose} footer={null} width={860} title={m('allTitle', { name })} destroyOnHidden>
     <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -223,7 +223,9 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
           <dt className="text-[var(--at-muted)]">{m('generated')}</dt><dd>{target.provenance.generatedAt}</dd>
         </dl>
         <ul className="mt-2 list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.provenance.notes.map(n => <li key={n}>{n}</li>)}</ul></section>
-      <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.limitations.map(l => <li key={l}>{l}</li>)}</ul></section>
+      <section><h3 className={heading}>{m('limitations')}</h3>{target.limitations.length
+        ? <ul className="list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.limitations.map(l => <li key={l}>{l}</li>)}</ul>
+        : <p className="text-[var(--at-muted)]">{m('none')}</p>}</section>
     </div>;
   }
 

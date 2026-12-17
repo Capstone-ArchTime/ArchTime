@@ -1,0 +1,133 @@
+// The server's C4 analysis names things with stable codes (an element's key, a relationship's type, an assumption, a
+// limitation) so the page can say them in the reader's language. Anything without a translation is shown as sent.
+import type { C4Element, C4Relationship, ContainerView, RelationshipEvidence } from './types.ts';
+
+type Lang = 'en' | 'vi';
+type Words = Record<string, { en: string; vi: string }>;
+
+const NAMES: Words = {
+  'web-app': { en: 'Web Application', vi: 'Ứng dụng Web' },
+  api: { en: 'Backend API', vi: 'Backend API' },
+  worker: { en: 'Worker', vi: 'Tiến trình nền' },
+  'store:mongodb': { en: 'MongoDB', vi: 'MongoDB' },
+  'store:postgresql': { en: 'PostgreSQL', vi: 'PostgreSQL' },
+  'store:mysql': { en: 'MySQL', vi: 'MySQL' },
+  'store:redis': { en: 'Redis', vi: 'Redis' },
+  'store:sqlite': { en: 'SQLite', vi: 'SQLite' },
+  'store:sql': { en: 'SQL database', vi: 'Cơ sở dữ liệu SQL' },
+  'ext:git': { en: 'Git Repository', vi: 'Kho Git' },
+  'ext:jira': { en: 'Jira Cloud', vi: 'Jira Cloud' },
+  'ext:llm': { en: 'LLM Provider', vi: 'Nhà cung cấp LLM' },
+  'ext:github-oauth': { en: 'GitHub OAuth', vi: 'GitHub OAuth' },
+  'ext:google-oauth': { en: 'Google OAuth', vi: 'Google OAuth' },
+  'ext:email': { en: 'Email Service', vi: 'Dịch vụ Email' },
+  'ext:payment': { en: 'Payment Gateway', vi: 'Cổng thanh toán' },
+  'ext:storage': { en: 'File Storage', vi: 'Lưu trữ tệp' },
+};
+
+const DESCRIPTIONS: Words = {
+  'web-app': { en: 'Browser application built from this package.', vi: 'Ứng dụng chạy trên trình duyệt, build từ gói này.' },
+  api: { en: 'Server application that declares HTTP routes.', vi: 'Ứng dụng phía server khai báo các route HTTP.' },
+  worker: { en: 'Background process that consumes a queue.', vi: 'Tiến trình nền xử lý hàng đợi.' },
+};
+
+const PHRASES: Words = {
+  // Assumptions: what static analysis cannot read.
+  'deployed-separately': { en: 'Deployed as its own process; how it is hosted cannot be read from the code.', vi: 'Được triển khai như một tiến trình riêng; cách triển khai thực tế không đọc được từ mã.' },
+  'store-deployment-unknown': { en: 'Where this data store runs and who owns it cannot be read from the code.', vi: 'Kho dữ liệu chạy ở đâu và do ai quản lý không đọc được từ mã.' },
+  'integration-enabled-unknown': { en: 'Whether this integration is enabled in a deployment depends on configuration the analysis never reads.', vi: 'Tích hợp này có được bật khi triển khai hay không phụ thuộc vào cấu hình mà phân tích không đọc.' },
+  // Relationship types and how they were found.
+  'http-request': { en: 'HTTP request', vi: 'Yêu cầu HTTP' },
+  'Database driver': { en: 'Database driver', vi: 'Driver cơ sở dữ liệu' },
+  'Cache / key-value client': { en: 'Cache / key-value client', vi: 'Client cache / key-value' },
+  ORM: { en: 'ORM', vi: 'ORM' },
+  'Git client': { en: 'Git client', vi: 'Git client' },
+  'HTTP API': { en: 'HTTP API', vi: 'API HTTP' },
+  'AI model API': { en: 'AI model API', vi: 'API mô hình AI' },
+  'Identity provider': { en: 'Identity provider', vi: 'Nhà cung cấp định danh' },
+  'Email delivery': { en: 'Email delivery', vi: 'Gửi email' },
+  'Payment API': { en: 'Payment API', vi: 'API thanh toán' },
+  'Object storage': { en: 'Object storage', vi: 'Lưu trữ đối tượng' },
+  'static-http-matching': { en: 'Static analysis: HTTP calls of the client matched to the routes the server declares', vi: 'Phân tích tĩnh: lời gọi HTTP phía client được khớp với các route server khai báo' },
+  'static-driver-usage': { en: 'Static analysis: code that imports and opens the driver', vi: 'Phân tích tĩnh: mã import và khởi tạo driver' },
+  'static-integration-usage': { en: 'Static analysis: SDK imports, client calls and service addresses in the code', vi: 'Phân tích tĩnh: import SDK, lời gọi client và địa chỉ dịch vụ trong mã' },
+  // Provenance notes.
+  'static-analysis': { en: 'Inferred by static analysis of the source at this snapshot\'s commit.', vi: 'Suy ra bằng phân tích tĩnh mã nguồn tại commit của snapshot.' },
+  'not-runtime': { en: 'Shows what the code can do, not what runs in production.', vi: 'Cho biết mã có thể làm gì, không phải điều thực sự chạy trên production.' },
+  'no-env-read': { en: 'Environment files, keys and credentials are never read.', vi: 'Không đọc tệp môi trường, khóa hay thông tin xác thực.' },
+};
+
+const LIMITATIONS: Words = {
+  'no-manifest': { en: 'No package manifest (package.json) was found, so no application could be identified.', vi: 'Không tìm thấy manifest gói (package.json) nên không xác định được ứng dụng nào.' },
+  'no-application-container': { en: 'No web application, API or worker was recognised in this repository.', vi: 'Không nhận ra ứng dụng web, API hay tiến trình nền nào trong repository.' },
+  'package-not-container': { en: 'A package that is not an application', vi: 'Gói không phải là ứng dụng' },
+  'entry-reachability-low': { en: 'Few files are reachable from the entry point; the rest were assigned by folder', vi: 'Ít tệp đi tới được từ điểm vào; phần còn lại được gán theo thư mục' },
+  'routes-without-known-prefix': { en: 'Some routes are declared under a mount the analysis could not follow', vi: 'Một số route khai báo dưới điểm mount mà phân tích không lần theo được' },
+  'http-calls-without-server': { en: 'HTTP calls with no recognised server in the repository', vi: 'Có lời gọi HTTP nhưng không nhận ra server nào trong repository' },
+  'files-too-large': { en: 'Files too large to read', vi: 'Tệp quá lớn, không đọc' },
+  'source-limit': { en: 'Source files beyond the analysis limit were not read', vi: 'Các tệp nguồn vượt giới hạn phân tích không được đọc' },
+  'manifest-limit': { en: 'Manifests beyond the limit were not read', vi: 'Các manifest vượt giới hạn không được đọc' },
+  'evidence-truncated': { en: 'Evidence lists were shortened to keep the stored result small', vi: 'Danh sách bằng chứng được rút gọn để kết quả lưu trữ không quá lớn' },
+  'manifest-unreadable': { en: 'A manifest could not be read', vi: 'Không đọc được một manifest' },
+};
+
+const say = (words: Words, code: string, lang: Lang) => words[code]?.[lang];
+
+/** "web-app-fe: entry-reachability-low (12/40 files ...)" → the translated sentence, with the subject and details kept. */
+export function limitationText(text: string, lang: Lang): string {
+  const m = /^(?:([^\s:]+): )?([a-z][a-z-]+)(?::? ?(.*))?$/.exec(text);
+  if (!m) return text;
+  const [, subject, code, detail] = m;
+  const phrase = say(LIMITATIONS, code, lang);
+  if (!phrase) return text;
+  const rest = detail?.trim().replace(/^\((.*)\)$/, '$1');
+  return `${subject ? `${subject}: ` : ''}${phrase}${rest ? ` (${rest})` : ''}`;
+}
+
+function element(e: C4Element, lang: Lang): C4Element {
+  const name = e.key ? say(NAMES, e.key, lang) : undefined;
+  const kindText = e.key ? say(DESCRIPTIONS, e.key, lang) : undefined;
+  // Several applications of one kind are told apart by their own name ("auth-service"); the kind goes to the description.
+  const description = e.description ? undefined : e.qualifier && name && kindText ? `${name}. ${kindText}` : kindText;
+  return {
+    ...e,
+    ...(name ? { name: e.qualifier ?? name } : {}),
+    ...(description ? { description } : {}),
+    ...(e.assumptions ? { assumptions: e.assumptions.map(a => say(PHRASES, a, lang) ?? a) } : {}),
+  };
+}
+
+const relationship = (r: C4Relationship, lang: Lang): C4Relationship => ({ ...r, type: say(PHRASES, r.type, lang) ?? r.type, detection: say(PHRASES, r.detection, lang) ?? r.detection });
+
+/** The view in the reader's language. A demo view is hand-written and returned as it is. */
+export function localizeContainerView(view: ContainerView, lang: Lang): ContainerView {
+  if (view.provenance.source === 'demo') return view;
+  return {
+    ...view,
+    elements: view.elements.map(e => element(e, lang)),
+    relationships: view.relationships.map(r => relationship(r, lang)),
+    limitations: view.limitations.map(l => limitationText(l, lang)),
+    provenance: { ...view.provenance, notes: view.provenance.notes.map(n => say(PHRASES, n, lang) ?? n) },
+  };
+}
+
+const EVIDENCE: [RegExp, { en: string; vi: string }][] = [
+  [/^Static analysis \(TypeScript compiler API\): client call matched to a declared server route/, { en: 'Static analysis (TypeScript compiler API): client call matched to a declared server route', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được khớp với route server khai báo' }],
+];
+
+/** Evidence in the reader's language: the fixed part of its detection is translated, rule names are kept. */
+export function localizeEvidence(items: RelationshipEvidence[], lang: Lang): RelationshipEvidence[] {
+  if (lang === 'en') return items;
+  return items.map(item => {
+    let e = item;
+    if (e.source.note?.startsWith('via ')) e = { ...e, source: { ...e.source, note: `qua ${e.source.note.slice(4)}` } };
+    for (const [re, words] of EVIDENCE) if (re.test(e.detection)) return { ...e, detection: e.detection.replace(re, words[lang]).replace('(rule:', '(luật:').replace('; a static route registered later is shadowed', '; một route tĩnh khai báo sau bị che khuất') };
+    const imports = /^Imports (.+)$/.exec(e.detection);
+    if (imports) return { ...e, detection: `Import ${imports[1]}` };
+    const creates = /^Creates or calls a (.+) client$/.exec(e.detection);
+    if (creates) return { ...e, detection: `Khởi tạo hoặc gọi client ${creates[1]}` };
+    const url = /^URL of (.+) written in code$/.exec(e.detection);
+    if (url) return { ...e, detection: `Địa chỉ ${url[1]} viết trong mã` };
+    return e;
+  });
+}

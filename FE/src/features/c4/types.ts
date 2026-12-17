@@ -1,7 +1,7 @@
 // C4 views of a workspace (C2 containers, C3 components), as the page reads them from a data source (source.ts).
-// The DTOs come first so the drawing never depends on where the data comes from: today the only filled source is the
-// demo of ArchTime's own repository (demo/archtime.ts, labelled DEMO everywhere); the API source answers "unavailable"
-// until the container analysis exists on the server. Nothing here writes a snapshot, a mapping or a mining result.
+// The DTOs come first so the drawing never depends on where the data comes from: the API source reads the server's static
+// analysis of the snapshot's source (C2 now; C3 next), the demo source ArchTime's own repository (demo/archtime.ts,
+// labelled DEMO everywhere). Nothing here writes a snapshot, a mapping or a mining result.
 
 /**
  * What a statement rests on. FACT: seen directly in the source (an import, a route, a call). INFERENCE: concluded from
@@ -20,6 +20,10 @@ export interface SourceRef { file: string; line?: number; code?: string; note?: 
 export interface C4Element {
   id: string;
   name: string;
+  /** What the element is, as a word the page translates ("web-app", "api", "worker", "store:mongodb", "ext:git"). */
+  key?: string;
+  /** What tells two elements of one kind apart ("auth-service"), shown after the translated name. */
+  qualifier?: string;
   kind: C4ElementKind;
   technology: string[];
   description?: string;
@@ -35,7 +39,7 @@ export interface C4Element {
   drillable?: boolean;
 }
 
-export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'unmatched' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
 
 export interface C4Relationship {
   id: string;
@@ -66,8 +70,11 @@ export interface RelationshipEvidence {
   target?: SourceRef & { handler?: string };
   method?: string;
   endpoint?: string;
-  /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit. */
-  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'observed';
+  /**
+   * unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; unmatched:
+   * the address was read but no route fits; unresolved: the address could not be read; observed: seen in the code.
+   */
+  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'unmatched' | 'unresolved' | 'observed';
   /** The routes that fit, when more than one. */
   candidates?: string[];
   detection: string;
@@ -93,6 +100,8 @@ export interface ContainerView {
   relationships: C4Relationship[];
   limitations: string[];
   provenance: C4Provenance;
+  /** The stored analysis the view comes from (API source only). */
+  analysis?: { snapshotId: string; fullHash: string; computedAt: string; durationMs: number; stats?: Record<string, unknown> };
 }
 
 export interface C4Component {
@@ -128,10 +137,12 @@ export interface FileView {
 
 /**
  * What a data source answers. 'demo' is data made for the prototype (always labelled); 'degraded' is a real result with
- * parts missing (limitations say which); 'unavailable' and 'empty' carry the reason shown instead of a drawing.
+ * parts missing (limitations say which); 'analyzing' means the server is still reading the source; 'unavailable' and
+ * 'empty' carry the reason shown instead of a drawing.
  */
 export type C4Result<T> =
   | { status: 'ready' | 'demo' | 'degraded'; data: T }
+  | { status: 'analyzing'; reason?: string }
   | { status: 'unavailable' | 'empty'; reason: string }
   | { status: 'error'; message: string };
 
