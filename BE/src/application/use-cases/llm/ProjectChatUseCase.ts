@@ -1,6 +1,6 @@
 ﻿import { viewerAccessOf } from "../../../domain/entities/Project.js";
 import type { C4UseCase } from "../projects/C4UseCase.js";
-import { parseScope, compose, SELECT_PROMPT, selectRecords } from "../../../domain/c4/diagramMentor.js";
+import { parseScope, compose, completePairs, SELECT_PROMPT, selectRecords } from "../../../domain/c4/diagramMentor.js";
 import { ForbiddenError } from "../../../shared/errors/AppError.js";
 import type { IProject } from "../../../domain/entities/Project.js";
 import { LlmError, sumUsage } from "../../../domain/architecture/llm/types.js";
@@ -260,7 +260,7 @@ export class ProjectChatUseCase {
     const projectId = input.project.id;
     await this.checkAccess(input);
     const {items, limitations} = await c4.diagram(projectId, scope);
-    let records = items.slice(0, 8);
+    let records = completePairs(items,items,8);
     let model: string | undefined;
     if (scope.ai && items.length) {
       await this.sources.credits.assertAvailable(projectId);
@@ -277,7 +277,7 @@ export class ProjectChatUseCase {
         const raw = await resolved.client.complete([{role:'system',content:SELECT_PROMPT},{role:'user',content}],
           {maxTokens:240,plain:true,onUsage:(u,ms)=>{usages.push(u);latencyMs+=ms;}});
         model = resolved.client.info.model;
-        records = selectRecords(raw,items);
+        records = completePairs(selectRecords(raw,items),items,8);
       } catch(error) {
         failure = error instanceof LlmError ? error.kind : 'other';
         throw toAppError(error);
