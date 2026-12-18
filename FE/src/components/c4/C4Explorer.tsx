@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Select, Spin, Switch, Tag, Tooltip } from 'antd';
 import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, Route, ScanSearch, X } from 'lucide-react';
+import { OfflineExport } from './OfflineExport';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
@@ -626,7 +627,18 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     body = <div className="flex h-full min-h-0">
       <div className="relative min-w-0 flex-1">
         {current.status === 'degraded' && <Alert type="warning" showIcon banner title={m('degraded')} className="!absolute inset-x-0 top-0 z-10" />}
-        <C4Canvas mentor={isAnalysis && analysedSnapshot && current.status==='ready' ? {
+        <C4Canvas offline={{
+          title:drawn.title,hash:drawn.provenance.snapshot.hash,version:drawn.provenance.analysisVersion,
+          demo:isDemo,partial:current.status==='degraded'||!!focusId||!!marked||!!pathQuery||!context && place.level==='components',
+          mapping:mapping?.stale?'stale':mapping?.source,
+          nodeRefs:place.level==='containers' && hasData(containers)?new Map(containers.data.elements.map(n=>[n.id,n.evidence])):
+            place.level==='components' && hasData(components)?new Map(components.data.components.map(c=>[c.id,c.members.map(({path})=>({file:path}))])):
+            place.level==='files' && hasData(files)?new Map(files.data.files.map(f=>[f.path,[{file:f.path}]])):undefined,
+          edgeRefs:place.level==='files' && hasData(files)?new Map(files.data.edges.map((e,i)=>['f'+i,[{file:e.from,line:e.line},{file:e.to}]])):
+            selected?.type==='edge' && hasData(evidence)?new Map([[selected.id,evidence.data.flatMap(e=>e.target?[e.source,e.target]:[e.source])]]):undefined,
+          metrics:new Map((place.level==='containers' && hasData(containers)?containers.data.relationships:
+            place.level==='components' && hasData(components)?components.data.relationships:[]).map(e=>[e.id,e.metrics.map(n=>n.key+': '+n.value)])),
+        }} mentor={isAnalysis && analysedSnapshot && current.status==='ready' ? {
           project:projectId, snapshotId:analysedSnapshot, container:place.container, component:place.component, sourceLink,
           refs: place.level==='files' && hasData(files) ? [
             ...files.data.files.map(f=>({local:f.path,target:f.path,type:'node' as const})),
@@ -730,6 +742,6 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
       </Tooltip>}
     </div>}
-    <div className="min-h-0 flex-1">{body}</div>
+    <div className="min-h-0 flex-1"><OfflineExport key={JSON.stringify([pinnedKey,reloads])} vi={vi}>{body}</OfflineExport></div>
   </div>;
 }

@@ -415,7 +415,13 @@ export default function C4FeatureFlow(props: Props) {
     </div>}
     {!presenting && toolbar}
     <div className="relative min-h-0 flex-1">
-      <C4Canvas mentor={backend && endpointId && source.kind!=='demo' ? {
+      <C4Canvas offline={{
+        hash:snapshotHash??data.fullHash,title:data.entry.handler||data.entry.method,version:data.analysisVersion+' · '+data.flowVersion,
+        demo:source.kind==='demo',partial:!!shown?.hidden||!data.coverage.complete||!!screen?.incomplete,hypothesis:!!chosen,
+        mapping:data.mapping?.stale?'stale':data.mapping?.source,
+        nodeRefs:new Map(data.nodes.map(n=>[n.id,n.file?[{file:n.file,line:n.startLine}]:[]])),
+        edgeRefs:new Map(data.edges.map(e=>[e.id,e.at?[{file:e.at.file,line:e.at.line}]:[]])),
+      }} mentor={backend && endpointId && source.kind!=='demo' ? {
         project:projectId,snapshotId:data.snapshotId,container:backend,entry:endpointId,sourceLink,
       } : undefined} layout={drawn.layout} level="flows" theme={theme} lightTheme={lightTheme} dark={dark} onDark={onDark} nodes={drawn.nodes} edges={drawn.edges}
         selected={selected} onSelect={setSelected} onOpen={toggleFold} quietLabels={drawn.quiet} ariaLabel={m('ariaFlow', { name: `${data.entry.method} ${data.entry.path}` })}

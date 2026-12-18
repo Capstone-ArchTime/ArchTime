@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Button, Dropdown, Select, Tooltip } from 'antd';
 import { Download, Info, Map as MapIcon, Settings2, ScanSearch, Maximize2, Minus, Moon, Plus, Presentation, Sun } from 'lucide-react';
@@ -11,6 +11,8 @@ import type { MentorScope } from '@/features/c4/mentor';
 import { C4Navigator } from './C4Navigator';
 import { DiagramContent, LegendMark } from './C4Diagram';
 import type { C4Selection, EdgeMeta, ExportFrame, Lit } from './C4Diagram';
+import { OfflineContext } from './offlineContext';
+import type { Capture } from '@/features/c4/offline';
 import { exportSvg } from './export';
 import { legendFor } from '@/features/c4/palette';
 import type { C4LevelKind, LegendKey, NodeMeta } from '@/features/c4/palette';
@@ -37,7 +39,7 @@ const MSG = defineMessages({
 }, {
   auto: 'Tự động', horizontal: 'Trái sang phải', vertical: 'Trên xuống dưới', density: 'Nội dung thẻ', direction: 'Bố cục',
   full: 'Chi tiết', compact: 'Thu gọn', find: 'Tìm trong sơ đồ', read: 'Đọc ở mức 100%', map: 'Bản đồ nhỏ', mapHint: 'Nhấn hoặc kéo để di chuyển',
-  zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', fit: 'Vừa khung', legend: 'Chú giải', export: 'Xuất ảnh', exportSvg: 'SVG, như đang hiển thị', exportPng: 'PNG, như đang hiển thị',
+  zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', fit: 'Vừa khung', legend: 'Chú giải', export: 'Xuất', exportSvg: 'SVG, như đang hiển thị', exportPng: 'PNG, như đang hiển thị',
   exportSvgLight: 'SVG, nền sáng (slide, tài liệu)', exportPngLight: 'PNG, nền sáng (slide, tài liệu)',
   toLight: 'Sơ đồ nền sáng', toDark: 'Sơ đồ nền tối', present: 'Chế độ trình chiếu', toolbar: 'Công cụ sơ đồ',
   person: 'Người', app: 'Container (ứng dụng)', component: 'Thành phần', datastore: 'Kho dữ liệu', external: 'Hệ thống ngoài',
@@ -58,6 +60,7 @@ const legendText = (m: M, key: LegendKey, level: C4LevelKind): string =>
     : key === 'boundary' || key === 'solid' || key === 'dashed' ? m(`${key}_${level}`) : m(key);
 
 interface Props {
+  offline?: Capture['meta'];
   layout: DiagramLayout;
   level: C4LevelKind;
   theme: DiagramTheme;
@@ -89,8 +92,9 @@ interface Props {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 
-export default function C4Canvas({ layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor }: Props) {
+export default function C4Canvas({ offline, layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor }: Props) {
   const m = useMessages(MSG);
+  const openExport = useContext(OfflineContext);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -301,8 +305,11 @@ export default function C4Canvas({ layout: original, level, theme, lightTheme, d
         {/* Remounted on each switch: the button moves when the canvas grows, so its tooltip would stay open. */}
         <Tooltip key={String(presenting)} title={m('present')}><Button size="small" type={presenting ? 'primary' : 'text'} shape="circle" icon={<Presentation size={14} />} aria-label={m('present')} aria-pressed={presenting} onClick={() => { onPresent(!presenting); box.current?.focus(); }} /></Tooltip>
         <Dropdown trigger={['click']} menu={{
-          items: [{ key: 'svg', label: m('exportSvg') }, { key: 'png', label: m('exportPng') }, { type: 'divider' }, { key: 'svg-light', label: m('exportSvgLight') }, { key: 'png-light', label: m('exportPngLight') }],
-          onClick: ({ key }) => void exportAs(key.startsWith('svg') ? 'svg' : 'png', key.endsWith('light')),
+          items: [...(offline && openExport?[{key:'html',label:m.language==='vi'?'HTML tương tác · ngoại tuyến':'Interactive HTML · offline'}]:[]), { key: 'svg', label: m('exportSvg') }, { key: 'png', label: m('exportPng') }, { type: 'divider' }, { key: 'svg-light', label: m('exportSvgLight') }, { key: 'png-light', label: m('exportPngLight') }],
+          onClick: ({ key }) => {
+            if(key==='html' && offline) return openExport?.({meta:offline,layout,level,nodes,edges});
+            void exportAs(key.startsWith('svg') ? 'svg' : 'png', key.endsWith('light'));
+          },
         }}>
           <Button size="small" type="text" shape="circle" icon={<Download size={14} />} aria-label={m('export')} />
         </Dropdown>
