@@ -21,6 +21,14 @@ test("C4-BE-08A: no limit named gives the first 200 items; counts and top files 
   assert.deepEqual(page.topTargets, [{ file: "api/src/r0.ts", items: 225 }, { file: "api/src/r1.ts", items: 225 }]);
 });
 
+test("PATH-02: the items of a step, those reaching the files named, apart from the rest of the relationship", () => {
+  const step = pageEvidence(items, { targets: ["api/src/r1.ts"], limit: 5 });
+  assert.equal(step.page.matched, 225);
+  assert.ok(step.data.every((e) => e.target.file === "api/src/r1.ts"));
+  assert.equal(step.page.counts.unique + step.page.counts.ambiguous + step.page.counts.weak, 450, "counts still cover the whole relationship");
+  assert.equal(pageEvidence(items, { targets: ["api/src/none.ts"] }).page.matched, 0);
+});
+
 test("C4-BE-08A: the status filter and the search reach items beyond the first page", () => {
   const ambiguous = pageEvidence(items, { status: ["ambiguous"], offset: 40, limit: 10 });
   assert.equal(ambiguous.page.matched, 45);

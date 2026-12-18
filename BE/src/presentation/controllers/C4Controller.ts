@@ -32,7 +32,7 @@ export class C4Controller {
 
   public evidence = this.handle(async (req, res) => {
     sendSuccess(res, await this.c4.evidence(this.projectId(req), String(req.params.relationshipId ?? ""), req.query.snapshotId, {
-      offset: req.query.offset, limit: req.query.limit, status: req.query.status, q: req.query.q,
+      offset: req.query.offset, limit: req.query.limit, status: req.query.status, q: req.query.q, targets: req.query.targets,
     }));
   });
 

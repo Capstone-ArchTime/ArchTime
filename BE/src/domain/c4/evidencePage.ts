@@ -9,7 +9,10 @@ export const EVIDENCE_PAGE_MAX = 2000;
 export const EVIDENCE_QUERY_MAX = 200;
 export const EVIDENCE_STATUSES: readonly EvidenceStatus[] = ["unique", "specific", "order", "ambiguous", "weak", "conflict", "external", "unmatched", "unresolved", "observed"];
 
-export interface EvidenceQuery { offset?: number; limit?: number; status?: EvidenceStatus[]; q?: string }
+/** `targets`: only items reaching one of these files (a step of the Path Explorer between two components). */
+export interface EvidenceQuery { offset?: number; limit?: number; status?: EvidenceStatus[]; q?: string; targets?: string[] }
+/** Files a request may name in `targets`. */
+export const EVIDENCE_TARGETS_MAX = 50;
 
 /** The text an item is searched in: its files, handler, method, endpoint, candidates and host. */
 const haystack = (e: RelationshipEvidence) => [
@@ -25,7 +28,8 @@ export function pageEvidence(items: RelationshipEvidence[], query: EvidenceQuery
   }
   const q = query.q?.trim().toLowerCase();
   const statuses = query.status?.length ? new Set(query.status) : null;
-  const matching = items.filter(e => (!statuses || statuses.has(e.status)) && (!q || haystack(e).includes(q)));
+  const reached = query.targets?.length ? new Set(query.targets) : null;
+  const matching = items.filter(e => (!statuses || statuses.has(e.status)) && (!q || haystack(e).includes(q)) && (!reached || (!!e.target?.file && reached.has(e.target.file))));
   const offset = query.offset ?? 0;
   const limit = query.limit ?? EVIDENCE_PAGE_DEFAULT;
   return {

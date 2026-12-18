@@ -5,6 +5,8 @@
 import { reach, type GraphEdge, type ReachDirection } from '../architecture/queries.ts';
 import type { C4ElementKind, ComponentView, ContainerView } from './types.ts';
 
+const APP_KINDS = new Set<string>(['web-app', 'api', 'worker']);
+
 /** What a step is: an HTTP call matched to a route, a runtime or type-only import, a data store or an external system used. */
 export type PathKind = 'http' | 'import' | 'type-import' | 'data' | 'external' | 'other';
 export const PATH_KINDS: PathKind[] = ['http', 'import', 'type-import', 'data', 'external', 'other'];
@@ -19,6 +21,11 @@ export interface PathNode {
   kind: C4ElementKind | 'component';
   /** The container a component belongs to. */
   container?: string;
+  /**
+   * An end only, never a step in between: at C3 a container stands for all its code, so a line into it and a line out
+   * of it may come from two components that have nothing to do with each other (A → B → C would be made up).
+   */
+  endOnly?: boolean;
 }
 export interface HttpRoute { method: string; path: string; calls: number; file: string; line: number; declared: { file: string; line: number } }
 export interface PathEdge extends GraphEdge {
@@ -28,10 +35,22 @@ export interface PathEdge extends GraphEdge {
   label: string;
   /** File pairs (imports), matched calls (HTTP), evidence items (others). */
   count: number;
-  /** The routes a component-to-component HTTP step calls, with where they are called and declared. */
+  /** The routes a component-to-component HTTP step calls, with where they are called and declared (the first listed). */
   routes?: HttpRoute[];
+  /** How many routes the step calls in all: `routes` may hold only the first of them. */
+  routesTotal?: number;
+  /**
+   * Where a call between components of two containers has its evidence: the calling component's line to the other
+   * container (`relId`), only the items reaching `targets`, the route files of the component called. Never the whole line.
+   */
+  scope?: { relId: string; targets: string[] };
 }
-export interface PathGraph { nodes: Map<string, PathNode>; edges: PathEdge[] }
+export interface PathGraph {
+  nodes: Map<string, PathNode>; edges: PathEdge[];
+  /** Containers whose components' HTTP links to other containers may be missing (an interface listed in part, with no
+   * whole list of the files it calls): a search over the graph cannot rule a path out. */
+  partial?: string[];
+}
 
 export const componentKey = (container: string, component: string) => `${container}/${component}`;
 
@@ -61,8 +80,9 @@ export function containerGraph(view: ContainerView): PathGraph {
  * A call whose route is declared in no component (an unassigned file) stays a line to the container.
  */
 export function componentGraph(views: ComponentView[], c2: ContainerView): PathGraph {
-  const nodes = new Map<string, PathNode>(c2.elements.map(e => [e.id, { key: e.id, id: e.id, name: e.name, kind: e.kind }]));
+  const nodes = new Map<string, PathNode>(c2.elements.map(e => [e.id, { key: e.id, id: e.id, name: e.name, kind: e.kind, ...(APP_KINDS.has(e.kind) ? { endOnly: true } : {}) }]));
   const edges: PathEdge[] = [];
+  const partial = new Set<string>();
   const byContainer = new Map(views.map(v => [v.container.id, v]));
   for (const v of views) {
     const container = v.container.id;
@@ -78,26 +98,47 @@ export function componentGraph(views: ComponentView[], c2: ContainerView): PathG
       const count = kind === 'import' || kind === 'type-import' ? metric(r, kind === 'import' ? 'filePairs' : 'typeOnlyPairs') : r.evidenceCount ?? 0;
       edges.push({ id: r.id, source, target, kind, relId: r.id, label: r.label, count });
     }
-    // Calls matched to a route of another container whose view is here: to the component declaring the route.
+    // Calls matched to a route of another container whose view is here: to the component declaring the route. The links
+    // come from the whole list of declaring files (`targets`), the routes shown from the list cut for display.
+    const ownerOf = (target: string, file: string) => byContainer.get(target)?.components.find(d => d.members.some(f => f.path === file));
     for (const c of v.components) {
-      const to = new Map<string, HttpRoute[]>();
-      for (const q of c.interface?.requires ?? []) {
-        const other = byContainer.get(q.target);
-        const owner = q.declared && other?.components.find(d => d.members.some(f => f.path === q.declared!.file));
-        if (!owner || !q.declared) continue;
-        const key = componentKey(q.target, owner.id);
-        to.set(key, [...(to.get(key) ?? []), { method: q.method, path: q.path, calls: q.calls, file: q.file, line: q.line, declared: q.declared }]);
+      const iface = c.interface;
+      if (!iface) continue;
+      const to = new Map<string, { calls: number; routes: number; list: HttpRoute[]; container: string; files: Set<string> }>();
+      const add = (target: string, file: string, calls: number, routes: number) => {
+        const owner = ownerOf(target, file);
+        if (!owner) return undefined;
+        const key = componentKey(target, owner.id);
+        const seen = to.get(key) ?? { calls: 0, routes: 0, list: [], container: target, files: new Set<string>() };
+        seen.calls += calls; seen.routes += routes; seen.files.add(file);
+        to.set(key, seen);
+        return seen;
+      };
+      if (iface.targets) for (const t of iface.targets) add(t.container, t.file, t.calls, t.routes);
+      else if (iface.requires.length < iface.requiresTotal) partial.add(container);
+      for (const q of iface.requires) {
+        if (!q.declared) continue;
+        const owner = ownerOf(q.target, q.declared.file);
+        const seen = owner ? (iface.targets ? to.get(componentKey(q.target, owner.id)) : add(q.target, q.declared.file, q.calls, 1)) : undefined;
+        seen?.list.push({ method: q.method, path: q.path, calls: q.calls, file: q.file, line: q.line, declared: q.declared });
       }
-      for (const [key, list] of to) {
+      for (const [key, x] of to) {
         const source = componentKey(container, c.id);
-        edges.push({ id: `http:${source}>${key}`, source, target: key, kind: 'http', label: 'HTTP', count: list.reduce((s, x) => s + x.calls, 0), routes: list });
+        const line = v.relationships.find(r => r.type === 'http-request' && r.source === c.id && (r.target === x.container || r.target === `ctx-${x.container}`));
+        edges.push({ id: `http:${source}>${key}`, source, target: key, kind: 'http', label: 'HTTP', count: x.calls, routes: x.list, routesTotal: x.routes,
+          ...(line ? { scope: { relId: line.id, targets: [...x.files].sort() } } : {}) });
       }
     }
   }
-  return { nodes, edges };
+  return { nodes, edges, ...(partial.size ? { partial: [...partial].sort() } : {}) };
 }
 
 const only = (graph: PathGraph, kinds: Iterable<PathKind>) => { const k = new Set(kinds); return graph.edges.filter(e => k.has(e.kind)); };
+/** The edges a walk may take: out of an end-only node only where the walk starts, into one only where it may stop. */
+function bridgeFree(graph: PathGraph, edges: PathEdge[], start: string | undefined, end: (key: string) => boolean): PathEdge[] {
+  const endOnly = (key: string) => !!graph.nodes.get(key)?.endOnly;
+  return edges.filter(e => (!endOnly(e.source) || e.source === start) && (!endOnly(e.target) || end(e.target)));
+}
 
 /** Hops from `from` along edges (or against them), breadth first. */
 function distances(edges: GraphEdge[], from: string, against = false): Map<string, number> {
@@ -122,7 +163,7 @@ export interface PathResult { routes: { nodes: string[]; edges: PathEdge[] }[]; 
  */
 export function findPaths(graph: PathGraph, from: string, to: string, kinds: Iterable<PathKind> = DEFAULT_KINDS, options: { maxRoutes?: number; maxHops?: number } = {}): PathResult {
   const { maxRoutes = 8, maxHops = 8 } = options;
-  const edges = only(graph, kinds);
+  const edges = bridgeFree(graph, only(graph, kinds), from, key => key === to);
   const behind = distances(edges, to, true);
   const shortest = behind.get(from);
   if (from === to || shortest === undefined) return { routes: [], reachable: false };
@@ -144,14 +185,65 @@ export function findPaths(graph: PathGraph, from: string, to: string, kinds: Ite
   return { routes: found, reachable: true, shortest };
 }
 
+/**
+ * What a route search can say. FOUND: paths are listed. EXCEEDED_LIMIT: a path exists, longer than the paths listed.
+ * INCOMPLETE: none found in the data searched, but part of the data is missing, so none existing is not shown.
+ * NOT_FOUND: none, every container in scope having been searched.
+ */
+export type PathSearchStatus = 'FOUND' | 'NOT_FOUND' | 'INCOMPLETE' | 'EXCEEDED_LIMIT';
+export function pathSearchStatus(result: PathResult, maxHops: number, complete: boolean): PathSearchStatus {
+  if (result.routes.length) return 'FOUND';
+  if (result.reachable && result.shortest !== undefined && result.shortest > maxHops) return 'EXCEEDED_LIMIT';
+  return complete ? 'NOT_FOUND' : 'INCOMPLETE';
+}
+
+/** The containers a C3 search covered: those eligible (with components), loaded, failed, left out past the limit, and
+ * those whose links to other containers may be missing (`partial`). Complete only when nothing is missing. */
+export interface PathScope { eligible: number; loaded: number; failed: string[]; limited: string[]; partial: string[]; loading: boolean; across: boolean }
+export const scopeComplete = (s: PathScope | undefined) => !s || (!s.loading && !s.failed.length && !s.limited.length && !s.partial.length);
+
 /** What `key` depends on (downstream) or what depends on it (upstream), with the fewest steps to each (queries.reach). */
 export function reachFrom(graph: PathGraph, key: string, direction: ReachDirection, kinds: Iterable<PathKind> = DEFAULT_KINDS): { nodes: { key: string; steps: number }[]; edges: Set<string> } {
-  const edges = only(graph, kinds);
+  // Downstream a container reached is listed but not walked out of; upstream, not walked into.
+  const all = only(graph, kinds);
+  const edges = direction === 'downstream' ? bridgeFree(graph, all, key, () => true) : bridgeFree(graph, all.map(e => ({ ...e, source: e.target, target: e.source })), key, () => true).map(e => ({ ...e, source: e.target, target: e.source }));
   const found = reach(edges, key, direction);
   const steps = distances(edges, key, direction === 'upstream');
   return {
     nodes: [...found.nodes].filter(n => n !== key).map(n => ({ key: n, steps: steps.get(n) ?? 0 })).sort((a, b) => a.steps - b.steps || a.key.localeCompare(b.key)),
     edges: found.edges,
+  };
+}
+
+/**
+ * A step's line on a drawing: the relationship the step is (`exact`), or, when the step is not drawn there (a call
+ * between components of two containers, a relationship of another container's view), the line between the two boxes
+ * the step's ends are drawn in. That line is broader than the step (all the calls of a container, say): `count` is its
+ * own, so it is never shown as the step's.
+ */
+export interface DrawnStep { id: string; exact: boolean; label: string; count: number }
+
+/** Where a path's nodes and steps are on a C3 drawing: the view's components, its context boxes and its lines. */
+export function pathOnView(path: { nodes: string[]; edges: PathEdge[] }, graph: PathGraph, view: Pick<ComponentView, 'container' | 'components' | 'neighbors' | 'relationships'>) {
+  const neighbor = (id: string) => view.neighbors.find(x => x.id === id || x.id === `ctx-${id}`)?.id;
+  const boxOf = (key: string) => {
+    const n = graph.nodes.get(key);
+    if (!n) return undefined;
+    if (n.kind !== 'component') return neighbor(n.id);
+    return n.container === view.container.id ? (view.components.some(c => c.id === n.id) ? n.id : undefined) : neighbor(n.container!);
+  };
+  const steps = new Map<string, DrawnStep>();
+  for (const e of path.edges) {
+    const own = e.relId ? view.relationships.find(r => r.id === e.relId) : undefined;
+    const a = boxOf(e.source), b = boxOf(e.target);
+    const rel = own ?? (a && b && a !== b ? view.relationships.find(r => r.source === a && r.target === b) : undefined);
+    if (rel) steps.set(e.id, { id: rel.id, exact: rel === own, label: rel.label, count: rel.evidenceCount ?? 0 });
+  }
+  const boxes = [...new Set(path.nodes.flatMap(k => { const id = boxOf(k); return id ? [id] : []; }))];
+  return {
+    components: boxes.filter(id => view.components.some(c => c.id === id)),
+    neighbors: boxes.filter(id => !view.components.some(c => c.id === id)),
+    steps,
   };
 }
 

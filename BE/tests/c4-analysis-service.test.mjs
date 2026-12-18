@@ -270,7 +270,7 @@ test("C3 projects the saved grouping onto the chosen container, reads evidence a
   assert.deepEqual(v.components.find(c => c.id === "Client").interface.requires.map(r => [r.method, r.path, r.target, r.calls, r.file]), [["GET", "/api/items", "api-api", 1, api]]);
   const served = (await cached.components(projectId, "api-api", snapshotId)).data.components.find(c => c.id === "Main").interface;
   assert.deepEqual(served.provides.map(r => [r.method, r.path, r.file, r.line, r.calls]), [["GET", "/api/items", server, 4, 1]]);
-  assert.deepEqual(v.components.find(c => c.id === "Main").interface, { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: true });
+  assert.deepEqual(v.components.find(c => c.id === "Main").interface, { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: true, targets: [] });
   const files = await cached.componentFiles(projectId, web, "Main", snapshotId);
   assert.deepEqual(files.data.edges, [{ from: main, to: api, line: 2, typeOnly: false }]);
   assert.equal((await cached.componentFiles(projectId, "api-api", "Client", snapshotId)).reason, "component-not-found");

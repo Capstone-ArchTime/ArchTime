@@ -121,7 +121,14 @@ function interfacesOf(input: ProjectionInput, componentOf: Map<string, string>):
   for (const c of new Set([...provides.keys(), ...requires.keys()])) {
     const p = (provides.get(c) ?? []).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method) || a.line - b.line);
     const q = [...(requires.get(c)?.values() ?? [])].sort((a, b) => a.target.localeCompare(b.target) || a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-    out.set(c, { provides: p.slice(0, INTERFACE_LIMIT), requires: q.slice(0, INTERFACE_LIMIT), providesTotal: p.length, requiresTotal: q.length, complete });
+    // The links to other containers are kept whole (one per declaring file), apart from the lists cut for display.
+    const targets = new Map<string, ComponentInterface["targets"][number]>();
+    for (const x of q) {
+      const key = `${x.target}\u0000${x.declared.file}`;
+      const seen = targets.get(key);
+      if (seen) { seen.calls += x.calls; seen.routes++; } else targets.set(key, { container: x.target, file: x.declared.file, calls: x.calls, routes: 1 });
+    }
+    out.set(c, { provides: p.slice(0, INTERFACE_LIMIT), requires: q.slice(0, INTERFACE_LIMIT), providesTotal: p.length, requiresTotal: q.length, complete, targets: [...targets.values()] });
   }
   return out;
 }
@@ -158,7 +165,7 @@ export function projectComponents(input: ProjectionInput): Projection | null {
   }
   const interfaces = interfacesOf(input, componentOf);
   // Without stored routes (an older analysis) no interface is given rather than an empty one.
-  if (input.routes) for (const c of components) c.interface = interfaces.get(c.id) ?? { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: interfacesComplete(input) };
+  if (input.routes) for (const c of components) c.interface = interfaces.get(c.id) ?? { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: interfacesComplete(input), targets: [] };
   const unassignedFiles = own.filter(f => !componentOf.has(f));
   const sharedFiles = input.shared.get(containerId) ?? [];
   const coverage: ComponentCoverage = {

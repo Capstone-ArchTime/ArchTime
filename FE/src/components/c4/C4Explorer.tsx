@@ -10,12 +10,12 @@ import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from '.
 import { overviewIds, defaultFileFocus, focusFiles, layoutComponents, layoutContainers, layoutFiles, MEMBERS_ONLY } from '@/features/c4/layout';
 import type { DiagramLayout, KindWords } from '@/features/c4/layout';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
-import type { C4Relationship, C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from '@/features/c4/types';
+import type { C4Relationship, C4Result, ComponentView, ContainerView, EvidenceQuery, FileView, RelationshipEvidence } from '@/features/c4/types';
 import { localizeContainerView, localizeComponentView, localizeEvidence, limitationText } from '@/features/c4/localize';
 import { useThemeDefinition } from '@/features/ui-theme';
 import { readDiagramTheme, writeDiagramTheme } from '@/features/display-prefs';
 import { sourceUrl } from '@/features/architecture/navigation';
-import { componentGraph, containerGraph, DEFAULT_KINDS, findPaths, reachFrom, readPathQuery, writePathQuery, type PathEdge, type PathGraph, type PathQuery } from '@/features/c4/paths';
+import { componentGraph, containerGraph, DEFAULT_KINDS, findPaths, pathOnView, reachFrom, readPathQuery, writePathQuery, type DrawnStep, type PathEdge, type PathGraph, type PathQuery, type PathScope } from '@/features/c4/paths';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -36,7 +36,7 @@ const MSG = defineMessages({
   'reason_no-dependency-graph': 'No dependency graph is available for this snapshot.',
   'reason_no-groups': 'No files in this container are grouped. Review unassigned files in Dependencies.',
   'reason_too-many-files': 'The graph is too large to group in memory. Save a mapping first.',
-  paths: 'Paths', pathsHelp: 'Find a path between two elements, or what an element depends on or is used by (static dependencies, not an execution order)', pathFocus: 'Path {n} only',
+  paths: 'Paths', pathsHelp: 'Find a path between two elements, or what an element depends on or is used by (static dependencies, not an execution order)', pathFocus: 'Path {n} only', pathContext: 'Around the path', pathContextHelp: 'Draw also the other lines of the path\'s components and their context (the path stays highlighted)',
   largestGroups: 'Largest {shown} of {total} by file count', memberFiles: 'Its own files only ({n})', allFilesN: 'All files, with related ones ({n})',
   featureGrouping: 'Feature names and imports', graphGrouping: 'Louvain within this container',
   signalStats: '{n}/{total} files have a leading keyword used across at least three folders. The most common keyword occurs in {top} files.',
@@ -83,7 +83,7 @@ const MSG = defineMessages({
   'reason_no-dependency-graph': 'Snapshot này chưa có đồ thị phụ thuộc.',
   'reason_no-groups': 'Chưa nhóm được tệp nào trong container này. Xem các tệp chưa gán ở mục Phụ thuộc.',
   'reason_too-many-files': 'Đồ thị quá lớn để nhóm trong bộ nhớ. Hãy lưu cách nhóm trước.',
-  paths: 'Đường đi', pathsHelp: 'Tìm đường giữa hai phần tử, hoặc phần tử dùng gì và được ai dùng (phụ thuộc tĩnh, không phải thứ tự thực thi)', pathFocus: 'Chỉ đường {n}',
+  paths: 'Đường đi', pathsHelp: 'Tìm đường giữa hai phần tử, hoặc phần tử dùng gì và được ai dùng (phụ thuộc tĩnh, không phải thứ tự thực thi)', pathFocus: 'Chỉ đường {n}', pathContext: 'Quanh đường đi', pathContextHelp: 'Vẽ thêm các quan hệ khác của các thành phần trên đường và ngữ cảnh của chúng (đường đi vẫn được tô sáng)',
   largestGroups: '{shown}/{total} nhóm nhiều tệp nhất', memberFiles: 'Chỉ tệp của thành phần ({n})', allFilesN: 'Tất cả tệp, kể cả tệp liên quan ({n})',
   featureGrouping: 'Tên chức năng và import', graphGrouping: 'Louvain trong container',
   signalStats: '{n}/{total} tệp có từ khóa đầu xuất hiện ở ít nhất ba thư mục. Từ khóa đầu phổ biến nhất có trong {top} tệp.',
@@ -117,6 +117,8 @@ const MSG = defineMessages({
 export type C4Level = 'containers' | 'components' | 'files';
 /** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. */
 export interface C4Place { level: C4Level; container?: string; component?: string; focus?: string; path?: string }
+/** The most other containers whose components a C3 path search loads (the others are named as not searched). */
+const ACROSS_LIMIT = 8;
 /** The longest path the Path Explorer lists. */
 const PATH_MAX_HOPS = 8;
 
@@ -170,6 +172,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const [inspector, setInspectorState] = useState(() => { try { return localStorage.getItem('archtime.c4.inspector') !== 'closed'; } catch { return true; } });
   const setInspector = (open: boolean) => { setInspectorState(open); try { localStorage.setItem('archtime.c4.inspector', open ? 'open' : 'closed'); } catch { /* this page only */ } };
   const [context, setContext] = useState(true);
+  // Drawing one path: only its boxes and lines, unless asked for what is around them (a switch of its own).
+  const [pathContext, setPathContext] = useState(false);
 
   // Presentation mode asks the browser for full screen; leaving full screen (Esc) leaves the mode too.
   const enteredFullscreen = useRef(false);
@@ -218,19 +222,34 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
 
   // Path Explorer (C2, C3): its query lives in the address; at C3 it can join the components of the other containers.
   const pathQuery = useMemo(() => place.level === 'files' ? null : readPathQuery(place.path), [place.level, place.path]);
-  const acrossIds = useMemo(() => pathQuery?.across && place.level === 'components' && hasData(loadedContainers)
-    ? loadedContainers.data.elements.filter(e => e.drillable && e.id !== place.container).map(e => e.id).slice(0, 8) : [], [pathQuery?.across, place.level, place.container, loadedContainers]);
+  const acrossAll = useMemo(() => pathQuery?.across && place.level === 'components' && hasData(loadedContainers)
+    ? loadedContainers.data.elements.filter(e => e.drillable && e.id !== place.container).map(e => e.id) : [], [pathQuery?.across, place.level, place.container, loadedContainers]);
+  const acrossIds = useMemo(() => acrossAll.slice(0, ACROSS_LIMIT), [acrossAll]);
   const acrossKey = componentsKey && acrossIds.length ? `${pinnedKey}:across:${acrossIds.join(',')}` : null;
-  const loadedAcross = useLoad<ComponentView[]>(acrossKey, async s => {
+  // A container whose components could not be loaded is named, never dropped without a word.
+  const loadedAcross = useLoad<{ views: ComponentView[]; failed: string[] }>(acrossKey, async s => {
     const results = await Promise.all(acrossIds.map(id => source!.getComponents(projectId, id, analysedSnapshot, s)));
-    return { status: 'ready', data: results.flatMap(r => r.status === 'ready' || r.status === 'degraded' || r.status === 'demo' ? [r.data] : []) };
+    const ok = (r: (typeof results)[number]) => r.status === 'ready' || r.status === 'degraded' || r.status === 'demo';
+    return { status: 'ready', data: { views: results.flatMap(r => ok(r) && 'data' in r ? [r.data] : []), failed: acrossIds.filter((_, i) => !ok(results[i])) } };
   }, reloads);
   const pathGraph = useMemo((): PathGraph | null => {
     if (!pathQuery || !hasData(loadedContainers)) return null;
     if (place.level === 'containers') return containerGraph(loadedContainers.data);
-    if (place.level === 'components' && hasData(loadedComponents)) return componentGraph([loadedComponents.data, ...(pathQuery.across && hasData(loadedAcross) ? loadedAcross.data : [])], loadedContainers.data);
+    if (place.level === 'components' && hasData(loadedComponents)) return componentGraph([loadedComponents.data, ...(pathQuery.across && hasData(loadedAcross) ? loadedAcross.data.views : [])], loadedContainers.data);
     return null;
   }, [pathQuery, place.level, loadedContainers, loadedComponents, loadedAcross]);
+  // What the search covered at C3: the containers whose components are in, and those left out (not loaded yet, failed, past the limit).
+  const pathScope = useMemo((): PathScope | undefined => {
+    if (place.level !== 'components' || !pathQuery || !hasData(loadedContainers)) return undefined;
+    const name = (id: string) => loadedContainers.data.elements.find(e => e.id === id)?.name ?? id;
+    const eligible = 1 + loadedContainers.data.elements.filter(e => e.drillable && e.id !== place.container).length;
+    const partial = (pathGraph?.partial ?? []).map(name);
+    // Other containers left out by choice: the search is said to cover this container only, not to be incomplete.
+    if (!pathQuery.across) return { eligible, loaded: 1, failed: [], limited: [], partial: [], loading: false, across: false };
+    const loading = !!acrossKey && (!loadedAcross || loadedAcross.status === 'loading');
+    const failed = hasData(loadedAcross) ? loadedAcross.data.failed : loading ? [] : acrossIds;
+    return { eligible, loaded: 1 + (hasData(loadedAcross) ? loadedAcross.data.views.length : 0), failed: failed.map(name), limited: acrossAll.slice(ACROSS_LIMIT).map(name), partial, loading, across: true };
+  }, [place.level, place.container, pathQuery, loadedContainers, acrossKey, acrossIds, acrossAll, loadedAcross, pathGraph]);
   const pathOutcome = useMemo((): (PathOutcome & { edges?: PathEdge[] }) | null => {
     if (!pathGraph || !pathQuery?.from || !pathGraph.nodes.has(pathQuery.from)) return null;
     if (pathQuery.mode === 'route') return pathQuery.to && pathGraph.nodes.has(pathQuery.to) ? { mode: 'route', result: findPaths(pathGraph, pathQuery.from, pathQuery.to, pathQuery.kinds, { maxHops: PATH_MAX_HOPS }) } : null;
@@ -282,11 +301,18 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       const v = components.data;
       const focus = v.focus.find(f => f.id === focusId);
       const center = !v.focus.length && v.components.find(c => c.id === focusId);
-      const relationships = center ? v.relationships.filter(r => r.source === center.id || r.target === center.id) : v.relationships;
       const onPath = focusId.startsWith('@path:') && pathOutcome?.mode === 'route' ? pathOutcome.result.routes[Number(focusId.slice(6))] : undefined;
-      const pathIds = onPath && pathGraph ? onPath.nodes.flatMap(k => { const n = pathGraph.nodes.get(k); return n?.kind === 'component' && n.container === v.container.id ? [n.id] : []; }) : undefined;
-      const ids = pathIds?.length ? pathIds : center ? [center.id, ...relationships.flatMap(r => [r.source, r.target])] : focusId === '@largest' ? overview : focus?.componentIds;
-      const layout = layoutComponents({ ...v, relationships }, words, m('c3Subtitle'), ids, context);
+      const placed = onPath && pathGraph ? pathOnView(onPath, pathGraph, v) : undefined;
+      const pathIds = placed?.components;
+      // One path drawn: its boxes and the lines of its steps only, unless the context around it is asked for.
+      const pathOnly = !!pathIds?.length && !pathContext;
+      const pathLines = new Set([...placed?.steps.values() ?? []].map(s => s.id));
+      const relationships = pathOnly ? v.relationships.filter(r => pathLines.has(r.id))
+        : center ? v.relationships.filter(r => r.source === center.id || r.target === center.id) : v.relationships;
+      // Around the path: its components with the components and context they are linked to, as when one component is focused.
+      const around = (keep: string[]) => [...new Set([...keep, ...relationships.filter(r => keep.includes(r.source) || keep.includes(r.target)).flatMap(r => [r.source, r.target])])];
+      const ids = pathIds?.length ? (pathOnly ? pathIds : around(pathIds)) : center ? around([center.id]) : focusId === '@largest' ? overview : focus?.componentIds;
+      const layout = layoutComponents({ ...v, relationships }, words, m('c3Subtitle'), ids, pathOnly || context);
       return {
         layout,
         nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
@@ -311,33 +337,39 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     return null;
     // `words` and `m` follow the language, which `m.language` stands for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.level, focusId, overview, containers, components, files, context, m.language, pathOutcome, pathGraph]);
+  }, [place.level, focusId, overview, containers, components, files, context, m.language, pathOutcome, pathGraph, pathContext]);
 
-  // What a path step is on the diagram shown: its box, and its line (the relationship itself, else a line between the two boxes).
-  const drawnNode = useCallback((key: string): string | undefined => {
-    const n = pathGraph?.nodes.get(key);
-    if (!n || !drawn) return undefined;
-    if (place.level === 'containers') return n.id;
-    if (!hasData(components)) return undefined;
-    const v = components.data;
-    const neighbor = (id: string) => v.neighbors.find(x => x.id === id || x.id === `ctx-${id}`)?.id;
-    return n.kind === 'component' ? (n.container === v.container.id ? n.id : neighbor(n.container!)) : neighbor(n.id);
-  }, [pathGraph, drawn, place.level, components]);
-  const drawnEdge = useCallback((e: PathEdge): string | undefined => {
-    if (!drawn) return undefined;
-    if (e.relId && drawn.layout.edges.some(x => x.id === e.relId)) return e.relId;
-    const a = drawnNode(e.source), b = drawnNode(e.target);
-    return a && b && a !== b ? drawn.layout.edges.find(x => x.source === a && x.target === b)?.id : undefined;
-  }, [drawn, drawnNode]);
+  // Where a path is on the diagram shown: its boxes, and the line of each step, said to be the step itself or a broader
+  // line between the same two boxes (an aggregate, whose own count is given, never the step's).
+  const placePath = useCallback((path: { nodes: string[]; edges: PathEdge[] }) => {
+    if (!pathGraph || !drawn) return { nodes: new Set<string>(), steps: new Map<string, DrawnStep>() };
+    const shown = new Set(drawn.layout.edges.map(e => e.id)), boxes = new Set(drawn.layout.nodes.map(n => n.id));
+    if (place.level === 'containers' && hasData(containers)) {
+      const rels = containers.data.relationships;
+      return {
+        nodes: new Set(path.nodes.filter(k => boxes.has(k))),
+        steps: new Map(path.edges.flatMap(e => { const r = rels.find(x => x.id === e.relId); return r && shown.has(r.id) ? [[e.id, { id: r.id, exact: true, label: r.label, count: e.count }] as const] : []; })),
+      };
+    }
+    if (place.level !== 'components' || !hasData(components)) return { nodes: new Set<string>(), steps: new Map<string, DrawnStep>() };
+    const p = pathOnView(path, pathGraph, components.data);
+    return { nodes: new Set([...p.components, ...p.neighbors].filter(id => boxes.has(id))), steps: new Map([...p.steps].filter(([, s]) => shown.has(s.id))) };
+  }, [pathGraph, drawn, place.level, containers, components]);
+  // A step's evidence, a page at a time (stable, so a step's list is not asked for again at each drawing).
+  const stepEvidence = useCallback((relId: string, signal: AbortSignal, query?: EvidenceQuery) => source
+    ? source.getRelationshipEvidence(projectId, relId, analysedSnapshot, signal, query ?? { limit: 3 })
+    : Promise.resolve<C4Result<RelationshipEvidence[]>>({ status: 'unavailable', reason: 'no-source' }), [source, projectId, analysedSnapshot]);
+  const drawnEdge = useCallback((e: PathEdge): DrawnStep | undefined => placePath({ nodes: [e.source, e.target], edges: [e] }).steps.get(e.id), [placePath]);
   const pathLit = useMemo((): Lit | null => {
     if (!pathOutcome) return null;
-    const edges = pathOutcome.mode === 'route' ? pathOutcome.result.routes.flatMap(r => r.edges) : pathOutcome.edges ?? [];
-    const keys = pathOutcome.mode === 'route' ? pathOutcome.result.routes.flatMap(r => r.nodes) : [pathQuery!.from!, ...pathOutcome.nodes.map(n => n.key)];
-    return {
-      nodes: new Set(keys.flatMap(k => { const id = drawnNode(k); return id ? [id] : []; })),
-      edges: new Set(edges.flatMap(e => { const id = drawnEdge(e); return id ? [id] : []; })),
-    };
-  }, [pathOutcome, pathQuery, drawnNode, drawnEdge]);
+    // A path drawn alone lights that path only; otherwise every path found (or everything reached).
+    const focused = focusId.startsWith('@path:') && pathOutcome.mode === 'route' ? pathOutcome.result.routes[Number(focusId.slice(6))] : undefined;
+    const routes = pathOutcome.mode === 'route' ? (focused ? [focused] : pathOutcome.result.routes) : [{ nodes: [pathQuery!.from!, ...pathOutcome.nodes.map(n => n.key)], edges: pathOutcome.edges ?? [] }];
+    // Nothing found: the drawing is left as it is rather than all dimmed.
+    if (pathOutcome.mode === 'route' && !routes.length) return null;
+    const placed = routes.map(placePath);
+    return { nodes: new Set(placed.flatMap(p => [...p.nodes])), edges: new Set(placed.flatMap(p => [...p.steps.values()].map(s => s.id))) };
+  }, [pathOutcome, pathQuery, focusId, placePath]);
   const pathName = useCallback((key: string) => {
     const n = pathGraph?.nodes.get(key);
     if (!n) return key;
@@ -513,11 +545,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         {pathQuery && pathGraph && source && <C4PathExplorer graph={pathGraph} outcome={pathOutcome} maxHops={PATH_MAX_HOPS}
           query={{ ...pathQuery, from: pathQuery.from && pathGraph.nodes.has(pathQuery.from) ? pathQuery.from : undefined, to: pathQuery.to && pathGraph.nodes.has(pathQuery.to) ? pathQuery.to : undefined }}
           onQuery={setPath} onClose={() => setPath(null)} canCross={place.level === 'components' && hasData(containers) && containers.data.elements.filter(e => e.drillable).length > 1}
-          crossLoading={!!acrossKey && loadedAcross?.status === 'loading'} nameOf={pathName} drawnEdge={drawnEdge} onSelectEdge={id => setSelected({ type: 'edge', id })}
+          crossLoading={!!pathScope?.loading} scope={pathScope} acrossLimit={ACROSS_LIMIT} nameOf={pathName} drawnEdge={drawnEdge} onSelectEdge={id => setSelected({ type: 'edge', id })}
           onOpenContainer={place.level === 'components' ? key => { const n = pathGraph.nodes.get(key); if (n?.container && n.container !== place.container) onPlace({ level: 'components', container: n.container, path: place.path }); } : undefined}
           elsewhere={key => { const n = pathGraph.nodes.get(key); return !!n?.container && n.container !== place.container; }}
           onFocusPath={place.level === 'components' ? i => onPlace({ ...place, focus: `@path:${i}` }) : undefined}
-          loadEvidence={(relId, signal) => source.getRelationshipEvidence(projectId, relId, analysedSnapshot, signal, { limit: 3 })} />}
+          loadEvidence={stepEvidence} />}
         {coverage && mapping && <section className="mb-4 border-b border-[var(--at-line)] pb-3 text-xs text-[var(--at-muted)]">
           <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
           <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
@@ -547,6 +579,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       </nav>
       {place.level === 'components' && hasData(components) && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
+      {place.level === 'components' && focusId.startsWith('@path:') && <Tooltip title={m('pathContextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+        <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label></Tooltip>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
         <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, focus: v })} aria-label={m('focus')} /></label>}
       {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">

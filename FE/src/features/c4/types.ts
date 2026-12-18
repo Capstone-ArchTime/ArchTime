@@ -155,6 +155,8 @@ export interface C4Component {
     providesTotal: number; requiresTotal: number;
     /** False: the call counts were read from shortened evidence or an analysis without call statistics, and may be low. */
     complete?: boolean;
+    /** Every file of another container declaring a route its calls were matched to, never cut (path search reads these). */
+    targets?: { container: string; file: string; calls: number; routes: number }[];
   };
   /** How its name was found: inferred from paths and file names (path-term, folder) or a saved mapping's name. */
   naming?: { method: 'path-term' | 'folder' | 'saved'; term?: string; filesWithTerm?: number; files: number; basis?: string };
@@ -217,7 +219,8 @@ export interface EvidencePage {
   topTargets: { file: string; items: number }[];
 }
 /** What to ask of a relationship's evidence: the statuses to keep, a text to search, the page. */
-export interface EvidenceQuery { offset?: number; limit?: number; status?: RelationshipEvidence['status'][]; q?: string }
+/** `targets`: only items reaching one of these files (a Path Explorer step between two components). */
+export interface EvidenceQuery { offset?: number; limit?: number; status?: RelationshipEvidence['status'][]; q?: string; targets?: string[] }
 
 /** The page's states for a C4 view (the result's, plus loading while it is asked for). */
 export type C4UiState = 'loading' | C4Result<unknown>['status'];
