@@ -290,6 +290,100 @@ test('a failing link hook is logged and never fails the mining job', async () =>
   }
 });
 
+// N-03: the restart test once read the project as ANALYZING right after its job said "completed": the job's final status
+// was written before the project's. The project is now settled first, then the job ends. These tests hold the project
+// write at a gate (no timers): while it is held, the job must still be active, so whoever sees it ended sees the project.
+function holdSettle() {
+  const original = SnapshotModel.countDocuments; // only settleProjectStatus counts snapshots while a job runs
+  let open, reached;
+  const gate = new Promise((r) => { open = r; });
+  const atGate = new Promise((r) => { reached = r; });
+  SnapshotModel.countDocuments = async (q) => { reached(); await gate; return original(q); };
+  return { atGate, release: () => { SnapshotModel.countDocuments = original; open(); } };
+}
+const jobRow = (id) => fakes.job.rows.find((j) => j._id === id);
+const ended = (status) => !['queued', 'running'].includes(status);
+
+test('N-03: a mining job is shown ended only once its project is settled: completed, cancelled, failed', async () => {
+  const run = async (what, start, expected) => {
+    const hold = holdSettle();
+    try {
+      const jobId = await start();
+      await hold.atGate;
+      assert.equal(ended(jobRow(jobId).status), false, `${what}: the job is not shown ended while its project is being settled`);
+      assert.equal(project.status, 'ANALYZING', `${what}: the project write is the one held`);
+      hold.release();
+      const job = await settled(jobId);
+      assert.deepEqual([job.status, project.status], expected, `${what}: ${job.error ?? ''}`);
+    } finally {
+      hold.release();
+    }
+  };
+
+  fakes.snap.rows.length = 0;
+  await run('completed', () => MiningService.startMiningJob(project._id, 'u1'), ['completed', 'COMPLETED']);
+
+  fakes.snap.rows.length = 0;
+  process.env.MINING_BATCH_SIZE = '2';
+  const insert = SnapshotModel.insertMany;
+  let cancelId;
+  SnapshotModel.insertMany = async (docs, opts) => { const r = await insert(docs, opts); await MiningService.cancelJob(cancelId, { by: 'u1' }); return r; };
+  try {
+    await run('cancelled', async () => (cancelId = await MiningService.startMiningJob(project._id, 'u1')), ['cancelled', 'PARTIAL']);
+  } finally {
+    SnapshotModel.insertMany = insert;
+    delete process.env.MINING_BATCH_SIZE;
+  }
+
+  fakes.snap.rows.length = 0;
+  const log = console.error;
+  SnapshotModel.insertMany = async () => { throw new Error('disk full'); };
+  console.error = () => {};
+  try {
+    await run('failed', () => MiningService.startMiningJob(project._id, 'u1'), ['failed', 'FAILED']);
+  } finally {
+    SnapshotModel.insertMany = insert;
+    console.error = log;
+  }
+});
+
+test('N-03: a restart, or a cancel of a job no worker runs, settles the project before the job is shown ended', async () => {
+  const ends = { restart: () => MiningService.recoverInterruptedJobs(), cancel: (id) => MiningService.cancelJob(id) };
+  for (const [what, end] of Object.entries(ends)) {
+    const orphan = await fakes.job.create({ projectId: project._id, userId: 'u1', kind: 'mine', status: 'running', stage: 'Batch 1/3 saved' });
+    project.status = 'ANALYZING'; // the dead worker's mark
+    const hold = holdSettle();
+    try {
+      const done = end(orphan._id);
+      await hold.atGate;
+      assert.equal(orphan.status, 'running', `${what}: not shown ended while the project is being settled`);
+      hold.release();
+      await done;
+    } finally {
+      hold.release();
+    }
+    assert.equal(ended(orphan.status), true, what);
+    assert.notEqual(project.status, 'ANALYZING', `${what}: the project no longer says it is mining`);
+  }
+});
+
+test('N-03: a project status that cannot be written is logged, and the job still ends instead of holding the workspace', async () => {
+  const count = SnapshotModel.countDocuments;
+  const log = console.error;
+  const errors = [];
+  SnapshotModel.countDocuments = async () => { throw new Error('database down'); };
+  console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+  try {
+    const job = await settled(await MiningService.startMiningJob(project._id, 'u1'));
+    assert.equal(job.status, 'completed', job.error);
+    assert.ok(errors.some((e) => /could not be settled/.test(e) && /database down/.test(e)));
+  } finally {
+    SnapshotModel.countDocuments = count;
+    console.error = log;
+  }
+  assert.equal(await MiningService.startScanJob(project._id, 'u1').then(settled).then((j) => j.status), 'completed', 'the next job can start');
+});
+
 test('a project registered with a local path is refused at mining time too', async () => {
   delete process.env.ARCHTIME_ALLOW_LOCAL_REPOS;
   try {
