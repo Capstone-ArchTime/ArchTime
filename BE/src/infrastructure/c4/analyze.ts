@@ -4,10 +4,16 @@ import path from "node:path";
 import { assembleContainerView, type AssembleInput, type AssembleResult, type HttpReading } from "../../domain/c4/assemble.js";
 import { detectContainers } from "../../domain/c4/containers.js";
 import { matchCalls, type ServerSpec } from "../../domain/c4/endpoints.js";
-import type { ContainerDetection, RepositoryFacts } from "../../domain/c4/types.js";
+import type { ContainerDetection, RepositoryFacts, StoredFile, StoredRoute } from "../../domain/c4/types.js";
 import { clientCalls, devProxies, serverRoutes, type SourceIndex } from "./sourceSignals.js";
 
-export interface AnalysisRun extends AssembleResult { detection: ContainerDetection; routes: Record<string, number>; durationMs: number }
+export interface AnalysisRun extends AssembleResult {
+  detection: ContainerDetection; routes: Record<string, number>; durationMs: number;
+  /** Lines and resolved imports of every file a container owns or runs (kept for the component view). */
+  files: StoredFile[];
+  /** The routes each server container declares (kept for the components' HTTP interfaces). */
+  serverRoutes: [string, StoredRoute[]][];
+}
 
 const norm = (dir: string) => path.posix.normalize(dir.replace(/^\.\//, "")).replace(/^\.$/, "").replace(/\/$/, "");
 
@@ -52,5 +58,17 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
   }
 
   const result = assembleContainerView({ ...meta, facts, detection, http });
-  return { ...result, detection, routes: Object.fromEntries(servers.map(s => [s.container, s.routes.length])), durationMs: Date.now() - started };
+  // What the component view (C3) needs later without the clone: the lines and resolved imports of every file a
+  // container owns or runs (re-exports and dynamic imports included; type-only ones marked).
+  const kept = new Set<string>();
+  for (const [file, owner] of detection.owners) if ("container" in owner) kept.add(file);
+  for (const files of detection.shared.values()) for (const f of files) kept.add(f);
+  const files: StoredFile[] = [...kept].sort().map(path => {
+    const s = facts.signals.get(path);
+    const lines = index.mods.get(path)?.lines.length;
+    const imports = (s?.imports ?? []).filter(i => i.resolved && i.resolved !== path).map(i => ({ to: i.resolved!, line: i.line, typeOnly: i.typeOnly }));
+    return { path, ...(lines ? { lines } : {}), imports };
+  });
+  const declared: [string, StoredRoute[]][] = servers.map(s => [s.container, s.routes.map(r => ({ method: r.method, path: r.path, file: r.file, line: r.line, ...(r.handler ? { handler: r.handler } : {}) }))]);
+  return { ...result, detection, files, serverRoutes: declared, routes: Object.fromEntries(servers.map(s => [s.container, s.routes.length])), durationMs: Date.now() - started };
 }

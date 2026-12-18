@@ -1,6 +1,6 @@
 // The server's C4 analysis names things with stable codes (an element's key, a relationship's type, an assumption, a
 // limitation) so the page can say them in the reader's language. Anything without a translation is shown as sent.
-import type { C4Element, C4Relationship, ContainerView, RelationshipEvidence } from './types.ts';
+import type { C4Element, C4Relationship, ComponentView, ContainerView, RelationshipEvidence } from './types.ts';
 
 type Lang = 'en' | 'vi';
 type Words = Record<string, { en: string; vi: string }>;
@@ -54,6 +54,16 @@ const PHRASES: Words = {
   // Provenance notes.
   'static-analysis': { en: 'Inferred by static analysis of the source at this snapshot\'s commit.', vi: 'Suy ra bằng phân tích tĩnh mã nguồn tại commit của snapshot.' },
   'not-runtime': { en: 'Shows what the code can do, not what runs in production.', vi: 'Cho biết mã có thể làm gì, không phải điều thực sự chạy trên production.' },
+  'mapping-proposed': { en: 'This grouping is computed in memory and is not saved.', vi: 'Hệ thống suy luận cách nhóm trong bộ nhớ và không ghi vào dự án.' },
+  'mapping-stale': { en: 'Saved grouping is out of date.', vi: 'Cách nhóm đã lưu không còn khớp đồ thị hoặc phiên bản thuật toán.' },
+  'unassigned-files': { en: 'Files without a component', vi: 'Tệp chưa được gán thành phần' },
+  'shared-code-not-drawn': { en: 'Shared files are outside this container', vi: 'Tệp dùng chung nằm ngoài sơ đồ này' },
+  'outside-snapshot-graph': { en: 'Imports omitted because they are absent from the snapshot graph', vi: 'Import không có trong đồ thị snapshot nên được bỏ qua' },
+  'imports-leaving-container': { en: 'Imports outside this container', vi: 'Import ra ngoài container' },
+  'incoming-http-by-route-file': { en: 'Incoming calls point to the route declaration. The handler may be in another file.', vi: 'Lời gọi đến trỏ vào tệp khai báo route. Hàm xử lý có thể nằm ở tệp khác.' },
+  'context-not-traced': { en: 'Evidence without a component', vi: 'Bằng chứng chưa gắn được với thành phần' },
+  'context-from-shortened-evidence': { en: 'Only stored evidence is shown.', vi: 'Chỉ hiển thị bằng chứng đã lưu sau khi rút gọn.' },
+  'files-capped': { en: 'Some neighboring files were omitted', vi: 'Đã ẩn một số tệp liên quan' },
   'no-env-read': { en: 'Environment files, keys and credentials are never read.', vi: 'Không đọc tệp môi trường, khóa hay thông tin xác thực.' },
 };
 
@@ -81,8 +91,11 @@ export function limitationText(text: string, lang: Lang): string {
   const m = /^(?:([^\s:]+): )?([a-z][a-z-]+)(?::? ?(.*))?$/.exec(text);
   if (!m) return text;
   const [, subject, code, detail] = m;
-  const phrase = say(LIMITATIONS, code, lang);
+  const phrase = say(LIMITATIONS, code, lang) ?? say(PHRASES, code, lang);
   if (!phrase) return text;
+  if (['mapping-proposed', 'mapping-stale', 'incoming-http-by-route-file', 'context-from-shortened-evidence'].includes(code)) return subject ? subject + ' · ' + phrase : phrase;
+  if (lang === 'vi' && code === 'routes-without-known-prefix' && detail) return (subject ? subject + ': ' : '') + phrase + ' (' + (detail.match(/\d+/)?.[0] ?? '—') + ' khai báo)';
+  if (['unassigned-files', 'shared-code-not-drawn', 'imports-leaving-container', 'files-capped', 'context-not-traced'].includes(code)) return phrase + ' · ' + (detail?.match(/\d+/)?.[0] ?? '—');
   const rest = detail?.trim().replace(/^\((.*)\)$/, '$1');
   return `${subject ? `${subject}: ` : ''}${phrase}${rest ? ` (${rest})` : ''}`;
 }
@@ -114,6 +127,38 @@ export function localizeContainerView(view: ContainerView, lang: Lang): Containe
   };
 }
 
+/** The clustering's description of a group ("12 files in src/x. Most depended on: a.ts, b.ts."), in the language shown. */
+export function folderBasisText(basis: string, lang: Lang): string {
+  const hit = /^(\d+) files in (.+?)\. Most depended on: (.*?)\.( No folder naming convention identifies a role\.)?$/.exec(basis);
+  if (!hit || lang !== 'vi') return basis;
+  const place = hit[2] === 'several folders' ? 'nhiều thư mục' : hit[2];
+  return `${hit[1]} tệp trong ${place}. Được phụ thuộc nhiều nhất: ${hit[3]}.${hit[4] ? ' Không có quy ước tên thư mục nào cho biết vai trò.' : ''}`;
+}
+
+export function localizeComponentView(view: ComponentView, lang: Lang): ComponentView {
+  if (view.provenance.source === 'demo') return view;
+  return {
+    ...view,
+    components: view.components.map(c => {
+      const named = c.naming?.basis ? { ...c, naming: { ...c.naming, basis: folderBasisText(c.naming.basis, lang) } } : c;
+      return view.mapping?.source === 'proposed'
+        ? { ...named, responsibility: lang === 'vi' ? `${c.members.length} tệp trong container` : `${c.members.length} files in this container` }
+        : named;
+    }),
+    container: element(view.container, lang), neighbors: view.neighbors.map(e => element(e, lang)),
+    relationships: view.relationships.map(r => {
+      if (r.detection !== 'static-import') return relationship(r, lang);
+      const n = r.metrics.find(x => x.key === 'filePairs')?.value ?? r.evidenceCount;
+      const types = r.type === 'type-import';
+      return { ...r, label: n + (lang === 'vi' ? ' cặp tệp' : n === 1 ? ' file pair' : ' file pairs'),
+        type: types ? (lang === 'vi' ? 'Chỉ import kiểu' : 'Type-only import') : 'Import',
+        detection: lang === 'vi' ? 'Import giữa các tệp trong đồ thị snapshot' : 'Imports in the snapshot graph' };
+    }),
+    limitations: view.limitations.map(l => limitationText(l, lang)),
+    provenance: { ...view.provenance, notes: view.provenance.notes.map(n => say(PHRASES, n, lang) ?? n) },
+  };
+}
+
 const EVIDENCE: [RegExp, { en: string; vi: string }][] = [
   [/^Static analysis \(TypeScript compiler API\): client call matched to a declared server route/, { en: 'Static analysis (TypeScript compiler API): client call matched to a declared server route', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được khớp với route server khai báo' }],
   [/^Static analysis \(TypeScript compiler API\): client call compared with the routes servers declare/, { en: 'Static analysis (TypeScript compiler API): client call compared with the routes servers declare', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được so với các route mà server khai báo' }],
@@ -124,6 +169,8 @@ export function localizeEvidence(items: RelationshipEvidence[], lang: Lang): Rel
   if (lang === 'en') return items;
   return items.map(item => {
     let e = item;
+    if (e.detection.startsWith('Static import between member files')) return { ...e, detection: 'Import tĩnh giữa hai tệp thành viên. Phân tích mã nguồn chưa xác nhận lời gọi lúc chạy.' };
+    if (e.detection.startsWith('Type-only import between member files')) return { ...e, source: { ...e.source, note: 'chỉ import kiểu' }, detection: 'Import kiểu giữa hai tệp thành viên, được loại bỏ khi biên dịch.' };
     if (e.source.note?.startsWith('via ')) e = { ...e, source: { ...e.source, note: `qua ${e.source.note.slice(4)}` } };
     if (e.source.note === 'shared code') e = { ...e, source: { ...e.source, note: 'mã dùng chung' } };
     if (e.detection.startsWith('Imports the shared module that uses it')) return { ...e, detection: 'Import module dùng chung có sử dụng nó (chỉ lần theo các tên được import)' };

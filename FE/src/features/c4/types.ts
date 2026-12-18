@@ -39,7 +39,7 @@ export interface C4Element {
   drillable?: boolean;
 }
 
-export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'weak' | 'conflicts' | 'external' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'weak' | 'conflicts' | 'external' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'filePairs' | 'typeOnlyPairs' | 'files' | 'routes'; value: number }
 
 /** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
 export interface ConfidenceReason {
@@ -88,7 +88,7 @@ export interface RelationshipEvidence {
   /** "http-call" (client call matched to routes), "import", "sdk", "driver", "wiring" (dependency injection), "config". */
   kind: 'http-call' | 'import' | 'sdk' | 'driver' | 'wiring' | 'config';
   source: SourceRef;
-  target?: SourceRef & { handler?: string };
+  target?: SourceRef & { handler?: string; route?: { method: string; path: string } };
   method?: string;
   endpoint?: string;
   /**
@@ -139,11 +139,40 @@ export interface C4Component {
   id: string;
   name: string;
   responsibility: string;
+  role?: string;
+  elsewhere?: { owner: string; files: number }[];
   basis: C4Label;
   members: { path: string; lines?: number }[];
+  /**
+   * Its HTTP interface, read from the code: `provides` are routes declared in its member files (with the client calls
+   * matched to each), `requires` the routes of other containers its member files' calls were matched to. A route is
+   * listed where it is declared; its handler may live in another file.
+   */
+  interface?: {
+    provides: { method: string; path: string; file: string; line: number; handler?: string; calls: number }[];
+    /** `declared`: where the route is declared in the target container (older analyses: absent). */
+    requires: { method: string; path: string; target: string; calls: number; file: string; line: number; declared?: { file: string; line: number } }[];
+    providesTotal: number; requiresTotal: number;
+    /** False: the call counts were read from shortened evidence or an analysis without call statistics, and may be low. */
+    complete?: boolean;
+  };
+  /** How its name was found: inferred from paths and file names (path-term, folder) or a saved mapping's name. */
+  naming?: { method: 'path-term' | 'folder' | 'saved'; term?: string; filesWithTerm?: number; files: number; basis?: string };
 }
 
 export interface ComponentView {
+  mapping?: {
+    source: 'saved' | 'proposed';
+    generator: string;
+    signals?: { repeated: number; files: number; dominant: number; apiFiles: number; preservedFolders: number };
+    algorithmVersion: string;
+    stale: boolean;
+    staleReasons?: ('graph-changed' | 'algorithm-changed')[];
+    confirmed?: { by: string; at: string } | null;
+    updatedAt?: string;
+  };
+  coverage?: { files: number; assigned: number; unassigned: number; shared: number; ratio: number; unassignedFiles: string[] };
+  unattributed?: { relationship: string; neighbor: string; direction: 'in' | 'out'; items: number; reason: 'unassigned-files' | 'shared-code' | 'no-file' }[];
   container: C4Element;
   components: C4Component[];
   /** Other containers, data stores and external systems drawn at the edge for context. */

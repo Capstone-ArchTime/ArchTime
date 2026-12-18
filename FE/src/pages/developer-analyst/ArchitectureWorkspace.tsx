@@ -298,7 +298,7 @@ export default function ArchitectureWorkspace() {
 
   // The C4 views (C2 containers, C3 components, a component's files) are chosen in the address (?c4=...), so a view can be
   // linked and Back returns to the previous one. Real workspaces open on Dependencies; the C4 demo has only C4 views.
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
   const levelParam = search.get('c4');
   const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' ? levelParam : c4Demo ? 'containers' : null;
   const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
@@ -310,10 +310,12 @@ export default function ArchitectureWorkspace() {
       params.set('c4', next.level);
       if (next.container) params.set('container', next.container);
       if (next.component) params.set('component', next.component);
-      if (next.focus) params.set('focus', next.focus);
+      // Empty means all groups. An absent filter opens the default overview.
+      if (next.focus !== undefined) params.set('focus', next.focus);
     }
-    setSearch(params);
-  }, [setSearch]);
+    // Snapshot selection lives in the fragment, independently of the C4 filters.
+    navigate({ search: params.toString(), hash });
+  }, [navigate, hash]);
   const [c4Source, setC4Source] = useState<{ key: string; source: ArchitectureC4DataSource } | null>(null);
   // Presentation mode of the C4 views: the page header and the tabs step aside for the drawing.
   const [c4PresentState, setC4Present] = useState(false);

@@ -225,3 +225,122 @@ test("the analysis writes nothing but its own collection: snapshots and mappings
   assert.equal(await ArchitectureMappingModel.countDocuments({}), mappings);
   assert.equal(await ArchitectureContainerAnalysisModel.countDocuments({ projectId }), 1, "analysing again replaces the result");
 });
+
+test("C3 projects the saved grouping onto the chosen container, reads evidence and files from cache, and leaves history alone", async t => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const [main, api, server] = ["web/src/main.tsx", "web/src/api.ts", "api/src/server.ts"];
+  const graph = { nodes: [main, api, server].map(id => ({ id })), edges: [{ source: main, target: "web/src/api", type: "imports" }] };
+  const snapshotId = await snapshot(projectId, graph);
+  const scope = { projectId, snapshotId };
+  const before = await SnapshotModel.findById(snapshotId).lean();
+  const s = service();
+  const web = "web-app-web";
+  const first = await s.components(projectId, web, snapshotId);
+  assert.equal(first.status, "ready", JSON.stringify(first));
+  assert.equal(first.data.mapping.source, "proposed");
+  assert.equal(first.data.mapping.generator, "container-louvain");
+  assert.equal(first.data.mapping.signals.files, 2);
+  const apiResult = await s.components(projectId, "api-api", snapshotId);
+  assert.equal(apiResult.data.mapping.signals.files, 1);
+  assert.equal(apiResult.data.components.length, 0);
+  assert.equal(first.data.mapping.stale, false);
+  assert.equal(await ArchitectureMappingModel.countDocuments(scope), 0);
+  const { ALGORITHM_VERSION, graphHash } = await import("../src/domain/architecture/buildView.ts");
+  const group = (id, memberIds) => ({ id, name: id, label: "UNKNOWN", role: "service", memberIds });
+  await ArchitectureMappingModel.create({ ...scope, generator: "manual", algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(graph),
+    components: [group("Main", [main, server]), group("Client", [api])] });
+  const cached = service(repoDir + "-missing");
+  const result = await cached.components(projectId, web, snapshotId);
+  assert.equal(result.status, "ready");
+  const v = result.data;
+  assert.equal(v.mapping.source, "saved");
+  assert.equal(v.mapping.stale, false);
+  assert.equal(v.coverage.assigned, 2);
+  assert.deepEqual(v.components[0].members.map(m => m.path), [main]);
+  assert.deepEqual(v.components[0].elsewhere, [{ owner: "api-api", files: 1 }]);
+  const rel = v.relationships.find(r => r.source === "Main" && r.target === "Client");
+  assert.equal(rel.evidenceCount, 1);
+  const ev = await cached.evidence(projectId, rel.id, snapshotId);
+  assert.equal(ev.data[0].source.file, main);
+  assert.equal(ev.data[0].target.file, api);
+  assert.equal(ev.data[0].source.line, 2);
+  assert.ok(v.relationships.some(r => r.source === "Client" && r.target === "api-api"));
+  // HTTP interfaces, read from the stored routes and evidence: the web client calls the route the server's file declares.
+  assert.deepEqual(v.components.find(c => c.id === "Client").interface.requires.map(r => [r.method, r.path, r.target, r.calls, r.file]), [["GET", "/api/items", "api-api", 1, api]]);
+  const served = (await cached.components(projectId, "api-api", snapshotId)).data.components.find(c => c.id === "Main").interface;
+  assert.deepEqual(served.provides.map(r => [r.method, r.path, r.file, r.line, r.calls]), [["GET", "/api/items", server, 4, 1]]);
+  assert.deepEqual(v.components.find(c => c.id === "Main").interface, { provides: [], requires: [], providesTotal: 0, requiresTotal: 0, complete: true });
+  const files = await cached.componentFiles(projectId, web, "Main", snapshotId);
+  assert.deepEqual(files.data.edges, [{ from: main, to: api, line: 2, typeOnly: false }]);
+  assert.equal((await cached.componentFiles(projectId, "api-api", "Client", snapshotId)).reason, "component-not-found");
+  assert.equal((await cached.components(await project(), web, snapshotId)).reason, "snapshot-not-found");
+  assert.equal((await cached.components(projectId, "store-mongodb", snapshotId)).reason, "container-not-found");
+  await ArchitectureMappingModel.updateOne(scope, { $set: { graphHash: "old", components: [group("Main", [main])] } });
+  const stale = (await cached.components(projectId, web, snapshotId)).data;
+  assert.equal(stale.mapping.stale, true);
+  assert.deepEqual(stale.coverage.unassignedFiles, [api]);
+  assert.equal(stale.relationships.length, 0);
+  assert.equal((await cached.evidence(projectId, rel.id, snapshotId)).reason, "relationship-not-found");
+  assert.deepEqual(await SnapshotModel.findById(snapshotId).lean(), before);
+  assert.equal(await ArchitectureContainerAnalysisModel.countDocuments(scope), 1);
+});
+
+test("C3 reports a missing dependency graph and does not create a grouping", async t => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const result = await service().components(projectId, "web-app-web", snapshotId);
+  assert.equal(result.reason, "no-dependency-graph");
+  assert.equal(await ArchitectureMappingModel.countDocuments({ projectId, snapshotId }), 0);
+});
+
+// C3-02 (Codex review of PR #128): the record keeps call statistics counted over all the evidence; the component
+// interface reads them, so shortening the stored evidence to fit the record does not lower the counts.
+test("C3-02: call statistics are taken before the evidence is shortened; interfaces keep the full counts", async t => {
+  if (!connected) return t.skip(unavailable);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "archtime-c4-many-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = Array.from({ length: 30 }, (_, i) => `export const load${i} = () => fetch(\`\${import.meta.env.VITE_API}/api/items\`);`).join("\n") + "\n";
+  for (const [file, text] of Object.entries({ ...FILES, "web/src/api.ts": calls, ".env": "", "api/token.json": "{}" })) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  }
+  git(dir, "init", "-q");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "many calls");
+  const head = git(dir, "rev-parse", "HEAD");
+  const projectId = await project();
+  const files = ["web/src/main.tsx", "web/src/api.ts", "api/src/server.ts"];
+  const snapshotId = await snapshot(projectId, { hash: head.slice(0, 7), fullHash: head, nodes: files.map(id => ({ id })), edges: [] });
+  // A first run at full size gives the record's size without its evidence, and the evidence's size at 20 and 30 items.
+  const full = await service(dir).containers(projectId, snapshotId);
+  assert.equal(full.status, "ready");
+  const doc = await ArchitectureContainerAnalysisModel.findOne({ projectId, snapshotId, analysisVersion: C4_ANALYSIS_VERSION }).lean();
+  const http = doc.view.relationships.find(r => r.type === "http-request");
+  const items = doc.evidence.find(([id]) => id === http.id)[1];
+  assert.equal(items.length, 30);
+  assert.deepEqual(doc.calls, [[http.id, [["web/src/api.ts", 1, 0, "GET", "/api/items", "api/src/server.ts", 4, 30]]]]);
+  const rest = BSON.calculateObjectSize({ view: doc.view, owners: doc.owners, shared: doc.shared, files: doc.files, routes: doc.routes, calls: doc.calls, stats: doc.stats }) + 4096;
+  const others = doc.evidence.filter(([id]) => id !== http.id);
+  const size = n => BSON.calculateObjectSize({ e: [...others, [http.id, items.slice(0, n)]] });
+  // The same snapshot analysed again with a record that holds only 20 items of this list.
+  const small = service(dir, { maxRecordBytes: rest + Math.floor((size(20) + size(30)) / 2) });
+  const again = await small.analyze(projectId, snapshotId);
+  assert.equal(again.status, "ready");
+  const cut = await ArchitectureContainerAnalysisModel.findOne({ projectId, snapshotId, analysisVersion: C4_ANALYSIS_VERSION }).lean();
+  assert.deepEqual(cut.evidenceTruncated, [[http.id, 30]]);
+  assert.equal(cut.evidence.find(([id]) => id === http.id)[1].length, 20);
+  assert.deepEqual(cut.calls, doc.calls, "counted before the evidence was cut");
+  const { ALGORITHM_VERSION, graphHash } = await import("../src/domain/architecture/buildView.ts");
+  await ArchitectureMappingModel.create({ projectId, snapshotId, generator: "manual", algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash({ nodes: files.map(id => ({ id })), edges: [] }),
+    components: [{ id: "Server", name: "Server", label: "UNKNOWN", role: "service", memberIds: ["api/src/server.ts"] }, { id: "Client", name: "Client", label: "UNKNOWN", role: "service", memberIds: ["web/src/api.ts"] }] });
+  const served = (await small.components(projectId, "api-api", snapshotId)).data.components.find(c => c.id === "Server").interface;
+  assert.deepEqual([served.provides[0].calls, served.complete], [30, true]);
+  const client = (await small.components(projectId, "web-app-web", snapshotId)).data.components.find(c => c.id === "Client").interface;
+  assert.deepEqual(client.requires.map(r => [r.path, r.calls]), [["/api/items", 30]]);
+  // A record without statistics (written before they were kept) gives counts from what is stored, said to be incomplete.
+  await ArchitectureContainerAnalysisModel.updateOne({ _id: cut._id }, { $set: { calls: null } });
+  const older = (await service(dir).components(projectId, "api-api", snapshotId)).data.components.find(c => c.id === "Server").interface;
+  assert.deepEqual([older.provides[0].calls, older.complete], [20, false]);
+});
