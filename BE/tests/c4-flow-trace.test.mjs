@@ -623,3 +623,22 @@ router.get("/cb", passport.authenticate("google"), done);`,
   assert.deepEqual([c.complete, c.data], [true, "none-found"]);
   assert.deepEqual(c.notFollowed, ["route-middleware", "mounted-middleware"]);
 });
+
+test("A callback handed to the project's own function through an injected field or an interface is reached there, never UNKNOWN", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import { Item } from "./m.js";
+interface Locks { run(id: string, work: () => Promise<unknown>): Promise<unknown> }
+class RealLocks implements Locks { async run(id: string, work: () => Promise<unknown>) { return work(); } }
+async function withLock(id: string, work: () => Promise<unknown>) { return work(); }
+class Svc {
+  constructor(private readonly lock: (id: string, work: () => Promise<unknown>) => Promise<unknown>, private readonly locks: Locks) {}
+  async add() { await this.lock("a", async () => Item.create({})); await this.locks.run("b", async () => Item.find()); }
+}
+const svc = new Svc(withLock, new RealLocks());
+router.post("/x", async () => { await svc.add(); });`,
+    "src/m.ts": MODEL,
+  }), { method: "POST", path: "/x", file: "src/r.ts", line: 10 });
+  assert.ok(r.edges.some((e) => e.kind === "DATABASE_WRITE") && r.edges.some((e) => e.kind === "DATABASE_READ"), r.edges.map((e) => e.id).join(" | "));
+  assert.deepEqual(r.nodes.filter((n) => n.basis === "UNKNOWN").map((n) => n.name), [], "a callback the project's own code runs is not UNKNOWN");
+});

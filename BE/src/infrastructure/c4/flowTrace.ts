@@ -732,6 +732,22 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     const p = x.parent;
     return p && (ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(x as ts.Expression) ? p : undefined;
   };
+  /** A call the project's own code answers: a function with a body, an interface's method with an implementation, or a
+   * function passed in (an injected field, a parameter) bound to one. A function handed to it is reached through that
+   * code's parameter (the call is followed and binds it), never here. */
+  const throughProject = (host: ts.CallExpression | ts.NewExpression): boolean => {
+    const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
+    let decl: ts.Node | undefined = sig?.declaration && !ts.isJSDocSignature(sig.declaration) ? sig.declaration : undefined;
+    if (decl && (ts.isFunctionTypeNode(decl) || (decl.parent && ts.isTypeLiteralNode(decl.parent)))) { const d = declOf(symbolOf(host.expression)); if (d && inProject(d)) decl = d; }
+    if (!decl || !inProject(decl)) { const d = declOf(symbolOf(host.expression)); decl = d && inProject(d) ? d : undefined; }
+    if (!decl) return false;
+    if ((decl as Fn).body) return true;
+    const r = fromDecl(decl, 0);
+    if (r && "fn" in r) return true;
+    if (r && "member" in r) return implementationsOf(r.member).length > 0;
+    if (ts.isParameter(decl) || (ts.isPropertyDeclaration(decl) && !decl.initializer)) return bindingsOf(decl, 0).found.length > 0;
+    return false;
+  };
   let storedCallbacks = 0;
   const callbackRuns = (host: ts.CallExpression | ts.NewExpression, arg: ts.Node, from: FlowNode) => {
     const callee = host.expression;
@@ -769,9 +785,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
       // function's parameter; one held in a variable or a property is reached where it is called.
       if (n !== fn.body && isFunctionLike(n)) {
         const host = handedTo(n);
-        if (!host) return;
-        const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
-        if (sig?.declaration && inProject(sig.declaration) && (sig.declaration as Fn).body) return;
+        if (!host || throughProject(host)) return;
         if (!callbackRuns(host, n, node)) return;
       }
       if (ts.isClassLike(n) && n !== fn.body) return;
@@ -797,8 +811,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   /** A project function named as an argument of a library's call (or of one whose code is not known): that call runs it,
    * when or whether is up to it. Handed to the project's own function, it is reached through that function's parameter. */
   const handed = (arg: ts.Expression, host: ts.CallExpression | ts.NewExpression, boundary: Fn, from: FlowNode, depth: number) => {
-    const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
-    if (sig?.declaration && inProject(sig.declaration) && (sig.declaration as Fn).body) return;
+    if (throughProject(host)) return;
     if (!functionValue(arg)) return;
     const r = fromExpr(arg);
     if (!r || !("fn" in r) || r.factory || !inProject(r.fn)) return;
