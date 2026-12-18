@@ -5,6 +5,8 @@ import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
 import C4PathExplorer, { type PathOutcome } from './C4PathExplorer';
+import C4FeatureFlow from './C4FeatureFlow';
+import { entryLocator } from '@/features/c4/flow';
 import type { Lit } from './C4Diagram';
 import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
 import { overviewIds, defaultFileFocus, focusFiles, layoutComponents, layoutContainers, layoutFiles, MEMBERS_ONLY } from '@/features/c4/layout';
@@ -65,6 +67,7 @@ const MSG = defineMessages({
   factProject: 'Project {name}', factSnapshot: 'Snapshot {hash}', factVersion: 'Analysis {version}', factDemo: 'Source: demo data (hand-made)', factAnalysis: 'Source: ArchTime analysis', factDegraded: 'Source: ArchTime analysis, partial', factExported: 'Exported {date}',
   demoNote: 'Hand-made for the prototype; not a result of ArchTime\'s analysis.',
   importType: 'Static import', importDetection: 'TypeScript import statement, line {line}', typeOnlyNote: 'Imports only types: no call at run time.',
+  flows: 'Feature Flow',
 }, {
   project: 'Dự án', architecture: 'Kiến trúc', containers: 'Container', components: 'Thành phần', files: 'Tệp & Phụ thuộc', breadcrumb: 'Vị trí hiện tại', inspector: 'Chi tiết',
   k_person: 'Người', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_datastore: 'Container: Kho dữ liệu', k_external: 'Hệ thống ngoài', k_component: 'Thành phần', k_file: 'Tệp',
@@ -112,11 +115,13 @@ const MSG = defineMessages({
   factProject: 'Dự án {name}', factSnapshot: 'Snapshot {hash}', factVersion: 'Phân tích {version}', factDemo: 'Nguồn: dữ liệu demo (dựng tay)', factAnalysis: 'Nguồn: phân tích của ArchTime', factDegraded: 'Nguồn: phân tích của ArchTime, thiếu một phần', factExported: 'Xuất ngày {date}',
   demoNote: 'Dựng tay cho bản prototype; không phải kết quả phân tích của ArchTime.',
   importType: 'Import tĩnh', importDetection: 'Câu lệnh import TypeScript, dòng {line}', typeOnlyNote: 'Chỉ import kiểu: không phải lời gọi khi chạy.',
+  flows: 'Luồng chức năng',
 });
 
-export type C4Level = 'containers' | 'components' | 'files';
-/** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. */
-export interface C4Place { level: C4Level; container?: string; component?: string; focus?: string; path?: string }
+export type C4Level = 'containers' | 'components' | 'files' | 'flows';
+/** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. `entry`: the Feature Flow's
+ * endpoint (its id, or a route's locator from the C3 Interface). */
+export interface C4Place { level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string }
 /** The most other containers whose components a C3 path search loads (the others are named as not searched). */
 const ACROSS_LIMIT = 8;
 /** The longest path the Path Explorer lists. */
@@ -207,7 +212,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     ? { ...loadedContainers, data: localizeContainerView(loadedContainers.data, m.language) } : loadedContainers, [loadedContainers, m.language]);
   const analysedSnapshot = hasData(loadedContainers) ? loadedContainers.data.analysis?.snapshotId ?? snapshotId : snapshotId;
   const pinnedKey = srcKey && hasData(containers) ? srcKey + ':' + (analysedSnapshot ?? 'sample') : null;
-  const componentsKey = pinnedKey && place.level !== 'containers' && place.container ? `${pinnedKey}:c3:${place.container}` : null;
+  const componentsKey = pinnedKey && place.level !== 'containers' && place.level !== 'flows' && place.container ? `${pinnedKey}:c3:${place.container}` : null;
   const loadedComponents = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, analysedSnapshot, s), reloads);
   const components = useMemo(() => hasData(loadedComponents)
     ? { ...loadedComponents, data: localizeComponentView(loadedComponents.data, m.language) } : loadedComponents, [loadedComponents, m.language]);
@@ -279,7 +284,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   }
 
   const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
-  const current: Loaded<unknown> | undefined = place.level === 'containers' || !hasData(containers) ? containers
+  const current: Loaded<unknown> | undefined = place.level === 'containers' || place.level === 'flows' || !hasData(containers) ? containers
     : noComponents ? { status: 'unavailable', reason: 'not-built' }
     : !hasData(components) ? components
     : !components.data.components.length ? { status: 'empty', reason: 'no-groups' }
@@ -392,6 +397,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     }
   }, [place.level, place.container, containers, onPlace]);
 
+  const flowPlace = useCallback((next: { container?: string; entry?: string }) => onPlace({ level: 'flows', ...next }), [onPlace]);
   const open = (id: string) => {
     if (place.level === 'containers') onPlace({ level: 'components', container: id });
     else if (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === id)) onPlace({ level: 'files', container: place.container, component: id });
@@ -427,7 +433,9 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         const c = v.components.find(x => x.id === selected.id);
         // Containers a component's calls reach are named as on the container view.
         const containerName = (id: string) => (hasData(containers) ? containers.data.elements.find(e => e.id === id)?.name : undefined) ?? name(id);
-        if (c) return { type: 'component', component: c, relations: rowsFor(c.id, v.relationships, name), onOpen: () => open(c.id), nameOf: containerName };
+        // A route the component declares opens its Feature Flow (an application container's own routes).
+        const onFlow = source?.getFlow ? (r: { method: string; path: string; file: string; line: number }) => onPlace({ level: 'flows', container: place.container, entry: entryLocator(r) }) : undefined;
+        if (c) return { type: 'component', component: c, relations: rowsFor(c.id, v.relationships, name), onOpen: () => open(c.id), nameOf: containerName, ...(onFlow ? { onFlow } : {}) };
         const n = v.neighbors.find(x => x.id === selected.id);
         return n ? { type: 'element', element: n, relations: rowsFor(n.id, v.relationships, name) } : view;
       }
@@ -461,6 +469,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     { label: m('containers'), go: place.level !== 'containers' ? () => onPlace({ level: 'containers' }) : undefined },
     ...(place.level !== 'containers' && containerName ? [{ label: containerName, go: () => onPlace({ level: 'containers' }) }, { label: m('components'), go: place.level === 'files' ? () => onPlace({ level: 'components', container: place.container }) : undefined }] : []),
     ...(place.level === 'files' && componentName ? [{ label: componentName, go: () => onPlace({ level: 'components', container: place.container }) }, { label: m('files') }] : []),
+    ...(place.level === 'flows' ? [{ label: m('flows') }] : []),
   ];
   const provenance = drawn?.provenance ?? (hasData(containers) ? containers.data.provenance : null);
   // Files link to the Git host at the commit the view was read at, never at another snapshot.
@@ -501,6 +510,16 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         {analysis.note && <p className="mt-3 text-xs text-[var(--at-muted)]" aria-live="polite">{analysis.note}</p>}
       </section>
     </div>;
+  } else if (place.level === 'flows' && hasData(containers) && source) {
+    const statics = isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
+      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
+    body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
+      containers={containers.data.elements} place={{ container: place.container, entry: place.entry }} onPlace={flowPlace}
+      onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
+      theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} inspector={inspector}
+      exportBase={exportBase} sourceLink={sourceLink}
+      badge={presenting ? <><span className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1 text-sm font-semibold text-[var(--at-text-strong)] shadow">{projectName} · {m('flows')}</span>{statics}
+        <Button size="small" className="ml-auto shadow" icon={<X size={13} />} onClick={() => present(false)}>{m('exitPresent')}</Button></> : statics} />;
   } else if (drawn) {
     const layout: DiagramLayout = drawn.layout;
     const baseTitle = place.level === 'containers' ? m('levelC2') : place.level === 'components' ? m('levelC3', { name: drawn.title }) : m('levelFiles', { name: drawn.title });
@@ -604,7 +623,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
           setPath({ mode: 'route', from, across: place.level === 'components', kinds: DEFAULT_KINDS });
         }}>{m('paths')}</Button>
       </Tooltip>}
-      {drawn && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
+      {(drawn || place.level === 'flows') && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
         <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
       </Tooltip>}
     </div>}

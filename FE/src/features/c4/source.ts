@@ -1,4 +1,5 @@
 import { evidenceSearch } from './evidencePage.ts';
+import type { FeatureFlow, FlowEntries } from './flow.ts';
 import type { C4Result, ComponentView, ContainerView, EvidenceQuery, FileView, RelationshipEvidence } from './types.ts';
 
 /**
@@ -12,6 +13,10 @@ export interface ArchitectureC4DataSource {
   getComponentFiles(projectId: string, containerId: string, componentId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<FileView>>;
   /** One page of a relationship's evidence (200 items when `query` names no limit), filtered and searched by the source. */
   getRelationshipEvidence(projectId: string, relationshipId: string, snapshotId?: string, signal?: AbortSignal, query?: EvidenceQuery): Promise<C4Result<RelationshipEvidence[]>>;
+  /** The HTTP endpoints of an application container (Feature Flow). Only the API source has them. */
+  getEntrypoints?(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<FlowEntries>>;
+  /** The flow of one endpoint, traced on the server when first asked (Feature Flow). Only the API source has it. */
+  getFlow?(projectId: string, containerId: string, entryId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<FeatureFlow>>;
   /** Reads the source again (owners and maintainers; the server checks it). Only the API source has it. */
   analyze?(projectId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<ContainerView>>;
 }
@@ -69,6 +74,10 @@ export function createApiC4Source(request: C4Request, options: { pollMs?: number
       const search = [snapshotId ? `snapshotId=${encodeURIComponent(snapshotId)}` : '', evidenceSearch(page)].filter(Boolean).join('&');
       return ask(`${project(projectId)}/relationships/${encodeURIComponent(relationshipId)}/evidence${search ? `?${search}` : ''}`, { signal });
     },
+    getEntrypoints: (projectId, containerId, snapshotId, signal) =>
+      polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/entrypoints${query(snapshotId)}`, { signal }),
+    getFlow: (projectId, containerId, entryId, snapshotId, signal) =>
+      polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/flows/${encodeURIComponent(entryId)}${query(snapshotId)}`, { signal }),
     analyze: async (projectId, snapshotId, signal) => {
       const first = await ask<ContainerView>(`${project(projectId)}/containers/analyze`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshotId ? { snapshotId } : {}), signal,

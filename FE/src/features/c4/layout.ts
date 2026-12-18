@@ -339,6 +339,21 @@ export function layoutFiles(view: Pick<FileView, 'component' | 'files' | 'edges'
   return layered(items, view.edges.map((e, i) => ({ id: `f${i}`, source: e.from, target: e.to, text: '' })), { title: view.component.name, subtitle });
 }
 
+/** A box of a step diagram (Feature Flow): drawn as the C4 kind given, with its own lines of text. */
+export interface StepItem { id: string; kind: PlacedNode['kind']; title: string; kindLine: string; body?: string }
+/**
+ * A Feature Flow: its steps in layers from the endpoint down (callers above what they call), no boundary. The text is
+ * the caller's own (name, kind and component, file and line); nothing is added to the steps given.
+ */
+export function layoutSteps(items: StepItem[], links: { id: string; source: string; target: string; text: string }[]): DiagramLayout {
+  const width = NODE_WIDTH.component;
+  const present = new Set(items.map(i => i.id));
+  return layered(items.map(i => ({
+    id: i.id, kind: i.kind, inside: true, width,
+    text: { title: wrap(i.title, charsFor(width, 7.6), 1)[0] ?? i.title, kindLine: wrap(i.kindLine, charsFor(width), 1), body: i.body ? wrap(i.body, charsFor(width, 6), 1) : [] },
+  })), links.filter(l => present.has(l.source) && present.has(l.target) && l.source !== l.target), null);
+}
+
 /** Above this many files, a component's files open on its own files only (a reversible filter, as for C3). */
 export const FILES_OVERVIEW = 40;
 /** The first filter of a component's files: its own files only when the drawing would be large. */

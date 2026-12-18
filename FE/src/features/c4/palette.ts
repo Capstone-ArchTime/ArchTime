@@ -7,7 +7,7 @@ import type { PlacedNode } from './layout.ts';
 /** Heights of the export's header (title, facts, DEMO pill) and footer (legend). */
 export const EXPORT_HEAD = 70, EXPORT_FOOT = 40;
 
-export type C4LevelKind = 'containers' | 'components' | 'files';
+export type C4LevelKind = 'containers' | 'components' | 'files' | 'flows';
 export interface NodeMeta { basis?: C4Label; drillable?: boolean; member?: boolean }
 
 export const tagColor = (theme: DiagramTheme, basis: C4Label) => ({
@@ -41,5 +41,6 @@ export type LegendKey = Swatch | 'boundary' | 'solid' | 'dashed';
 export function legendFor(level: C4LevelKind): LegendKey[] {
   if (level === 'containers') return ['person', 'app', 'datastore', 'external', 'boundary', 'solid', 'dashed'];
   if (level === 'components') return ['component', 'app', 'datastore', 'external', 'boundary', 'solid', 'dashed'];
+  if (level === 'flows') return ['app', 'component', 'datastore', 'external', 'solid', 'dashed'];
   return ['file', 'otherFile', 'boundary', 'solid', 'dashed'];
 }

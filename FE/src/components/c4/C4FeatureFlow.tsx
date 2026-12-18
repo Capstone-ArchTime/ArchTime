@@ -1,0 +1,420 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Boxes, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Search, Workflow, X, Zap } from 'lucide-react';
+import C4Canvas from './C4Canvas';
+import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
+import type { SourceLink } from './C4Inspector';
+import type { DiagramTheme } from '@/features/architecture/theme';
+import type { ArchitectureC4DataSource } from '@/features/c4/source';
+import type { C4Element, C4Result } from '@/features/c4/types';
+import { layoutSteps, type StepItem } from '@/features/c4/layout';
+import {
+  flowNoteText, foldable, isAsyncBoundary, limitationParts, resolveEntry, searchEntries, visibleFlow,
+  type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntries, type FlowNode,
+} from '@/features/c4/flow';
+import { defineMessages, useMessages } from '@/i18n/define';
+
+const MSG = defineMessages({
+  title: 'Feature Flow', entries: 'Endpoints ({n})', search: 'Method, URL, handler or component', container: 'Container',
+  noEntries: 'This container declares no HTTP endpoint the analysis read.', noMatch: 'No endpoint matches.',
+  pick: 'Choose an endpoint to see what its code calls.', pickHelp: 'The flow is read from the code at the snapshot\'s commit: the handler, the functions it calls, and the data and systems they reach. It is what the code can do, not a trace of a request in production.',
+  loading: 'Tracing the endpoint\'s code…', loadingHelp: 'The first flow of a snapshot compiles its code in memory (a few seconds); the next ones are quicker.',
+  failed: 'The flow could not be loaded', retry: 'Retry', unavailable: 'No flow for this endpoint',
+  'reason_entry-point-not-found': 'This endpoint is not in the snapshot\'s analysis.',
+  'reason_source-not-available': 'The repository\'s clone is not on the server. Run a scan or mining, then open the flow again.',
+  'reason_commit-not-in-clone': 'The snapshot\'s commit is not in the server\'s clone of the repository.',
+  'reason_too-many-files': 'This container has too many code files to compile in memory for a flow.',
+  'reason_too-much-code': 'This container has too much code to compile in memory for a flow.',
+  'reason_feature-flow-not-available': 'Feature Flow is not available on this server.',
+  'reason_container-not-found': 'This container is not in the snapshot.',
+  reason_other: 'No flow ({reason}).',
+  middleware: 'Middleware', middlewareHelp: 'Show the middleware named on the route (run before the handler; not followed inside)',
+  helpers: 'Helpers', helpersHelp: 'Show small helper functions that call nothing further (formatters, parsers, response helpers)',
+  focus: 'Only this path', focusHelp: 'Keep only what leads from the endpoint to the selected box and what it reaches', clearFocus: 'Show the whole flow',
+  fold: 'Fold', unfold: 'Unfold', foldHelp: 'Hide what is reached only through the selected box (double-click a box to fold or unfold it)',
+  hidden: '{n} hidden by the filters', folded: '+{n} folded',
+  asyncNote: 'Runs apart from the request (not awaited, later, a queue or an event)',
+  // Kinds of boxes and lines
+  k_endpoint: 'Endpoint', k_middleware: 'Middleware', k_handler: 'Handler', k_function: 'Function', k_method: 'Method', k_model: 'Model', k_datastore: 'Data store',
+  k_external: 'External system', k_boundary: 'Async boundary', k_unresolved: 'Not resolved', k_ambiguous: 'Ambiguous',
+  e_ROUTE_HANDLER: 'handles', e_MIDDLEWARE: 'middleware', e_FUNCTION_CALL: 'calls', e_METHOD_CALL: 'calls', e_DATABASE_READ: 'reads', e_DATABASE_WRITE: 'writes',
+  e_DATABASE_ACCESS: 'stored in', e_EXTERNAL_API: 'calls', e_QUEUE_PUBLISH: 'publishes', e_EVENT_EMIT: 'emits', e_EVENT_HANDLER: 'listener', e_UNKNOWN: 'calls (not resolved)',
+  t_sync: 'called and used at once', t_await: 'awaited', 't_fire-and-forget': 'started, not awaited', t_deferred: 'run later (timer or event loop)', t_callback: 'inside a callback: when, or whether, it runs is up to the call it is handed to',
+  l_await: 'await', 'l_fire-and-forget': 'not awaited', l_deferred: 'later', l_callback: 'callback',
+  r_controller: 'Controller', r_service: 'Service', r_repository: 'Repository', r_entity: 'Entity', r_gateway: 'Gateway', r_config: 'Config', r_util: 'Utility', r_external: 'External', r_other: 'Other', 'r_use-case': 'Use case',
+  // Inspector
+  details: 'Details', summary: 'This flow', reached: 'What it reaches', c_handler: 'Handler', c_useCase: 'Use case', c_service: 'Service', c_dataAccess: 'Data access', c_external: 'External system',
+  d_reached: 'Database operation found', 'd_none-found': 'No database operation found: the handler and every call from it were followed (middleware is not followed)', 'd_not-determined': 'Database access not determined: the flow is not complete',
+  openTitle: 'Not complete because', 'o_route-not-found': 'the route\'s registration was not found', 'o_handler-not-resolved': 'the handler was not resolved', 'o_handler-ambiguous': 'several registrations match the route',
+  'o_handler-in-package': 'the handler is a package\'s code', o_ambiguous: 'some calls have several candidates', o_unresolved: 'some calls were not resolved', o_truncated: 'the trace was cut',
+  mappingSaved: 'Components from the saved grouping', mappingProposed: 'Components from the proposed grouping (not saved)', mappingStale: 'out of date', mappingConfirmed: 'confirmed',
+  'lim_route-registration-ambiguous': 'Several registrations on the route\'s line match it; none was chosen.',
+  counts: '{nodes} boxes · {edges} lines', ambiguousN: '{n} ambiguous', unresolvedN: '{n} not resolved', truncatedNote: 'The trace was cut: some calls were not followed.',
+  stats: 'Traced in {ms} ms', statsCached: 'Served from memory', statsProgram: 'compiling {files} files took {ms} ms',
+  versions: 'Analysis {analysis} · flow {flow} · commit {hash}', staticNote: 'Static analysis of the code at this commit: what the code can call, not a request observed in production. Environment files and secrets are never read; code lines that look like secrets are hidden.',
+  limitations: 'Limitations',
+  'lim_static-analysis': 'Read from the code at the snapshot\'s commit; never a run observed in production.',
+  'lim_router-middleware-not-shown': 'Middleware mounted with use() on a router or the app runs too; only the middleware named on the route is listed.',
+  'lim_handler-not-resolved': 'The handler the route names could not be resolved to a function.',
+  'lim_handler-in-package': 'The handler comes from a package ({detail}); its code is not followed.',
+  'lim_route-registration-not-found': 'No route call or decorated method was found on the route\'s line.',
+  'lim_route-file-not-in-program': 'The file declaring the route was not among the files read.',
+  lim_truncated: 'The trace was cut ({detail}).',
+  basis: 'Basis', basisFACT: 'Resolved by the TypeScript compiler from the code.', basisINFERENCE: 'Concluded by a rule (one implementation of an interface, a binding in the composition root, a model\'s method); it can be wrong.',
+  basisAMBIGUOUS: 'Several candidates fit; none is chosen.', basisUNKNOWN: 'Not resolved from the code.',
+  kind: 'Kind', role: 'Role (from the folder, INFERENCE)', component: 'Component', openComponent: 'Open its component (C3)', declared: 'Declared in',
+  candidates: 'Candidates, none chosen ({n})', note: 'Note', cut: 'Its calls were not followed (a limit was reached).',
+  callsIn: 'Called from ({n})', callsOut: 'Calls ({n})', step: 'Step', from: 'From', to: 'To', how: 'How it runs', condition: 'Only when', via: 'Reached through', callSites: '{n} call sites',
+  at: 'Where (first call site)', viewSource: 'View source', noAt: 'No call site (a link between a model and its store).',
+  ariaFlow: 'Feature Flow of {name}', countsFlow: '{nodes} boxes · {edges} calls',
+  close: 'Close',
+}, {
+  title: 'Luồng chức năng', entries: 'Endpoint ({n})', search: 'Method, URL, handler hoặc thành phần', container: 'Container',
+  noEntries: 'Container này không khai báo endpoint HTTP nào mà phân tích đọc được.', noMatch: 'Không có endpoint nào khớp.',
+  pick: 'Chọn một endpoint để xem mã của nó gọi tới đâu.', pickHelp: 'Luồng được đọc từ mã nguồn tại commit của snapshot: handler, các hàm nó gọi, và dữ liệu, hệ thống mà chúng chạm tới. Đây là những gì mã có thể làm, không phải vết của một request trên production.',
+  loading: 'Đang lần theo mã của endpoint…', loadingHelp: 'Luồng đầu tiên của một snapshot cần biên dịch mã trong bộ nhớ (vài giây); các luồng sau nhanh hơn.',
+  failed: 'Không tải được luồng', retry: 'Thử lại', unavailable: 'Chưa có luồng cho endpoint này',
+  'reason_entry-point-not-found': 'Endpoint này không có trong kết quả phân tích của snapshot.',
+  'reason_source-not-available': 'Bản clone của repository không có trên server. Hãy chạy quét hoặc mine rồi mở lại luồng.',
+  'reason_commit-not-in-clone': 'Commit của snapshot không có trong bản clone trên server.',
+  'reason_too-many-files': 'Container này có quá nhiều tệp mã để biên dịch trong bộ nhớ.',
+  'reason_too-much-code': 'Container này có quá nhiều mã để biên dịch trong bộ nhớ.',
+  'reason_feature-flow-not-available': 'Server này chưa bật Luồng chức năng.',
+  'reason_container-not-found': 'Container này không có trong snapshot.',
+  reason_other: 'Chưa có luồng ({reason}).',
+  middleware: 'Middleware', middlewareHelp: 'Hiện middleware khai báo trên route (chạy trước handler; không đi vào bên trong)',
+  helpers: 'Hàm phụ', helpersHelp: 'Hiện các hàm phụ nhỏ không gọi gì thêm (định dạng, phân tích dữ liệu, trả response)',
+  focus: 'Chỉ đường này', focusHelp: 'Chỉ giữ những gì dẫn từ endpoint tới ô đang chọn và những gì ô đó gọi tới', clearFocus: 'Hiện toàn bộ luồng',
+  fold: 'Thu gọn', unfold: 'Mở rộng', foldHelp: 'Ẩn những gì chỉ đi qua ô đang chọn (nhấp đúp vào ô để thu gọn hoặc mở rộng)',
+  hidden: 'Bộ lọc đang ẩn {n} ô', folded: '+{n} đã thu gọn',
+  asyncNote: 'Chạy tách khỏi request (không await, chạy sau, hàng đợi hoặc sự kiện)',
+  k_endpoint: 'Endpoint', k_middleware: 'Middleware', k_handler: 'Handler', k_function: 'Hàm', k_method: 'Phương thức', k_model: 'Model', k_datastore: 'Kho dữ liệu',
+  k_external: 'Hệ thống ngoài', k_boundary: 'Ranh giới bất đồng bộ', k_unresolved: 'Chưa xác định', k_ambiguous: 'Mơ hồ',
+  e_ROUTE_HANDLER: 'xử lý', e_MIDDLEWARE: 'middleware', e_FUNCTION_CALL: 'gọi', e_METHOD_CALL: 'gọi', e_DATABASE_READ: 'đọc', e_DATABASE_WRITE: 'ghi',
+  e_DATABASE_ACCESS: 'lưu ở', e_EXTERNAL_API: 'gọi', e_QUEUE_PUBLISH: 'gửi vào hàng đợi', e_EVENT_EMIT: 'phát sự kiện', e_EVENT_HANDLER: 'bên nghe', e_UNKNOWN: 'gọi (chưa xác định)',
+  t_sync: 'gọi và dùng kết quả ngay', t_await: 'có await', 't_fire-and-forget': 'khởi chạy, không await', t_deferred: 'chạy sau (hẹn giờ hoặc vòng lặp sự kiện)', t_callback: 'nằm trong callback: chạy khi nào, hay có chạy không, do lời gọi nhận callback quyết định',
+  l_await: 'await', 'l_fire-and-forget': 'không await', l_deferred: 'chạy sau', l_callback: 'callback',
+  r_controller: 'Controller', r_service: 'Service', r_repository: 'Repository', r_entity: 'Entity', r_gateway: 'Gateway', r_config: 'Cấu hình', r_util: 'Tiện ích', r_external: 'Bên ngoài', r_other: 'Khác', 'r_use-case': 'Use case',
+  details: 'Chi tiết', summary: 'Luồng này', reached: 'Những gì luồng chạm tới', c_handler: 'Handler', c_useCase: 'Use case', c_service: 'Service', c_dataAccess: 'Truy cập dữ liệu', c_external: 'Hệ thống ngoài',
+  d_reached: 'Có thao tác cơ sở dữ liệu', 'd_none-found': 'Không thấy thao tác cơ sở dữ liệu: đã đi hết handler và mọi lời gọi từ nó (middleware không được lần theo)', 'd_not-determined': 'Chưa xác định truy cập cơ sở dữ liệu: luồng chưa đầy đủ',
+  openTitle: 'Chưa đầy đủ vì', 'o_route-not-found': 'không tìm thấy chỗ đăng ký route', 'o_handler-not-resolved': 'không xác định được handler', 'o_handler-ambiguous': 'nhiều lời gọi đăng ký khớp route',
+  'o_handler-in-package': 'handler là mã của một gói', o_ambiguous: 'có lời gọi nhiều ứng viên', o_unresolved: 'có lời gọi chưa xác định', o_truncated: 'việc lần theo bị cắt',
+  mappingSaved: 'Thành phần theo cách nhóm đã lưu', mappingProposed: 'Thành phần theo cách nhóm đề xuất (chưa lưu)', mappingStale: 'đã cũ', mappingConfirmed: 'đã xác nhận',
+  'lim_route-registration-ambiguous': 'Nhiều lời gọi đăng ký trên dòng của route khớp với nó; không chọn lời gọi nào.',
+  counts: '{nodes} ô · {edges} đường', ambiguousN: '{n} mơ hồ', unresolvedN: '{n} chưa xác định', truncatedNote: 'Việc lần theo đã bị cắt: một số lời gọi chưa được đi tiếp.',
+  stats: 'Lần theo trong {ms} ms', statsCached: 'Lấy từ bộ nhớ', statsProgram: 'biên dịch {files} tệp mất {ms} ms',
+  versions: 'Phân tích {analysis} · luồng {flow} · commit {hash}', staticNote: 'Phân tích tĩnh mã nguồn tại commit này: những gì mã có thể gọi, không phải request quan sát được trên production. Không đọc tệp môi trường hay bí mật; dòng mã trông giống bí mật được che đi.',
+  limitations: 'Giới hạn',
+  'lim_static-analysis': 'Đọc từ mã nguồn tại commit của snapshot; không phải một lần chạy quan sát trên production.',
+  'lim_router-middleware-not-shown': 'Middleware gắn bằng use() trên router hoặc app cũng chạy; chỉ liệt kê middleware khai báo trên route.',
+  'lim_handler-not-resolved': 'Không xác định được hàm handler mà route trỏ tới.',
+  'lim_handler-in-package': 'Handler nằm trong một gói ({detail}); mã của nó không được lần theo.',
+  'lim_route-registration-not-found': 'Không tìm thấy lời gọi đăng ký route hay phương thức có decorator ở dòng của route.',
+  'lim_route-file-not-in-program': 'Tệp khai báo route không nằm trong các tệp đã đọc.',
+  lim_truncated: 'Việc lần theo bị cắt ({detail}).',
+  basis: 'Căn cứ', basisFACT: 'Trình biên dịch TypeScript xác định được từ mã nguồn.', basisINFERENCE: 'Kết luận theo một quy tắc (cài đặt duy nhất của interface, phép gán ở composition root, phương thức của model); có thể sai.',
+  basisAMBIGUOUS: 'Có nhiều ứng viên phù hợp; không chọn ứng viên nào.', basisUNKNOWN: 'Không xác định được từ mã nguồn.',
+  kind: 'Loại', role: 'Vai trò (theo thư mục, SUY LUẬN)', component: 'Thành phần', openComponent: 'Mở thành phần chứa nó (C3)', declared: 'Khai báo ở',
+  candidates: 'Các ứng viên, chưa chọn ({n})', note: 'Ghi chú', cut: 'Các lời gọi bên trong chưa được đi tiếp (đã chạm giới hạn).',
+  callsIn: 'Được gọi từ ({n})', callsOut: 'Gọi tới ({n})', step: 'Bước', from: 'Từ', to: 'Tới', how: 'Cách chạy', condition: 'Chỉ khi', via: 'Đi qua', callSites: '{n} vị trí gọi',
+  at: 'Vị trí (lời gọi đầu tiên)', viewSource: 'Xem mã nguồn', noAt: 'Không có vị trí gọi (liên kết giữa model và kho dữ liệu của nó).',
+  ariaFlow: 'Luồng chức năng của {name}', countsFlow: '{nodes} ô · {edges} lời gọi',
+  close: 'Đóng',
+});
+type M = ReturnType<typeof useMessages<typeof MSG.en>>;
+
+const BASIS_TONE: Record<FlowBasis, string> = { FACT: 'success', INFERENCE: 'processing', AMBIGUOUS: 'warning', UNKNOWN: 'default' };
+const heading = 'mb-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const ENTRY_ID = /^[a-z]{3,7}-[0-9a-f]{16}$/;
+
+type Loaded<T> = C4Result<T> | { status: 'loading' };
+const ready = <T,>(r: Loaded<T> | undefined): r is { status: 'ready' | 'demo' | 'degraded'; data: T } => !!r && (r.status === 'ready' || r.status === 'degraded' || r.status === 'demo');
+
+/** Loads `run` again whenever `key` changes; a newer request aborts the older one. */
+function useResult<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4Result<T>>, reloads: number): Loaded<T> | undefined {
+  const [state, setState] = useState<{ key: string; value: Loaded<T> } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    setState({ key, value: { status: 'loading' } });
+    run(controller.signal)
+      .then(value => { if (!controller.signal.aborted) setState({ key, value }); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) setState({ key, value: { status: 'error', message: error instanceof Error ? error.message : String(error) } }); });
+    return () => controller.abort();
+    // `key` says when the request changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, reloads]);
+  return key && state?.key === key ? state.value : key ? { status: 'loading' } : undefined;
+}
+
+export interface FlowPlace { container?: string; entry?: string }
+
+interface Props {
+  source: ArchitectureC4DataSource;
+  projectId: string;
+  projectName: string;
+  /** The snapshot the container view was read at (every request names it). */
+  snapshotId?: string;
+  snapshotHash?: string;
+  /** The application containers of the snapshot (C2), to choose from. */
+  containers: C4Element[];
+  place: FlowPlace;
+  onPlace: (next: FlowPlace) => void;
+  /** Opens a component in the C3 view (back from the flow). */
+  onComponent: (containerId: string, componentId: string) => void;
+  theme: DiagramTheme;
+  lightTheme: DiagramTheme;
+  dark: boolean;
+  onDark: (dark: boolean) => void;
+  presenting: boolean;
+  onPresent: (on: boolean) => void;
+  inspector: boolean;
+  exportBase: string;
+  sourceLink?: SourceLink;
+  badge?: ReactNode;
+}
+
+/** The C4 kind a step is drawn as: the endpoint as an application, code as a component, data as a store. */
+const drawnKind = (n: FlowNode): StepItem['kind'] => n.kind === 'endpoint' ? 'api'
+  : n.kind === 'model' || n.kind === 'datastore' ? 'datastore'
+    : n.kind === 'external' || n.kind === 'boundary' || n.kind === 'unresolved' ? 'external' : 'component';
+const where = (n: Pick<FlowNode, 'file' | 'startLine'>) => n.file ? `${n.file.split('/').slice(-2).join('/')}${n.startLine ? `:${n.startLine}` : ''}` : '';
+
+export default function C4FeatureFlow(props: Props) {
+  const { source, projectId, projectName, snapshotId, snapshotHash, containers, place, onPlace, onComponent, theme, lightTheme, dark, onDark, presenting, onPresent, inspector, exportBase, sourceLink, badge } = props;
+  const m = useMessages(MSG);
+  const [reloads, setReloads] = useState(0);
+  const apps = containers.filter(c => c.kind === 'api' || c.kind === 'web-app' || c.kind === 'worker');
+  const containerId = place.container && apps.some(c => c.id === place.container) ? place.container : (apps.find(c => c.kind === 'api') ?? apps[0])?.id;
+  const containerName = apps.find(c => c.id === containerId)?.name ?? containerId ?? '';
+
+  const entriesKey = containerId && source.getEntrypoints ? `${projectId}:${snapshotId ?? 'default'}:${containerId}:entries` : null;
+  const entries = useResult<FlowEntries>(entriesKey, s => source.getEntrypoints!(projectId, containerId!, snapshotId, s), reloads);
+  const entry = ready(entries) ? resolveEntry(entries.data.entries, place.entry) : undefined;
+  // A route opened from the C3 Interface (its locator) becomes its id in the address once the endpoints are known.
+  useEffect(() => {
+    if (entry && place.entry && !ENTRY_ID.test(place.entry)) onPlace({ container: containerId, entry: entry.id });
+  }, [entry, place.entry, containerId, onPlace]);
+
+  // The endpoint shown is in view in the list (opened from a link, or after a search).
+  useEffect(() => { if (entry) document.getElementById(`flow-entry-${entry.id}`)?.scrollIntoView({ block: 'nearest' }); }, [entry?.id, entry]);
+
+  const flowKey = entry && containerId && source.getFlow ? `${projectId}:${snapshotId ?? 'default'}:${containerId}:flow:${entry.id}` : null;
+  const flow = useResult<FeatureFlow>(flowKey, s => source.getFlow!(projectId, containerId!, entry!.id, snapshotId, s), reloads);
+
+  const [query, setQuery] = useState('');
+  const [middleware, setMiddleware] = useState(true);
+  const [helpers, setHelpers] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [focus, setFocus] = useState<string | undefined>();
+  const [selected, setSelected] = useState<C4Selection>(null);
+  // A new flow starts unfolded, unfocused, nothing selected.
+  useEffect(() => { setCollapsed(new Set()); setFocus(undefined); setSelected(null); }, [flowKey]);
+
+  const listed = ready(entries) ? searchEntries(entries.data.entries, query) : [];
+  const data = ready(flow) ? flow.data : undefined;
+  const shown = useMemo(() => data ? visibleFlow(data, { middleware, helpers, collapsed, focus }) : undefined, [data, middleware, helpers, collapsed, focus]);
+  const toggleFold = useCallback((id: string) => {
+    if (!data || !foldable(data, id) || data.nodes.find(n => n.id === id)?.kind === 'endpoint') return;
+    setCollapsed(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }, [data]);
+
+  const kindWord = (n: FlowNode) => n.basis === 'AMBIGUOUS' ? m('k_ambiguous') : m(`k_${n.kind}`);
+  const edgeText = (e: FlowEdge) => {
+    const parts = [e.kind === 'MIDDLEWARE' ? '' : m(`e_${e.kind}`)];
+    if (e.timing !== 'sync' && (e.kind === 'FUNCTION_CALL' || e.kind === 'METHOD_CALL' || e.kind === 'EXTERNAL_API' || e.kind.startsWith('DATABASE_'))) parts.push(m(`l_${e.timing}`));
+    if (e.count > 1) parts.push(`×${e.count}`);
+    return `${isAsyncBoundary(e) ? '⚡ ' : ''}${e.condition ? '? ' : ''}${parts.filter(Boolean).join(' · ')}`;
+  };
+  const drawn = useMemo(() => {
+    if (!shown || !data) return null;
+    const items: StepItem[] = shown.nodes.map(n => {
+      const fold = shown.folded.get(n.id);
+      const meta = [kindWord(n), n.componentName].filter(Boolean).join(' · ');
+      return {
+        id: n.id, kind: drawnKind(n),
+        title: n.kind === 'endpoint' ? `${data.entry.method} ${data.entry.path}` : n.name,
+        kindLine: `[${meta}]${fold ? ` ${m('folded', { n: fold })}` : ''}`,
+        body: n.kind === 'model' || n.kind === 'datastore' || n.kind === 'external' || n.kind === 'boundary' ? (n.note ? flowNoteText(n.note, m.language) : undefined) : where(n),
+      };
+    });
+    const layout = layoutSteps(items, shown.edges.map(e => ({ id: e.id, source: e.source, target: e.target, text: edgeText(e) })));
+    const nodes = new Map<string, NodeMeta>(shown.nodes.map(n => [n.id, { basis: n.basis, drillable: false }]));
+    const edges = new Map<string, EdgeMeta>(shown.edges.map(e => [e.id, { basis: e.basis, dashed: e.basis !== 'FACT' }]));
+    // A dense flow names only its async, data and undecided lines; the others show their label when selected.
+    const quiet = shown.edges.length > 16 ? new Set(shown.edges.filter(e => !isAsyncBoundary(e) && !e.kind.startsWith('DATABASE_') && e.basis !== 'AMBIGUOUS' && e.basis !== 'UNKNOWN').map(e => e.id)) : undefined;
+    return { layout, nodes, edges, quiet };
+    // `m` follows the language, which `m.language` stands for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, data, m.language]);
+
+  const reasonText = (reason: string) => {
+    const known = ['entry-point-not-found', 'source-not-available', 'commit-not-in-clone', 'too-many-files', 'too-much-code', 'feature-flow-not-available', 'container-not-found'] as const;
+    return (known as readonly string[]).includes(reason) ? m(`reason_${reason as typeof known[number]}`) : m('reason_other', { reason });
+  };
+  const state = (r: Loaded<unknown> | undefined, loadingText: string, help?: string) => {
+    if (!r || r.status === 'loading' || r.status === 'analyzing') return <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><Spin /><p className="text-sm text-[var(--at-muted)]">{loadingText}</p>{help && <p className="max-w-md text-xs text-[var(--at-muted)]">{help}</p>}</div>;
+    if (r.status === 'error') return <div className="mx-auto max-w-xl p-8"><Alert type="error" showIcon title={m('failed')} description={r.message} action={<Button onClick={() => setReloads(n => n + 1)}>{m('retry')}</Button>} /></div>;
+    if (r.status === 'unavailable' || r.status === 'empty') return <div className="flex h-full items-center justify-center p-6"><Empty description={<span><b>{m('unavailable')}</b><br />{reasonText(r.reason)}</span>} /></div>;
+    return null;
+  };
+
+  // ---- the list of endpoints ----
+  const list = !presenting && <aside aria-label={m('entries', { n: ready(entries) ? entries.data.entries.length : 0 })} className="flex w-[17rem] shrink-0 flex-col border-r border-[var(--at-line)] bg-[var(--at-chrome)] 2xl:w-[20rem]">
+    <div className="space-y-2 border-b border-[var(--at-line)] p-2.5">
+      {apps.length > 1 && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('container')}
+        <Select size="small" className="min-w-0 flex-1" value={containerId} options={apps.map(c => ({ value: c.id, label: c.name }))} onChange={(v: string) => onPlace({ container: v })} aria-label={m('container')} /></label>}
+      <Input size="small" allowClear prefix={<Search size={13} aria-hidden />} placeholder={m('search')} aria-label={m('search')} value={query} onChange={e => setQuery(e.target.value)} />
+      {ready(entries) && <p className="text-[11px] text-[var(--at-muted)]">{m('entries', { n: listed.length === entries.data.entries.length ? listed.length : `${listed.length}/${entries.data.entries.length}` })}</p>}
+    </div>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {!ready(entries) ? state(entries, m('loading'))
+        : !entries.data.entries.length ? <p className="p-3 text-xs text-[var(--at-muted)]">{m('noEntries')}</p>
+          : !listed.length ? <p className="p-3 text-xs text-[var(--at-muted)]">{m('noMatch')}</p>
+            : <ul className="p-1.5">{listed.map(e => {
+              const on = e.id === entry?.id;
+              return <li key={e.id}><button type="button" id={`flow-entry-${e.id}`} aria-current={on ? 'true' : undefined} onClick={() => onPlace({ container: containerId, entry: e.id })}
+                className={`w-full rounded-lg px-2 py-1.5 text-left ${on ? 'bg-[var(--at-selected,var(--at-fill))] ring-1 ring-[var(--at-accent)]' : 'hover:bg-[var(--at-hover)]'}`}>
+                <div className="flex items-center gap-1.5">
+                  <span className="shrink-0 rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10px] font-semibold text-[var(--at-text-strong)]">{e.method}</span>
+                  <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={e.path}>{e.path}</span>
+                </div>
+                <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={`${e.file}:${e.line}`}>{[e.handler, e.componentName].filter(Boolean).join(' · ') || `${e.file.split('/').pop()}:${e.line}`}</p>
+              </button></li>;
+            })}</ul>}
+    </div>
+  </aside>;
+
+  // ---- the drawing ----
+  const selNode = selected?.type === 'node' && data ? data.nodes.find(n => n.id === selected.id) : undefined;
+  const toolbar = data && shown && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5 text-xs text-[var(--at-muted)]">
+    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[var(--at-text-strong)]"><Workflow size={14} aria-hidden /><span className="font-mono">{data.entry.method}</span><span className="truncate font-mono" title={data.entry.path}>{data.entry.path}</span></span>
+    <Tooltip title={m('middlewareHelp')}><label className="flex items-center gap-1.5"><Switch size="small" checked={middleware} onChange={setMiddleware} aria-label={m('middlewareHelp')} />{m('middleware')}</label></Tooltip>
+    <Tooltip title={m('helpersHelp')}><label className="flex items-center gap-1.5"><Switch size="small" checked={helpers} onChange={setHelpers} aria-label={m('helpersHelp')} />{m('helpers')}</label></Tooltip>
+    {focus ? <Button size="small" icon={<X size={13} />} onClick={() => setFocus(undefined)}>{m('clearFocus')}</Button>
+      : <Tooltip title={m('focusHelp')}><Button size="small" icon={<Crosshair size={13} />} disabled={!selNode || selNode.kind === 'endpoint'} onClick={() => selNode && setFocus(selNode.id)}>{m('focus')}</Button></Tooltip>}
+    <Tooltip title={m('foldHelp')}><Button size="small" icon={selNode && collapsed.has(selNode.id) ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />} disabled={!selNode || !foldable(data, selNode.id) || selNode.kind === 'endpoint'}
+      onClick={() => selNode && toggleFold(selNode.id)}>{selNode && collapsed.has(selNode.id) ? m('unfold') : m('fold')}</Button></Tooltip>
+    {shown.hidden > 0 && <span>{m('hidden', { n: shown.hidden })}</span>}
+    <span className="ml-auto flex items-center gap-1"><Zap size={12} aria-hidden className="text-[var(--at-warning,#d97706)]" />{m('asyncNote')}</span>
+  </div>;
+
+  let center: ReactNode;
+  if (!containerId) center = <div className="flex h-full items-center justify-center p-6"><Empty description={m('noEntries')} /></div>;
+  else if (!place.entry || (ready(entries) && !entry)) center = <div className="flex h-full items-center justify-center p-6">
+    <section className="max-w-md text-center"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-link)]"><Workflow size={22} aria-hidden /></span>
+      <h2 className="mt-4 text-lg font-semibold text-[var(--at-text)]">{place.entry && ready(entries) ? reasonText('entry-point-not-found') : m('pick')}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--at-muted)]">{m('pickHelp')}</p></section></div>;
+  else if (!ready(flow)) center = state(flow ?? { status: 'loading' }, m('loading'), m('loadingHelp'));
+  else if (drawn && data) center = <div className="flex h-full min-h-0 flex-col">
+    {!presenting && toolbar}
+    <div className="relative min-h-0 flex-1">
+      <C4Canvas layout={drawn.layout} level="flows" theme={theme} lightTheme={lightTheme} dark={dark} onDark={onDark} nodes={drawn.nodes} edges={drawn.edges}
+        selected={selected} onSelect={setSelected} onOpen={toggleFold} quietLabels={drawn.quiet} ariaLabel={m('ariaFlow', { name: `${data.entry.method} ${data.entry.path}` })}
+        badge={badge} presenting={presenting} onPresent={onPresent}
+        exportName={`${exportBase}-flow-${data.entry.method.toLowerCase()}-${data.entry.path.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60)}`}
+        exportFrame={{ title: `${projectName} · ${m('title')} · ${data.entry.method} ${data.entry.path}`, facts: [
+          m('versions', { analysis: data.analysisVersion, flow: data.flowVersion, hash: data.fullHash.slice(0, 7) }), containerName,
+          ...(focus || collapsed.size || shown!.hidden ? [m('hidden', { n: shown!.hidden })] : []), `${new Date().toISOString().slice(0, 10)}`,
+        ] }} />
+    </div>
+  </div>;
+
+  return <div className="flex h-full min-h-0">
+    {list}
+    <div className="relative min-w-0 flex-1">{center}</div>
+    {inspector && !presenting && data && <aside aria-label={m('details')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+      <FlowInspector flow={data} selected={selected} onSelect={setSelected} m={m} sourceLink={sourceLink} kindWord={kindWord} snapshotHash={snapshotHash}
+        onComponent={id => containerId && onComponent(containerId, id)} />
+    </aside>}
+  </div>;
+}
+
+function Basis({ basis, m }: { basis: FlowBasis; m: M }) {
+  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis}</Tag></Tooltip>;
+}
+function Source({ file, line, code, link, m }: { file: string; line?: number; code?: string; link?: SourceLink; m: M }) {
+  const href = link?.(file, line);
+  return <div className="min-w-0">
+    <div className="flex items-center gap-1.5">
+      <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text)]" title={`${file}${line ? `:${line}` : ''}`}>{file}{line ? `:${line}` : ''}</span>
+      {href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${m('viewSource')}: ${file}`} className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{m('viewSource')}</a>}
+    </div>
+    {code && <code className="mt-0.5 block overflow-x-auto whitespace-pre rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--at-muted)]" title={code}>{code}</code>}
+  </div>;
+}
+
+function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onComponent, snapshotHash }: {
+  flow: FeatureFlow; selected: C4Selection; onSelect: (s: C4Selection) => void; m: M; sourceLink?: SourceLink; kindWord: (n: FlowNode) => string;
+  onComponent: (componentId: string) => void; snapshotHash?: string;
+}) {
+  const byId = new Map(flow.nodes.map(n => [n.id, n]));
+  const label = (id: string) => { const n = byId.get(id); return n ? (n.kind === 'endpoint' ? `${flow.entry.method} ${flow.entry.path}` : n.name) : id; };
+  const stepRow = (e: FlowEdge, other: string) => <li key={e.id}><button type="button" onClick={() => onSelect({ type: 'edge', id: e.id })}
+    className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-[var(--at-hover)]">
+    {isAsyncBoundary(e) && <Zap size={11} aria-hidden className="shrink-0 text-[var(--at-warning,#d97706)]" />}
+    <span className="shrink-0 text-[var(--at-muted)]">{m(`e_${e.kind}`)}</span><span className="min-w-0 truncate font-medium text-[var(--at-text-strong)]">{label(other)}</span>
+    <span className="ml-auto shrink-0"><Basis basis={e.basis} m={m} /></span></button></li>;
+
+  if (selected?.type === 'edge') {
+    const e = flow.edges.find(x => x.id === selected.id);
+    if (e) return <div className="space-y-3 text-xs">
+      <div className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('step')}: {m(`e_${e.kind}`)}</h2><Basis basis={e.basis} m={m} /></div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+        <dt className="text-[var(--at-muted)]">{m('from')}</dt><dd><button type="button" className="text-left text-[var(--at-link)] hover:underline" onClick={() => onSelect({ type: 'node', id: e.source })}>{label(e.source)}</button></dd>
+        <dt className="text-[var(--at-muted)]">{m('to')}</dt><dd><button type="button" className="text-left text-[var(--at-link)] hover:underline" onClick={() => onSelect({ type: 'node', id: e.target })}>{label(e.target)}</button></dd>
+        <dt className="text-[var(--at-muted)]">{m('how')}</dt><dd>{isAsyncBoundary(e) && '⚡ '}{m(`t_${e.timing}`)}</dd>
+        {e.condition && <><dt className="text-[var(--at-muted)]">{m('condition')}</dt><dd className="font-mono">{e.condition}</dd></>}
+        {e.via && <><dt className="text-[var(--at-muted)]">{m('via')}</dt><dd className="break-all font-mono">{e.via}</dd></>}
+        {e.count > 1 && <><dt /><dd>{m('callSites', { n: e.count })}</dd></>}
+      </dl>
+      <p className="text-[var(--at-muted)]">{m(`basis${e.basis}`)}</p>
+      <section><h3 className={heading}>{m('at')}</h3>{e.at ? <Source {...e.at} link={sourceLink} m={m} /> : <p className="text-[var(--at-muted)]">{m('noAt')}</p>}</section>
+    </div>;
+  }
+  if (selected?.type === 'node') {
+    const n = byId.get(selected.id);
+    if (n) {
+      const ins = flow.edges.filter(e => e.target === n.id), outs = flow.edges.filter(e => e.source === n.id);
+      return <div className="space-y-3 text-xs">
+        <div className="flex items-start justify-between gap-2"><h2 className="break-all text-sm font-semibold text-[var(--at-text-strong)]">{label(n.id)}</h2><Basis basis={n.basis} m={m} /></div>
+        <p className="text-[var(--at-muted)]">{kindWord(n)}{n.role ? ` · ${m(`r_${n.role}`)}` : ''}</p>
+        {n.file && <section><h3 className={heading}>{m('declared')}</h3><Source file={n.file} line={n.startLine} link={sourceLink} m={m} /></section>}
+        {n.componentId && n.componentName && <section><h3 className={heading}>{m('component')}</h3>
+          <Button size="small" icon={<Boxes size={13} />} onClick={() => onComponent(n.componentId!)}>{n.componentName}</Button>
+          <p className="mt-1 text-[var(--at-muted)]">{m('openComponent')}</p></section>}
+        {n.role && <p className="text-[var(--at-muted)]">{m('role')}: {m(`r_${n.role}`)}</p>}
+        {n.note && <section><h3 className={heading}>{m('note')}</h3><p>{flowNoteText(n.note, m.language)}</p></section>}
+        {n.truncated && <Alert type="warning" showIcon className="text-xs" title={m('cut')} />}
+        {n.candidates?.length ? <section><h3 className={heading}>{m('candidates', { n: n.candidates.length })}</h3>
+          <ul className="space-y-1.5">{n.candidates.map(c => <li key={`${c.file}:${c.line}`}><p className="font-medium text-[var(--at-text-strong)]">{c.name}</p><Source file={c.file} line={c.line} link={sourceLink} m={m} /></li>)}</ul></section> : null}
+        {ins.length > 0 && <section><h3 className={heading}>{m('callsIn', { n: ins.length })}</h3><ul>{ins.map(e => stepRow(e, e.source))}</ul></section>}
+        {outs.length > 0 && <section><h3 className={heading}>{m('callsOut', { n: outs.length })}</h3><ul>{outs.map(e => stepRow(e, e.target))}</ul></section>}
+        <p className="text-[var(--at-muted)]">{m(`basis${n.basis}`)}</p>
+      </div>;
+    }
+  }
+  const c = flow.coverage;
+  const chip = (on: boolean, text: string) => <Tag color={on ? 'success' : 'default'} className="!m-0">{on ? '✓' : '–'} {text}</Tag>;
+  return <div className="space-y-3 text-xs">
+    <h2 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('summary')}</h2>
+    <div><p className="font-mono text-[var(--at-text-strong)]">{flow.entry.method} {flow.entry.path}</p>
+      <Source file={flow.entry.file} line={flow.entry.line} link={sourceLink} m={m} /></div>
+    <section><h3 className={heading}>{m('reached')}</h3>
+      <div className="flex flex-wrap gap-1">{chip(c.handler, m('c_handler'))}{chip(c.useCase, m('c_useCase'))}{chip(c.service, m('c_service'))}{chip(c.dataAccess, m('c_dataAccess'))}{chip(c.external, m('c_external'))}</div>
+      <p className="mt-1.5">{m(`d_${c.data}`)}</p>
+      {c.open?.length ? <p className="mt-1 text-[var(--at-muted)]">{m('openTitle')}: {c.open.map(o => m(`o_${o}`)).join('; ')}</p> : null}
+      <p className="mt-1 text-[var(--at-muted)]">{m('counts', { nodes: c.nodes, edges: c.edges })}{c.ambiguous ? ` · ${m('ambiguousN', { n: c.ambiguous })}` : ''}{c.unresolved ? ` · ${m('unresolvedN', { n: c.unresolved })}` : ''}</p>
+      {c.truncated && <Alert type="warning" showIcon className="mt-1.5 text-xs" title={m('truncatedNote')} />}</section>
+    <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4">{flow.limitations.map(l => {
+      const { code, detail } = limitationParts(l);
+      const known = ['static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
+      return <li key={l}>{(known as readonly string[]).includes(code) ? m(`lim_${code as typeof known[number]}`, { detail: detail ?? '' }) : l}</li>;
+    })}</ul></section>
+    <p className="text-[var(--at-muted)]">{flow.stats.programCached ? m('statsCached') : `${m('stats', { ms: flow.stats.durationMs })} · ${m('statsProgram', { files: flow.stats.files, ms: flow.stats.programMs })}`}</p>
+    {flow.mapping && <p className="text-[var(--at-muted)]">{m(flow.mapping.source === 'saved' ? 'mappingSaved' : 'mappingProposed')} · {flow.mapping.algorithmVersion}{flow.mapping.updatedAt ? ` · ${flow.mapping.updatedAt.slice(0, 16).replace('T', ' ')}` : ''}{flow.mapping.stale ? ` · ${m('mappingStale')}` : ''}{flow.mapping.confirmed ? ` · ${m('mappingConfirmed')}` : ''}</p>}
+    <p className="break-all text-[var(--at-muted)]">{m('versions', { analysis: flow.analysisVersion, flow: flow.flowVersion, hash: snapshotHash ?? flow.fullHash.slice(0, 7) })}</p>
+    <p className="leading-snug text-[var(--at-muted)]">{m('staticNote')}</p>
+  </div>;
+}

@@ -14,7 +14,7 @@ import { pageEvidence } from "../../domain/c4/evidencePage.js";
 import { proposeContainerGroups } from "../../domain/c4/grouping.js";
 import { componentFiles, httpCallStats, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
 import { ALGORITHM_VERSION, fileDependencies, graphHash, type SnapshotGraph } from "../../domain/architecture/buildView.js";
-import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, HttpCallStat, RelationshipEvidence, StoredFile } from "../../domain/c4/types.js";
+import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, HttpCallStat, RelationshipEvidence, StoredFile, StoredRoute } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
@@ -85,6 +85,17 @@ export function unpackCalls(stored: StoredCalls, view: Pick<ContainerView, "rela
 
 /** The largest snapshot graph grouped in memory, as on the architecture page. */
 const MAX_GROUPED_FILES = 20_000;
+
+/** The inputs of Feature Flow for one container of a snapshot (see ContainerAnalysisService.flowSource). */
+export interface FlowSource {
+  snapshotId: string; fullHash: string; dir: string;
+  files: string[];
+  routes: StoredRoute[];
+  componentOf: Map<string, { id: string; name: string }>;
+  neighbours: { id: string; name: string; kind: "datastore" | "external" }[];
+  /** The grouping componentOf comes from (saved or proposed, its version and when it was saved). */
+  mapping?: ComponentMappingInfo;
+}
 
 export interface ContainerAnalysisOptions {
   /** Where a project's clone is (MiningService's cache by default). */
@@ -189,6 +200,33 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     if ("status" in projected) return projected;
     const view = componentFiles(projected.input, projected.projection, componentId);
     return view ? { status: "ready", data: view } : { status: "unavailable", reason: "component-not-found" };
+  }
+
+  /**
+   * What Feature Flow reads for one container of a snapshot: the commit, the clone, the container's files (its own and
+   * the shared code it runs), its routes, the component of each file and the stores and external systems it uses (C2).
+   * Chosen and checked exactly as C3 is (same snapshot policy, same stored analysis).
+   */
+  async flowSource(projectId: string, containerId: string, snapshotId?: string): Promise<FlowSource | Exclude<C4Result<never>, { status: "ready" | "degraded" }>> {
+    const ready = await this.analysed(projectId, snapshotId);
+    if ("status" in ready) return ready;
+    const projected = await this.project(projectId, ready.snapshot, ready.stored, containerId);
+    if ("status" in projected) return projected;
+    const { stored, snapshot } = ready;
+    const names = new Map(projected.projection.view.components.map(c => [c.id, c.name]));
+    const view = projected.input.view;
+    const neighbours = view.relationships.filter(r => r.source === containerId).flatMap(r => {
+      const e = view.elements.find(x => x.id === r.target);
+      return e && (e.kind === "datastore" || e.kind === "external") ? [{ id: e.id, name: e.name, kind: e.kind }] : [];
+    });
+    return {
+      snapshotId: String(snapshot._id), fullHash: stored.fullHash, dir: this.cloneDir(projectId),
+      files: [...(stored.owners.find(([id]) => id === containerId)?.[1] ?? []), ...(new Map(stored.shared ?? []).get(containerId) ?? [])],
+      routes: projected.input.routes?.get(containerId) ?? [],
+      componentOf: new Map([...projected.projection.componentOf].map(([f, id]) => [f, { id, name: names.get(id) ?? id }])),
+      neighbours: [...new Map(neighbours.map(n => [n.id, n])).values()],
+      mapping: projected.input.mapping.info,
+    };
   }
 
   /** The snapshot and its stored container analysis, analysed now when it was not (C3 needs C2 first). */

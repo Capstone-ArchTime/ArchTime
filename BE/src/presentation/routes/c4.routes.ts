@@ -91,11 +91,36 @@ export function createC4Router(
    *       - { in: query, name: snapshotId, schema: { type: string } }
    *     responses:
    *       200: { description: "{ status: ready, data: FileView } · { status: unavailable, reason: component-not-found | container-not-found }" }
+   * /api/projects/{id}/architecture/containers/{containerId}/entrypoints:
+   *   get:
+   *     tags: [C4]
+   *     summary: "Feature Flow: các route HTTP container khai báo (từ phân tích C2 đã lưu), mỗi route có mã luồng"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: containerId, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ status: ready, data: { snapshotId, fullHash, entries: FlowEntryPoint[] } } · { status: analyzing } · { status: unavailable, reason }" }
+   * /api/projects/{id}/architecture/containers/{containerId}/flows/{entryId}:
+   *   get:
+   *     tags: [C4]
+   *     summary: "Feature Flow: các lời gọi truy vết tĩnh từ một route tại commit của snapshot (TypeScript compiler, không chạy mã), mỗi bước có tệp, dòng, cơ sở và cách chạy"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: containerId, required: true, schema: { type: string } }
+   *       - { in: path, name: entryId, required: true, schema: { type: string, pattern: "^[a-z]{3,7}-[0-9a-f]{16}$" } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ status: ready, data: FeatureFlow (nodes, edges, coverage, limitations, stats) } · { status: unavailable, reason: entry-point-not-found | source-not-available | commit-not-in-clone | too-many-files | too-much-code | feature-flow-not-available }" }
    */
   router.get("/:id/architecture/containers", ...read, controller.containers);
   router.post("/:id/architecture/containers/analyze", ...write, controller.analyze);
   router.get("/:id/architecture/relationships/:relationshipId/evidence", ...read, controller.evidence);
   router.get("/:id/architecture/containers/:containerId/components", ...read, controller.components);
   router.get("/:id/architecture/containers/:containerId/components/:componentId/files", ...read, controller.componentFiles);
+  router.get("/:id/architecture/containers/:containerId/entrypoints", ...read, controller.entrypoints);
+  router.get("/:id/architecture/containers/:containerId/flows/:entryId", ...read, controller.flow);
   return router;
 }

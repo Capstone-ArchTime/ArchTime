@@ -24,6 +24,8 @@ const MSG = defineMessages({
   solid_containers: 'Backed by evidence in the code', dashed_containers: 'No code evidence (demo, assumed)',
   solid_components: 'Imports or calls seen in the code', dashed_components: 'Types only, or no code evidence',
   solid_files: 'Import used at run time', dashed_files: 'Import of types only',
+  app_flows: 'Endpoint', component_flows: 'Code: handler, function, method, middleware', datastore_flows: 'Model or data store', external_flows: 'External system, async boundary, or not resolved',
+  solid_flows: 'Call resolved by the compiler (FACT)', dashed_flows: 'Inferred, ambiguous or not resolved', boundary_flows: '',
   open: 'Double-click to open the level below', drill: 'Components', drillFiles: 'Files',
   canvasHelp: 'Drag to move, scroll to zoom. Select a box or a line to see its evidence. Keys: + and - zoom, 0 fits, Escape clears.',
 }, {
@@ -36,13 +38,16 @@ const MSG = defineMessages({
   solid_containers: 'Có bằng chứng trong mã', dashed_containers: 'Không có bằng chứng trong mã (demo, giả định)',
   solid_components: 'Import hoặc lời gọi thấy trong mã', dashed_components: 'Chỉ dùng kiểu, hoặc không có bằng chứng trong mã',
   solid_files: 'Import dùng khi chạy', dashed_files: 'Import chỉ dùng kiểu',
+  app_flows: 'Endpoint', component_flows: 'Mã: handler, hàm, phương thức, middleware', datastore_flows: 'Model hoặc kho dữ liệu', external_flows: 'Hệ thống ngoài, ranh giới bất đồng bộ, hoặc chưa xác định',
+  solid_flows: 'Lời gọi trình biên dịch xác định được (FACT)', dashed_flows: 'Suy luận, mơ hồ hoặc chưa xác định', boundary_flows: '',
   open: 'Nhấp đúp để mở mức bên dưới', drill: 'Thành phần', drillFiles: 'Tệp',
   canvasHelp: 'Kéo để di chuyển, cuộn để phóng to. Chọn một ô hoặc một đường để xem bằng chứng. Phím: + và - phóng to, 0 vừa khung, Escape bỏ chọn.',
 });
 
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 const legendText = (m: M, key: LegendKey, level: C4LevelKind): string =>
-  key === 'boundary' || key === 'solid' || key === 'dashed' ? m(`${key}_${level}`) : m(key);
+  level === 'flows' ? m(`${key as 'app' | 'component' | 'datastore' | 'external' | 'solid' | 'dashed' | 'boundary'}_flows`)
+    : key === 'boundary' || key === 'solid' || key === 'dashed' ? m(`${key}_${level}`) : m(key);
 
 interface Props {
   layout: DiagramLayout;
