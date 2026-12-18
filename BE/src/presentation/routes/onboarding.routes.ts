@@ -36,7 +36,7 @@ export function createOnboardingRouter(
    *     summary: Soạn một lộ trình mới (bản nháp hoặc công bố ngay)
    *     description: |
    *       Mỗi bước thuộc một loại: component (id của component trong sơ đồ workspace), commit (hash đã mine, từ 7 ký tự),
-   *       adr (id quyết định thiết kế trong workspace) hoặc question (câu hỏi trắc nghiệm 2 đến 6 đáp án, có đáp án đúng và lời giải thích).
+   *       adr (id quyết định thiết kế trong workspace), tour (góc nhìn C4) hoặc question (câu hỏi trắc nghiệm 2 đến 6 đáp án, có đáp án đúng và lời giải thích).
    *       Mỗi bước được ghim vào revision hiện tại (commit đã mine và revision của canonical map); khi commit biến mất hoặc map đổi,
    *       bước được đánh dấu cần cập nhật. Lộ trình công bố cần ít nhất một bước.
    *     security: [{ BearerAuth: [] }]
@@ -59,7 +59,18 @@ export function createOnboardingRouter(
    *                   type: object
    *                   required: [kind, title]
    *                   properties:
-   *                     kind: { type: string, enum: [component, commit, adr, question] }
+   *                     kind: { type: string, enum: [component, commit, adr, question, tour] }
+   *                     tour:
+   *                       type: object
+   *                       required: [level, type, snapshotId, label, signature]
+   *                       properties:
+   *                         level: { type: string, enum: [containers, components, flows] }
+   *                         type: { type: string, enum: [overview, node, edge, entry] }
+   *                         snapshotId: { type: string }
+   *                         container: { type: string }
+   *                         id: { type: string }
+   *                         label: { type: string }
+   *                         signature: { type: string, description: SHA-256 of the selected C4 identity }
    *                     title: { type: string }
    *                     body: { type: string }
    *                     componentId: { type: string }

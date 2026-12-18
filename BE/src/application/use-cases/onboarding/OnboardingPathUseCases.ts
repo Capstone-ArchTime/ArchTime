@@ -64,7 +64,7 @@ export class OnboardingPathUseCases {
         problems[`steps[${i}].componentId`] = "This workspace's component diagram has no such component.";
         continue;
       }
-      if (input.kind === "adr" && !workspace.adrIds.has(input.adrId ?? "")) {
+      if ((input.kind === "adr" || (input.kind === "tour" && input.adrId)) && !workspace.adrIds.has(input.adrId ?? "")) {
         problems[`steps[${i}].adrId`] = "This workspace has no such design decision.";
         continue;
       }
@@ -77,6 +77,7 @@ export class OnboardingPathUseCases {
       }
 
       const unchanged = !!before && !input.repin && before.kind === input.kind
+        && before.tour?.signature === input.tour?.signature && before.tour?.snapshotId === input.tour?.snapshotId
         && before.componentId === input.componentId && before.adrId === input.adrId
         && (input.kind !== "commit" || sameCommit(before.revision.commit, commit));
 
@@ -84,14 +85,14 @@ export class OnboardingPathUseCases {
       let commitTitle = before?.commitTitle;
       if (!unchanged || !revision) {
         try {
-          const pinned = await this.deps.pin(projectId, commit);
+          const pinned = await this.deps.pin(projectId, commit, input.tour?.snapshotId);
           // The step remembers what its own component or decision looked like, so only a change to that outdates it.
           const fingerprint = referenceFingerprint(input, workspace.refs);
           revision = fingerprint ? { ...pinned.revision, fingerprint } : pinned.revision;
           commitTitle = input.kind === "commit" ? pinned.title : undefined;
         } catch (error) {
           if (!(error instanceof AppError)) throw error;
-          problems[`steps[${i}].${input.kind === "commit" ? "commit" : "title"}`] = error.message;
+          problems[`steps[${i}].${input.kind === "commit" ? "commit" : input.kind === "tour" ? "tour" : "title"}`] = error.message;
           continue;
         }
       }
@@ -104,7 +105,8 @@ export class OnboardingPathUseCases {
         title: input.title,
         body: input.body,
         ...(input.kind === "component" ? { componentId: input.componentId } : {}),
-        ...(input.kind === "adr" ? { adrId: input.adrId } : {}),
+        ...(input.tour ? { tour: input.tour } : {}),
+        ...(input.adrId ? { adrId: input.adrId } : {}),
         ...(input.kind === "commit" && commitTitle ? { commitTitle } : {}),
         ...(input.kind === "question" && input.question ? { question: input.question } : {}),
         revision,

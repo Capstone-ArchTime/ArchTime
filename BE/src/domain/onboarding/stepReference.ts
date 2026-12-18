@@ -48,7 +48,7 @@ function decisionFingerprint(id: string, ws: ReferenceWorkspace): string | null 
 /** The fingerprint of what the step is about, or null when it is about nothing in the workspace (or that thing is gone). */
 export function referenceFingerprint(step: ReferencedStep, ws: ReferenceWorkspace): string | null {
   if (step.kind === "component") return componentFingerprint(step.componentId ?? "", ws);
-  if (step.kind === "adr") return decisionFingerprint(step.adrId ?? "", ws);
+  if (step.kind === "adr" || (step.kind === "tour" && step.adrId)) return decisionFingerprint(step.adrId ?? "", ws);
   return null;
 }
 
@@ -58,7 +58,7 @@ export function referenceFacts(step: ReferencedStep, ws: ReferenceWorkspace): Re
     const exists = ws.components.some(c => c.id === step.componentId);
     return { kind: "component", exists, fingerprint: referenceFingerprint(step, ws), changedAt: ws.confirmedAt ?? null };
   }
-  if (step.kind === "adr") {
+  if (step.kind === "adr" || (step.kind === "tour" && step.adrId)) {
     const decision = ws.decisions.find(d => d.id === step.adrId);
     return { kind: "adr", exists: !!decision, fingerprint: referenceFingerprint(step, ws), changedAt: decision?.updatedAt ?? null };
   }

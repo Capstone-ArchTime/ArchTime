@@ -31,6 +31,9 @@ const StepSchema = new Schema(
     kind: { type: String, enum: ONBOARDING_STEP_KINDS, required: true },
     title: { type: String, required: true },
     body: { type: String, default: "" },
+    tour: { type: new Schema({
+      snapshotId: String, level: String, container: String, type: String, id: String, label: String, signature: String,
+    }, { _id: false }), default: undefined },
     componentId: { type: String },
     adrId: { type: String },
     commitTitle: { type: String },

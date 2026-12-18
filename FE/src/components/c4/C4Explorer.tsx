@@ -157,6 +157,7 @@ interface Props {
   canAnalyze?: boolean;
   /** Known to only read this workspace: why a view is empty names who can fix it, not a scan they cannot run. */
   readOnly?: boolean;
+  tourFocus?: C4Selection;
 }
 
 type Loaded<T> = C4Result<T> | { status: 'loading' };
@@ -181,14 +182,14 @@ function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4
 
 const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
 
-export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
+export default function C4Explorer({ tourFocus, source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
   const m = useMessages(MSG);
   const palettes = useThemeDefinition().diagram;
   const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
   const setDark = (on: boolean) => { setDarkState(on); writeDiagramTheme(on ? 'dark' : 'light'); };
   const theme = palettes[dark ? 'dark' : 'light'];
   // The Inspector can fold away to give the drawing the width; the choice is kept in this browser.
-  const [inspector, setInspectorState] = useState(() => { try { return localStorage.getItem('archtime.c4.inspector') !== 'closed'; } catch { return true; } });
+  const [inspector, setInspectorState] = useState(() => { if(tourFocus)return true; try { return localStorage.getItem('archtime.c4.inspector') !== 'closed'; } catch { return true; } });
   const setInspector = (open: boolean) => { setInspectorState(open); try { localStorage.setItem('archtime.c4.inspector', open ? 'open' : 'closed'); } catch { /* this page only */ } };
   const [context, setContext] = useState(true);
   // Drawing one path: only its boxes and lines, unless asked for what is around them (a switch of its own).
@@ -217,8 +218,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const [selected, setSelected] = useState<C4Selection>(null);
   const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? '@default'}`;
   useEffect(() => {
-    setSelected(place.level === 'components' && place.component ? { type:'node', id:place.component } : null);
-  }, [placeKey, place.level, place.component]);
+    setSelected(tourFocus ?? (place.level === 'components' && place.component ? { type:'node', id:place.component } : null));
+  }, [placeKey, place.level, place.component,tourFocus]);
 
   // Every request names the project and the snapshot, so an answer for another one is never shown (stale responses).
   const srcKey = source ? `${source.kind}:${projectId}:${snapshotId ?? 'default'}` : null;
@@ -627,7 +628,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     body = <div className="flex h-full min-h-0">
       <div className="relative min-w-0 flex-1">
         {current.status === 'degraded' && <Alert type="warning" showIcon banner title={m('degraded')} className="!absolute inset-x-0 top-0 z-10" />}
-        <C4Canvas offline={{
+        <C4Canvas tourFocus={tourFocus} offline={{
           title:drawn.title,hash:drawn.provenance.snapshot.hash,version:drawn.provenance.analysisVersion,
           demo:isDemo,partial:current.status==='degraded'||!!focusId||!!marked||!!pathQuery||!context && place.level==='components',
           mapping:mapping?.stale?'stale':mapping?.source,

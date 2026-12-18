@@ -2,6 +2,7 @@ import { ValidationError } from "../../../shared/errors/AppError.js";
 import {
   ONBOARDING_PATH_STATUSES,
   ONBOARDING_STEP_KINDS,
+  type TourTarget,
   type IOnboardingQuestion,
   type OnboardingPathStatus,
   type OnboardingStepKind,
@@ -22,6 +23,7 @@ export const PATH_LIMITS = {
 } as const;
 
 export interface StepInput {
+  tour?: TourTarget;
   /** Present when the step already exists, so the progress of the people it was given to stays attached to it. */
   id?: string;
   kind: OnboardingStepKind;
@@ -142,6 +144,25 @@ export function parsePathInput(body: unknown, { update }: { update: boolean }): 
         body: text(fields, at("body"), s.body, PATH_LIMITS.stepBody, false),
         repin: s.repin === true,
       };
+      if (kind === "tour") {
+        const t = (s.tour && typeof s.tour === "object" ? s.tour : {}) as Record<string, unknown>;
+        const {level,type} = t;
+        const snapshotId = text(fields, at("tour"), t.snapshotId, 24, true);
+        const label = text(fields, at("tour"), t.label, 300, true);
+        const signature = text(fields, at("tour"), t.signature, 64, true);
+        const container = level === "containers" ? undefined : text(fields, at("tour"), t.container, 200, true);
+        const target = type === "overview" ? undefined : text(fields, at("tour"), t.id, 620, true);
+        if ((level !== "containers" && level !== "components" && level !== "flows") ||
+            (type !== "node" && type !== "edge" && type !== "entry" && type !== "overview") ||
+            (level === "flows") !== (type === "entry") || !/^[a-f0-9]{24}$/i.test(snapshotId) ||
+            !/^[a-f0-9]{64}$/.test(signature) || (container && !/^[a-z0-9][a-z0-9._-]*$/.test(container)) ||
+            (target && !/^[A-Za-z0-9][A-Za-z0-9:._-]*$/.test(target)) || (type === "entry" && !/^[a-z]{3,7}-[0-9a-f]{16}$/.test(target??""))) {
+          fields[at("tour")] = "Invalid C4 tour target.";
+        } else {
+          step.tour = { level,type,snapshotId,label,signature,...(container?{container}:{}),...(target?{id:target}:{}) };
+        }
+        if (s.adrId) step.adrId = text(fields, at("adrId"), s.adrId, PATH_LIMITS.refId, true);
+      }
       if (kind === "component") step.componentId = text(fields, at("componentId"), s.componentId, PATH_LIMITS.refId, true);
       if (kind === "adr") step.adrId = text(fields, at("adrId"), s.adrId, PATH_LIMITS.refId, true);
       if (kind === "commit") {

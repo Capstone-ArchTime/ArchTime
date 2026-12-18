@@ -17,8 +17,8 @@ const savedPath = {
 };
 const keys = i => `key-${i}`;
 
-test('the four kinds of step have a label each', () => {
-  assert.deepEqual(STEP_KINDS.map(k => k.kind), ['component', 'commit', 'adr', 'question']);
+test('the five kinds of step have a label each', () => {
+  assert.deepEqual(STEP_KINDS.map(k => k.kind), ['component', 'commit', 'adr', 'question', 'tour']);
   assert.equal(kindLabel('adr'), 'Design decision');
   assert.equal(kindLabel('question'), 'Question');
 });

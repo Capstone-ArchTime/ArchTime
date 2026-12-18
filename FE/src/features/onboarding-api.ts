@@ -4,7 +4,16 @@ import { canonicalStatus, type CanonicalStatus } from './canonical-map.ts';
 // Learning paths: written by a workspace's mentors, given to its members, followed step by step.
 // Server: BE/src/presentation/routes/onboarding.routes.ts. Design: docs/onboarding-paths-design.md.
 
-export type StepKind = 'component' | 'commit' | 'adr' | 'question';
+export interface TourTarget {
+  snapshotId: string;
+  level: "containers" | "components" | "flows";
+  container?: string;
+  type: "overview" | "node" | "edge" | "entry";
+  id?: string;
+  label: string;
+  signature: string;
+}
+export type StepKind = 'tour' | 'component' | 'commit' | 'adr' | 'question';
 export type PathStatus = 'draft' | 'published';
 
 /**
@@ -18,6 +27,7 @@ export type StepRevision = { commit: string | null; snapshotId: string | null; w
 export type Question = { prompt: string; options: string[]; correctIndex?: number; explanation?: string };
 
 export type PathStep = {
+  tour?: TourTarget;
   id: string; kind: StepKind; title: string; body: string;
   componentId?: string; adrId?: string; commitTitle?: string; question?: Question;
   revision: StepRevision; assessment?: StepAssessment;

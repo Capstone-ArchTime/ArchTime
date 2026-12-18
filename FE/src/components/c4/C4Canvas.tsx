@@ -60,6 +60,7 @@ const legendText = (m: M, key: LegendKey, level: C4LevelKind): string =>
     : key === 'boundary' || key === 'solid' || key === 'dashed' ? m(`${key}_${level}`) : m(key);
 
 interface Props {
+  tourFocus?: C4Selection;
   offline?: Capture['meta'];
   layout: DiagramLayout;
   level: C4LevelKind;
@@ -92,7 +93,7 @@ interface Props {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 
-export default function C4Canvas({ offline, layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor }: Props) {
+export default function C4Canvas({ tourFocus, offline, layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor }: Props) {
   const m = useMessages(MSG);
   const openExport = useContext(OfflineContext);
   const box = useRef<HTMLDivElement>(null);
@@ -148,6 +149,18 @@ export default function C4Canvas({ offline, layout: original, level, theme, ligh
     }
     fitted.current = layout;
   }, [layout, fit, selectedNode, jump]);
+
+  useLayoutEffect(()=>{
+    if(!tourFocus || !size.w || !size.h)return;
+    const edge=tourFocus.type==='edge'?layout.edges.find(e=>e.id===tourFocus.id):undefined;
+    const boxes=layout.nodes.filter(n=>edge ? n.id===edge.source||n.id===edge.target : tourFocus.type==='node'&&n.id===tourFocus.id);
+    if(!boxes.length)return;
+    const x=Math.min(...boxes.map(n=>n.x)), y=Math.min(...boxes.map(n=>n.y));
+    const width=Math.max(...boxes.map(n=>n.x+n.width))-x, height=Math.max(...boxes.map(n=>n.y+n.height))-y;
+    const k=Math.min(1.25,(size.w*.83)/width,(size.h*.83)/height);
+    const frame=requestAnimationFrame(()=>setView(centerCard({x,y,width,height},size,k)));
+    return ()=>cancelAnimationFrame(frame);
+  },[tourFocus,layout,size]);
 
   const zoomAt = useCallback((factor: number, cx = size.w / 2, cy = size.h / 2) => {
     pending.current = undefined;

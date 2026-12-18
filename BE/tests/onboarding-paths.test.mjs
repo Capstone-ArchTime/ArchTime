@@ -521,3 +521,24 @@ test("colleagues on the same path never see each other's progress", async () => 
   const mine = JSON.stringify(await learners.myPaths("bob"));
   assert.ok(!mine.includes("alice"), "nor does the list of paths");
 });
+
+test("C4 tour steps pin the chosen project snapshot and use the same assignment and completion",async()=>{
+  const snapshotId="a".repeat(24);
+  const {mentors,learners}=setup({pin:async(project,commit,id)=>{
+    assert.equal(project,PROJECT);
+    assert.equal(id,snapshotId);
+    return {revision:{snapshotId,commit:"a".repeat(40),workspaceRevision:3,pinnedAt:new Date()}};
+  }});
+  const tour={level:"components",type:"edge",container:"api",id:"c3:api:dep:a:b",snapshotId,label:"a → b",signature:"a".repeat(64)};
+  const body={title:"Architecture",status:"published",steps:[{title:"Dependency",kind:"tour",tour:{...tour,extra:"ignore"},adrId:"adr-1"}]};
+  const path=await mentors.create(PROJECT,"mentor",body);
+  await mentors.assign(PROJECT,path.id,"mentor",["alice"]);
+  const step=(await learners.view(PROJECT,path.id,"alice")).path.steps[0];
+  assert.deepEqual(step.tour,tour);
+  assert.equal(step.adrId,"adr-1");
+  await learners.complete(PROJECT,path.id,step.id,"alice");
+  assert.equal((await learners.view(PROJECT,path.id,"alice")).progress.done,1);
+  for(const patch of [{container:"../bad"},{snapshotId:""},{level:"flows"},{signature:"?"},{id:"/path"}]){
+    assert.throws(()=>parsePathInput({...body,steps:[{...body.steps[0],tour:{...tour,...patch}}]},{update:false}),ValidationError);
+  }
+});

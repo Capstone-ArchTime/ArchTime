@@ -97,7 +97,7 @@ export type MentorSubject = {
 /** A first question for the AI mentor about one step; the learner edits it before sending. */
 export function mentorQuestion(subject: MentorSubject): string {
   const text = (() => {
-    if (subject.kind === 'component') {
+    if (subject.kind === 'component' || subject.kind === 'tour') {
       const name = subject.componentName ?? subject.title;
       return hx('askComponent', { name });
     }
