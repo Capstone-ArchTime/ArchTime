@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Input, Modal, Segmented, Tabs, Tag, Tooltip } from 'antd';
-import { ExternalLink, FolderOpen, ListTree } from 'lucide-react';
+import { ExternalLink, FolderOpen, ListTree, Workflow } from 'lucide-react';
 import { memoryLoader, type EvidenceLoader } from '@/features/c4/evidencePage';
 import type { C4Component, C4Element, C4Label, C4Metric, C4Provenance, C4Relationship, C4Result, ConfidenceReason, EvidencePage, FileView, RelationshipEvidence, SourceRef, TargetCheck } from '@/features/c4/types';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -36,7 +36,7 @@ const MSG = defineMessages({
   ifaceIncomplete: 'Call counts may be low: this analysis kept only part of its evidence, without call statistics. Analyse again to count every call.',
   namingTerm: 'Name inferred from the word "{term}" in {n} of {total} file paths.', namingFolder: 'Name inferred from the folder and most imported files: {basis}', namingSaved: 'Name from the saved grouping.',
   namingNote: 'An inference from paths and file names, not a confirmed business responsibility.',
-  ifaceCut: 'Showing {n} of {total}.', declaredAt: 'declared in {file}, line {line}', calledFrom: 'called from {file}, line {line}',
+  ifaceCut: 'Showing {n} of {total}.', declaredAt: 'declared in {file}, line {line}', calledFrom: 'called from {file}, line {line}', openFlow: 'Open its Feature Flow',
   responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
   member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
   view: 'This view', provenance: 'Provenance', source: 'Source', demoSource: 'Demo data (hand-made)', analysisSource: 'ArchTime analysis', limitations: 'Limitations',
@@ -90,7 +90,7 @@ const MSG = defineMessages({
   ifaceIncomplete: 'Số lời gọi có thể thấp hơn thực tế: kết quả phân tích này chỉ giữ một phần bằng chứng và không có thống kê lời gọi. Phân tích lại để đếm đủ.',
   namingTerm: 'Tên suy luận từ từ khóa "{term}" có trong {n}/{total} đường dẫn tệp.', namingFolder: 'Tên suy luận từ thư mục và các tệp được import nhiều nhất: {basis}', namingSaved: 'Tên lấy từ cách nhóm đã lưu.',
   namingNote: 'Đây là suy luận từ đường dẫn và tên tệp, không phải trách nhiệm nghiệp vụ đã được xác nhận.',
-  ifaceCut: 'Hiển thị {n} / {total}.', declaredAt: 'khai báo ở {file}, dòng {line}', calledFrom: 'gọi từ {file}, dòng {line}',
+  ifaceCut: 'Hiển thị {n} / {total}.', declaredAt: 'khai báo ở {file}, dòng {line}', calledFrom: 'gọi từ {file}, dòng {line}', openFlow: 'Mở luồng chức năng',
   responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
   member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
   view: 'Góc nhìn này', provenance: 'Nguồn gốc', source: 'Nguồn', demoSource: 'Dữ liệu demo (dựng tay)', analysisSource: 'Phân tích của ArchTime', limitations: 'Giới hạn',
@@ -128,7 +128,7 @@ export type InspectorTarget =
   | { type: 'view'; title: string; provenance: C4Provenance; limitations: string[]; counts: string }
   | { type: 'element'; element: C4Element; relations: RelationRow[]; onOpen?: () => void; unplaced?: Unplaced }
   | { type: 'relationship'; rel: C4Relationship; sourceName: string; targetName: string; evidence: C4Result<RelationshipEvidence[]> | 'loading'; loadEvidence?: EvidenceLoader }
-  | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void; nameOf?: (id: string) => string }
+  | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void; nameOf?: (id: string) => string; onFlow?: (route: { method: string; path: string; file: string; line: number }) => void }
   | { type: 'file'; file: FileView['files'][number]; componentName: string; imports: FileView['edges']; importedBy: FileView['edges'] };
 
 const heading = 'mb-2 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
@@ -338,10 +338,10 @@ function UnplacedCalls({ unplaced, name, link, m }: { unplaced: Unplaced; name: 
 }
 
 /** A component's HTTP interface: the routes its files declare and the routes of other containers its calls reach. */
-function Interface({ iface, link, nameOf, m }: { iface?: C4Component['interface']; link?: SourceLink; nameOf?: (id: string) => string; m: M }) {
+function Interface({ iface, link, nameOf, onFlow, m }: { iface?: C4Component['interface']; link?: SourceLink; nameOf?: (id: string) => string; onFlow?: (route: { method: string; path: string; file: string; line: number }) => void; m: M }) {
   if (!iface || (!iface.providesTotal && !iface.requiresTotal)) return <p className="text-xs leading-snug text-[var(--at-muted)]">{m(iface ? 'ifaceNone' : 'ifaceUnread')}</p>;
   const file = (f: string) => f.split('/').pop() ?? f;
-  const row = (key: string, method: string, path: string, aside: string, at: { file: string; line: number }, sub: string) => {
+  const row = (key: string, method: string, path: string, aside: string, at: { file: string; line: number }, sub: string, flow?: () => void) => {
     const href = link?.(at.file, at.line);
     return <li key={key} className="rounded-lg border border-[var(--at-line)] px-2 py-1.5">
       <div className="flex items-center gap-1.5">
@@ -351,13 +351,14 @@ function Interface({ iface, link, nameOf, m }: { iface?: C4Component['interface'
         {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${at.file}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
       </div>
       <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={at.file}>{sub}</p>
+      {flow && <button type="button" onClick={flow} className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-[var(--at-link)] hover:underline" aria-label={`${m('openFlow')}: ${method} ${path}`}><Workflow size={11} aria-hidden />{m('openFlow')}</button>}
     </li>;
   };
   return <div className="space-y-3 text-xs">
     {iface.complete === false && <Alert type="warning" showIcon className="text-xs" title={m('ifaceIncomplete')} />}
     {iface.providesTotal > 0 && <section><h3 className={heading}>{m('provides', { n: iface.providesTotal })}</h3>
       <ul className="space-y-1">{iface.provides.map(r => row(`${r.method} ${r.path} ${r.file}:${r.line}`, r.method, r.path, m('calls', { n: r.calls }), r,
-        `${m('declaredAt', { file: file(r.file), line: r.line })}${r.handler ? ` · ${r.handler}` : ''}`))}</ul>
+        `${m('declaredAt', { file: file(r.file), line: r.line })}${r.handler ? ` · ${r.handler}` : ''}`, onFlow ? () => onFlow(r) : undefined))}</ul>
       {iface.provides.length < iface.providesTotal && <p className="mt-1 text-[var(--at-muted)]">{m('ifaceCut', { n: iface.provides.length, total: iface.providesTotal })}</p>}</section>}
     {iface.requiresTotal > 0 && <section><h3 className={heading}>{m('requires', { n: iface.requiresTotal })}</h3>
       <ul className="space-y-1">{iface.requires.map(r => row(`${r.target} ${r.method} ${r.path} ${r.declared ? `${r.declared.file}:${r.declared.line}` : ''}`, r.method, r.path, `→ ${nameOf?.(r.target) ?? r.target}`, r,
@@ -492,7 +493,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
             </li>;
           })}</ul>
         </div> },
-        { key: 'iface', label: m('iface'), children: <Interface iface={c.interface} link={sourceLink} nameOf={target.nameOf} m={m} /> },
+        { key: 'iface', label: m('iface'), children: <Interface iface={c.interface} link={sourceLink} nameOf={target.nameOf} onFlow={target.onFlow} m={m} /> },
         { key: 'rel', label: m('relations'), children: <Relations rows={target.relations} m={m} onSelectEdge={onSelectEdge} /> },
         { key: 'conf', label: m('confidence'), children: <Confidence basis={c.basis} m={m} /> },
       ])}

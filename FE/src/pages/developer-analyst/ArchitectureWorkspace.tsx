@@ -66,6 +66,7 @@ const MSG = defineMessages({
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
   levels: 'Architecture views', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
+  lvFlows: 'Feature Flow', lvFlowsHelp: 'What an HTTP endpoint\'s code calls: handler, use cases, services, data and external systems (static analysis).',
   lvContainersHelp: 'C4 level 2: the applications, data stores and external systems of the software system.', lvComponentsHelp: 'C4 level 3: the components inside one container.',
   lvDependenciesHelp: 'The file and component dependency map of the snapshot, with its evolution.', lvCompareHelp: 'Compare two snapshots.', lvDemoOff: 'Not part of the C4 demo.',
   c4Demo: 'ArchTime · C4 demo', c4DemoSwitch: 'Demo · ArchTime C2/C3 (demo data)',
@@ -94,6 +95,7 @@ const MSG = defineMessages({
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
   levels: 'Các góc nhìn kiến trúc', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
+  lvFlows: 'Luồng chức năng', lvFlowsHelp: 'Mã của một endpoint HTTP gọi tới đâu: handler, use case, service, dữ liệu và hệ thống ngoài (phân tích tĩnh).',
   lvContainersHelp: 'C4 mức 2: các ứng dụng, kho dữ liệu và hệ thống ngoài của hệ thống phần mềm.', lvComponentsHelp: 'C4 mức 3: các thành phần bên trong một container.',
   lvDependenciesHelp: 'Bản đồ phụ thuộc giữa tệp và thành phần của snapshot, cùng tiến hóa của nó.', lvCompareHelp: 'So sánh hai snapshot.', lvDemoOff: 'Không thuộc bản demo C4.',
   c4Demo: 'ArchTime · Demo C4', c4DemoSwitch: 'Demo · ArchTime C2/C3 (dữ liệu demo)',
@@ -300,10 +302,10 @@ export default function ArchitectureWorkspace() {
   // linked and Back returns to the previous one. Real workspaces open on Dependencies; the C4 demo has only C4 views.
   const [search] = useSearchParams();
   const levelParam = search.get('c4');
-  const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' ? levelParam : c4Demo ? 'containers' : null;
+  const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' || (levelParam === 'flows' && !c4Demo) ? levelParam : c4Demo ? 'containers' : null;
   const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
-    path: search.get('path') ?? undefined,
+    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined,
   } : null;
   const setC4Place = useCallback((next: C4Place | null) => {
     const params = new URLSearchParams();
@@ -314,6 +316,7 @@ export default function ArchitectureWorkspace() {
       // Empty means all groups. An absent filter opens the default overview.
       if (next.focus !== undefined) params.set('focus', next.focus);
       if (next.path) params.set('path', next.path);
+      if (next.entry) params.set('entry', next.entry);
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
@@ -334,6 +337,8 @@ export default function ArchitectureWorkspace() {
     {([
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
       ['components', w('lvComponents'), 'C3', w('lvComponentsHelp'), () => setC4Place({ level: 'components', container: c4Place?.container })],
+      // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
+      ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.container })],
       ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : () => setC4Place(null)],
     ] as const).map(([key, label, level, help, go]) => {
       const on = levelTab === key;

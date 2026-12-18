@@ -39,6 +39,10 @@ async function world(t) {
     evidence: async (projectId, relationshipId, snapshotId, page) => (calls.push(["evidence", projectId, relationshipId, snapshotId, page]), { status: "ready", data: [] }),
     analyze: async (projectId, snapshotId) => (calls.push(["analyze", projectId, snapshotId]), { status: "ready", data: { projectId } }),
   };
+  const flows = {
+    entrypoints: async (...args) => (calls.push(["entrypoints", ...args]), { status: "ready", data: { entries: [] } }),
+    flow: async (...args) => (calls.push(["flow", ...args]), { status: "ready", data: { nodes: [] } }),
+  };
   const jwt = new JwtTokenService("test-jwt-secret", "15m", "7d");
   const role = createProjectRoleMiddleware(
     { findById: async (id) => projects[id] ?? null },
@@ -46,7 +50,7 @@ async function world(t) {
   );
   const app = express();
   app.use(express.json());
-  app.use("/api/projects", createC4Router(new C4Controller(new C4UseCase(analysis)), jwt, role));
+  app.use("/api/projects", createC4Router(new C4Controller(new C4UseCase(analysis, flows)), jwt, role));
   app.use(errorHandler);
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -134,4 +138,23 @@ test("C3 and files carry the container, component, project and requested snapsho
   assert.equal((await call("alice", "GET", files.replace(PROJECT, OTHER))).status, 404);
   assert.equal((await call("alice", "GET", files + "?snapshotId=bad")).status, 400);
   assert.equal(calls.length, 2);
+});
+
+test("Feature Flow: entry points and flows are read like C3, through read authorization, with their ids checked first", async t => {
+  const { call, calls } = await world(t);
+  const containers = `/projects/${PROJECT}/architecture/containers`;
+  const entries = `${containers}/api-be/entrypoints`;
+  const flow = `${containers}/api-be/flows/post-0123456789abcdef`;
+  assert.equal((await call("alice", "GET", `${entries}?snapshotId=${SNAPSHOT}`)).status, 200);
+  assert.deepEqual(calls.at(-1), ["entrypoints", PROJECT, "api-be", SNAPSHOT]);
+  assert.equal((await call("alice", "GET", flow)).status, 200);
+  assert.deepEqual(calls.at(-1), ["flow", PROJECT, "api-be", "post-0123456789abcdef", undefined]);
+  const before = calls.length;
+  assert.equal((await call("outsider", "GET", flow)).status, 404, "the project stays hidden");
+  assert.equal((await call(null, "GET", flow)).status, 401);
+  assert.equal((await call("alice", "GET", flow.replace(PROJECT, OTHER))).status, 404, "another project, not hers");
+  assert.equal((await call("alice", "GET", `${containers}/api-be/flows/not-an-id`)).status, 400);
+  assert.equal((await call("alice", "GET", `${containers}/API!/entrypoints`)).status, 400);
+  assert.equal((await call("alice", "GET", `${flow}?snapshotId=bad`)).status, 400);
+  assert.equal(calls.length, before, "no refused request reaches the flows");
 });

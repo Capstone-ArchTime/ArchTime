@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import { EVIDENCE_PAGE_MAX, EVIDENCE_QUERY_MAX, EVIDENCE_STATUSES, EVIDENCE_TARGETS_MAX } from "../../../domain/c4/evidencePage.js";
 import type { C4Result, ComponentView, ContainerView, EvidenceStatus, FileView, RelationshipEvidence } from "../../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../../domain/interfaces/IContainerAnalysis.js";
+import type { IFeatureFlows } from "../../../domain/interfaces/IFeatureFlows.js";
+import type { FeatureFlow, FlowEntryPoint } from "../../../domain/c4/flow.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
 
 /** Ids of relationships and evidence are made of lower-case words, digits and - : . _ (see domain/c4/assemble). */
@@ -10,6 +12,8 @@ const RELATIONSHIP_ID = /^[a-z0-9][A-Za-z0-9:._-]{0,619}$/;
 const ELEMENT_ID = /^[a-z0-9][a-z0-9._-]{0,199}$/;
 /** Component ids are the grouping's own ids (slugs of their names). */
 const COMPONENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+/** Entry point ids: an HTTP method and 16 hex digits (see domain/c4/flow entryIdOf). */
+const ENTRY_ID = /^[a-z]{3,7}-[0-9a-f]{16}$/;
 
 function snapshotOf(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
@@ -30,7 +34,7 @@ function intOf(value: unknown, name: string, min: number, max: number): number |
  * route; this checks the request's ids and passes it to the analysis, which only reads the repository and writes its own cache.
  */
 export class C4UseCase {
-  constructor(private readonly analysis: IContainerAnalysis) {}
+  constructor(private readonly analysis: IContainerAnalysis, private readonly flows?: IFeatureFlows) {}
 
   containers(projectId: string, snapshotId?: unknown): Promise<C4Result<ContainerView>> {
     return this.analysis.containers(projectId, snapshotOf(snapshotId));
@@ -77,5 +81,22 @@ export class C4UseCase {
     if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
     if (!COMPONENT_ID.test(componentId)) throw new BadRequestError("Invalid component ID");
     return this.analysis.componentFiles(projectId, containerId, componentId, snapshotOf(snapshotId));
+  }
+
+  /** Feature Flow: the HTTP routes of a container, each with its flow id. */
+  entrypoints(projectId: string, containerId: string, snapshotId?: unknown): Promise<C4Result<{ snapshotId: string; fullHash: string; entries: FlowEntryPoint[] }>> {
+    if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
+    const snapshot = snapshotOf(snapshotId);
+    if (!this.flows) return Promise.resolve({ status: "unavailable", reason: "feature-flow-not-available" });
+    return this.flows.entrypoints(projectId, containerId, snapshot);
+  }
+
+  /** Feature Flow: the calls traced from one entry point at the snapshot's commit. */
+  flow(projectId: string, containerId: string, entryId: string, snapshotId?: unknown): Promise<C4Result<FeatureFlow>> {
+    if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
+    if (!ENTRY_ID.test(entryId)) throw new BadRequestError("Invalid entry point ID");
+    const snapshot = snapshotOf(snapshotId);
+    if (!this.flows) return Promise.resolve({ status: "unavailable", reason: "feature-flow-not-available" });
+    return this.flows.flow(projectId, containerId, entryId, snapshot);
   }
 }
