@@ -28,7 +28,7 @@ import { getArchitecture } from '@/features/architecture/api';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import { serializeHash } from '@/features/architecture/url-state';
 import type { ComponentRole } from '@/features/architecture/types';
-import { impactNote, andMore, changeLabel, deltaText, getEvidenceImpact, impactSummary, linkedCommitMissing, linkedEvidence } from '@/features/evidence-bridge';
+import { impactNote, andMore, baselineNote, changeLabel, deltaText, evidenceScopeText, getEvidenceImpact, impactSummary, linkedCommitMissing, linkedEvidence } from '@/features/evidence-bridge';
 import type { ComponentChange, EvidenceImpact, PairSample } from '@/features/evidence-bridge';
 import { translateOr } from '@/i18n';
 import { formatDateTime } from '@/i18n/format';
@@ -39,7 +39,6 @@ import type { Params } from '@/i18n';
 const MSG = defineMessages({
   compareFailed: 'Could not compare this commit.', impactError: 'Could not compare this commit with the architecture ({reason}).', tryAgain: 'Try again',
   comparingCommit: 'Comparing this commit with the one before it…', notGrouped: 'Not grouped into components yet.', groupIt: 'Group it in the Architecture Map',
-  firstCommit: 'This is the first mined commit, so there is no earlier snapshot to compare with.',
   noneTouched: 'No component was touched: none of the files or dependencies that changed belong to a component.', affected: 'Affected components', noDepChange: 'no dependency change',
   unmapped: '{count} files in this change belong to no component', unmapped_one: '1 file in this change belongs to no component',
   deletedFiles: 'Files this commit deleted have no component in its grouping, so they are listed here too.',
@@ -59,12 +58,11 @@ const MSG = defineMessages({
   noWorkspace: 'No workspace has mined commits yet. Evidence is recorded while commits are mined: {link} and choose Mining.', goWorkspaces: 'go to Workspaces',
   noChanges: 'No architectural changes were recorded for the mined commits of this workspace.', noMatch: 'No changes match these filters.',
   fileCount: '{count} files', fileCount_one: '1 file', viewFor: 'View evidence for {title}', view: 'View', closeDetail: 'Close evidence detail',
-  depsAdded: '+{n} dependencies added', depsRemoved: '−{n} removed', rawCounts: 'Raw import counts found by mining this commit and the one before it.',
+  depsAdded: '+{n} dependencies added', depsRemoved: '−{n} removed', rawCounts: 'Raw import counts, measured against the snapshot mining compared this commit with.',
   modified: 'Modified files ({n})', viewDiff: 'View diff', noFileDetails: 'No file details were collected for this commit.', depsChanged: 'Component dependencies changed', diff: 'Diff: {file}',
 }, {
   compareFailed: 'Không so sánh được commit này.', impactError: 'Không so sánh được commit này với kiến trúc ({reason}).', tryAgain: 'Thử lại',
   comparingCommit: 'Đang so sánh commit này với commit trước…', notGrouped: 'Chưa được nhóm thành thành phần.', groupIt: 'Nhóm trong Bản đồ kiến trúc',
-  firstCommit: 'Đây là commit đầu tiên đã mining, nên không có ảnh chụp trước để so sánh.',
   noneTouched: 'Không thành phần nào bị ảnh hưởng: không tệp hay phụ thuộc nào thay đổi thuộc về một thành phần.', affected: 'Thành phần bị ảnh hưởng', noDepChange: 'không đổi phụ thuộc',
   unmapped: '{count} tệp trong thay đổi này không thuộc thành phần nào',
   deletedFiles: 'Các tệp commit này xoá không có thành phần trong cách nhóm của nó, nên cũng được liệt kê ở đây.',
@@ -84,7 +82,7 @@ const MSG = defineMessages({
   noWorkspace: 'Chưa có không gian làm việc nào có commit đã mining. Bằng chứng được ghi lại trong lúc mining: {link} rồi chọn Mining.', goWorkspaces: 'tới Không gian làm việc',
   noChanges: 'Không có thay đổi kiến trúc nào được ghi lại cho các commit đã mining của không gian làm việc này.', noMatch: 'Không có thay đổi nào khớp bộ lọc.',
   fileCount: '{count} tệp', viewFor: 'Xem bằng chứng cho {title}', view: 'Xem', closeDetail: 'Đóng chi tiết bằng chứng',
-  depsAdded: '+{n} phụ thuộc được thêm', depsRemoved: '−{n} bị xoá', rawCounts: 'Số import thô tìm được khi mining commit này và commit trước nó.',
+  depsAdded: '+{n} phụ thuộc được thêm', depsRemoved: '−{n} bị xoá', rawCounts: 'Số import thô, đo so với ảnh chụp mà mining đã dùng để so sánh commit này.',
   modified: 'Tệp đã sửa ({n})', viewDiff: 'Xem diff', noFileDetails: 'Không thu thập được chi tiết tệp cho commit này.', depsChanged: 'Phụ thuộc giữa thành phần đã thay đổi', diff: 'Diff: {file}',
 });
 const tx = (key: Parameters<typeof message<typeof MSG.en>>[1], params?: Params) => message(MSG, key, params);
@@ -156,7 +154,8 @@ function AffectedComponents({ state, projectId, retry }: { state: ImpactState; p
     {impact.grouped
       ? <p className="text-sm text-[var(--at-text)]">{impactSummary(impact)}</p>
       : <p className="text-sm text-[var(--at-text)]">{tx('notGrouped')} <RouterLink to={map} className="text-[var(--at-link)] underline hover:text-[var(--at-link-hover)]">{tx('groupIt')}</RouterLink></p>}
-    {impact.grouped && !impact.hasBaseline && <p className="text-xs text-[var(--at-muted)]">{tx('firstCommit')}</p>}
+    {impact.grouped && !impact.hasBaseline && <p className="text-xs text-[var(--at-muted)]">{baselineNote(impact)}</p>}
+    {impact.hasBaseline && impact.baselineRule === 'date-fallback' && <p className="text-xs text-[var(--at-muted)]">{baselineNote(impact)}</p>}
     {impact.grouped && impact.hasBaseline && <>
       {impact.components.length === 0
         ? <p className="text-xs text-[var(--at-muted)]">{tx('noneTouched')}</p>
@@ -422,7 +421,10 @@ const Evidence: React.FC = () => {
                     className="group hover:bg-[var(--at-line)]/30 transition-colors cursor-pointer"
                     onClick={() => setPicked(item)}
                   >
-                    <td className="p-4 text-sm font-bold text-[var(--at-text)]">{item.changeTitle}</td>
+                    <td className="p-4 text-sm font-bold text-[var(--at-text)]">
+                      {item.changeTitle}
+                      {evidenceScopeText(item.scope, item.rangeCommits) && <span className="mt-1 block text-[11px] font-semibold text-[var(--at-warn)]">{evidenceScopeText(item.scope, item.rangeCommits)}</span>}
+                    </td>
                     <td className="p-4">
                        <span className="px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] text-[11px] font-mono font-bold uppercase tracking-widest whitespace-nowrap"
             style={{ fontFamily: 'var(--at-font-mono)' }}>
@@ -491,6 +493,9 @@ const Evidence: React.FC = () => {
                         {selectedChange.type}
                       </span>
                       <h3 id="evidence-detail-title" className="mt-2 text-lg font-bold text-[var(--at-text)] leading-snug break-words">{selectedChange.changeTitle}</h3>
+                      {evidenceScopeText(selectedChange.scope, selectedChange.rangeCommits) && (
+                        <p className="mt-1 text-xs font-semibold text-[var(--at-warn)]">{evidenceScopeText(selectedChange.scope, selectedChange.rangeCommits)}</p>
+                      )}
                       <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--at-muted)]">
                         <code className="text-[var(--at-link)]" style={monoStyle}>{selectedChange.commit}</code>
                         <span aria-hidden="true">·</span>

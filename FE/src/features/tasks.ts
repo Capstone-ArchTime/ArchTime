@@ -138,6 +138,9 @@ export interface TaskCommitImpact {
   depAdded: number;
   depRemoved: number;
   evidenceId: string | null;
+  /** 'range': cumulative over rangeCommits commits that were not all mined, so not this commit's work alone. */
+  scope?: 'commit' | 'merge' | 'range' | null;
+  rangeCommits?: number | null;
   components: string[];
   edges: { source: string; target: string; added: number; removed: number }[];
 }
@@ -146,7 +149,7 @@ export interface TaskImpact {
   key: string;
   diagram: { confirmed: boolean; components: number } | null;
   commits: TaskCommitImpact[];
-  totals: { commits: number; depAdded: number; depRemoved: number; components: string[]; architecturalCommits: number };
+  totals: { commits: number; depAdded: number; depRemoved: number; components: string[]; architecturalCommits: number; cumulativeCommits?: number };
 }
 
 export function readTaskImpact(data: unknown): TaskImpact {
@@ -170,7 +173,8 @@ export const edgeLabel = (e: TaskCommitImpact['edges'][number]) =>
 export function impactSummary(i: TaskImpact): string {
   if (!i.commits.length) return hx('noCommit');
   const deps = hx('depsLine', { count: i.totals.depAdded, added: i.totals.depAdded, removed: i.totals.depRemoved });
-  if (!i.diagram) return hx('noDiagram', { count: i.totals.commits, deps });
+  if (!i.diagram) return i.totals.cumulativeCommits ? `${hx('noDiagram', { count: i.totals.commits, deps })} ${hx('cumulativeNote', { count: i.totals.cumulativeCommits })}` : hx('noDiagram', { count: i.totals.commits, deps });
   const where = i.totals.components.length ? hx('inList', { list: i.totals.components.join(', ') }) : '';
-  return hx('taskSummary', { count: i.totals.commits, arch: i.totals.architecturalCommits, where, deps });
+  const summary = hx('taskSummary', { count: i.totals.commits, arch: i.totals.architecturalCommits, where, deps });
+  return i.totals.cumulativeCommits ? `${summary} ${hx('cumulativeNote', { count: i.totals.cumulativeCommits })}` : summary;
 }

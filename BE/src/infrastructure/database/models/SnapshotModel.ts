@@ -29,6 +29,8 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     graphHash: { type: String },
     baseGraphHash: { type: String, default: undefined },
     baseExtractor: { type: String, enum: ["v1", "current", null], default: undefined },
+    scope: { type: String, enum: ["commit", "merge", "range", null], default: undefined },
+    rangeCommits: { type: Number, default: undefined },
     missingSince: { type: Date, default: null },
     nodes: [
       {

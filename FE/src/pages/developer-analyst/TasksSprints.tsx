@@ -9,6 +9,7 @@ import {
   STATUS_COLORS, clearTasks, edgeLabel, fetchTaskBoard, fetchTaskImpact, filterTasks, impactSummary, importJiraExport, importSummary, progressLabel, relinkCommits,
 } from '@/features/tasks';
 import type { Sprint, Task, TaskBoard, TaskFilter, TaskImpact } from '@/features/tasks';
+import { evidenceScopeText } from '@/features/evidence-bridge';
 import { ApiError } from '@/api/client';
 import JiraSync from './JiraSync';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -104,6 +105,7 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
           <span className="min-w-0 max-w-[36rem] truncate" title={`${c.title}\n${c.author} · ${day(c.date)}`}>{c.title}</span>
           <span className="min-w-0 truncate text-xs text-[var(--at-muted)]">{c.author ? `${c.author} · ` : ''}{day(c.date)}</span>
           {i && !i.mined && <Tag className="!m-0">{tx('notMined')}</Tag>}
+          {i?.scope === 'range' && <Tag color="orange" className="!m-0">{evidenceScopeText(i.scope, i.rangeCommits)}</Tag>}
           {i?.edges.length
             ? i.edges.map(e => <Tag key={`${e.source}>${e.target}`} color="purple" className="!m-0">{edgeLabel(e)}</Tag>)
             : change && <Tag color="gold" className="!m-0">{tx('depsChange', { change })}</Tag>}

@@ -65,6 +65,15 @@ test('a task impact is worded: changed dependencies between components, and wher
   assert.throws(() => readTaskImpact({ key: 'T47' }), /invalid task impact/);
 });
 
+test('ARCH-08A: totals that include commits counted over unmined commits say so; older answers without the count say nothing', () => {
+  const totals = { commits: 1, depAdded: 1, depRemoved: 0, components: ['Billing', 'Orders'], architecturalCommits: 1 };
+  assert.match(impactSummary(impact({ totals: { ...totals, cumulativeCommits: 1 } })), /One of them counts changes over commits that were not mined/);
+  assert.match(impactSummary(impact({ totals: { ...totals, commits: 3, cumulativeCommits: 2 } })), /2 of them count changes over commits that were not mined/);
+  assert.match(impactSummary(impact({ diagram: null, totals: { ...totals, cumulativeCommits: 1 } })), /Map path prefixes.*One of them counts/);
+  assert.doesNotMatch(impactSummary(impact({ totals: { ...totals, cumulativeCommits: 0 } })), /not mined/);
+  assert.doesNotMatch(impactSummary(impact()), /not mined/);
+});
+
 test('the impact is asked for the task by key, in its workspace', async (t) => {
   mockGlobal(t, 'sessionStorage', { getItem: k => (k === 'accessToken' ? 'token' : null), setItem() {}, removeItem() {} });
   mockGlobal(t, 'localStorage', { getItem: () => null, setItem() {}, removeItem() {} });

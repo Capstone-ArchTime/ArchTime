@@ -23,6 +23,15 @@ export interface ChatSnapshot {
 export interface ChatEvidence {
   commit: string; changeTitle: string; type: string; date: Date | string; files: number; summary: string;
   depsAdded: number; depsRemoved: number; sourceFiles: string[];
+  /** What the change covers (Evidence.scope): absent on older records. */
+  scope?: "commit" | "merge" | "range"; rangeCommits?: number | null; baseHash?: string;
+}
+
+/** " [cumulative over 4 commits since abc1234]" for a range, " [merge]" for a merge; '' for one commit or an older record. */
+function evidenceScopeText(e: ChatEvidence): string {
+  if (e.scope === "range") return ` [cumulative over ${e.rangeCommits ?? "several"} commits${e.baseHash ? ` since ${e.baseHash.substring(0, 7)}` : ""}, not this commit alone]`;
+  if (e.scope === "merge") return " [merge: what it brought in]";
+  return "";
 }
 export interface ChatStructure { hash: string; title: string; nodeCount: number; edgeCount: number; nodes: { name: string; type: string }[] }
 export interface ChatContextInput {
@@ -121,7 +130,7 @@ export function buildProjectContext(input: ChatContextInput, options: { version?
   for (const e of evidences) {
     if (shortHash(e.commit)) known.add(shortHash(e.commit));
     const files = (e.sourceFiles ?? []).slice(0, 6).map(f => clip(f, 80)).join(", ");
-    lines.push(`- [${clip(e.type, 40)}] \`${shortHash(e.commit)}\` ${day(e.date)} "${clip(e.changeTitle, 120)}": ${clip(e.summary, 300)} (${e.files} files, +${e.depsAdded}/-${e.depsRemoved} dependencies${files ? `; files: ${files}` : ""})`);
+    lines.push(`- [${clip(e.type, 40)}] \`${shortHash(e.commit)}\`${evidenceScopeText(e)} ${day(e.date)} "${clip(e.changeTitle, 120)}": ${clip(e.summary, 300)} (${e.files} files, +${e.depsAdded}/-${e.depsRemoved} dependencies${files ? `; files: ${files}` : ""})`);
   }
 
   if (structure) {
