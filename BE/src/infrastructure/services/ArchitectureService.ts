@@ -18,6 +18,7 @@ import { coverageShare, folderDepthFor, folderMapping, identifyArchitecture } fr
 import type { ArchitectureIdentification } from "../../domain/architecture/identify.js";
 import { refineWithCoverage, type RepositorySuitability } from "../../domain/mining/suitability.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
+import { chooseSnapshot, followsTimeline, projectTimeline, timelineInfo } from "./snapshotPolicy.js";
 import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/architecture/matching.js";
 import type { ComponentMatching, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
@@ -67,20 +68,35 @@ export interface RefineRunContext {
 
 export class ArchitectureService {
   /** `select` leaves out the node and edge lists for callers that only need the snapshot's identity. */
+  /** The snapshot asked for, else the default one (snapshotPolicy.ts: the newest mined commit of the default branch). */
   private static async pickSnapshot(projectId: string, snapshotId?: string, select?: string) {
-    const query = snapshotId ? { _id: snapshotId, projectId } : { projectId };
-    const found = SnapshotModel.findOne(query).sort({ date: -1 });
-    const snapshot = await (select ? found.select(select) : found).lean();
+    const snapshot = await chooseSnapshot(projectId, snapshotId, select);
     if (!snapshot) throw new NotFoundError(snapshotId ? "Snapshot not found" : "This workspace has no mined snapshots yet");
     return snapshot;
+  }
+
+  /** What the page can say about the snapshot it shows by default (Q-30); nothing when a snapshot was asked for. */
+  private static async timelineOf(projectId: string, snapshotId: string | undefined, snapshot: any) {
+    return snapshotId ? {} : { timeline: await timelineInfo(projectId, snapshot) };
   }
 
   private static toGraph(snapshot: { nodes?: unknown; edges?: unknown }): SnapshotGraph {
     return { nodes: (snapshot.nodes ?? []) as SnapshotGraph["nodes"], edges: (snapshot.edges ?? []) as SnapshotGraph["edges"] };
   }
 
-  private static summary(snapshot: any) {
+  /** A snapshot as the research's evaluation names it (unchanged by the product's timeline). */
+  private static plainSummary(snapshot: any) {
     return { id: String(snapshot._id), hash: snapshot.hash, title: snapshot.title, date: snapshot.date };
+  }
+
+  private static summary(snapshot: any) {
+    // onTimeline (review PR3-02): whether the snapshot sits on the default branch's line, from the snapshot itself, so a page
+    // never infers it from the lineage's window; absent when mining has not read the line for this snapshot.
+    const placed = snapshot.timelineIndex !== undefined;
+    return {
+      id: String(snapshot._id), hash: snapshot.hash, title: snapshot.title, date: snapshot.date,
+      ...(placed ? { onTimeline: typeof snapshot.timelineIndex === "number" && !snapshot.missingSince } : {}),
+    };
   }
 
   /**
@@ -91,7 +107,10 @@ export class ArchitectureService {
     if (mongoose.connection.readyState !== 1) return { reference: null, previous: null };
     const [reference, earlier] = await Promise.all([
       ArchitectureReferenceModel.findOne({ projectId }).lean(),
-      SnapshotModel.find({ projectId, date: { $lt: snapshot.date } }, { _id: 1 }).sort({ date: -1 }).limit(50).lean(),
+      // On the default branch's line the previous snapshot is the line's; elsewhere the closest earlier one by date (Q-30).
+      typeof snapshot.timelineIndex === "number"
+        ? SnapshotModel.find({ projectId, missingSince: null, timelineIndex: { $lt: snapshot.timelineIndex } }, { _id: 1 }).sort({ timelineIndex: -1 }).limit(50).lean()
+        : SnapshotModel.find({ projectId, date: { $lt: snapshot.date } }, { _id: 1 }).sort({ date: -1 }).limit(50).lean(),
     ]);
     const ids = earlier.map(s => String(s._id));
     const mappings = ids.length ? await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: ids } }, { snapshotId: 1, components: 1 }).lean() : [];
@@ -127,8 +146,9 @@ export class ArchitectureService {
     const snapshot = await this.pickSnapshot(projectId, snapshotId);
     const mapping = await ArchitectureMappingModel.findOne({ projectId, snapshotId: String(snapshot._id) }).lean();
     const llm = await LlmModelRegistry.capability();
-    if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, llm };
-    return this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot));
+    const timeline = await this.timelineOf(projectId, snapshotId, snapshot);
+    if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, llm, ...timeline };
+    return { ...this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot)), ...timeline };
   }
 
   public static async overview(projectId: string, snapshotId?: string, depthInput?: unknown): Promise<ArchitectureOverviewPayload> {
@@ -146,6 +166,7 @@ export class ArchitectureService {
     const scanned = project?.suitability ?? null;
     return {
       snapshot: this.summary(snapshot),
+      ...(await this.timelineOf(projectId, snapshotId, snapshot)),
       identification,
       suitability: scanned
         ? { ...scanned, scanLevel: scanned.level, level: refineWithCoverage(scanned.level, files.length ? coverageShare(identification.coverage) : null) }
@@ -291,11 +312,43 @@ export class ArchitectureService {
   }
 
   /**
-   * Components followed through the project's snapshots that have them, oldest first. Each step uses the evidence rule
-   * of Compare, so the Architecture Map shows the same split, merge and restructuring as Compare does for the same pair.
+   * The snapshots with stored components the Architecture Map follows (decision Q-30), never a commit a force-push removed:
+   * - once mining read the default branch, those on its first-parent line, in the line's order, so each step is a change
+   *   the branch went through; a feature branch's grouping is left out (it stays open and can be compared on its own).
+   *   With no grouping on the line yet the lineage is empty: groupings of other branches are never chained instead
+   *   (review PR3-01, PR3-03);
+   * - before mining read the line, every mapped snapshot still in the repository, by date.
+   * The research's evaluation keeps mappedSnapshots (every mapped snapshot by date, as published).
+   */
+  private static async timelineMappedSnapshots(projectId: string) {
+    const mappings = await ArchitectureMappingModel.find({ projectId }).lean();
+    const bySnapshot = new Map(mappings.map(m => [String(m.snapshotId), m]));
+    const ids = [...bySnapshot.keys()];
+    const current = { projectId, _id: { $in: ids }, missingSince: null };
+    const onLineFilter = { ...current, timelineIndex: { $type: "number" } };
+    const [stored, onLine, line] = await Promise.all([
+      ids.length ? SnapshotModel.countDocuments(current) : 0,
+      ids.length ? SnapshotModel.countDocuments(onLineFilter) : 0,
+      projectTimeline(projectId),
+    ]);
+    if (!onLine && !line && !(await followsTimeline(projectId))) {
+      const snapshots = stored ? await SnapshotModel.find(current).sort({ date: -1 }).limit(MAX_LINEAGE_SNAPSHOTS).lean() : [];
+      return { snapshots: snapshots.reverse(), bySnapshot, truncated: stored > MAX_LINEAGE_SNAPSHOTS, timeline: null };
+    }
+    const snapshots = onLine ? await SnapshotModel.find(onLineFilter).sort({ timelineIndex: -1 }).limit(MAX_LINEAGE_SNAPSHOTS).lean() : [];
+    return {
+      snapshots: snapshots.reverse(), bySnapshot, truncated: onLine > MAX_LINEAGE_SNAPSHOTS,
+      timeline: { basis: "default-branch" as const, branch: line?.branch ?? null, offTimeline: stored - onLine },
+    };
+  }
+
+  /**
+   * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
+   * mining read it (timelineMappedSnapshots). Each step uses the evidence rule of Compare, so the Architecture Map shows
+   * the same split, merge and restructuring as Compare does for the same pair.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
-    const { snapshots, bySnapshot, truncated } = await this.mappedSnapshots(projectId);
+    const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
     const tracked = trackLineages(snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components })), { evidence: EVIDENCE_RULE });
     return {
       snapshots: snapshots.map(s => this.summary(s)),
@@ -303,6 +356,7 @@ export class ArchitectureService {
       byComponent: tracked.byComponent,
       steps: tracked.steps.map(st => ({ from: st.from, to: st.to, summary: st.matching.summary, changes: st.matching.changes })),
       ...(truncated ? { truncated: { window: MAX_LINEAGE_SNAPSHOTS } } : {}),
+      timeline: timeline ?? { basis: "latest-date", branch: null, offTimeline: 0 },
     };
   }
 
@@ -348,7 +402,7 @@ export class ArchitectureService {
     );
     return {
       ...result,
-      snapshots: result.snapshots.map((e, i) => ({ ...e, snapshot: this.summary(snapshots[i]), generator: inputs[i].generator })),
+      snapshots: result.snapshots.map((e, i) => ({ ...e, snapshot: this.plainSummary(snapshots[i]), generator: inputs[i].generator })),
       hasReference: !!reference?.components?.length,
     };
   }

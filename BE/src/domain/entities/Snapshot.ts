@@ -59,6 +59,11 @@ export interface ISnapshot {
   edges: { source: string; target: string; type: string }[];
   /** Set when a scan found the commit no longer reachable from the remote's branches and tags (force-push, deleted branch). */
   missingSince?: Date | null;
+  /**
+   * Position on the default branch's first-parent line, counted from its root (decision Q-30, domain/mining/timeline.ts);
+   * null off that line. Absent until mining read the line: the pages then fall back to the newest snapshot by date.
+   */
+  timelineIndex?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

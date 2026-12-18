@@ -90,7 +90,9 @@ const log = { graphLoads: [], evidenceFinds: 0, evidenceLimits: [], heavyEvidenc
 function matches(doc, filter) {
   return Object.entries(filter).every(([key, want]) => {
     const have = doc[key];
+    if (want === null) return have === null || have === undefined; // as MongoDB: null also matches a missing field
     if (want && typeof want === 'object' && !(want instanceof Date)) {
+      if ('$type' in want) return typeof have === want.$type;
       if ('$in' in want) return want.$in.map(String).includes(String(have));
       if ('$lt' in want) return have < want.$lt;
       if ('$lte' in want) return have <= want.$lte;

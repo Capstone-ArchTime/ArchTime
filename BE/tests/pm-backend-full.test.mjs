@@ -563,9 +563,10 @@ test("ProjectReports: generates report summarizing architecture, rules and ADR",
     SnapshotModel.countDocuments = async () => 5;
     // The oldest (date ascending) and newest mined commit.
     const commits = { 1: { hash: "a1b2c3d", title: "Initial commit\n\nbody", date: new Date("2026-01-01") }, [-1]: { hash: "f6e5d4c", title: "Latest", date: new Date("2026-10-01") } };
-    SnapshotModel.findOne = () => {
+    // No snapshot is on the default branch's line yet (mining has not read it, Q-30): the report goes by date.
+    SnapshotModel.findOne = (filter = {}) => {
       let order = 1;
-      const query = { sort: s => { order = s.date; return query; }, select: () => query, lean: async () => commits[order] };
+      const query = { sort: s => { order = s.date; return query; }, select: () => query, lean: async () => ("timelineIndex" in filter ? null : commits[order]) };
       return query;
     };
 

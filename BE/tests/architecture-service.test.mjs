@@ -41,7 +41,9 @@ ArchitectureMappingModel.findOneAndUpdate = (filter, update) => {
   Object.assign(row, update.$set, { updatedAt: new Date() });
   return q(row);
 };
-ProjectModel.findOne = async filter => (filter._id === PROJECT ? { _id: PROJECT } : null); // who may act is checked on the route (projectRole)
+// who may act is checked on the route (projectRole); findById(...).select(...).lean() (snapshotPolicy.projectTimeline) goes through it too
+const projectQuery = value => Object.assign(Promise.resolve(value), { select() { return this; }, lean: () => Promise.resolve(value) });
+ProjectModel.findOne = filter => projectQuery(String(filter._id) === PROJECT ? { _id: PROJECT } : null);
 
 test('nothing is stored until the grouping is generated', async () => {
   const result = await ArchitectureService.get(PROJECT);

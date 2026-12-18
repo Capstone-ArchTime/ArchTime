@@ -35,6 +35,11 @@ export interface LineagePayload {
   steps: { from: string; to: string; changes: LineageChange[] }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
+  /**
+   * Which snapshots are followed (decision Q-30): the default branch's line, with how many snapshots with components sit
+   * off it ('default-branch'), or every one by date before mining read that line. Absent from an older server.
+   */
+  timeline?: { basis: 'default-branch' | 'latest-date'; branch: string | null; offTimeline: number };
 }
 
 /** What is drawn on a component of the map. Kept components carry no mark. */
@@ -67,6 +72,26 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const KINDS = new Set<EvolutionKind>(['kept', 'renamed', 'split', 'merged', 'restructured', 'removed', 'added']);
 
+const timelineOf = (raw: unknown): { timeline: NonNullable<LineagePayload['timeline']> } | null => {
+  const t = obj(raw);
+  if (t.basis !== 'default-branch' && t.basis !== 'latest-date') return null;
+  const off = Number(t.offTimeline);
+  return { timeline: { basis: t.basis, branch: str(t.branch) || null, offTimeline: Number.isInteger(off) && off > 0 ? off : 0 } };
+};
+
+/**
+ * What the Architecture Map says when it shows no evolution for the snapshot viewed (decision Q-30):
+ * - 'off-timeline': the snapshot is not on the default branch's line, as the server says of the snapshot itself (never
+ *   inferred from the lineage, which holds only its most recent window; review PR3-02);
+ * - 'no-line': mining read the default branch but none of its snapshots has components yet, so nothing is followed
+ *   (groupings of other branches are never chained instead; review PR3-01).
+ */
+export function lineageNote(lineage: LineagePayload | null, snapshot: SnapshotSummary | null | undefined, hasEvolution: boolean): 'off-timeline' | 'no-line' | null {
+  if (hasEvolution || lineage?.timeline?.basis !== 'default-branch') return null;
+  if (snapshot?.onTimeline === false) return 'off-timeline';
+  return lineage.snapshots.length === 0 ? 'no-line' : null;
+}
+
 /** The lineage answer, keeping only well-formed entries. */
 export function parseLineage(raw: unknown): LineagePayload {
   const r = obj(raw);
@@ -82,6 +107,7 @@ export function parseLineage(raw: unknown): LineagePayload {
     })),
     byComponent,
     ...(Number(obj(r.truncated).window) > 0 ? { truncated: { window: Number(obj(r.truncated).window) } } : {}),
+    ...(timelineOf(r.timeline) ?? {}),
     steps: arr(r.steps).map(obj).filter(s => str(s.from) && str(s.to)).map(s => ({
       from: str(s.from), to: str(s.to),
       changes: arr(s.changes).map(obj).filter(c => KINDS.has(c.kind as EvolutionKind)).map(c => ({

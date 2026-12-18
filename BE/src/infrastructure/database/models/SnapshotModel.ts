@@ -34,6 +34,7 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     scope: { type: String, enum: ["commit", "merge", "range", null], default: undefined },
     rangeCommits: { type: Number, default: undefined },
     missingSince: { type: Date, default: null },
+    timelineIndex: { type: Number, default: undefined },
     nodes: [
       {
         id: { type: String },
