@@ -131,6 +131,10 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
         {shape}
         {n.kind === 'person' && <circle cx={cx} cy={n.y + 16} r={17} fill={fill} stroke={stroke} strokeWidth={sw} />}
         {lines}
+        {meta?.health && <g>
+          <rect x={n.x+8} y={textTop+7} width={75} height={15} rx={7} fill={meta.health.color}/>
+          <text x={n.x+45} y={textTop+18} textAnchor="middle" fill="white" fontFamily={sans} fontSize={10} fontWeight={700}>{meta.health.text}</text>
+        </g>}
         {badge && <g>
           <rect x={n.x + n.width - bw - 8} y={textTop + 7} width={bw} height={15} rx={7.5} fill={mix(theme.card, tone, 0.2)} stroke={tone} strokeWidth={0.8} />
           <text x={n.x + n.width - bw / 2 - 8} y={textTop + 17.5} textAnchor="middle" fill={tone} fontFamily={sans} fontSize={8.5} fontWeight={700} letterSpacing={0.4}>{badge}</text>

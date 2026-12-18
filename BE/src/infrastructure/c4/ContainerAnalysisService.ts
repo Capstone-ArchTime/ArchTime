@@ -23,6 +23,7 @@ import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { JobKind, JobStatus, MiningJobModel } from "../database/models/MiningJobModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { MiningService } from "../services/MiningService.js";
+import { health } from "./health.js";
 import { timelineContext } from "./timelineContext.js";
 import { chooseSnapshot, projectTimeline } from "../services/snapshotPolicy.js";
 import { analyzeFacts } from "./analyze.js";
@@ -140,6 +141,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     this.maxRecordBytes = options.maxRecordBytes ?? MAX_RECORD_BYTES;
   }
 
+  health = health;
   timeline = timelineContext;
 
   async containers(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>> {

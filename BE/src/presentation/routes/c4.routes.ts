@@ -121,6 +121,7 @@ export function createC4Router(
   router.get("/:id/architecture/relationships/:relationshipId/evidence", ...read, controller.evidence);
   router.get("/:id/architecture/containers/:containerId/components", ...read, controller.components);
   router.get("/:id/architecture/containers/:containerId/components/:componentId/files", ...read, controller.componentFiles);
+  router.get("/:id/architecture/containers/:containerId/health", ...read, controller.health);
   router.get("/:id/architecture/containers/:containerId/responsibilities", ...read, controller.responsibilities);
   router.get("/:id/architecture/containers/:containerId/screens", ...read, controller.screens);
   router.get("/:id/architecture/containers/:containerId/entrypoints", ...read, controller.entrypoints);

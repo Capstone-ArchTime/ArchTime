@@ -8,6 +8,9 @@ import C4PathExplorer, { type PathOutcome } from './C4PathExplorer';
 import C4FeatureFlow from './C4FeatureFlow';
 import { entryLocator } from '@/features/c4/flow';
 import type { Lit } from './C4Diagram';
+import { healthBadge } from '@/features/c4/health';
+import { C4Health } from './C4Health';
+import type { HealthView } from '@/features/c4/health';
 import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
 import { overviewIds, defaultFileFocus, focusFiles, layoutComponents, layoutContainers, layoutFiles, MEMBERS_ONLY } from '@/features/c4/layout';
 import type { DiagramLayout, KindWords } from '@/features/c4/layout';
@@ -257,6 +260,31 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
 
   // Path Explorer (C2, C3): its query lives in the address; at C3 it can join the components of the other containers.
   const pathQuery = useMemo(() => place.level === 'files' ? null : readPathQuery(place.path), [place.level, place.path]);
+  const [healthOn,setHealthOn] = useState(false);
+  const [issue,chooseIssue] = useState<string>();
+  const canCheck = place.level==='components' && !!source?.getHealth && !!analysedSnapshot && hasData(components);
+  const checking = canCheck && healthOn && !pathQuery;
+  const check = useLoad<HealthView>(checking?componentsKey+':health':null,
+    s=>source!.getHealth!(projectId,place.container!,analysedSnapshot,s),reloads);
+  useEffect(()=>chooseIssue(undefined),[componentsKey,placeKey,checking,reloads]);
+  const health = useMemo(()=>{
+    if (!hasData(check) || !hasData(components)) return;
+    const h = check.data;
+    const v = components.data;
+    if (h.snapshotId!==analysedSnapshot || h.containerId!==place.container || h.components.length!==v.components.length) return;
+    const groups = new Map(v.components.map(c=>[c.id,c.members]));
+    if (h.components.every(c=>{
+      const paths = groups.get(c.id);
+      return paths?.length===c.files.length && paths.every((p,i)=>p.path===c.files[i]);
+    })) return h;
+  },[check,components,analysedSnapshot,place.container]);
+  const marked = useMemo(()=>{
+    if (!health || !issue) return;
+    if (issue.startsWith('node:')) return {nodes:[issue.slice(5)],edges:[]};
+    if (issue.startsWith('cycle')) return health.cycles[Number(issue.slice(5))];
+    return health.findings.find(f=>f.id===issue);
+  },[health,issue]);
+  const healthLit = useMemo(()=>marked?{nodes:new Set(marked.nodes),edges:new Set(marked.edges)}:null,[marked]);
   const acrossAll = useMemo(() => pathQuery?.across && place.level === 'components' && hasData(loadedContainers)
     ? loadedContainers.data.elements.filter(e => e.drillable && e.id !== place.container).map(e => e.id) : [], [pathQuery?.across, place.level, place.container, loadedContainers]);
   const acrossIds = useMemo(() => acrossAll.slice(0, ACROSS_LIMIT), [acrossAll]);
@@ -344,11 +372,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       // One path drawn: its boxes and the lines of its steps only, unless the context around it is asked for.
       const pathOnly = !!pathIds?.length && !pathContext;
       const pathLines = new Set([...placed?.steps.values() ?? []].map(s => s.id));
-      const relationships = pathOnly ? v.relationships.filter(r => pathLines.has(r.id))
+      const relationships = marked ? v.relationships : pathOnly ? v.relationships.filter(r => pathLines.has(r.id))
         : center ? v.relationships.filter(r => r.source === center.id || r.target === center.id) : v.relationships;
       // Around the path: its components with the components and context they are linked to, as when one component is focused.
       const around = (keep: string[]) => [...new Set([...keep, ...relationships.filter(r => keep.includes(r.source) || keep.includes(r.target)).flatMap(r => [r.source, r.target])])];
-      const ids = pathIds?.length ? (pathOnly ? pathIds : around(pathIds)) : center ? around([center.id]) : focusId === '@largest' ? overview : focus?.componentIds;
+      const ids = marked ? (issue?.startsWith('node:') ? around(marked.nodes) : marked.nodes) : pathIds?.length ? (pathOnly ? pathIds : around(pathIds)) : center ? around([center.id]) : focusId === '@largest' ? overview : focus?.componentIds;
       // Only the optional diagram caption changes. Preserve the saved description and group identities.
       const cards = v.components.map(c=>{
         const p = profiles.get(c.id);
@@ -358,7 +386,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       const layout = layoutComponents({ ...v, components:cards, relationships }, words, m('c3Subtitle'), ids, pathOnly || context);
       return {
         layout,
-        nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
+        nodes: new Map<string, NodeMeta>([...v.components.map(c => [c.id, { basis: c.basis, drillable: true, health: health && healthBadge(health,c.id) }] as const), ...v.neighbors.map(n => [n.id, { basis: n.basis }] as const)]),
         edges: new Map<string, EdgeMeta>(v.relationships.map(r => [r.id, { basis: r.basis, dashed: dashedRel(r) }])),
         // A dense drawing names the imports between its own components only on the line selected (the Inspector has them all).
         quiet: layout.edges.length > 12 ? new Set(layout.edges.filter(e => v.components.some(c => c.id === e.source) && v.components.some(c => c.id === e.target)).map(e => e.id)) : undefined,
@@ -380,7 +408,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     return null;
     // `words` and `m` follow the language, which `m.language` stands for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.level, place.component, focusId, overview, containers, components, files, context, m.language, pathOutcome, pathGraph, pathContext, profiles, vi]);
+  }, [place.level, place.component, focusId, overview, containers, components, files, context, m.language, pathOutcome, pathGraph, pathContext, profiles, vi, marked, health, issue]);
 
   // Where a path is on the diagram shown: its boxes, and the line of each step, said to be the step itself or a broader
   // line between the same two boxes (an aggregate, whose own count is given, never the step's).
@@ -589,6 +617,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         ...(provenance ? [m('factSnapshot', { hash: `${provenance.snapshot.hash}${provenance.snapshot.branch ? ` (${provenance.snapshot.branch})` : ''}` }), m('factVersion', { version: provenance.analysisVersion })] : []),
         isDemo ? m('factDemo') : current.status === 'degraded' ? m('factDegraded') : m('factAnalysis'),
         ...(mappingLabel ? [mappingLabel, [method, mapping?.algorithmVersion].filter(Boolean).join(' · ')] : []),
+        ...(health ? [(vi?'Vi phạm mở · ↻ vòng lặp · HOT điểm nóng':'Open findings · ↻ cycle · HOT hotspot')+' · '+health.check] : []),
         ...(report ? [report.version + (vi?' · Trách nhiệm suy luận':' · Inferred responsibilities')] : []),
         m('factExported', { date: new Date().toISOString().slice(0, 10) }),
       ],
@@ -603,11 +632,15 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
             ...files.data.files.map(f=>({local:f.path,target:f.path,type:'node' as const})),
             ...files.data.edges.map((e,i)=>({local:'f'+i,type:'edge' as const,target:JSON.stringify([e.from,e.to,e.line,e.typeOnly])})),
           ] : undefined,
-        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open} highlight={pathLit}
+        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open} highlight={healthLit ?? pathLit}
           quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
       {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+        {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId}
+          manage={canAnalyze} source={sourceLink} active={issue} node={selected?.type==='node'?selected.id:undefined}
+          choose={key=>{chooseIssue(key);setSelected(key?.startsWith('node:')?{type:'node',id:key.slice(5)}:null);}}/>
+          : check?.status==='loading'||check?.status==='analyzing'?<Spin/>:<p>{vi?'Không đọc được dữ liệu tương ứng. Tải lại C3.':'Matching health data unavailable. Reload C3.'}</p>)}
         {pathQuery && pathGraph && source && <C4PathExplorer graph={pathGraph} outcome={pathOutcome} maxHops={PATH_MAX_HOPS}
           query={{ ...pathQuery, from: pathQuery.from && pathGraph.nodes.has(pathQuery.from) ? pathQuery.from : undefined, to: pathQuery.to && pathGraph.nodes.has(pathQuery.to) ? pathQuery.to : undefined }}
           onQuery={setPath} onClose={() => setPath(null)} canCross={place.level === 'components' && hasData(containers) && containers.data.elements.filter(e => e.drillable).length > 1}
@@ -651,6 +684,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
           </li>)}
         </ol>
       </nav>
+      {canCheck && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+        <Switch size="small" checked={checking} onChange={enabled=>{
+          setHealthOn(enabled);
+          if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
+        }}/>{vi?'Tình trạng':'Health'}</label>}
       {canDescribe && <Tooltip title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}>
         <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]"><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
           {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>
@@ -682,6 +720,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       {drawn && place.level !== 'files' && source && <Tooltip title={m('pathsHelp')}>
         <Button size="small" type={pathQuery ? 'primary' : 'default'} icon={<Route size={13} />} aria-pressed={!!pathQuery} onClick={() => {
           if (pathQuery) return setPath(null);
+          setHealthOn(false);
           setInspector(true);
           const from = selected?.type === 'node' ? (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === selected.id) ? `${place.container}/${selected.id}` : selected.id.replace(/^ctx-/, '')) : undefined;
           setPath({ mode: 'route', from, across: place.level === 'components', kinds: DEFAULT_KINDS });

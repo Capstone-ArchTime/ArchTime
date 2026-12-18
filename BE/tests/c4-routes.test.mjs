@@ -33,6 +33,7 @@ async function world(t) {
   t.mock.method(MongoUserRepository.prototype, "findById", async (id) => users.get(id) ?? null);
   const calls = [];
   const analysis = {
+    health: async (...args) => (calls.push(["health", ...args]), { status:"ready",data:{} }),
     timeline: async (...args) => (calls.push(["timeline", ...args]), { status: "ready", data: {} }),
     components: async (...args) => (calls.push(["components", ...args]), { status: "ready", data: { components: [] } }),
     componentFiles: async (...args) => (calls.push(["files", ...args]), { status: "ready", data: { files: [] } }),
@@ -128,6 +129,16 @@ test("C4-BE-08A: the evidence page, its status filter and its search reach the a
   assert.equal((await call("alice", "GET", `${evidence}?targets=${Array.from({ length: 51 }, (_, i) => `f${i}`).join(",")}`)).status, 400);
   assert.equal((await call("alice", "GET", `${evidence}?targets=a,,b`)).status, 400);
   assert.equal(calls.length, before, "a bad scope never reaches the analysis");
+});
+
+test("Health needs a pinned snapshot and an authorized C3 view", async t=>{
+  const {call,calls} = await world(t);
+  const url = containers + "/api-api/health";
+  assert.equal((await call("alice","GET",url)).status,400);
+  assert.equal((await call("alice","GET",url.replace(PROJECT,OTHER)+"?snapshotId="+SNAPSHOT)).status,404);
+  assert.equal(calls.length,0);
+  assert.equal((await call("alice","GET",url+"?snapshotId="+SNAPSHOT)).status,200);
+  assert.deepEqual(calls,[["components",PROJECT,"api-api",SNAPSHOT],["health",PROJECT,SNAPSHOT,{components:[]}]]);
 });
 
 test("C3 and files carry the container, component, project and requested snapshot through read authorization", async t => {

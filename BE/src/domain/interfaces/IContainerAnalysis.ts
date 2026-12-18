@@ -14,6 +14,7 @@ export interface C4TimelineContext {
 }
 
 export interface IContainerAnalysis {
+  health(projectId:string,snapshotId:string,view:ComponentView):Promise<C4Result<import("../c4/health.js").HealthView>>;
   timeline(projectId: string, snapshotId: string): Promise<C4Result<C4TimelineContext>>;
   /** The C2 view of a snapshot (the default one when none is named): from the cache, else analysed now (or "analyzing"). */
   containers(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>>;
