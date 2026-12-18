@@ -524,3 +524,102 @@ app.post("/v", async (req, res) => { const docs = req.body.ids.map((id) => ({ id
   }), { method: "POST", path: "/v", file: "src/v.js", line: 2 });
   assert.ok(!v.edges.some((e) => /handed to (store.insertMany|clearInterval)/.test(e.via ?? "")), v.edges.map((e) => e.via).join(" | "));
 });
+
+const MODEL = `import mongoose from "mongoose";\nexport const Item = mongoose.model("Item", new mongoose.Schema({}));`;
+const via = (r, to) => r.edges.find((e) => r.nodes.find((n) => n.id === e.target)?.name === to);
+
+test("FLOW-02A: a function stored in an array, a map or a set, or registered as a listener, is not called by the request", () => {
+  const stored = trace(files({
+    "src/r.ts": `
+import { Item } from "./m.js";
+import { EventEmitter } from "events";
+function second() {} function first() { return Item.create({}); } function third() { return Item.create({}); } function fourth() { return Item.find(); }
+const em = new EventEmitter();
+router.get("/b", () => { const jobs: Array<() => unknown> = []; jobs.push(() => Item.create({})); const m = new Map<string, () => unknown>(); m.set("later", first); const s = new Set<() => unknown>(); s.add(third); em.on("x", fourth); second(); });`,
+    "src/m.ts": MODEL,
+  }), { method: "GET", path: "/b", file: "src/r.ts", line: 5 });
+  const n = names(stored);
+  assert.ok(n.includes("second"), n.join(" | "));
+  for (const never of ["first", "third", "fourth", "Item"]) assert.ok(!n.includes(never), `${never} is stored or registered, never called here: ${n.join(" | ")}`);
+  assert.ok(!stored.edges.some((e) => e.kind.startsWith("DATABASE_")), stored.edges.map((e) => e.id).join(" | "));
+  assert.ok(stored.limitations.some((l) => l.startsWith("callbacks-not-called (4 ")), stored.limitations.join(" | "));
+  const c = flowCoverage(stored.nodes, stored.edges, stored.truncated, stored.limitations);
+  assert.deepEqual([c.dataAccess, c.data, c.complete], [false, "none-found", true]);
+});
+
+test("FLOW-02A: a function handed to a call that runs it (map, filter, forEach, then, a Promise, a timer) is followed; to an unknown package call, it is UNKNOWN", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import { schedule } from "some-scheduler";
+import { Item } from "./m.js";
+function a(x: number) { return x; } function b(x: number) { return !!x; } function c(x: number) {} function d() {} function e() {} function f() { return Item.find(); }
+router.get("/b", async () => { [1].map(a); [1].filter(b); [1].forEach(c); await Promise.resolve().then(d); setTimeout(e, 5); new Promise<void>((resolve) => { resolve(); }); schedule(f); schedule(() => Item.create({})); });`,
+    "src/m.ts": MODEL,
+  }), { method: "GET", path: "/b", file: "src/r.ts", line: 4 });
+  for (const ran of ["a", "b", "c", "d", "e"]) assert.ok(via(r, ran), `${ran} is run by the call it is handed to: ${names(r).join(" | ")}`);
+  assert.equal(via(r, "e").timing, "deferred");
+  assert.ok(!names(r).includes("f") && !r.edges.some((x) => x.kind.startsWith("DATABASE_")), "a package call is not assumed to run what it is given");
+  const unknown = r.nodes.filter((x) => x.kind === "unresolved" && x.basis === "UNKNOWN" && /schedule/.test(x.name));
+  assert.equal(unknown.length, 2, JSON.stringify(r.nodes));
+  assert.ok(unknown.some((u) => u.candidates?.some((x) => x.name === "f")));
+  const cov = flowCoverage(r.nodes, r.edges, r.truncated, r.limitations);
+  assert.deepEqual([cov.data, cov.complete, cov.open], ["not-determined", false, ["unresolved"]]);
+});
+
+test("FLOW-06A: two instances of one class each hold their own emitter: an event of one never reaches the other's listener", () => {
+  const texts = files({
+    "src/r.ts": `
+import { EventEmitter } from "events";
+function second() {} function third() {} function fourth() {}
+class Bus { bus = new EventEmitter(); start() { this.bus.on("tick", fourth); } fire() { this.bus.emit("tick"); } }
+const a = new Bus(); const b = new Bus();
+b.bus.on("done", second);
+a.bus.on("same", third);
+router.get("/b", () => { a.bus.emit("done"); a.bus.emit("same"); a.fire(); });`,
+  });
+  const r = trace(texts, { method: "GET", path: "/b", file: "src/r.ts", line: 7 });
+  const n = names(r);
+  assert.ok(!n.includes("second"), `b.bus is not a.bus: ${n.join(" | ")}`);
+  assert.ok(n.includes("third"), "the same instance's emitter is joined");
+  assert.ok(n.includes("fourth"), "this.bus within one class is joined");
+});
+
+test("FLOW-01A: a registration is told by its position; the same method and path registered again is said, never chosen silently", () => {
+  const src = `function first() {} function second() {}\nrouter.get("/b", () => first()); router.get("/b", () => second());\nrouter.get("/a", () => first()); router.get("/c", () => second());`;
+  const texts = files({ "src/r.ts": src });
+  const at = (needle, from = 0) => src.indexOf(needle, from) + needle.indexOf("get");
+  const twice = trace(texts, { method: "GET", path: "/b", file: "src/r.ts", line: 2, handler: "(inline handler)", offset: at('router.get("/b"') });
+  assert.ok(edge(twice, "(inline handler)", "first") && !names(twice).includes("second"), names(twice).join(" | "));
+  assert.ok(twice.limitations.some((l) => /^route-registered-again \(line 2\b/.test(l)), twice.limitations.join(" | "));
+  const second = trace(texts, { method: "GET", path: "/c", file: "src/r.ts", line: 3, handler: "(inline handler)", offset: at('router.get("/c"') });
+  assert.ok(edge(second, "(inline handler)", "second") && !names(second).includes("first"), names(second).join(" | "));
+  // A route stored before positions were kept: told apart by its path, as before.
+  const old = trace(texts, { method: "GET", path: "/c", file: "src/r.ts", line: 3, handler: "(inline handler)" });
+  assert.ok(edge(old, "(inline handler)", "second"));
+});
+
+test("FLOW-04A: a method called on what a project function returned, untyped, is UNKNOWN; data operations of the language are not", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import { getService, listAll } from "./s.js";
+router.get("/b", async () => { const svc: any = getService(); svc.persist(); const rows: any = await listAll(); rows.map((x: any) => x); const name: any = "x"; name.trim(); });`,
+    "src/s.ts": `export function getService(): any { return (globalThis as any).x; }\nexport async function listAll(): Promise<any> { return []; }`,
+  }), { method: "GET", path: "/b", file: "src/r.ts", line: 2 });
+  const u = r.nodes.filter((x) => x.kind === "unresolved");
+  assert.deepEqual(u.map((x) => x.name), ["svc.persist()"], JSON.stringify(u));
+  const c = flowCoverage(r.nodes, r.edges, r.truncated, r.limitations);
+  assert.deepEqual([c.data, c.complete], ["not-determined", false]);
+});
+
+test("FLOW-04A: complete means within the scope traced; middleware and mounted middleware are named as not followed", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import passport from "passport";
+import { done } from "./h.js";
+router.get("/cb", passport.authenticate("google"), done);`,
+    "src/h.ts": `export function done(req: any, res: any) { res.end(); }`,
+  }), { method: "GET", path: "/cb", file: "src/r.ts", line: 3 });
+  const c = flowCoverage(r.nodes, r.edges, r.truncated, r.limitations);
+  assert.deepEqual([c.complete, c.data], [true, "none-found"]);
+  assert.deepEqual(c.notFollowed, ["route-middleware", "mounted-middleware"]);
+});

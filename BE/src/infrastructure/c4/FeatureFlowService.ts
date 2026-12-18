@@ -115,7 +115,7 @@ export class FeatureFlowService implements IFeatureFlows {
         "static-analysis (read from the code at the snapshot's commit: what the code can call, not a run observed in production)",
         ...traced.result.limitations,
       ],
-      coverage: flowCoverage(nodes, traced.result.edges, traced.result.truncated),
+      coverage: flowCoverage(nodes, traced.result.edges, traced.result.truncated, traced.result.limitations),
       stats: fromCache ? { durationMs: 0, programMs: 0, programCached: true, files: traced.files } : { durationMs: traced.ms, programMs: traced.programMs, programCached: traced.programMs === 0, files: traced.files },
       ...(m ? { mapping: { source: m.source, algorithmVersion: m.algorithmVersion, ...(m.updatedAt ? { updatedAt: m.updatedAt } : {}), stale: m.stale, confirmed: !!m.confirmed } } : {}),
       generatedAt: traced.generatedAt,

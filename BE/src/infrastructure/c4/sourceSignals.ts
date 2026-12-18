@@ -684,9 +684,9 @@ export function serverRoutes(index: SourceIndex, files: string[], appFiles: stri
         const recv = n.expression.expression;
         const chained = METHODS.includes(m) || m === "all" ? routeOf(recv) : null;
         if (chained) {
-          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, chained), file: mod.file, line: index.line(mod, n), ...(n.arguments.length ? { handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) } : {}) });
+          for (const method of m === "all" ? METHODS : [m]) routes.push({ offset: n.expression.name.getStart(), method: method.toUpperCase(), path: join(prefix, chained), file: mod.file, line: index.line(mod, n), ...(n.arguments.length ? { handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) } : {}) });
         } else if ((METHODS.includes(m) || m === "all") && lit !== null && n.arguments.length >= 2) {
-          for (const method of m === "all" ? METHODS : [m]) routes.push({ method: method.toUpperCase(), path: join(prefix, lit), file: mod.file, line: index.line(mod, n), handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) });
+          for (const method of m === "all" ? METHODS : [m]) routes.push({ offset: n.expression.name.getStart(), method: method.toUpperCase(), path: join(prefix, lit), file: mod.file, line: index.line(mod, n), handler: handlerOf(n.arguments), ...handlerShows(mod, n.arguments) });
         } else if (m === "use") {
           const sub = lit !== null ? (prefix === "" ? lit : join(prefix, lit)) : prefix;
           for (const arg of n.arguments.slice(lit !== null ? 1 : 0)) mountTarget(mod, arg, sub, depth + 1);
@@ -748,8 +748,8 @@ export function serverRoutes(index: SourceIndex, files: string[], appFiles: stri
 
   // First registration of each method and path wins (Express order), kept in the order the mounts were walked.
   const unique: ServerRoute[] = [];
-  const keys = new Set<string>();
-  for (const r of routes) { const k = `${r.method} ${r.path}`; if (!keys.has(k)) { keys.add(k); unique.push({ ...r, order: unique.length }); } }
+  const keys = new Map<string, ServerRoute>();
+  for (const r of routes) { const k = `${r.method} ${r.path}`; const prior = keys.get(k); if (prior) { prior.repeated = true; continue; } const row = { ...r, order: unique.length }; keys.set(k, row); unique.push(row); }
   const placed = new Set(routes.map(r => `${r.file}:${r.line}`));
   let unmounted = 0;
   for (const f of files) {

@@ -732,6 +732,26 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     const p = x.parent;
     return p && (ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(x as ts.Expression) ? p : undefined;
   };
+  let storedCallbacks = 0;
+  const callbackRuns = (host: ts.CallExpression | ts.NewExpression, arg: ts.Node, from: FlowNode) => {
+    const callee = host.expression;
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
+    if (/^(push|unshift|set|add|on|once|off|addListener|removeListener|addEventListener|removeEventListener|prependListener|prependOnceListener)$/.test(name)) {
+      storedCallbacks++;
+      return false;
+    }
+    // Project implementations are handled via parameter bindings above. Only recognised
+    // library contracts justify following a function passed as a value.
+    if (DEFERRERS.has(name) || /^(map|flatMap|filter|find|findLast|findIndex|findLastIndex|some|every|reduce|reduceRight|forEach|sort|toSorted|then|catch|finally|subscribe|replace|replaceAll|Promise|from)$/.test(name)) return true;
+    const id = "callback:" + keyOf(arg);
+    const target = ts.isExpression(arg) ? fromExpr(arg) : undefined;
+    const fn = target && "fn" in target ? target.fn : undefined;
+    const u = addNode({ id, kind: "unresolved", name: "callback of " + text(callee, 60), basis: "UNKNOWN",
+      file: rel(host.getSourceFile()), startLine: lineOf(host), note: "No evidence this call invokes the supplied function",
+      ...(fn ? { candidates: [{ name: nameOfFn(fn), file: rel(fn.getSourceFile()), line: lineOf(fn) }] } : {}) });
+    if (u) addEdge({ source: from.id, target: u.id, kind: "UNKNOWN", basis: "UNKNOWN", at: refOf(host), timing: "callback" });
+    return false;
+  };
   const walk = (fn: Fn, node: FlowNode, depth: number) => {
     if (!fn.body) return;
     const ctx = contextOf(fn);
@@ -752,6 +772,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
         if (!host) return;
         const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
         if (sig?.declaration && inProject(sig.declaration) && (sig.declaration as Fn).body) return;
+        if (!callbackRuns(host, n, node)) return;
       }
       if (ts.isClassLike(n) && n !== fn.body) return;
       if (ts.isCallExpression(n)) step(n, fn, node, depth);
@@ -782,6 +803,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     const r = fromExpr(arg);
     if (!r || !("fn" in r) || r.factory || !inProject(r.fn)) return;
     const callee = ts.isPropertyAccessExpression(host.expression) ? host.expression.name.text : ts.isIdentifier(host.expression) ? host.expression.text : "";
+    if (!callbackRuns(host, arg, from)) return;
     follow(r, from, host as ts.CallExpression, boundary, depth, "FUNCTION_CALL", "INFERENCE", `handed to ${text(host.expression, 40)}`, DEFERRERS.has(callee) ? "deferred" : "callback");
   };
   const cond = (call: ts.Node, boundary: ts.Node) => { const c = conditionOf(call, boundary); return c ? { condition: c } : {}; };
@@ -899,7 +921,17 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
         const d = declOf(aliased(s));
         return !!d && inProject(d);
       };
-      const own = !chained && (r.kind === ts.SyntaxKind.ThisKeyword || ts.isPropertyAccessExpression(r) && r.expression.kind === ts.SyntaxKind.ThisKeyword || imported());
+      const dynamicResult = () => {
+        if (!ts.isIdentifier(r) || /^(map|flatMap|filter|forEach|reduce|find|some|every|trim|slice|sort|push|join|includes|toString|split|replace|toLowerCase|toUpperCase|startsWith|endsWith|indexOf|then|catch|finally)$/.test(member)) return false;
+        const decl = declOf(symbolOf(r));
+        if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer) return false;
+        let expr = decl.initializer;
+        while (ts.isAwaitExpression(expr) || ts.isAsExpression(expr) || ts.isParenthesizedExpression(expr)) expr = expr.expression;
+        if (!ts.isCallExpression(expr)) return false;
+        const target = declOf(symbolOf(expr.expression));
+        return !!target && inProject(target) && !!(checker.getTypeAtLocation(receiver).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown));
+      };
+      const own = !chained && (dynamicResult() || r.kind === ts.SyntaxKind.ThisKeyword || ts.isPropertyAccessExpression(r) && r.expression.kind === ts.SyntaxKind.ThisKeyword || imported());
       if (own && !(rootName && FRAMEWORK_ROOTS.has(rootName))) {
         const label = text(callee, 70);
         const n = addNode({ id: `unresolved:${rel(call.getSourceFile())}:${lineOf(call)}:${label}`, kind: "unresolved", name: `${label}()`, basis: "UNKNOWN", file: rel(call.getSourceFile()), startLine: lineOf(call), note: "the compiler could not resolve this call (no type for the receiver)" });
@@ -935,6 +967,12 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
       let init: ts.Expression = d.initializer;
       while (ts.isParenthesizedExpression(init) || ts.isAsExpression(init) || ts.isNonNullExpression(init)) init = init.expression;
       if (ts.isIdentifier(init) || ts.isPropertyAccessExpression(init)) return emitterOf(init, depth + 1) ?? { key: keyOf(d), own: false };
+      if (ts.isPropertyDeclaration(d) && ts.isPropertyAccessExpression(e) && ts.isNewExpression(init)
+          && !d.modifiers?.some(m => m.kind === ts.SyntaxKind.StaticKeyword)) {
+        const owner = emitterOf(e.expression, depth + 1);
+        if (!owner) return undefined;
+        return { key: owner.key + "." + keyOf(d), own: owner.own };
+      }
       return { key: keyOf(d), own: ts.isNewExpression(init) };
     }
     return { key: keyOf(d), own: false }; // a parameter, an injected field: which instance it holds is not known here
@@ -994,7 +1032,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   const nests: ts.MethodDeclaration[] = [];
   const sameMethod = (m: string) => m === route.method.toLowerCase() || m === "all" || (m === "del" && route.method === "DELETE");
   const find = (n: ts.Node) => {
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n.expression.name) && sameMethod(n.expression.name.text)) regs.push(n);
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && (at(n.expression.name) || n.expression.name.getStart() === route.offset) && sameMethod(n.expression.name.text)) regs.push(n);
     else if (ts.isMethodDeclaration(n) && (at(n) || at(n.name)) && (ts.getDecorators(n) ?? []).some(d => ts.isCallExpression(d.expression) && NEST_METHODS.has(text(d.expression.expression)))) nests.push(n);
     ts.forEachChild(n, find);
   };
@@ -1017,14 +1055,18 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   };
   const handlerTextOf = (c: ts.CallExpression) => { const last = c.arguments[c.arguments.length - 1]; return !last ? undefined : ts.isArrowFunction(last) || ts.isFunctionExpression(last) ? "(inline handler)" : last.getText().replace(/\s+/g, " ").slice(0, 80); };
   const suffix = (c: ts.CallExpression) => { const p = pathOf(c); if (p === undefined) return -1; const n = norm(p); const full = norm(route.path); return n === "/" ? 0 : full === n || full.endsWith(n) ? n.length : -2; };
-  let candidates = regs;
+  const position = regs.find(c => ts.isPropertyAccessExpression(c.expression) && c.expression.name.getStart() === route.offset);
+  if (route.repeated || (position && regs.some(c => c !== position && pathOf(c) !== undefined && pathOf(c) === pathOf(position)))) {
+    limitations.push("route-registered-again (line " + route.line + ", first registration)");
+  }
+  let candidates = position ? [position] : regs;
   if (candidates.length > 1 && route.handler) { const h = candidates.filter(c => handlerTextOf(c) === route.handler); if (h.length) candidates = h; }
   if (candidates.length > 1) {
     const best = Math.max(...candidates.map(suffix));
     if (best >= 0) candidates = candidates.filter(c => suffix(c) === best);
   }
   // Still several, with different handlers: none is chosen.
-  const ambiguousRoute = candidates.length > 1 && new Set(candidates.map(handlerTextOf)).size > 1;
+  const ambiguousRoute = candidates.length > 1;
   const registration: ts.CallExpression | undefined = ambiguousRoute ? undefined : candidates[0];
   const nest: ts.MethodDeclaration | undefined = nests.length > 1 && route.handler ? nests.find(m => nameOfFn(m) === route.handler) ?? (new Set(nests.map(m => nameOfFn(m))).size === 1 ? nests[0] : undefined) : nests[0];
 
@@ -1093,6 +1135,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   } else limitations.push("route-registration-not-found (no route call or decorated method on the route's line)");
 
   drain();
+  if (storedCallbacks) limitations.push("callbacks-not-called (" + storedCallbacks + " callbacks)");
   if (truncated) limitations.push(`truncated (${[...reached].join(", ")} reached: some calls were not followed)`);
   return { nodes: [...nodes.values()], edges: [...edges.values()], limitations, truncated, entryFound: !!(registration || nest || ambiguousRoute || nests.length > 1) };
 }

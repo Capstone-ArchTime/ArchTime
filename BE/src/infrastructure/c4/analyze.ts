@@ -69,6 +69,6 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
     const imports = (s?.imports ?? []).filter(i => i.resolved && i.resolved !== path).map(i => ({ to: i.resolved!, line: i.line, typeOnly: i.typeOnly }));
     return { path, ...(lines ? { lines } : {}), imports };
   });
-  const declared: [string, StoredRoute[]][] = servers.map(s => [s.container, s.routes.map(r => ({ method: r.method, path: r.path, file: r.file, line: r.line, ...(r.handler ? { handler: r.handler } : {}) }))]);
+  const declared: [string, StoredRoute[]][] = servers.map(s => [s.container, s.routes.map(r => ({ ...(r.offset !== undefined ? { offset: r.offset } : {}), ...(r.repeated ? { repeated: true } : {}), method: r.method, path: r.path, file: r.file, line: r.line, ...(r.handler ? { handler: r.handler } : {}) }))]);
   return { ...result, detection, files, serverRoutes: declared, routes: Object.fromEntries(servers.map(s => [s.container, s.routes.length])), durationMs: Date.now() - started };
 }

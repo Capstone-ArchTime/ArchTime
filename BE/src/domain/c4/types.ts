@@ -206,7 +206,7 @@ export interface FileView {
 }
 
 /** A route a server declares, as kept for the component view (its HTTP interface). */
-export interface StoredRoute { method: string; path: string; file: string; line: number; handler?: string }
+export interface StoredRoute { offset?: number; repeated?: boolean; method: string; path: string; file: string; line: number; handler?: string }
 
 /**
  * The HTTP interface of a component, read from the code. `provides`: routes declared in its member files, with the

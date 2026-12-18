@@ -18,7 +18,7 @@ export interface ClientCall {
  * `sse` / `json`: what its own handler shows (an event-stream content type, @Sse(); res.json, a JSON content type);
  * absent when the handler could not be read.
  */
-export interface ServerRoute { method: string; path: string; file: string; line: number; handler?: string; order: number; sse?: boolean; json?: boolean }
+export interface ServerRoute { offset?: number; repeated?: boolean; method: string; path: string; file: string; line: number; handler?: string; order: number; sse?: boolean; json?: boolean }
 /**
  * A server container: its routes; the ports its listen calls name (a literal, or the default after an environment
  * variable); the compose services built from its folder, with the name other services reach it by, the container ports

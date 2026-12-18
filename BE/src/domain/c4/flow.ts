@@ -6,7 +6,7 @@
 import type { ComponentRole } from "../architecture/types.js";
 
 /** Bumped whenever what a flow says changes: flows cached under another version are never served. */
-export const C4_FLOW_VERSION = "flow-v0.1";
+export const C4_FLOW_VERSION = "flow-v0.2";
 
 export type FlowBasis = "FACT" | "INFERENCE" | "AMBIGUOUS" | "UNKNOWN";
 
@@ -80,7 +80,7 @@ export type FlowOpen = "route-not-found" | "handler-not-resolved" | "handler-amb
 export interface FlowCoverage {
   handler: boolean; useCase: boolean; service: boolean; dataAccess: boolean; external: boolean;
   data: "reached" | "none-found" | "not-determined";
-  complete: boolean; open: FlowOpen[];
+  complete: boolean; open: FlowOpen[]; notFollowed: string[];
   ambiguous: number; unresolved: number; truncated: boolean;
   nodes: number; edges: number;
 }
@@ -133,7 +133,7 @@ export function flowRoleOf(file: string, symbol: string, roleOfFile: (path: stri
 }
 
 /** What a flow reached and left open (see FlowCoverage). */
-export function flowCoverage(nodes: FlowNode[], edges: FlowEdge[], truncated: boolean): FlowCoverage {
+export function flowCoverage(nodes: FlowNode[], edges: FlowEdge[], truncated: boolean, limitations: string[] = []): FlowCoverage {
   const has = (r: FlowNode["role"]) => nodes.some(n => n.role === r && (n.kind === "method" || n.kind === "function" || n.kind === "handler"));
   const dataAccess = edges.some(e => e.kind === "DATABASE_READ" || e.kind === "DATABASE_WRITE");
   const ambiguous = nodes.filter(n => n.basis === "AMBIGUOUS").length;
@@ -154,6 +154,7 @@ export function flowCoverage(nodes: FlowNode[], edges: FlowEdge[], truncated: bo
     dataAccess, external: edges.some(e => e.kind === "EXTERNAL_API"),
     data: dataAccess ? "reached" : open.length ? "not-determined" : "none-found",
     complete: !open.length, open,
+    notFollowed: [...(nodes.some(n => n.kind === "middleware") ? ["route-middleware"] : []), ...(limitations.some(l => l.startsWith("router-middleware-not-shown")) ? ["mounted-middleware"] : [])],
     ambiguous, unresolved, truncated: cut,
     nodes: nodes.length, edges: edges.length,
   };

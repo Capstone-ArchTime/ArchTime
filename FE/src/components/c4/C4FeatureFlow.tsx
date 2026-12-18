@@ -45,10 +45,11 @@ const MSG = defineMessages({
   r_controller: 'Controller', r_service: 'Service', r_repository: 'Repository', r_entity: 'Entity', r_gateway: 'Gateway', r_config: 'Config', r_util: 'Utility', r_external: 'External', r_other: 'Other', 'r_use-case': 'Use case',
   // Inspector
   details: 'Details', summary: 'This flow', reached: 'What it reaches', c_handler: 'Handler', c_useCase: 'Use case', c_service: 'Service', c_dataAccess: 'Data access', c_external: 'External system',
-  d_reached: 'Database operation found', 'd_none-found': 'No database operation found: the handler and every call from it were followed (middleware is not followed)', 'd_not-determined': 'Database access not determined: the flow is not complete',
+  d_reached: 'Database operation found', 'd_none-found': 'No database operation found: within the supported handler analysis (middleware excluded)', 'd_not-determined': 'Database access not determined: the flow is not complete',
   openTitle: 'Not complete because', 'o_route-not-found': 'the route\'s registration was not found', 'o_handler-not-resolved': 'the handler was not resolved', 'o_handler-ambiguous': 'several registrations match the route',
   'o_handler-in-package': 'the handler is a package\'s code', o_ambiguous: 'some calls have several candidates', o_unresolved: 'some calls were not resolved', o_truncated: 'the trace was cut',
   mappingSaved: 'Components from the saved grouping', mappingProposed: 'Components from the proposed grouping (not saved)', mappingStale: 'out of date', mappingConfirmed: 'confirmed',
+  'lim_callbacks-not-called': 'Stored or registered callbacks excluded ({detail}).', 'lim_route-registered-again': 'Repeated registration ({detail}).',
   'lim_route-registration-ambiguous': 'Several registrations on the route\'s line match it; none was chosen.',
   counts: '{nodes} boxes · {edges} lines', ambiguousN: '{n} ambiguous', unresolvedN: '{n} not resolved', truncatedNote: 'The trace was cut: some calls were not followed.',
   stats: 'Traced in {ms} ms', statsCached: 'Served from memory', statsProgram: 'compiling {files} files took {ms} ms',
@@ -97,10 +98,11 @@ const MSG = defineMessages({
   l_await: 'await', 'l_fire-and-forget': 'không await', l_deferred: 'chạy sau', l_callback: 'callback',
   r_controller: 'Controller', r_service: 'Service', r_repository: 'Repository', r_entity: 'Entity', r_gateway: 'Gateway', r_config: 'Cấu hình', r_util: 'Tiện ích', r_external: 'Bên ngoài', r_other: 'Khác', 'r_use-case': 'Use case',
   details: 'Chi tiết', summary: 'Luồng này', reached: 'Những gì luồng chạm tới', c_handler: 'Handler', c_useCase: 'Use case', c_service: 'Service', c_dataAccess: 'Truy cập dữ liệu', c_external: 'Hệ thống ngoài',
-  d_reached: 'Có thao tác cơ sở dữ liệu', 'd_none-found': 'Không thấy thao tác cơ sở dữ liệu: đã đi hết handler và mọi lời gọi từ nó (middleware không được lần theo)', 'd_not-determined': 'Chưa xác định truy cập cơ sở dữ liệu: luồng chưa đầy đủ',
+  d_reached: 'Có thao tác cơ sở dữ liệu', 'd_none-found': 'Không thấy thao tác cơ sở dữ liệu: trong phạm vi phân tích handler được hỗ trợ (chưa xét middleware)', 'd_not-determined': 'Chưa xác định truy cập cơ sở dữ liệu: luồng chưa đầy đủ',
   openTitle: 'Chưa đầy đủ vì', 'o_route-not-found': 'không tìm thấy chỗ đăng ký route', 'o_handler-not-resolved': 'không xác định được handler', 'o_handler-ambiguous': 'nhiều lời gọi đăng ký khớp route',
   'o_handler-in-package': 'handler là mã của một gói', o_ambiguous: 'có lời gọi nhiều ứng viên', o_unresolved: 'có lời gọi chưa xác định', o_truncated: 'việc lần theo bị cắt',
   mappingSaved: 'Thành phần theo cách nhóm đã lưu', mappingProposed: 'Thành phần theo cách nhóm đề xuất (chưa lưu)', mappingStale: 'đã cũ', mappingConfirmed: 'đã xác nhận',
+  'lim_callbacks-not-called': 'Đã loại callback chỉ lưu hoặc đăng ký ({detail}).', 'lim_route-registered-again': 'Đăng ký route nhiều lần ({detail}).',
   'lim_route-registration-ambiguous': 'Nhiều lời gọi đăng ký trên dòng của route khớp với nó; không chọn lời gọi nào.',
   counts: '{nodes} ô · {edges} đường', ambiguousN: '{n} mơ hồ', unresolvedN: '{n} chưa xác định', truncatedNote: 'Việc lần theo đã bị cắt: một số lời gọi chưa được đi tiếp.',
   stats: 'Lần theo trong {ms} ms', statsCached: 'Lấy từ bộ nhớ', statsProgram: 'biên dịch {files} tệp mất {ms} ms',
@@ -409,7 +411,7 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
       {c.truncated && <Alert type="warning" showIcon className="mt-1.5 text-xs" title={m('truncatedNote')} />}</section>
     <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4">{flow.limitations.map(l => {
       const { code, detail } = limitationParts(l);
-      const known = ['static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
+      const known = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
       return <li key={l}>{(known as readonly string[]).includes(code) ? m(`lim_${code as typeof known[number]}`, { detail: detail ?? '' }) : l}</li>;
     })}</ul></section>
     <p className="text-[var(--at-muted)]">{flow.stats.programCached ? m('statsCached') : `${m('stats', { ms: flow.stats.durationMs })} · ${m('statsProgram', { files: flow.stats.files, ms: flow.stats.programMs })}`}</p>
