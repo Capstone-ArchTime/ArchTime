@@ -49,7 +49,7 @@ test("Feature Flow service: traced at the snapshot's commit with the tsconfig's 
   const names = one.data.nodes.map((n) => n.name);
   assert.ok(names.includes("list") && names.includes("Item") && names.includes("MongoDB"), "the committed list() reads Item, through the @svc alias");
   assert.equal(one.data.coverage.data, "reached");
-  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0"]);
+  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0.1"]);
   assert.equal(one.data.stats.programCached, false);
   assert.ok(one.data.limitations[0].startsWith("static-analysis"));
   assert.equal(one.data.nodes.find((n) => n.name === "list").componentName, "Items");
@@ -99,4 +99,34 @@ test("Feature Flow service: the folder holding a container's files", () => {
   assert.equal(commonDir(["api/src/a.ts", "api/src/b/c.ts"]), "api/src");
   assert.equal(commonDir(["api/a.ts", "web/b.ts"]), "");
   assert.equal(commonDir([]), null);
+});
+
+// ---------- review of PR #130: FLOW-05 and two projects at once (fail on 24b95b0) ----------
+test("FLOW-05: a mapping changed at the same commit is shown at once, without building the program again", async (t) => {
+  const { dir, first } = repo(t);
+  let mapping = { id: "auto-items", name: "Items", updatedAt: "2026-12-18T00:00:00.000Z" };
+  let built = 0;
+  const service = new FeatureFlowService({ flowSource: async () => sourceOf(dir, first, {
+    componentOf: new Map([["api/src/services/items.ts", { id: mapping.id, name: mapping.name }]]),
+    mapping: { source: "saved", generator: "manual", algorithmVersion: "v1", updatedAt: mapping.updatedAt, stale: false },
+  }) });
+  const one = await service.flow("p1", "api", entryIdOf(ROUTE));
+  built += one.data.stats.programCached ? 0 : 1;
+  assert.equal(one.data.nodes.find((n) => n.name === "list").componentName, "Items");
+  mapping = { id: "catalog", name: "Catalog", updatedAt: "2026-12-18T01:00:00.000Z" };
+  const two = await service.flow("p1", "api", entryIdOf(ROUTE));
+  built += two.data.stats.programCached ? 0 : 1;
+  const list = two.data.nodes.find((n) => n.name === "list");
+  assert.deepEqual([list.componentId, list.componentName], ["catalog", "Catalog"], "the flow follows the mapping the entry points show");
+  assert.equal(two.data.mapping?.updatedAt, "2026-12-18T01:00:00.000Z", "the flow says which mapping its components come from");
+  assert.equal(built, 1, "the program is not built again for a mapping change");
+});
+
+test("Feature Flow service: two projects asked at once never hold two programs; the second waits its turn", async (t) => {
+  const a = repo(t), b = repo(t);
+  const service = new FeatureFlowService({ flowSource: async (projectId) => (projectId === "p1" ? sourceOf(a.dir, a.first) : sourceOf(b.dir, b.first)) });
+  const [one, two] = await Promise.all([service.flow("p1", "api", entryIdOf(ROUTE)), service.flow("p2", "api", entryIdOf(ROUTE))]);
+  assert.deepEqual([one.status, two.status], ["ready", "ready"]);
+  assert.equal(service.load.peakPrograms, 1, "at most one program built or held at any time");
+  assert.equal(service.programsHeld, 1);
 });

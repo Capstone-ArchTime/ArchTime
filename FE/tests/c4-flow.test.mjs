@@ -108,3 +108,13 @@ test('Feature Flow: the API source asks the container\'s endpoints and one flow,
   assert.equal(sent.at(-1)[1], '/projects/p1/architecture/containers/api-be/flows/post-0123456789abcded');
   assert.ok(sent.every(([method]) => method === 'GET'), 'reading a flow never changes anything');
 });
+
+test('Feature Flow review fixes: notes on emitters and registrations are shown in Vietnamese', () => {
+  assert.equal(flowNoteText('2 listener(s) registered under this name on an emitter not shown to be the one emitting; none followed', 'vi'),
+    '2 hàm nghe đăng ký cùng tên sự kiện trên một emitter chưa chứng minh được là emitter đang phát; không đi tiếp hàm nào');
+  assert.equal(flowNoteText('an event is emitted; it is joined to the listeners registered on the same emitter under the same name', 'vi'),
+    'phát một sự kiện; chỉ nối tới các hàm nghe đăng ký cùng tên sự kiện trên cùng emitter');
+  assert.equal(flowNoteText("several route registrations on this line match the route's method and path; none is chosen", 'vi'),
+    'nhiều lời gọi đăng ký route trên dòng này khớp method và path của route; không chọn lời gọi nào');
+  assert.deepEqual(limitationParts("route-registration-ambiguous (several registrations on the route's line; none chosen)").code, 'route-registration-ambiguous');
+});

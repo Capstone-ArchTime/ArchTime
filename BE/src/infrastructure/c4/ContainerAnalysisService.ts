@@ -93,6 +93,8 @@ export interface FlowSource {
   routes: StoredRoute[];
   componentOf: Map<string, { id: string; name: string }>;
   neighbours: { id: string; name: string; kind: "datastore" | "external" }[];
+  /** The grouping componentOf comes from (saved or proposed, its version and when it was saved). */
+  mapping?: ComponentMappingInfo;
 }
 
 export interface ContainerAnalysisOptions {
@@ -223,6 +225,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
       routes: projected.input.routes?.get(containerId) ?? [],
       componentOf: new Map([...projected.projection.componentOf].map(([f, id]) => [f, { id, name: names.get(id) ?? id }])),
       neighbours: [...new Map(neighbours.map(n => [n.id, n])).values()],
+      mapping: projected.input.mapping.info,
     };
   }
 

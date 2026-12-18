@@ -117,7 +117,8 @@ export interface TraceInput {
   componentOf?: (file: string) => { id: string; name: string } | undefined;
   /** The data stores and external systems the container uses (C2), to which a model or a client call is joined. */
   neighbours?: { id: string; name: string; kind: "datastore" | "external" }[];
-  limits?: { depth?: number; nodes?: number; edges?: number; ms?: number };
+  /** contexts: how many times one function is walked again for different functions bound to its parameters. */
+  limits?: { depth?: number; nodes?: number; edges?: number; ms?: number; contexts?: number };
 }
 export interface TraceResult { nodes: FlowNode[]; edges: FlowEdge[]; limitations: string[]; truncated: boolean; entryFound: boolean }
 
@@ -128,7 +129,7 @@ type Resolved =
 
 export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   const { checker, program } = fp;
-  const limits = { depth: 10, nodes: 150, edges: 400, ms: 4000, ...input.limits };
+  const limits = { depth: 12, nodes: 150, edges: 400, ms: 4000, contexts: 16, ...input.limits };
   const started = Date.now();
   const nodes = new Map<string, FlowNode>();
   const edges = new Map<string, FlowEdge>();
@@ -168,6 +169,20 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     return undefined;
   };
   const declOf = (s: ts.Symbol | undefined): ts.Node | undefined => s?.valueDeclaration ?? s?.declarations?.[0];
+  /** Whether a value passed somewhere can be a function: its type has call signatures; untyped (JavaScript), only when it
+   * names a function or a variable holding one written there (never the result of a call such as arr.map(cb)). */
+  const functionValue = (e: ts.Expression): boolean => {
+    let t: ts.Type | undefined;
+    try { t = checker.getTypeAtLocation(e); } catch { t = undefined; }
+    if (t && !(t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) return checker.getNonNullableType(t).getCallSignatures().length > 0;
+    if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+    const d = ts.isIdentifier(e) || ts.isPropertyAccessExpression(e) ? declOf(symbolOf(e)) : undefined;
+    if (!d) return false;
+    if (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isParameter(d)) return true;
+    let init = (ts.isVariableDeclaration(d) || ts.isPropertyAssignment(d) || ts.isPropertyDeclaration(d)) ? d.initializer : undefined;
+    while (init && (ts.isParenthesizedExpression(init) || ts.isAsExpression(init))) init = init.expression;
+    return !!init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init));
+  };
 
   // ---------- names ----------
   const className = (n: ts.Node) => { const c = n.parent; return c && (ts.isClassDeclaration(c) || ts.isClassExpression(c)) ? c.name?.text ?? "(class)" : undefined; };
@@ -339,7 +354,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
       if (args.slice(0, i + 1).some(ts.isSpreadElement)) return undefined;
       const a = args[i];
       if (!a) return null; // left out: the default applies
-      const r = fromExpr(a, depth + 1);
+      const r = functionValue(a) ? fromExpr(a, depth + 1) : undefined;
       if (r && "fn" in r) return { ...r, basis: "INFERENCE", via: `bound at ${rel(c.getSourceFile())}:${lineOf(c)}` };
       if (external(a)) lib++;
       return undefined;
@@ -526,10 +541,16 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     return undefined;
   };
   const moduleOfSymbol = (s: ts.Symbol | undefined, depth: number): string | undefined => {
+    if (depth > 6) return undefined;
     for (const d of s?.declarations ?? []) {
+      // A project module handing a package's object on (`export default passport`): that package.
+      if (ts.isExportAssignment(d)) { const m = moduleOfExpr(d.expression, depth + 1); if (m) return m; }
       if (ts.isImportSpecifier(d) || ts.isImportClause(d) || ts.isNamespaceImport(d)) {
         const decl = ts.isImportSpecifier(d) ? d.parent.parent.parent : ts.isImportClause(d) ? d.parent : d.parent.parent;
         if (ts.isStringLiteralLike(decl.moduleSpecifier)) { const m = moduleOf(decl.moduleSpecifier.text); if (m) return m; }
+        // One step through the alias (not to its end, which may be a package that is not loaded).
+        const target = s && s.flags & ts.SymbolFlags.Alias ? (() => { try { return checker.getImmediateAliasedSymbol(s); } catch { return undefined; } })() : undefined;
+        if (target && target !== s && target.declarations?.some(x => inProject(x))) { const m = moduleOfSymbol(target, depth + 1); if (m) return m; }
       }
       if (ts.isImportEqualsDeclaration(d) && ts.isExternalModuleReference(d.moduleReference) && ts.isStringLiteralLike(d.moduleReference.expression)) return moduleOf(d.moduleReference.expression.text) ?? undefined;
       if ((ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer) { const m = moduleOfExpr(d.initializer, depth + 1); if (m) return m; }
@@ -645,37 +666,123 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   };
 
   // ---------- walking a function ----------
+  /** Walked: a function's node with the functions bound to its parameters (its context). */
   const expanded = new Set<string>();
-  const stack: string[] = [];
+  const contexts = new Map<string, Set<string>>();
+  /** The functions walked from the handler to the one being walked (a call back into one of them is recursion). */
+  let stack: string[] = [];
   /** The functions entered and the calls they were entered through, innermost last (what a parameter is bound to). */
-  const entered: { fn: ts.Node; call: ts.CallExpression }[] = [];
-  const expand = (fn: Fn, node: FlowNode, depth: number) => {
-    if (expanded.has(node.id) || !fn.body) return;
+  let entered: { fn: ts.Node; call: ts.CallExpression }[] = [];
+  /** Functions to walk, level by level (breadth first): when a limit is reached, the steps cut are the farthest from the
+   * handler. Each carries the calls it was reached through, so its parameters are bound as on that path. */
+  const queue: { fn: Fn; node: FlowNode; depth: number; entered: typeof entered; ancestors: string[] }[] = [];
+  const expand = (fn: Fn, node: FlowNode, depth: number) => { queue.push({ fn, node, depth, entered: [...entered], ancestors: [...stack] }); };
+  const drain = () => {
+    while (queue.length) { const it = queue.shift()!; entered = it.entered; stack = [...it.ancestors]; walk(it.fn, it.node, it.depth); }
+    entered = []; stack = [];
+  };
+  const keyOf = (n: ts.Node) => `${rel(n.getSourceFile())}:${n.pos}`;
+  /** The parameters a function calls, calls a method of, or hands on to another call: what can make its walk differ. */
+  const carriers = new Map<ts.Node, Map<number, boolean>>();
+  /** By parameter index: whether a method of it is called (else it is called, or handed on to a call). */
+  const carriersOf = (fn: Fn): Map<number, boolean> => {
+    let out = carriers.get(fn);
+    if (out) return out;
+    const params = new Set<ts.Node>(fn.parameters);
+    const found = new Map<number, boolean>();
+    const visit = (n: ts.Node) => {
+      if (ts.isIdentifier(n) && n.parent) {
+        const p = n.parent;
+        const direct = (ts.isCallExpression(p) || ts.isNewExpression(p)) && (p.expression === n || !!p.arguments?.includes(n));
+        const method = ts.isPropertyAccessExpression(p) && p.expression === n && !!p.parent && ts.isCallExpression(p.parent) && p.parent.expression === p;
+        if (direct || method) {
+          const d = declOf(checker.getSymbolAtLocation(n));
+          if (d && params.has(d)) { const i = fn.parameters.indexOf(d as ts.ParameterDeclaration); found.set(i, (found.get(i) ?? false) || method); }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    if (fn.body) visit(fn.body);
+    out = found;
+    carriers.set(fn, out);
+    return out;
+  };
+  /** The functions the call the function was entered through binds to those parameters, and the object literals whose
+   * methods it calls: what can make its walk differ ("" when nothing can; plain data never does). */
+  const contextOf = (fn: Fn): string => {
+    const idx = carriersOf(fn);
+    const call = entered.length && entered[entered.length - 1].fn === fn ? entered[entered.length - 1].call : undefined;
+    if (!idx.size || !call) return "";
+    const parts = [...idx].sort(([a], [b]) => a - b).map(([i, method]) => {
+      const a = call.arguments[i];
+      if (!a || ts.isSpreadElement(a)) return "";
+      const r = functionValue(a) ? fromExpr(a, 1) : undefined;
+      if (r && "fn" in r) return keyOf(r.fn);
+      const o = method ? objectOf(a, 1) : undefined;
+      return o && o.properties.some(p => ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && (ts.isArrowFunction(p.initializer) || ts.isFunctionExpression(p.initializer)))) ? keyOf(o) : "";
+    });
+    return parts.some(Boolean) ? parts.join(",") : "";
+  };
+  /** A function written inside another runs where it is called or handed to a call; the argument it is, if it is one. */
+  const handedTo = (n: ts.Node): ts.CallExpression | ts.NewExpression | undefined => {
+    let x: ts.Node = n;
+    while (x.parent && (ts.isParenthesizedExpression(x.parent) || ts.isAsExpression(x.parent) || (ts.isConditionalExpression(x.parent) && x.parent.condition !== x)
+      || (ts.isBinaryExpression(x.parent) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(x.parent.operatorToken.kind))
+      || (ts.isPropertyAssignment(x.parent) && x.parent.initializer === x) || (ts.isMethodDeclaration(x) && ts.isObjectLiteralExpression(x.parent)) || ts.isObjectLiteralExpression(x.parent) && x !== n)) x = x.parent;
+    const p = x.parent;
+    return p && (ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(x as ts.Expression) ? p : undefined;
+  };
+  const walk = (fn: Fn, node: FlowNode, depth: number) => {
+    if (!fn.body) return;
+    const ctx = contextOf(fn);
+    if (expanded.has(`${node.id}|${ctx}`)) return;
     if (depth >= limits.depth || Date.now() - started > limits.ms) { node.truncated = true; truncated = true; reached.add(depth >= limits.depth ? `depth ${limits.depth}` : `${limits.ms} ms`); return; }
-    expanded.add(node.id);
+    const seen = contexts.get(node.id) ?? new Set<string>();
+    if (seen.size >= limits.contexts) { node.truncated = true; truncated = true; reached.add(`${limits.contexts} contexts per function`); return; }
+    seen.add(ctx);
+    contexts.set(node.id, seen);
+    expanded.add(`${node.id}|${ctx}`);
     stack.push(node.id);
     const visit = (n: ts.Node) => {
-      // A callback handed to the project's own function is reached through that function (its parameter's binding);
-      // one handed to a library (arr.map(x => ...), new Promise(...)) is walked here, as part of this function.
-      if (n !== fn.body && isFunctionLike(n) && n.parent && (ts.isCallExpression(n.parent) || ts.isNewExpression(n.parent)) && n.parent.arguments?.includes(n as ts.Expression)) {
-        const sig = (() => { try { return checker.getResolvedSignature(n.parent); } catch { return undefined; } })();
+      // A function written here is not run by being written: it is walked here only when handed to a library's call
+      // (arr.map(x => ...), new Promise(...)); one handed to the project's own function is reached through that
+      // function's parameter; one held in a variable or a property is reached where it is called.
+      if (n !== fn.body && isFunctionLike(n)) {
+        const host = handedTo(n);
+        if (!host) return;
+        const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
         if (sig?.declaration && inProject(sig.declaration) && (sig.declaration as Fn).body) return;
       }
+      if (ts.isClassLike(n) && n !== fn.body) return;
       if (ts.isCallExpression(n)) step(n, fn, node, depth);
+      // A function named as an argument (`.map(label)`, `subscribe(id, send)`): handed to that call, as one written there.
+      if ((ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) && n.parent && (ts.isCallExpression(n.parent) || ts.isNewExpression(n.parent)) && n.parent.arguments?.includes(n)) handed(n, n.parent, fn, node, depth);
       ts.forEachChild(n, visit);
     };
     visit(fn.body); // the body itself: an arrow's expression body may be the call
     stack.pop();
   };
-  const follow = (target: Resolved & { fn: Fn }, from: FlowNode, call: ts.CallExpression, boundary: Fn, depth: number, kind: FlowEdgeKind, basis: FlowBasis, via?: string) => {
+  const follow = (target: Resolved & { fn: Fn }, from: FlowNode, call: ts.CallExpression, boundary: Fn, depth: number, kind: FlowEdgeKind, basis: FlowBasis, via?: string, handedTiming?: FlowTiming) => {
     const t = codeNode(target.fn, ts.isMethodDeclaration(target.fn) || ts.isConstructorDeclaration(target.fn) ? "method" : "function", basis);
     if (!t) return;
     const recursive = stack.includes(t.id);
-    addEdge({ source: from.id, target: t.id, kind, basis, at: refOf(call), timing: timingOf(call, boundary, target.fn), ...cond(call, boundary), ...(via || target.via ? { via: via ?? target.via } : {}) });
+    addEdge({ source: from.id, target: t.id, kind, basis, at: refOf(call), timing: handedTiming ?? timingOf(call, boundary, target.fn), ...cond(call, boundary), ...(via || target.via ? { via: via ?? target.via } : {}) });
     if (recursive) return;
-    entered.push({ fn: target.fn, call });
+    // A function handed to a call is not called by it with these arguments: nothing is bound through it.
+    if (!handedTiming) entered.push({ fn: target.fn, call });
     expand(target.fn, t, depth + 1);
-    entered.pop();
+    if (!handedTiming) entered.pop();
+  };
+  /** A project function named as an argument of a library's call (or of one whose code is not known): that call runs it,
+   * when or whether is up to it. Handed to the project's own function, it is reached through that function's parameter. */
+  const handed = (arg: ts.Expression, host: ts.CallExpression | ts.NewExpression, boundary: Fn, from: FlowNode, depth: number) => {
+    const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
+    if (sig?.declaration && inProject(sig.declaration) && (sig.declaration as Fn).body) return;
+    if (!functionValue(arg)) return;
+    const r = fromExpr(arg);
+    if (!r || !("fn" in r) || r.factory || !inProject(r.fn)) return;
+    const callee = ts.isPropertyAccessExpression(host.expression) ? host.expression.name.text : ts.isIdentifier(host.expression) ? host.expression.text : "";
+    follow(r, from, host as ts.CallExpression, boundary, depth, "FUNCTION_CALL", "INFERENCE", `handed to ${text(host.expression, 40)}`, DEFERRERS.has(callee) ? "deferred" : "callback");
   };
   const cond = (call: ts.Node, boundary: ts.Node) => { const c = conditionOf(call, boundary); return c ? { condition: c } : {}; };
 
@@ -771,7 +878,7 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
         if (n) addEdge({ source: from.id, target: n.id, kind: "QUEUE_PUBLISH", basis: "INFERENCE", at: refOf(call), timing: "fire-and-forget", ...cond(call, boundary), via: text(callee, 60) });
         return;
       }
-      if (EVENT_MODULES.has(pkg!) && member === "emit") return emitted(call, boundary, from, depth);
+      if (EVENT_MODULES.has(pkg!) && member === "emit") return emitted(call, boundary, from, depth, pkg);
       return; // another package's call: not a step of the flow
     }
     if (member === "emit" && call.arguments[0] && ts.isStringLiteralLike(call.arguments[0])) return emitted(call, boundary, from, depth);
@@ -811,20 +918,63 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     });
     if (n) addEdge({ source: from.id, target: n.id, kind, basis: n.basis, at: refOf(call), timing: timingOf(call, boundary), ...cond(call, boundary), via: label });
   };
-  const emitted = (call: ts.CallExpression, boundary: Fn, from: FlowNode, depth: number) => {
+  /** Which emitter an expression is: the declaration holding it, and whether that declaration makes its own instance
+   * (`new EventEmitter()`). `this` is the instance of its class. Undefined when it cannot be told. */
+  const emitterOf = (e: ts.Expression, depth = 0): { key: string; own: boolean } | undefined => {
+    if (depth > 6) return undefined;
+    if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) return emitterOf(e.expression, depth + 1);
+    if (e.kind === ts.SyntaxKind.ThisKeyword) {
+      let c: ts.Node | undefined = e.parent;
+      while (c && !ts.isClassLike(c)) c = c.parent;
+      return c ? { key: `class:${keyOf(c)}`, own: false } : undefined;
+    }
+    if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) return undefined;
+    const d = declOf(symbolOf(e));
+    if (!d || !inProject(d)) return undefined;
+    if ((ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer) {
+      let init: ts.Expression = d.initializer;
+      while (ts.isParenthesizedExpression(init) || ts.isAsExpression(init) || ts.isNonNullExpression(init)) init = init.expression;
+      if (ts.isIdentifier(init) || ts.isPropertyAccessExpression(init)) return emitterOf(init, depth + 1) ?? { key: keyOf(d), own: false };
+      return { key: keyOf(d), own: ts.isNewExpression(init) };
+    }
+    return { key: keyOf(d), own: false }; // a parameter, an injected field: which instance it holds is not known here
+  };
+  const emitted = (call: ts.CallExpression, boundary: Fn, from: FlowNode, depth: number, pkg?: string) => {
     const first = call.arguments[0];
     if (!first || !ts.isStringLiteralLike(first)) return;
     const event = first.text;
-    const n = addNode({ id: `boundary:event:${event}`, kind: "boundary", name: `event "${event}"`, basis: "FACT", note: "an event is emitted; its listeners are those registered with the same name in the container's code" });
+    const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : undefined;
+    const source = receiver ? emitterOf(receiver) : undefined;
+    const n = addNode({ id: `boundary:event:${event}:${source?.key ?? "?"}`, kind: "boundary", name: `event "${event}"`, basis: "FACT", note: "an event is emitted; it is joined to the listeners registered on the same emitter under the same name" });
     if (!n) return;
     addEdge({ source: from.id, target: n.id, kind: "EVENT_EMIT", basis: "FACT", at: refOf(call), timing: "sync", ...cond(call, boundary) });
+    const unsure: (Resolved & { fn: Fn })[] = [];
     for (const l of listenersOf(event)) {
       const r = ts.isMethodDeclaration(l.handler) ? { fn: l.handler as Fn } : fromExpr(l.handler);
       if (!r || !("fn" in r)) continue;
+      // Joined: the same emitter, or @OnEvent with the framework's event bus. Never: two emitters each made on their own,
+      // or two classes' own instances. Otherwise the listener is a candidate, not followed.
+      let join: string | undefined;
+      if (ts.isDecorator(l.at)) {
+        if (pkg === "@nestjs/event-emitter") join = "@OnEvent: the framework's event bus";
+        else if (pkg) continue;
+      } else {
+        const on = ts.isCallExpression(l.at) && ts.isPropertyAccessExpression(l.at.expression) ? emitterOf(l.at.expression.expression) : undefined;
+        if (source && on && source.key === on.key) join = `listener of "${event}" on the same emitter`;
+        else if (source && on && ((source.own && on.own) || (source.key.startsWith("class:") && on.key.startsWith("class:")))) continue;
+      }
+      if (!join) { unsure.push({ fn: r.fn, via: `registered at ${rel(l.at.getSourceFile())}:${lineOf(l.at)}` }); continue; }
       const t = codeNode(r.fn, "function", "INFERENCE");
       if (!t) continue;
-      addEdge({ source: n.id, target: t.id, kind: "EVENT_HANDLER", basis: "INFERENCE", at: refOf(l.at), timing: "callback", via: `listener of "${event}"` });
+      addEdge({ source: n.id, target: t.id, kind: "EVENT_HANDLER", basis: "INFERENCE", at: refOf(l.at), timing: "callback", via: join });
       if (!stack.includes(t.id)) expand(r.fn, t, depth + 1);
+    }
+    if (unsure.length) {
+      const several = unsure.length > 1;
+      const u = addNode({ id: `listeners:${event}:${keyOf(call)}`, kind: "unresolved", name: `listeners of "${event}" (emitter not identified)`, basis: several ? "AMBIGUOUS" : "UNKNOWN",
+        note: `${unsure.length} listener(s) registered under this name on an emitter not shown to be the one emitting; none followed`,
+        candidates: unsure.slice(0, 20).map(c => ({ name: nameOfFn(c.fn), file: rel(c.fn.getSourceFile()), line: lineOf(c.fn) })) });
+      if (u) addEdge({ source: n.id, target: u.id, kind: "EVENT_HANDLER", basis: u.basis, timing: "callback", via: `same event name; emitter not identified` });
     }
   };
 
@@ -836,23 +986,47 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   nodes.set(entry.id, entry);
   if (!sf) return { nodes: [...nodes.values()], edges: [], limitations: ["route-file-not-in-program (the file declaring the route is not among the container's files read)"], truncated: false, entryFound: false };
 
-  // Express style: the registration call on the route's line; NestJS: the decorated method on that line.
-  let registration: ts.CallExpression | undefined;
-  let nest: ts.MethodDeclaration | undefined;
+  // Express style: the registration call on the route's line; NestJS: the decorated method on that line. Several on one
+  // line are told apart as the container view (C2) told the routes apart: the method, the path written (the route's
+  // path ends with it, whatever prefix the router is mounted under) and the handler's text; never by their order.
   const at = (n: ts.Node) => lineOf(n) === route.line;
+  const regs: ts.CallExpression[] = [];
+  const nests: ts.MethodDeclaration[] = [];
+  const sameMethod = (m: string) => m === route.method.toLowerCase() || m === "all" || (m === "del" && route.method === "DELETE");
   const find = (n: ts.Node) => {
-    if (registration || nest) return;
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n.expression.name)
-      && (n.expression.name.text === route.method.toLowerCase() || n.expression.name.text === "all" || (n.expression.name.text === "del" && route.method === "DELETE"))) registration = n;
-    else if (ts.isMethodDeclaration(n) && (at(n) || at(n.name)) && (ts.getDecorators(n) ?? []).some(d => ts.isCallExpression(d.expression) && NEST_METHODS.has(text(d.expression.expression)))) nest = n;
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n.expression.name) && sameMethod(n.expression.name.text)) regs.push(n);
+    else if (ts.isMethodDeclaration(n) && (at(n) || at(n.name)) && (ts.getDecorators(n) ?? []).some(d => ts.isCallExpression(d.expression) && NEST_METHODS.has(text(d.expression.expression)))) nests.push(n);
     ts.forEachChild(n, find);
   };
   find(sf);
-  if (!registration && !nest) {
-    // A registration whose method name sits on another line than the route's (a long chain): any route call starting there.
-    const loose = (n: ts.Node) => { if (!registration && ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n)) registration = n; ts.forEachChild(n, loose); };
+  if (!regs.length && !nests.length) {
+    // A registration whose method name sits on another line than the route's (a long chain): a route call starting there.
+    const loose = (n: ts.Node) => { if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n) && sameMethod(n.expression.name.text)) regs.push(n); ts.forEachChild(n, loose); };
     loose(sf);
   }
+  const norm = (p: string) => `/${p}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  /** The path a registration writes: its first argument, or the path of the .route() its chain starts from. */
+  const pathOf = (c: ts.CallExpression): string | undefined => {
+    const first = c.arguments[0];
+    if (first && ts.isStringLiteralLike(first)) return first.text;
+    for (let e: ts.Expression = c.expression; ts.isPropertyAccessExpression(e) && ts.isCallExpression(e.expression); e = e.expression.expression) {
+      const inner = e.expression;
+      if (ts.isPropertyAccessExpression(inner.expression) && inner.expression.name.text === "route") return inner.arguments[0] && ts.isStringLiteralLike(inner.arguments[0]) ? inner.arguments[0].text : undefined;
+    }
+    return undefined;
+  };
+  const handlerTextOf = (c: ts.CallExpression) => { const last = c.arguments[c.arguments.length - 1]; return !last ? undefined : ts.isArrowFunction(last) || ts.isFunctionExpression(last) ? "(inline handler)" : last.getText().replace(/\s+/g, " ").slice(0, 80); };
+  const suffix = (c: ts.CallExpression) => { const p = pathOf(c); if (p === undefined) return -1; const n = norm(p); const full = norm(route.path); return n === "/" ? 0 : full === n || full.endsWith(n) ? n.length : -2; };
+  let candidates = regs;
+  if (candidates.length > 1 && route.handler) { const h = candidates.filter(c => handlerTextOf(c) === route.handler); if (h.length) candidates = h; }
+  if (candidates.length > 1) {
+    const best = Math.max(...candidates.map(suffix));
+    if (best >= 0) candidates = candidates.filter(c => suffix(c) === best);
+  }
+  // Still several, with different handlers: none is chosen.
+  const ambiguousRoute = candidates.length > 1 && new Set(candidates.map(handlerTextOf)).size > 1;
+  const registration: ts.CallExpression | undefined = ambiguousRoute ? undefined : candidates[0];
+  const nest: ts.MethodDeclaration | undefined = nests.length > 1 && route.handler ? nests.find(m => nameOfFn(m) === route.handler) ?? (new Set(nests.map(m => nameOfFn(m))).size === 1 ? nests[0] : undefined) : nests[0];
 
   if (nest) {
     const handler = codeNode(nest, "handler", "FACT");
@@ -910,8 +1084,15 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
       limitations.push(pkg ? `handler-in-package (${pkg})` : "handler-not-resolved");
     }
     limitations.push("router-middleware-not-shown (middleware mounted with use() on a router or the app runs too; only the middleware named on the route is listed)");
+  } else if (ambiguousRoute || nests.length > 1) {
+    const n = addNode({ id: "ambiguous:handler", kind: "handler", name: `${candidates.length || nests.length} registrations on the route's line`, basis: "AMBIGUOUS", file: route.file, startLine: route.line,
+      note: "several route registrations on this line match the route's method and path; none is chosen",
+      candidates: (ambiguousRoute ? candidates.map(c => ({ name: handlerTextOf(c) ?? "?", file: route.file, line: route.line })) : nests.map(m => ({ name: nameOfFn(m), file: route.file, line: lineOf(m) }))) });
+    if (n) addEdge({ source: entry.id, target: n.id, kind: "ROUTE_HANDLER", basis: "AMBIGUOUS", timing: "sync" });
+    limitations.push("route-registration-ambiguous (several registrations on the route's line; none chosen)");
   } else limitations.push("route-registration-not-found (no route call or decorated method on the route's line)");
 
+  drain();
   if (truncated) limitations.push(`truncated (${[...reached].join(", ")} reached: some calls were not followed)`);
-  return { nodes: [...nodes.values()], edges: [...edges.values()], limitations, truncated, entryFound: !!(registration || nest) };
+  return { nodes: [...nodes.values()], edges: [...edges.values()], limitations, truncated, entryFound: !!(registration || nest || ambiguousRoute || nests.length > 1) };
 }

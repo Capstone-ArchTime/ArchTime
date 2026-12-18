@@ -32,12 +32,17 @@ export interface FlowEntryPoint {
 export interface FlowCoverage {
   handler: boolean; useCase: boolean; service: boolean; dataAccess: boolean; external: boolean;
   data: 'reached' | 'none-found' | 'not-determined';
+  /** The handler and every call from it were followed (middleware is never followed); `open`: why not. */
+  complete?: boolean; open?: FlowOpen[];
   ambiguous: number; unresolved: number; truncated: boolean; nodes: number; edges: number;
 }
+export type FlowOpen = 'route-not-found' | 'handler-not-resolved' | 'handler-ambiguous' | 'handler-in-package' | 'ambiguous' | 'unresolved' | 'truncated';
 export interface FeatureFlow {
   id: string; projectId: string; snapshotId: string; fullHash: string; analysisVersion: string; flowVersion: string;
   entry: FlowEntryPoint; nodes: FlowNode[]; edges: FlowEdge[]; limitations: string[]; coverage: FlowCoverage;
   stats: { durationMs: number; programMs: number; programCached: boolean; files: number };
+  /** The grouping the components named come from. */
+  mapping?: { source: 'saved' | 'proposed'; algorithmVersion: string; updatedAt?: string; stale: boolean; confirmed: boolean };
   generatedAt: string;
 }
 export interface FlowEntries { snapshotId: string; fullHash: string; entries: FlowEntryPoint[] }
@@ -164,6 +169,9 @@ const NOTES_VI: [RegExp, string][] = [
   [/^an outgoing HTTP request; its target is matched in the container view \(C2\), not here$/, 'một request HTTP gửi ra ngoài; đích của nó được đối chiếu ở sơ đồ container (C2), không phải ở đây'],
   [/^a message or job is sent; who consumes it is not followed in v0$/, 'gửi một thông điệp hoặc job; bên nhận xử lý chưa được lần theo ở bản v0'],
   [/^an event is emitted; its listeners are those registered with the same name in the container's code$/, 'phát một sự kiện; bên nghe là các hàm đăng ký cùng tên sự kiện trong mã của container'],
+  [/^an event is emitted; it is joined to the listeners registered on the same emitter under the same name$/, 'phát một sự kiện; chỉ nối tới các hàm nghe đăng ký cùng tên sự kiện trên cùng emitter'],
+  [/^(\d+) listener\(s\) registered under this name on an emitter not shown to be the one emitting; none followed$/, '$1 hàm nghe đăng ký cùng tên sự kiện trên một emitter chưa chứng minh được là emitter đang phát; không đi tiếp hàm nào'],
+  [/^several route registrations on this line match the route's method and path; none is chosen$/, 'nhiều lời gọi đăng ký route trên dòng này khớp method và path của route; không chọn lời gọi nào'],
   [/^the compiler could not resolve this call \(no type for the receiver\)$/, 'trình biên dịch không xác định được lời gọi này (đối tượng nhận lời gọi không có kiểu)'],
   [/^(?:(.+): )?(\d+) candidates; none chosen$/, '$1: $2 ứng viên; không chọn ứng viên nào'],
   [/^(?:(.+): )?no implementation found in the container's code$/, '$1: không tìm thấy phần cài đặt trong mã của container'],

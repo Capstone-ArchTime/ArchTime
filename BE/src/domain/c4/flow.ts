@@ -6,7 +6,7 @@
 import type { ComponentRole } from "../architecture/types.js";
 
 /** Bumped whenever what a flow says changes: flows cached under another version are never served. */
-export const C4_FLOW_VERSION = "flow-v0";
+export const C4_FLOW_VERSION = "flow-v0.1";
 
 export type FlowBasis = "FACT" | "INFERENCE" | "AMBIGUOUS" | "UNKNOWN";
 
@@ -71,11 +71,16 @@ export interface FlowEntryPoint {
   componentId?: string; componentName?: string;
 }
 
-/** What the trace reached, by role, and what it could not settle. `data`: a database operation found; none found
- * with every branch followed; or none found while some branch was not followed (unresolved, ambiguous, cut). */
+/** Why a flow is not complete: the handler's branch has a part the trace could not follow. */
+export type FlowOpen = "route-not-found" | "handler-not-resolved" | "handler-ambiguous" | "handler-in-package" | "ambiguous" | "unresolved" | "truncated";
+
+/** What the trace reached, by role, and what it could not settle. `data`: a database operation found; none found in a
+ * complete flow; or none found while the flow is not complete. `complete`: the handler and every call from it were
+ * followed (middleware is never followed in v0, so it is not part of it); `open`: why not. */
 export interface FlowCoverage {
   handler: boolean; useCase: boolean; service: boolean; dataAccess: boolean; external: boolean;
   data: "reached" | "none-found" | "not-determined";
+  complete: boolean; open: FlowOpen[];
   ambiguous: number; unresolved: number; truncated: boolean;
   nodes: number; edges: number;
 }
@@ -90,6 +95,8 @@ export interface FeatureFlow {
   limitations: string[];
   coverage: FlowCoverage;
   stats: { durationMs: number; programMs: number; programCached: boolean; files: number };
+  /** The grouping the components named come from (the flow is traced apart from it, so a new grouping shows at once). */
+  mapping?: { source: "saved" | "proposed"; algorithmVersion: string; updatedAt?: string; stale: boolean; confirmed: boolean };
   generatedAt: string;
 }
 
@@ -132,11 +139,21 @@ export function flowCoverage(nodes: FlowNode[], edges: FlowEdge[], truncated: bo
   const ambiguous = nodes.filter(n => n.basis === "AMBIGUOUS").length;
   const unresolved = nodes.filter(n => n.kind === "unresolved" && n.basis === "UNKNOWN").length;
   const cut = truncated || nodes.some(n => n.truncated);
+  const handlers = nodes.filter(n => n.kind === "handler");
+  const open: FlowOpen[] = [];
+  if (!handlers.length) open.push("route-not-found");
+  if (handlers.some(n => n.basis === "UNKNOWN")) open.push("handler-not-resolved");
+  if (handlers.some(n => n.basis === "AMBIGUOUS")) open.push("handler-ambiguous");
+  if (handlers.some(n => n.id === "handler:pkg")) open.push("handler-in-package");
+  if (nodes.some(n => n.basis === "AMBIGUOUS" && n.kind !== "handler")) open.push("ambiguous");
+  if (unresolved) open.push("unresolved");
+  if (cut) open.push("truncated");
   return {
-    handler: nodes.some(n => n.kind === "handler" && n.basis !== "UNKNOWN"),
+    handler: handlers.some(n => n.basis === "FACT" || n.basis === "INFERENCE") && !handlers.some(n => n.id === "handler:pkg"),
     useCase: has("use-case"), service: has("service"),
     dataAccess, external: edges.some(e => e.kind === "EXTERNAL_API"),
-    data: dataAccess ? "reached" : ambiguous || unresolved || cut ? "not-determined" : "none-found",
+    data: dataAccess ? "reached" : open.length ? "not-determined" : "none-found",
+    complete: !open.length, open,
     ambiguous, unresolved, truncated: cut,
     nodes: nodes.length, edges: edges.length,
   };

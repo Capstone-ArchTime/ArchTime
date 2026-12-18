@@ -363,3 +363,164 @@ test("Feature Flow: code lines never carry what looks like a secret; entry ids a
   assert.equal(entryIdOf({ ...MINE }), id);
   assert.notEqual(entryIdOf({ ...MINE, line: 8 }), id);
 });
+
+// ---------- review of PR #130 (FLOW-01..06): each test fails on 24b95b0 ----------
+const names = (r) => r.nodes.map((n) => n.name);
+
+test("FLOW-01: routes registered on one line are told apart by method, path and handler; a router mounted twice keeps its handler", () => {
+  const texts = files({
+    "src/r.ts": `
+import { Router } from "express";
+import { first, second } from "./h.js";
+const router = Router();
+router.get("/a", first); router.get("/b", second);
+router.route("/c").get(first).post(second);
+router.get("/d", (req: any, res: any) => first(req, res)); router.get("/d2", (req: any, res: any) => second(req, res));
+export default router;`,
+    "src/h.ts": `export function first(req: any, res: any) { res.end(); }\nexport function second(req: any, res: any) { res.end(); }`,
+  });
+  const handler = (route) => { const r = trace(texts, route); return r.nodes.find((n) => n.kind === "handler")?.name; };
+  assert.equal(handler({ method: "GET", path: "/b", file: "src/r.ts", line: 4, handler: "second" }), "second");
+  assert.equal(handler({ method: "GET", path: "/a", file: "src/r.ts", line: 4, handler: "first" }), "first");
+  // Mounted twice (two prefixes): the same registration, both times.
+  assert.equal(handler({ method: "GET", path: "/v1/b", file: "src/r.ts", line: 4, handler: "second" }), "second");
+  assert.equal(handler({ method: "GET", path: "/v2/b", file: "src/r.ts", line: 4, handler: "second" }), "second");
+  assert.equal(handler({ method: "POST", path: "/c", file: "src/r.ts", line: 5, handler: "second" }), "second");
+  // Inline handlers on one line: told apart by the path, and each followed to its own call.
+  const d2 = trace(texts, { method: "GET", path: "/api/d2", file: "src/r.ts", line: 6, handler: "(inline handler)" });
+  assert.ok(names(d2).includes("second") && !names(d2).includes("first"), names(d2).join(" | "));
+});
+
+test("FLOW-02: a nested function is a step only when it is called or handed to a call; negative controls for database and HTTP", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import axios from "axios";
+import { ItemModel } from "./m.js";
+function first() {} function second() {} function third() {} function fourth() {} function fifth(x: number) {}
+app.get("/x", async (req: any, res: any) => {
+  const unused = () => first();
+  const unusedDb = async () => ItemModel.find();
+  const unusedApi = () => axios.get("https://example.test");
+  const later = { run: () => third() };
+  second();
+  const used = () => fourth();
+  used();
+  [1].map((x) => fifth(x));
+  res.end();
+});`,
+    "src/m.ts": `import mongoose from "mongoose";\nexport const ItemModel = mongoose.model("Item", new mongoose.Schema({}));`,
+  }), { method: "GET", path: "/x", file: "src/r.ts", line: 4 });
+  const n = names(r);
+  for (const called of ["second", "used", "fourth", "fifth"]) assert.ok(n.includes(called), `${called} is reached: ${n.join(" | ")}`);
+  for (const never of ["first", "third", "Item"]) assert.ok(!n.includes(never), `${never} is declared but never called: ${n.join(" | ")}`);
+  assert.ok(!r.edges.some((e) => e.kind.startsWith("DATABASE_") || e.kind === "EXTERNAL_API"), "no database or HTTP step from code that is never run");
+});
+
+test("FLOW-03: a function entered twice with different functions bound reaches both; contexts are limited and recursion ends", () => {
+  const texts = files({
+    "src/r.ts": `
+function first() {} function second() {} function third() {}
+function invoke(fn: () => void) { fn(); }
+function loop(fn: () => void, n: number): void { if (n) loop(fn, n - 1); fn(); }
+const fns = [first, second, third];
+app.get("/x", (req: any, res: any) => { invoke(first); invoke(second); loop(third, 3); });
+app.get("/many", (req: any, res: any) => { invoke(first); invoke(second); invoke(third); });`,
+  });
+  const r = trace(texts, { method: "GET", path: "/x", file: "src/r.ts", line: 5 });
+  assert.ok(edge(r, "invoke", "first") && edge(r, "invoke", "second"), r.edges.map((e) => e.id).join(" | "));
+  assert.ok(edge(r, "loop", "third"), "recursion through loop ends and its callback is reached");
+  const few = trace(texts, { method: "GET", path: "/many", file: "src/r.ts", line: 6 }, { limits: { contexts: 2 } });
+  assert.ok(edge(few, "invoke", "first") && edge(few, "invoke", "second") && !edge(few, "invoke", "third"));
+  assert.equal(few.truncated, true);
+  assert.ok(few.limitations.some((l) => /2 contexts per function/.test(l)), few.limitations.join(" | "));
+});
+
+test("FLOW-04: an unresolved or package handler, or no registration, leaves the database not determined and the flow incomplete", () => {
+  const texts = files({
+    "src/config/passport.ts": `import passport from "passport";\nexport default passport;`,
+    "src/r.ts": `
+import passport from "./config/passport.js";
+import { done } from "./h.js";
+app.get("/google", passport.authenticate("google"));
+app.get("/lost", handlers.missing);
+app.get("/ok", done);`,
+    "src/h.ts": `export function done(req: any, res: any) { res.end(); }`,
+  });
+  const cov = (line, path) => { const r = trace(texts, { method: "GET", path, file: "src/r.ts", line }); return [r, flowCoverage(r.nodes, r.edges, r.truncated)]; };
+  const [g, google] = cov(3, "/google");
+  assert.equal(g.nodes.find((n) => n.kind === "handler").basis, "FACT", "passport re-exported by a project file is still the package's handler");
+  assert.ok(g.limitations.some((l) => l.startsWith("handler-in-package (passport)")), g.limitations.join(" | "));
+  assert.deepEqual([google.data, google.complete, google.open], ["not-determined", false, ["handler-in-package"]]);
+  const [, lost] = cov(4, "/lost");
+  assert.deepEqual([lost.data, lost.complete, lost.open], ["not-determined", false, ["handler-not-resolved"]]);
+  const [, nowhere] = cov(9, "/nowhere");
+  assert.deepEqual([nowhere.data, nowhere.complete, nowhere.open], ["not-determined", false, ["route-not-found"]]);
+  const [, ok] = cov(5, "/ok");
+  assert.deepEqual([ok.data, ok.complete, ok.open], ["none-found", true, []]);
+});
+
+test("FLOW-06: an event joins only listeners of the same emitter; independent emitters are never joined; unknown identity is not followed", () => {
+  const texts = files({
+    "src/bus.ts": `import { EventEmitter } from "events";\nexport const shared = new EventEmitter();`,
+    "src/a.ts": `
+import { EventEmitter } from "events";
+import { shared } from "./bus.js";
+export const busA = new EventEmitter();
+export const busB = new EventEmitter();
+busA.on("done", onA);
+busB.on("done", onB);
+shared.on("saved", onShared);
+function onA() {} function onB() {} function onShared() {} function onInjected() {}
+export class Worker { constructor(private readonly events: EventEmitter) {} start() { this.events.emit("ping"); } }
+busB.on("ping", onInjected);`,
+    "src/r.ts": `
+import { busA, Worker } from "./a.js";
+import { shared } from "./bus.js";
+declare const worker: Worker;
+app.post("/x", (req: any, res: any) => { busA.emit("done"); shared.emit("saved"); worker.start(); });`,
+  });
+  const r = trace(texts, { method: "POST", path: "/x", file: "src/r.ts", line: 4 });
+  const n = names(r);
+  assert.ok(n.includes("onA") && n.includes("onShared"), n.join(" | "));
+  assert.ok(!n.includes("onB"), "busB is another EventEmitter: its listener of the same event is not joined");
+  assert.ok(!n.includes("onInjected"), "an injected emitter's listeners are candidates, never followed");
+  const ping = r.nodes.find((x) => x.kind === "unresolved" && /ping/.test(x.name));
+  assert.ok(ping && ["UNKNOWN", "AMBIGUOUS"].includes(ping.basis) && ping.candidates?.some((c) => c.name === "onInjected"), JSON.stringify(ping));
+});
+
+test("Feature Flow: walked level by level, so a limit cuts the steps farthest from the handler, never a near one", () => {
+  const r = trace(files({
+    "src/r.ts": `
+import { ItemModel } from "./m.js";
+function d1() { d2(); } function d2() { d3(); } function d3() { d4(); } function d4() { d5(); } function d5() { d6(); } function d6() {}
+function near() { return ItemModel.find(); }
+app.get("/x", (req: any, res: any) => { d1(); near(); });`,
+    "src/m.ts": `import mongoose from "mongoose";\nexport const ItemModel = mongoose.model("Item", new mongoose.Schema({}));`,
+  }), { method: "GET", path: "/x", file: "src/r.ts", line: 4 }, { limits: { nodes: 7 } });
+  assert.ok(r.edges.some((e) => e.kind === "DATABASE_READ"), `the near read is kept: ${names(r).join(" | ")}`);
+  assert.equal(r.truncated, true);
+  assert.ok(!names(r).includes("d6"), "the deepest step is the one cut");
+});
+
+test("Feature Flow: a function named as an argument runs where it is handed: a library's call, an interface, a timer, or the project's own function", () => {
+  const r = trace(files({
+    "src/r.ts": `
+interface Streams { subscribe(id: string, send: (e: string) => void): void }
+declare const streams: Streams;
+function label(x: number) { return String(x); } function send(e: string) {} function tick() {} function own() {}
+function runIt(work: () => void) { work(); }
+app.get("/x", (req: any, res: any) => { [1].map(label); streams.subscribe("u", send); setTimeout(tick, 5); runIt(own); });`,
+  }), { method: "GET", path: "/x", file: "src/r.ts", line: 5 });
+  const via = (to) => r.edges.find((e) => r.nodes.find((n) => n.id === e.target)?.name === to);
+  assert.deepEqual([via("label")?.timing, via("send")?.timing, via("tick")?.timing], ["callback", "callback", "deferred"]);
+  assert.ok(/handed to/.test(via("label").via));
+  assert.ok(edge(r, "runIt", "own") && !/handed to/.test(edge(r, "runIt", "own").via ?? ""), "the project's own function calls it through its parameter");
+  // Negative controls: the result of a call that took a callback, and a timer's handle, are values, never functions.
+  const v = trace(files({
+    "src/v.js": `
+const store = require("./store");
+app.post("/v", async (req, res) => { const docs = req.body.ids.map((id) => ({ id })); await store.insertMany(docs); const t = setInterval(() => {}, 9); clearInterval(t); });`,
+    "src/store.js": `module.exports = { insertMany(docs) { return docs.length; } };`,
+  }), { method: "POST", path: "/v", file: "src/v.js", line: 2 });
+  assert.ok(!v.edges.some((e) => /handed to (store.insertMany|clearInterval)/.test(e.via ?? "")), v.edges.map((e) => e.via).join(" | "));
+});
