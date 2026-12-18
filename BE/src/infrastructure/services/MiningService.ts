@@ -31,19 +31,26 @@ import {
 } from '../../domain/mining/miningPlan.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
-import { firstParentBase, type ParentIndex } from '../../domain/mining/baseline.js';
+import { firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
 import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrganizationCredentialRepository.js';
 import { MongoProjectRepository } from '../repositories/MongoProjectRepository.js';
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
+import { extractorVersion, type ExtractorVersion } from '../../config/method.js';
+import { graphHash } from '../../domain/architecture/buildView.js';
 
 const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
 const PROGRESS_WRITE_INTERVAL_MS = 750;
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
 const RECENT_GRAPHS = 64;
+/**
+ * A mined graph with the extractor version that read it (absent on snapshots mined before it was kept: v1) and its
+ * fingerprint (buildView.ts graphHash; absent on snapshots mined before it was kept).
+ */
+type MinedGraph = Graph & { extractor?: ExtractorVersion; graphHash?: string };
 /**
  * Snapshots saved per insert. Mongoose turns every node and edge into a subdocument, so one insert of a whole batch of a
  * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
@@ -446,9 +453,12 @@ export class MiningService {
       }
       const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
       const isMined = (hash: string) => index.full.has(hash) || index.short.has(hash.substring(0, 7));
+      // Read once, so one run never mixes extractor versions. Go imports through go.mod unless the frozen v1 extractor is
+      // asked for (config/method.ts, Q-28).
+      const extractor = extractorVersion();
       // Graphs of this batch (not saved yet) and of the last few commits mined, by full hash.
-      const batchGraphs = new Map<string, Graph>();
-      const recent = new Map<string, Graph>();
+      const batchGraphs = new Map<string, MinedGraph>();
+      const recent = new Map<string, MinedGraph>();
       const graphOf = async (hash: string) => batchGraphs.get(hash) ?? recent.get(hash) ?? (await this.loadGraph(String(project._id), hash));
 
       const processedHashes = new Set<string>();
@@ -471,12 +481,12 @@ export class MiningService {
 
           try {
             await git.raw(['checkout', '--force', '--quiet', commit.hash]);
-            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)));
+            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)), { goModules: extractor !== 'v1' });
+            const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
-            const baseHash = firstParentBase(commit.hash, parents, isMined) ?? '';
-            const before: Graph | null = baseHash ? await graphOf(baseHash) : null;
-            const diff = this.diffGraphs(before, { nodes, edges });
+            const candidate = firstParentBase(commit.hash, parents, isMined) ?? '';
+            const { before, diff, ...baseline } = this.measure(candidate, candidate ? await graphOf(candidate) : null, graph);
             const archChanges = diff.depAdded + diff.depRemoved > 0 ? 1 : 0;
 
             snapshotDocs.push({
@@ -484,11 +494,10 @@ export class MiningService {
               tags: tags.get(commit.hash.toLowerCase()) ?? [],
               title: commit.message || '(no message)', trailers: commit.trailers ?? [], author: commit.author || 'unknown', date: commit.date,
               branches: commit.ref ? [commit.ref] : [], files: nodes.length, archChanges,
-              depAdded: diff.depAdded, depRemoved: diff.depRemoved, baseHash, nodes, edges,
+              depAdded: diff.depAdded, depRemoved: diff.depRemoved, ...baseline, extractor, graphHash: graph.graphHash, nodes, edges,
             });
             if (archChanges > 0 && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, before, nodes.length, diff));
 
-            const graph = { nodes, edges };
             batchGraphs.set(commit.hash, graph);
             recent.set(commit.hash, graph);
             if (recent.size > RECENT_GRAPHS) recent.delete(recent.keys().next().value!);
@@ -699,10 +708,32 @@ export class MiningService {
     return newest?.date ? new Date(newest.date) : null;
   }
 
-  private static async loadGraph(projectId: string, hash: string): Promise<Graph | null> {
-    const s = (await SnapshotModel.findOne({ projectId, fullHash: hash }).select('nodes edges').lean())
-      ?? (await SnapshotModel.findOne({ projectId, hash: hash.substring(0, 7) }).select('nodes edges').lean());
-    return s ? { nodes: (s as any).nodes as GraphNode[], edges: (s as any).edges as GraphEdge[] } : null;
+  private static async loadGraph(projectId: string, hash: string): Promise<MinedGraph | null> {
+    const s = (await SnapshotModel.findOne({ projectId, fullHash: hash }).select('nodes edges extractor graphHash').lean())
+      ?? (await SnapshotModel.findOne({ projectId, hash: hash.substring(0, 7) }).select('nodes edges extractor graphHash').lean());
+    return s ? { nodes: (s as any).nodes as GraphNode[], edges: (s as any).edges as GraphEdge[], extractor: (s as any).extractor, graphHash: (s as any).graphHash } : null;
+  }
+
+  /**
+   * A commit's counts against `candidate`, its nearest mined commit on the first-parent line ('' for none), whose graph is
+   * `before`. A baseline another extractor version read is not compared (its Go edges would all read as changes): the
+   * counts are then 0 with status 'incompatible', which keeps them apart from 'none' (nothing before it) and from a
+   * comparison that found no change. `before` is returned only when the counts were measured against it. The baseline's
+   * graph fingerprint and extractor version are kept (baseGraphHash, baseExtractor): mining the baseline again changes one
+   * of them (a new graph, or the same graph read by another version, which decides compatibility), and rebaseline then
+   * measures again.
+   */
+  private static measure(candidate: string, before: MinedGraph | null, after: MinedGraph) {
+    const nothing = { depAdded: 0, depRemoved: 0 };
+    if (!candidate || !before) {
+      return { baseHash: '', baselineStatus: 'none' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash: null as string | null, baseExtractor: null as ExtractorVersion | null, before: null, diff: nothing };
+    }
+    const baseGraphHash = before.graphHash ?? null;
+    const baseExtractor: ExtractorVersion = before.extractor ?? 'v1';
+    if (!sameExtraction(before, after)) {
+      return { baseHash: '', baselineStatus: 'incompatible' as BaselineStatus, incompatibleBase: candidate as string | null, baseGraphHash, baseExtractor, before: null, diff: nothing };
+    }
+    return { baseHash: candidate, baselineStatus: 'compared' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash, baseExtractor, before: before as Graph | null, diff: this.diffGraphs(before, after) };
   }
 
   private static diffGraphs(before: Graph | null, after: Graph) {
@@ -744,21 +775,26 @@ export class MiningService {
     const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
     const byFull = new Map(commits.map(c => [c.hash, c]));
     const byShort = new Map(commits.map(c => [c.hash.substring(0, 7), c.hash]));
-    const rows = await SnapshotModel.find({ projectId }).select('hash fullHash baseHash').lean() as any[];
+    const rows = await SnapshotModel.find({ projectId }).select('hash fullHash baseHash baselineStatus incompatibleBase graphHash baseGraphHash extractor baseExtractor').lean() as any[];
     const fullOf = (r: any): string | undefined => r.fullHash ?? byShort.get(r.hash);
     const mined = new Set(rows.map(fullOf).filter((h): h is string => !!h));
+    // Each mined graph now, by fingerprint and extractor version, to see a baseline mined again since a row was measured
+    // against it. Snapshots mined before these were kept read as no fingerprint and v1 on both sides, so they match.
+    const fingerprint = new Map(rows.flatMap(r => (fullOf(r) ? [[fullOf(r)!, `${r.extractor ?? 'v1'}:${r.graphHash ?? ''}`] as const] : [])));
     let recounted = 0;
     for (const row of rows) {
       const full = fullOf(row);
       if (!full || !parents.has(full)) continue;
-      const baseHash = firstParentBase(full, parents, h => mined.has(h)) ?? '';
-      if (row.baseHash === baseHash) continue;
+      const candidate = firstParentBase(full, parents, h => mined.has(h)) ?? '';
+      // The baseline last settled for the row: compared against, or found incompatible (and left so until it changes).
+      const settled = row.baselineStatus === 'incompatible' ? row.incompatibleBase : row.baseHash;
+      const sameBase = !candidate || `${row.baseExtractor ?? 'v1'}:${row.baseGraphHash ?? ''}` === fingerprint.get(candidate);
+      if (settled === candidate && sameBase) continue;
       const after = await this.loadGraph(projectId, full);
       if (!after) continue;
-      const before = baseHash ? await this.loadGraph(projectId, baseHash) : null;
-      const diff = this.diffGraphs(before, after);
+      const { before, diff, ...baseline } = this.measure(candidate, candidate ? await this.loadGraph(projectId, candidate) : null, after);
       const archChanges = diff.depAdded + diff.depRemoved > 0 ? 1 : 0;
-      await SnapshotModel.updateOne({ _id: row._id }, { $set: { depAdded: diff.depAdded, depRemoved: diff.depRemoved, archChanges, baseHash, fullHash: full } });
+      await SnapshotModel.updateOne({ _id: row._id }, { $set: { depAdded: diff.depAdded, depRemoved: diff.depRemoved, archChanges, ...baseline, fullHash: full } });
       await EvidenceModel.deleteMany({ projectId, commit: row.hash });
       if (archChanges && before) await EvidenceModel.insertMany([await this.evidenceDoc(project, git, byFull.get(full)!, before, after.nodes.length, diff)]);
       recounted++;
