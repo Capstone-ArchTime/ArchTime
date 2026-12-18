@@ -65,6 +65,7 @@ export function createC4Router(
    *       - { in: query, name: limit, description: "Mặc định 200", schema: { type: integer, minimum: 1, maximum: 2000 } }
    *       - { in: query, name: status, description: "Một hoặc nhiều trạng thái, ngăn bởi dấu phẩy (unique, specific, order, ambiguous, weak, conflict, external, unmatched, unresolved, observed)", schema: { type: string } }
    *       - { in: query, name: q, description: "Tìm trong tệp, endpoint, method, handler, host và ứng viên (tối đa 200 ký tự)", schema: { type: string, maxLength: 200 } }
+   *       - { in: query, name: targets, description: "Chỉ các bằng chứng tới những tệp này (phân cách bằng dấu phẩy, tối đa 50): phạm vi một bước của Path Explorer", schema: { type: string } }
    *     responses:
    *       200: { description: "{ status: ready, data: RelationshipEvidence[], page: { offset, limit, stored, total, matched, counts, topTargets } } (total > stored khi danh sách đã bị rút gọn cho vừa bản ghi; matched: số mục qua bộ lọc; counts và topTargets tính trên mọi mục đã lưu) · { status: unavailable, reason: not-analyzed | relationship-not-found }" }
    * /api/projects/{id}/architecture/containers/{containerId}/components:

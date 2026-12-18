@@ -303,6 +303,7 @@ export default function ArchitectureWorkspace() {
   const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' ? levelParam : c4Demo ? 'containers' : null;
   const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
+    path: search.get('path') ?? undefined,
   } : null;
   const setC4Place = useCallback((next: C4Place | null) => {
     const params = new URLSearchParams();
@@ -312,6 +313,7 @@ export default function ArchitectureWorkspace() {
       if (next.component) params.set('component', next.component);
       // Empty means all groups. An absent filter opens the default overview.
       if (next.focus !== undefined) params.set('focus', next.focus);
+      if (next.path) params.set('path', next.path);
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });

@@ -219,6 +219,11 @@ export interface ComponentInterface {
   requires: { method: string; path: string; target: string; calls: number; file: string; line: number; declared: { file: string; line: number } }[];
   /** Totals before the lists were cut to keep the view small. */
   providesTotal: number; requiresTotal: number;
+  /**
+   * Every file of another container declaring a route this component's calls were matched to, with the calls and routes
+   * there: never cut, so a path search over components sees every HTTP link even when `requires` lists only the first.
+   */
+  targets: { container: string; file: string; calls: number; routes: number }[];
   /** False when the call counts come from shortened evidence or an analysis without call statistics: they may be low. */
   complete: boolean;
 }

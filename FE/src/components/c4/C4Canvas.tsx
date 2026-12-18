@@ -68,12 +68,14 @@ interface Props {
   quietLabels?: Set<string>;
   presenting: boolean;
   onPresent: (on: boolean) => void;
+  /** What stays bright besides the selection (the Path Explorer's paths). */
+  highlight?: Lit | null;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const FOOT = 52; // the legend strip and the toolbar at the foot of the canvas
 
-export default function C4Canvas({ layout, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent }: Props) {
+export default function C4Canvas({ layout, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight }: Props) {
   const m = useMessages(MSG);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -148,8 +150,8 @@ export default function C4Canvas({ layout, level, theme, lightTheme, dark, onDar
 
   // What stays bright: the selection, and what it is linked to.
   const lit = useMemo((): Lit | null => {
-    if (!selected) return null;
-    const nodesLit = new Set<string>(), edgesLit = new Set<string>();
+    if (!selected) return highlight ?? null;
+    const nodesLit = new Set<string>(highlight?.nodes), edgesLit = new Set<string>(highlight?.edges);
     if (selected.type === 'node') {
       nodesLit.add(selected.id);
       for (const e of layout.edges) if (e.source === selected.id || e.target === selected.id) { edgesLit.add(e.id); nodesLit.add(e.source); nodesLit.add(e.target); }
@@ -158,7 +160,7 @@ export default function C4Canvas({ layout, level, theme, lightTheme, dark, onDar
       if (e) { edgesLit.add(e.id); nodesLit.add(e.source); nodesLit.add(e.target); }
     }
     return { nodes: nodesLit, edges: edgesLit };
-  }, [selected, layout]);
+  }, [selected, layout, highlight]);
 
   const onKey = (e: ReactKeyboardEvent<SVGGElement>, id: string, drillable?: boolean) => {
     if (e.key === 'Enter' || e.key === ' ') {

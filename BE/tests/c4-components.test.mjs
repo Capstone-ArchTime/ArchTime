@@ -55,7 +55,7 @@ test('C3 interface: routes a component declares, with the calls matched to each,
   const order = view.components.find(c => c.id === 'auto-order');
   assert.deepEqual(order.interface, {
     provides: [{ method: 'GET', path: '/orders', file: 'api/routes/orders.ts', line: 3, handler: 'orders.list', calls: 2 }, { method: 'POST', path: '/orders', file: 'api/routes/orders.ts', line: 4, calls: 0 }],
-    requires: [], providesTotal: 2, requiresTotal: 0, complete: true,
+    requires: [], providesTotal: 2, requiresTotal: 0, complete: true, targets: [],
   }, 'the ambiguous call is not counted; a route in an unassigned file belongs to no component');
   const pay = view.components.find(c => c.id === 'auto-pay');
   assert.deepEqual(pay.interface.requires, [{ method: 'POST', path: '/charges', target: 'pay', calls: 1, file: 'api/services/pay.ts', line: 7, declared: { file: 'pay/server.ts', line: 9 } }], 'the matched route path, not the call pattern; shared code and weak matches left out');
@@ -103,6 +103,23 @@ test('C3 interface: a router mounted under two prefixes and two methods on one l
   assert.deepEqual(api.components[0].interface.provides.map(r => [r.method, r.path, r.calls]), [
     ['GET', '/api/contests/:id/list', 3], ['GET', '/api/items', 0], ['POST', '/api/items', 1], ['GET', '/api/rankings/list', 0],
   ], 'each route counts only its own calls: nothing counted twice');
+});
+
+// PATH-03: the lists shown are cut at 100 entries; the links a path search needs are not.
+test('C3 interface: every declaring file a component calls is kept, past the 100 routes listed', () => {
+  // 100 routes in api/a.js, sorted before the 101st, the only one declared in api/z.js.
+  const routes = [...Array.from({ length: 100 }, (_, i) => ({ method: 'GET', path: `/api/a/${String(i).padStart(3, '0')}`, file: 'api/a.js', line: i + 1 })), { method: 'GET', path: '/api/z', file: 'api/z.js', line: 1 }];
+  const items = routes.map((r, i) => ({ kind: 'http-call', source: { file: 'web/client.ts', line: i + 1 }, target: { file: r.file, line: r.line, route: { method: r.method, path: r.path } }, method: 'GET', endpoint: r.path, status: 'unique', detection: 'd', snapshot: 's', analysisVersion: 'v' }));
+  const view = { elements: [{ id: 'api', kind: 'api' }, { id: 'web', kind: 'web-app' }], relationships: [{ id: 'rel-web-api', source: 'web', target: 'api', type: 'http-request', label: 'HTTP' }], provenance: { snapshot: { hash: '1234567' } } };
+  const evidence = new Map([['rel-web-api', items]]);
+  const iface = projectComponents({
+    containerId: 'web', shared: new Map(), files: new Map(), dependencies: [], view, evidence, calls: httpCallStats(view, evidence),
+    owners: new Map([['api', ['api/a.js', 'api/z.js']], ['web', ['web/client.ts']]]), routes: new Map([['api', routes]]),
+    mapping: { info: { source: 'proposed', stale: false, confirmed: null }, components: [{ id: 'auto-client', name: 'Client', memberIds: ['web/client.ts'] }] },
+  }).view.components[0].interface;
+  assert.deepEqual([iface.requires.length, iface.requiresTotal], [100, 101], 'the list shown stays cut');
+  assert.ok(!iface.requires.some(r => r.declared.file === 'api/z.js'), 'the 101st route is not in the list shown');
+  assert.deepEqual(iface.targets, [{ container: 'api', file: 'api/a.js', calls: 100, routes: 100 }, { container: 'api', file: 'api/z.js', calls: 1, routes: 1 }]);
 });
 
 // C3-02: interface counts come from statistics taken over all the evidence, before the evidence is shortened for storage.

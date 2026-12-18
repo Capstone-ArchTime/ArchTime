@@ -114,6 +114,13 @@ test("C4-BE-08A: the evidence page, its status filter and its search reach the a
   assert.deepEqual(calls.at(-1)[4], { offset: 200, limit: 50, status: ["ambiguous", "weak"], q: "users" });
   await call("alice", "GET", evidence);
   assert.deepEqual(calls.at(-1)[4], {});
+  // PATH-02: a step's scope, the files its calls reach.
+  await call("alice", "GET", `${evidence}?targets=api/routes/a.ts,api/routes/b.ts`);
+  assert.deepEqual(calls.at(-1)[4], { targets: ["api/routes/a.ts", "api/routes/b.ts"] });
+  const before = calls.length;
+  assert.equal((await call("alice", "GET", `${evidence}?targets=${Array.from({ length: 51 }, (_, i) => `f${i}`).join(",")}`)).status, 400);
+  assert.equal((await call("alice", "GET", `${evidence}?targets=a,,b`)).status, 400);
+  assert.equal(calls.length, before, "a bad scope never reaches the analysis");
 });
 
 test("C3 and files carry the container, component, project and requested snapshot through read authorization", async t => {

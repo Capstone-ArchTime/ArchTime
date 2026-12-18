@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { EVIDENCE_PAGE_MAX, EVIDENCE_QUERY_MAX, EVIDENCE_STATUSES } from "../../../domain/c4/evidencePage.js";
+import { EVIDENCE_PAGE_MAX, EVIDENCE_QUERY_MAX, EVIDENCE_STATUSES, EVIDENCE_TARGETS_MAX } from "../../../domain/c4/evidencePage.js";
 import type { C4Result, ComponentView, ContainerView, EvidenceStatus, FileView, RelationshipEvidence } from "../../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../../domain/interfaces/IContainerAnalysis.js";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
@@ -37,7 +37,7 @@ export class C4UseCase {
   }
 
   /** `status`: one status or several separated by commas; `q`: text searched in the items' files, endpoints and handlers. */
-  evidence(projectId: string, relationshipId: string, snapshotId?: unknown, query: { offset?: unknown; limit?: unknown; status?: unknown; q?: unknown } = {}): Promise<C4Result<RelationshipEvidence[]>> {
+  evidence(projectId: string, relationshipId: string, snapshotId?: unknown, query: { offset?: unknown; limit?: unknown; status?: unknown; q?: unknown; targets?: unknown } = {}): Promise<C4Result<RelationshipEvidence[]>> {
     if (!RELATIONSHIP_ID.test(relationshipId)) throw new BadRequestError("Invalid relationship ID");
     const page: EvidencePageRequest = {};
     const o = intOf(query.offset, "offset", 0, 1_000_000);
@@ -52,6 +52,12 @@ export class C4UseCase {
     if (query.q !== undefined && query.q !== "") {
       if (typeof query.q !== "string" || query.q.length > EVIDENCE_QUERY_MAX) throw new BadRequestError("Invalid q");
       page.q = query.q;
+    }
+    // `targets`: files separated by commas; only the items reaching them (a step's scope, never the whole relationship).
+    if (query.targets !== undefined && query.targets !== "") {
+      const list = typeof query.targets === "string" ? query.targets.split(",") : null;
+      if (!list || list.length > EVIDENCE_TARGETS_MAX || !list.every(f => f.length > 0 && f.length <= 500)) throw new BadRequestError("Invalid targets");
+      page.targets = list;
     }
     return this.analysis.evidence(projectId, relationshipId, snapshotOf(snapshotId), page);
   }

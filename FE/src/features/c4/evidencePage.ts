@@ -19,7 +19,8 @@ export function pageEvidence(items: RelationshipEvidence[], query: EvidenceQuery
   }
   const q = query.q?.trim().toLowerCase();
   const statuses = query.status?.length ? new Set(query.status) : null;
-  const matching = items.filter(e => (!statuses || statuses.has(e.status)) && (!q || haystack(e).includes(q)));
+  const reached = query.targets?.length ? new Set(query.targets) : null;
+  const matching = items.filter(e => (!statuses || statuses.has(e.status)) && (!q || haystack(e).includes(q)) && (!reached || (!!e.target?.file && reached.has(e.target.file))));
   const offset = query.offset ?? 0;
   const limit = query.limit ?? EVIDENCE_PAGE_DEFAULT;
   return {
@@ -38,6 +39,7 @@ export function evidenceSearch(query: EvidenceQuery = {}): string {
   if (query.limit !== undefined) p.set('limit', String(query.limit));
   if (query.status?.length) p.set('status', query.status.join(','));
   if (query.q?.trim()) p.set('q', query.q.trim().slice(0, 200));
+  if (query.targets?.length) p.set('targets', query.targets.slice(0, 50).join(','));
   return p.toString();
 }
 
