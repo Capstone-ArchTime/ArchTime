@@ -1,7 +1,7 @@
 // C4 views of a workspace (C2 containers, C3 components), as the page reads them from a data source (source.ts).
-// The DTOs come first so the drawing never depends on where the data comes from: today the only filled source is the
-// demo of ArchTime's own repository (demo/archtime.ts, labelled DEMO everywhere); the API source answers "unavailable"
-// until the container analysis exists on the server. Nothing here writes a snapshot, a mapping or a mining result.
+// The DTOs come first so the drawing never depends on where the data comes from: the API source reads the server's static
+// analysis of the snapshot's source (C2 now; C3 next), the demo source ArchTime's own repository (demo/archtime.ts,
+// labelled DEMO everywhere). Nothing here writes a snapshot, a mapping or a mining result.
 
 /**
  * What a statement rests on. FACT: seen directly in the source (an import, a route, a call). INFERENCE: concluded from
@@ -20,6 +20,10 @@ export interface SourceRef { file: string; line?: number; code?: string; note?: 
 export interface C4Element {
   id: string;
   name: string;
+  /** What the element is, as a word the page translates ("web-app", "api", "worker", "store:mongodb", "ext:git"). */
+  key?: string;
+  /** What tells two elements of one kind apart ("auth-service"), shown after the translated name. */
+  qualifier?: string;
   kind: C4ElementKind;
   technology: string[];
   description?: string;
@@ -35,7 +39,14 @@ export interface C4Element {
   drillable?: boolean;
 }
 
-export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'unmatched' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'weak' | 'conflicts' | 'external' | 'unmatched' | 'unresolved' | 'endpoints' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+
+/** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
+export interface ConfidenceReason {
+  code: 'matched-calls' | 'distinct-endpoints' | 'ambiguous-calls' | 'conflicting-target'
+    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only';
+  value?: number;
+}
 
 export interface C4Relationship {
   id: string;
@@ -50,11 +61,25 @@ export interface C4Relationship {
   detection: string;
   basis: C4Label;
   confidence?: C4Confidence;
+  confidenceReasons?: ConfidenceReason[];
+  /**
+   * HTTP lines: whether the host and port the calls name point to the target server, apart from how well the endpoints
+   * match (`confidence`). Never a runtime check: a port read from code may be overridden by the environment.
+   */
+  targetCheck?: TargetCheck;
   metrics: C4Metric[];
   /** Short reason or caveat shown under the facts. */
   note?: string;
   /** Number of evidence items getRelationshipEvidence returns. */
   evidenceCount: number;
+}
+
+/** What a call's host and port agreement rests on. */
+export type TargetBasis = 'listen-literal' | 'listen-default' | 'compose-container-port' | 'compose-published-port' | 'compose-service-name';
+export interface TargetCheck {
+  status: 'agrees' | 'partial' | 'unverified' | 'not-read' | 'conflicting';
+  agrees: number; unverified: number; notRead: number; conflicts: number;
+  bases?: { basis: TargetBasis; calls: number }[];
 }
 
 /** One piece of evidence behind a relationship. */
@@ -66,10 +91,21 @@ export interface RelationshipEvidence {
   target?: SourceRef & { handler?: string };
   method?: string;
   endpoint?: string;
-  /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit. */
-  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'observed';
-  /** The routes that fit, when more than one. */
+  /**
+   * unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
+   * route fits only where a placeholder of the call lands on a literal; conflict: a route fits but the call names another
+   * server's port or host; external: the call names a host of no container; unmatched: the address was read but no route
+   * fits; unresolved: the address could not be read; observed: seen in the code.
+   */
+  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'weak' | 'conflict' | 'external' | 'unmatched' | 'unresolved' | 'observed';
+  /** The routes that fit, when more than one or when none could be picked. */
   candidates?: string[];
+  /** The host and port the call names, and whether they agree with the server. */
+  targetFit?: {
+    fit: 'explicit' | 'proxy' | 'default-url' | 'configured' | 'relative'; host?: string; port?: number; agreement: 'agrees' | 'unverified' | 'none' | 'differs';
+    /** What the agreement rests on; the path after a development proxy's rewrite. */
+    basis?: TargetBasis; rewritten?: string;
+  };
   detection: string;
   snapshot: string;
   analysisVersion: string;
@@ -93,6 +129,10 @@ export interface ContainerView {
   relationships: C4Relationship[];
   limitations: string[];
   provenance: C4Provenance;
+  /** HTTP calls of a container no line carries (ambiguous, conflicting, external...): counts, and the evidence id listing them. */
+  unplacedCalls?: { client: string; evidenceId: string; counts: Partial<Record<RelationshipEvidence['status'], number>> }[];
+  /** The stored analysis the view comes from (API source only). */
+  analysis?: { snapshotId: string; fullHash: string; computedAt: string; durationMs: number; stats?: Record<string, unknown> };
 }
 
 export interface C4Component {
@@ -128,12 +168,27 @@ export interface FileView {
 
 /**
  * What a data source answers. 'demo' is data made for the prototype (always labelled); 'degraded' is a real result with
- * parts missing (limitations say which); 'unavailable' and 'empty' carry the reason shown instead of a drawing.
+ * parts missing (limitations say which); 'analyzing' means the server is still reading the source; 'unavailable' and
+ * 'empty' carry the reason shown instead of a drawing.
  */
 export type C4Result<T> =
-  | { status: 'ready' | 'demo' | 'degraded'; data: T }
+  | { status: 'ready' | 'demo' | 'degraded'; data: T; page?: EvidencePage }
+  | { status: 'analyzing'; reason?: string }
   | { status: 'unavailable' | 'empty'; reason: string }
   | { status: 'error'; message: string };
+
+/**
+ * Which part of a relationship's evidence an answer holds: `total` found, `stored` kept with the analysis, `matched` of
+ * them pass the filter and search, `offset` / `limit` pick the page. `counts` per status and `topTargets` cover every
+ * stored item, whatever the filter.
+ */
+export interface EvidencePage {
+  offset: number; limit: number; stored: number; total: number; matched: number;
+  counts: Partial<Record<RelationshipEvidence['status'], number>>;
+  topTargets: { file: string; items: number }[];
+}
+/** What to ask of a relationship's evidence: the statuses to keep, a text to search, the page. */
+export interface EvidenceQuery { offset?: number; limit?: number; status?: RelationshipEvidence['status'][]; q?: string }
 
 /** The page's states for a C4 view (the result's, plus loading while it is asked for). */
 export type C4UiState = 'loading' | C4Result<unknown>['status'];

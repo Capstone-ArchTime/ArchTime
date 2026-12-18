@@ -5,6 +5,7 @@
 // database. Loaded only when the demo is enabled (source.ts). Code lines that name a key, token, secret or password are
 // left out (file and line kept).
 import { getLanguage } from '../../../i18n/index.ts';
+import { pageEvidence } from '../evidencePage.ts';
 import type { ArchitectureC4DataSource } from '../source.ts';
 import type { C4Element, C4Relationship, ComponentView, ContainerView, FileView, RelationshipEvidence, SourceRef } from '../types.ts';
 
@@ -478,8 +479,8 @@ export const demoC4Source: ArchitectureC4DataSource = {
     const view = containerId === 'api' ? fileView(componentId) : null;
     return view ? { status: 'demo', data: view } : { status: 'unavailable', reason: 'no-demo-components' };
   },
-  async getRelationshipEvidence(_projectId, relationshipId) {
+  async getRelationshipEvidence(_projectId, relationshipId, _snapshotId, _signal, query) {
     const read = EVIDENCE[relationshipId];
-    return read ? { status: 'demo', data: read() } : { status: 'empty', reason: 'no-evidence' };
+    return read ? { status: 'demo', ...pageEvidence(read(), query) } : { status: 'empty', reason: 'no-evidence' };
   },
 };

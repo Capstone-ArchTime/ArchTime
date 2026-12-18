@@ -81,6 +81,10 @@ import { createOnboardingDeps } from "./infrastructure/services/OnboardingDeps.j
 import { OnboardingPathUseCases } from "./application/use-cases/onboarding/OnboardingPathUseCases.js";
 import { OnboardingLearningUseCases } from "./application/use-cases/onboarding/OnboardingLearningUseCases.js";
 import { OnboardingController } from "./presentation/controllers/OnboardingController.js";
+// ── C4 views ──
+import { ContainerAnalysisService } from "./infrastructure/c4/ContainerAnalysisService.js";
+import { C4UseCase } from "./application/use-cases/projects/C4UseCase.js";
+import { C4Controller } from "./presentation/controllers/C4Controller.js";
 
 // ─────────────────────────────────────────
 // Infrastructure instances
@@ -161,6 +165,9 @@ export const onboardingController = new OnboardingController(
   onboardingPathUseCases,
   new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps),
 );
+
+// ── C4 views (static analysis of the snapshot's source, cached in architecture_container_analyses) ──
+export const c4Controller = new C4Controller(new C4UseCase(new ContainerAnalysisService()));
 const jwtTokenService = new JwtTokenService(
   env.jwtSecret,
   env.jwtExpiresIn,

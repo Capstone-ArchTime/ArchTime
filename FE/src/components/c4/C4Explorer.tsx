@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
+import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, ScanSearch, X } from 'lucide-react';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
-import type { InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
+import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
 import { layoutComponents, layoutContainers, layoutFiles } from '@/features/c4/layout';
 import type { DiagramLayout, KindWords } from '@/features/c4/layout';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
 import type { C4Relationship, C4Result, ComponentView, ContainerView, FileView, RelationshipEvidence } from '@/features/c4/types';
+import { localizeContainerView, localizeEvidence } from '@/features/c4/localize';
 import { useThemeDefinition } from '@/features/ui-theme';
 import { readDiagramTheme, writeDiagramTheme } from '@/features/display-prefs';
 import { sourceUrl } from '@/features/architecture/navigation';
@@ -23,10 +24,22 @@ const MSG = defineMessages({
   demo: 'DEMO DATA', demoHelp: 'Hand-made for the prototype from ArchTime\'s own repository at commit {hash}: files, lines, routes and imports were read from that commit; the boxes and their grouping were chosen by hand. Not a result of ArchTime\'s analysis.',
   degraded: 'Part of this view could not be read; its limitations say which parts.',
   loading: 'Loading the C4 view…', retry: 'Retry', failed: 'The C4 view could not be loaded',
-  unavailableTitle: 'C4 views are not available for this workspace yet',
-  'reason_not-built': 'The container analysis that reads applications, data stores and external systems from the repository is not built yet. Until it is, this view stays empty: demo data is never shown in place of a real result.',
+  analyzingTitle: 'Reading the source of this snapshot…', analyzingHelp: 'The first opening of a snapshot reads its source code at the snapshot\'s commit; this can take from a few seconds to a few minutes. The result is kept and reused.',
+  analyzingLong: 'The analysis is still running on the server. Check again in a moment.', checkAgain: 'Check again',
+  unavailableTitle: 'C4 views are not available for this snapshot',
+  'reason_not-built': 'The component diagram (C3) from the real analysis is not built yet. Until it is, this view stays empty: demo data is never shown in place of a real result.',
   'reason_no-demo-components': 'The demo has components only for the Backend API.',
+  'reason_no-snapshot': 'No snapshot has been mined yet. Scan and mine the repository first.',
+  'reason_snapshot-not-found': 'This snapshot does not belong to this workspace or no longer exists.',
+  'reason_source-not-available': 'The repository\'s clone is not on the server and this snapshot was never analysed. Run a scan or mining to fetch the repository, then open this view again.',
+  'reason_commit-not-in-clone': 'The snapshot\'s commit is not in the server\'s clone of the repository (it may have been rewritten or not fetched yet).',
+  'reason_no-manifest': 'No package manifest (package.json) was found at this commit, so no application could be identified. Nothing is guessed.',
+  'reason_no-application-container': 'No web application, API or worker was recognised at this commit. Libraries, tools and tests are not containers.',
+  'reason_mining-in-progress': 'The repository is being scanned or mined; analyse again when that finishes.',
+  'reason_reanalyze-too-soon': 'This view was just analysed; wait a few seconds before analysing again.',
   reason_other: 'This view has no data ({reason}).',
+  analyze: 'Analyze again', analyzeHelp: 'Read the source of this snapshot again and replace the stored result (owners and maintainers).', analyzed: 'Analysed again.',
+  staticPill: 'STATIC ANALYSIS', staticHelp: 'Inferred by static analysis of the source at commit {hash}: what the code can do, not what runs in production. Environment files and credentials are never read.',
   emptyTitle: 'Nothing to draw', useDeps: 'Open Dependencies',
   focus: 'Focus', focusAll: 'All components', snapshot: 'Snapshot', branch: 'Branch',
   ariaC2: 'Container diagram (C2) of {name}', ariaC3: 'Component diagram (C3) of {name}', ariaFiles: 'Files of the component {name}',
@@ -46,10 +59,22 @@ const MSG = defineMessages({
   demo: 'DỮ LIỆU DEMO', demoHelp: 'Dựng tay cho bản prototype từ chính repository ArchTime tại commit {hash}: tệp, dòng, route và import được đọc từ commit đó; các ô và cách nhóm do người chọn. Không phải kết quả phân tích của ArchTime.',
   degraded: 'Một phần góc nhìn này không đọc được; mục giới hạn cho biết phần nào.',
   loading: 'Đang tải góc nhìn C4…', retry: 'Thử lại', failed: 'Không tải được góc nhìn C4',
-  unavailableTitle: 'Chưa có góc nhìn C4 cho không gian làm việc này',
-  'reason_not-built': 'Phần phân tích container (đọc ứng dụng, kho dữ liệu và hệ thống ngoài từ repository) chưa được xây dựng. Trước khi có, góc nhìn này để trống: dữ liệu demo không bao giờ được hiển thị thay cho kết quả thật.',
+  analyzingTitle: 'Đang đọc mã nguồn của snapshot…', analyzingHelp: 'Lần đầu mở một snapshot, hệ thống đọc mã nguồn tại commit của snapshot; việc này mất từ vài giây đến vài phút. Kết quả được lưu lại và dùng lại.',
+  analyzingLong: 'Phân tích vẫn đang chạy trên server. Hãy kiểm tra lại sau ít phút.', checkAgain: 'Kiểm tra lại',
+  unavailableTitle: 'Chưa có góc nhìn C4 cho snapshot này',
+  'reason_not-built': 'Sơ đồ thành phần (C3) từ phân tích thật chưa được xây dựng. Trước khi có, góc nhìn này để trống: dữ liệu demo không bao giờ được hiển thị thay cho kết quả thật.',
   'reason_no-demo-components': 'Bản demo chỉ có thành phần cho Backend API.',
+  'reason_no-snapshot': 'Chưa có snapshot nào được mine. Hãy quét và mine repository trước.',
+  'reason_snapshot-not-found': 'Snapshot này không thuộc không gian làm việc này hoặc không còn tồn tại.',
+  'reason_source-not-available': 'Bản clone của repository không có trên server và snapshot này chưa từng được phân tích. Hãy chạy quét hoặc mine để tải repository, rồi mở lại góc nhìn này.',
+  'reason_commit-not-in-clone': 'Commit của snapshot không có trong bản clone trên server (có thể đã bị viết lại lịch sử hoặc chưa được tải về).',
+  'reason_no-manifest': 'Không tìm thấy manifest gói (package.json) tại commit này nên không xác định được ứng dụng nào. Hệ thống không đoán.',
+  'reason_no-application-container': 'Không nhận ra ứng dụng web, API hay tiến trình nền nào tại commit này. Thư viện, công cụ và test không phải là container.',
+  'reason_mining-in-progress': 'Repository đang được quét hoặc mine; hãy phân tích lại khi xong.',
+  'reason_reanalyze-too-soon': 'Góc nhìn này vừa được phân tích; hãy chờ vài giây rồi phân tích lại.',
   reason_other: 'Góc nhìn này chưa có dữ liệu ({reason}).',
+  analyze: 'Phân tích lại', analyzeHelp: 'Đọc lại mã nguồn của snapshot này và thay kết quả đã lưu (chủ dự án và người bảo trì).', analyzed: 'Đã phân tích lại.',
+  staticPill: 'PHÂN TÍCH TĨNH', staticHelp: 'Suy ra bằng phân tích tĩnh mã nguồn tại commit {hash}: cho biết mã có thể làm gì, không phải điều thực sự chạy trên production. Không đọc tệp môi trường hay thông tin xác thực.',
   emptyTitle: 'Không có gì để vẽ', useDeps: 'Mở Phụ thuộc',
   focus: 'Tập trung', focusAll: 'Tất cả thành phần', snapshot: 'Snapshot', branch: 'Nhánh',
   ariaC2: 'Sơ đồ container (C2) của {name}', ariaC3: 'Sơ đồ thành phần (C3) của {name}', ariaFiles: 'Các tệp của thành phần {name}',
@@ -77,6 +102,10 @@ interface Props {
   /** Presentation mode: the page hides its own header; this view keeps only the drawing, the legend and the DEMO pill. */
   presenting: boolean;
   onPresent: (on: boolean) => void;
+  /** The snapshot chosen on the page (none: the default snapshot of the Architecture Map). */
+  snapshotId?: string;
+  /** The person may analyse again (owners and maintainers; the server checks it too). */
+  canAnalyze?: boolean;
 }
 
 type Loaded<T> = C4Result<T> | { status: 'loading' };
@@ -101,7 +130,7 @@ function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4
 
 const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
 
-export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent }: Props) {
+export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze }: Props) {
   const m = useMessages(MSG);
   const palettes = useThemeDefinition().diagram;
   const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
@@ -136,15 +165,42 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? ''}`;
   useEffect(() => { setSelected(null); }, [placeKey]);
 
-  const srcKey = source ? `${source.kind}:${projectId}` : null;
-  const containers = useLoad<ContainerView>(srcKey && `${srcKey}:c2`, s => source!.getContainers(projectId, undefined, s), reloads);
+  // Every request names the project and the snapshot, so an answer for another one is never shown (stale responses).
+  const srcKey = source ? `${source.kind}:${projectId}:${snapshotId ?? 'default'}` : null;
+  const loadedContainers = useLoad<ContainerView>(srcKey && `${srcKey}:c2`, s => source!.getContainers(projectId, snapshotId, s), reloads);
+  // The server names things with codes; the page says them in the reader's language.
+  const containers = useMemo((): Loaded<ContainerView> | undefined => hasData(loadedContainers)
+    ? { ...loadedContainers, data: localizeContainerView(loadedContainers.data, m.language) } : loadedContainers, [loadedContainers, m.language]);
+  const analysedSnapshot = hasData(loadedContainers) ? loadedContainers.data.analysis?.snapshotId ?? snapshotId : snapshotId;
   const componentsKey = srcKey && place.level !== 'containers' && place.container ? `${srcKey}:c3:${place.container}` : null;
-  const components = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, undefined, s), reloads);
+  const components = useLoad<ComponentView>(componentsKey, s => source!.getComponents(projectId, place.container!, analysedSnapshot, s), reloads);
   const filesKey = srcKey && place.level === 'files' && place.container && place.component ? `${srcKey}:files:${place.container}:${place.component}` : null;
-  const files = useLoad<FileView>(filesKey, s => source!.getComponentFiles(projectId, place.container!, place.component!, undefined, s), reloads);
+  const files = useLoad<FileView>(filesKey, s => source!.getComponentFiles(projectId, place.container!, place.component!, analysedSnapshot, s), reloads);
+  // No container has components yet (C3 of the real analysis is not built): say so instead of waiting for one.
+  const noComponents = place.level !== 'containers' && !place.container && hasData(containers) && !containers.data.elements.some(e => e.drillable);
+
+  // Analyse again (owners and maintainers): the stored result is replaced, then read again.
+  const [analysis, setAnalysis] = useState<{ running: boolean; note?: string }>({ running: false });
+  const analyzeAgain = async () => {
+    if (!source?.analyze) return;
+    setAnalysis({ running: true });
+    try {
+      const result = await source.analyze(projectId, analysedSnapshot);
+      if (result.status === 'ready' || result.status === 'degraded' || result.status === 'empty') { setAnalysis({ running: false, note: m('analyzed') }); setReloads(n => n + 1); }
+      else if (result.status === 'unavailable') setAnalysis({ running: false, note: reasonText(result.reason) });
+      else if (result.status === 'error') setAnalysis({ running: false, note: result.message });
+      else setAnalysis({ running: false, note: m('analyzingLong') });
+    } catch (error) {
+      setAnalysis({ running: false, note: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  const KNOWN_REASONS = ['not-built', 'no-demo-components', 'no-snapshot', 'snapshot-not-found', 'source-not-available', 'commit-not-in-clone', 'no-manifest', 'no-application-container', 'mining-in-progress', 'reanalyze-too-soon'] as const;
+  function reasonText(reason: string) {
+    return (KNOWN_REASONS as readonly string[]).includes(reason) ? m(`reason_${reason as typeof KNOWN_REASONS[number]}`) : m('reason_other', { reason });
+  }
 
   const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
-  const current = place.level === 'containers' ? containers : place.level === 'components' ? components : files;
+  const current: Loaded<unknown> | undefined = noComponents ? { status: 'unavailable', reason: 'not-built' } : place.level === 'containers' ? containers : place.level === 'components' ? components : files;
 
   // The drawing of the level shown, with what the canvas needs to colour and badge it.
   const drawn = useMemo(() => {
@@ -190,7 +246,9 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
 
   // Evidence of the selected relationship, asked for when it is selected.
   const relKey = selected?.type === 'edge' && place.level !== 'files' && srcKey ? `${srcKey}:ev:${selected.id}` : null;
-  const evidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, s), reloads);
+  const loadedEvidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, analysedSnapshot, s), reloads);
+  const evidence = useMemo((): Loaded<RelationshipEvidence[]> | undefined => hasData(loadedEvidence)
+    ? { ...loadedEvidence, data: localizeEvidence(loadedEvidence.data, m.language) } : loadedEvidence, [loadedEvidence, m.language]);
 
   // The Components tab opened without a container: show the first container that has components.
   useEffect(() => {
@@ -209,6 +267,11 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     if (!drawn) return null;
     const view: InspectorTarget = { type: 'view', title: drawn.title, provenance: drawn.provenance, limitations: drawn.limitations, counts: drawn.counts };
     if (!selected) return view;
+    // A page of a relationship's evidence (or of a container's unplaced calls), filtered and searched by the source.
+    const pageOf = (id: string): EvidenceLoader => async q => {
+      const r = await source!.getRelationshipEvidence(projectId, id, analysedSnapshot, undefined, q);
+      return r.status === 'ready' || r.status === 'degraded' || r.status === 'demo' ? { ...r, data: localizeEvidence(r.data, m.language) } : r;
+    };
     const rowsFor = (id: string, rels: C4Relationship[], name: (id: string) => string): RelationRow[] => rels.filter(r => r.source === id || r.target === id)
       .map(r => ({ rel: r, direction: r.source === id ? 'out' : 'in', other: r.source === id ? r.target : r.source, otherName: name(r.source === id ? r.target : r.source) }));
     if (place.level === 'containers' && hasData(containers)) {
@@ -216,10 +279,12 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       const name = (id: string) => v.elements.find(e => e.id === id)?.name ?? id;
       if (selected.type === 'node') {
         const e = v.elements.find(x => x.id === selected.id);
-        return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}) } : view;
+        const calls = v.unplacedCalls?.find(u => u.client === selected.id);
+        const unplaced = calls && source ? { counts: calls.counts, load: pageOf(calls.evidenceId) } : undefined;
+        return e ? { type: 'element', element: e, relations: rowsFor(e.id, v.relationships, name), ...(e.drillable ? { onOpen: () => open(e.id) } : {}), ...(unplaced ? { unplaced } : {}) } : view;
       }
       const r = v.relationships.find(x => x.id === selected.id);
-      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence, ...(source ? { loadEvidence: pageOf(r.id) } : {}) } : view;
     }
     if (place.level === 'components' && hasData(components)) {
       const v = components.data;
@@ -231,7 +296,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         return n ? { type: 'element', element: n, relations: rowsFor(n.id, v.relationships, name) } : view;
       }
       const r = v.relationships.find(x => x.id === selected.id);
-      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence } : view;
+      return r ? { type: 'relationship', rel: r, sourceName: name(r.source), targetName: name(r.target), evidence: evidence?.status === 'loading' || !evidence ? 'loading' : evidence, ...(source ? { loadEvidence: pageOf(r.id) } : {}) } : view;
     }
     if (place.level === 'files' && hasData(files)) {
       const v = files.data;
@@ -249,7 +314,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     }
     return view;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawn, selected, evidence, containers, components, files, m.language]);
+  }, [drawn, selected, evidence, containers, components, files, m.language, source, projectId, analysedSnapshot]);
 
   // Breadcrumb: Project › Architecture › Containers › <container> › Components › <component> › Files & Dependencies.
   const containerName = hasData(containers) ? containers.data.elements.find(e => e.id === place.container)?.name ?? place.container : place.container;
@@ -266,22 +331,35 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   const repo = provenance?.repository;
   const sourceLink: SourceLink | undefined = repo ? (file, line) => sourceUrl(repo.url, repo.commit, file, line) : undefined;
   const isDemo = current?.status === 'demo' || source?.kind === 'demo';
+  const isAnalysis = !isDemo && provenance?.source === 'analysis';
 
   const focusOptions = hasData(components) && place.level === 'components' && components.data.focus.length
     ? [{ value: '', label: m('focusAll') }, ...components.data.focus.map(f => ({ value: f.id, label: f.name }))] : null;
 
   let body;
-  if (!source || !current || current.status === 'loading') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3"><Spin /><p className="text-sm text-[var(--at-muted)]">{m('loading')}</p></div>;
+  // The first opening of a snapshot may read its source on the server: say so while it runs.
+  const firstRead = source?.kind === 'api' && place.level === 'containers';
+  if (!source || !current || current.status === 'loading') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><Spin />
+    <p className="text-sm text-[var(--at-muted)]">{firstRead ? m('analyzingTitle') : m('loading')}</p>
+    {firstRead && <p className="max-w-md text-xs leading-relaxed text-[var(--at-muted)]">{m('analyzingHelp')}</p>}</div>;
+  else if (current.status === 'analyzing') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><ScanSearch size={24} aria-hidden className="text-[var(--at-link)]" />
+    <p className="text-sm font-medium text-[var(--at-text)]">{m('analyzingTitle')}</p>
+    <p className="max-w-md text-xs leading-relaxed text-[var(--at-muted)]">{m('analyzingLong')}</p>
+    <Button size="small" onClick={() => setReloads(n => n + 1)}>{m('checkAgain')}</Button></div>;
   else if (current.status === 'error') body = <div className="mx-auto max-w-xl p-10"><Alert type="error" showIcon title={m('failed')} description={current.message} action={<Button onClick={() => setReloads(n => n + 1)}>{m('retry')}</Button>} /></div>;
   else if (current.status === 'unavailable' || current.status === 'empty') {
     const reason = current.reason;
-    const known = reason === 'not-built' || reason === 'no-demo-components';
     body = <div className="flex h-full items-center justify-center p-6">
       <section aria-labelledby="c4-unavailable" className="w-full max-w-lg rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-link)]"><Boxes size={22} aria-hidden /></span>
         <h2 id="c4-unavailable" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{current.status === 'empty' ? m('emptyTitle') : m('unavailableTitle')}</h2>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--at-muted)]">{known ? m(`reason_${reason as 'not-built'}`) : m('reason_other', { reason })}</p>
-        {onDependencies && <Button className="mt-6" onClick={onDependencies}>{m('useDeps')}</Button>}
+        <p className="mt-3 text-sm leading-relaxed text-[var(--at-muted)]">{reasonText(reason)}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          {canAnalyze && source?.analyze && place.level === 'containers' && reason !== 'no-snapshot' && reason !== 'snapshot-not-found' && reason !== 'source-not-available' && reason !== 'commit-not-in-clone' &&
+            <Button icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>}
+          {onDependencies && <Button onClick={onDependencies}>{m('useDeps')}</Button>}
+        </div>
+        {analysis.note && <p className="mt-3 text-xs text-[var(--at-muted)]" aria-live="polite">{analysis.note}</p>}
       </section>
     </div>;
   } else if (drawn) {
@@ -289,6 +367,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     const levelTitle = place.level === 'containers' ? m('levelC2') : place.level === 'components' ? m('levelC3', { name: drawn.title }) : m('levelFiles', { name: drawn.title });
     const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
+    </Tooltip> : isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
+      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag>
     </Tooltip> : null;
     const badge = presenting
       ? <>
@@ -341,6 +421,12 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
       </span>}
       {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
         <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
+      </Tooltip>}
+      {isAnalysis && provenance && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
+        <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
+      </Tooltip>}
+      {canAnalyze && source?.analyze && hasData(containers) && <Tooltip title={analysis.note ?? m('analyzeHelp')}>
+        <Button size="small" icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>
       </Tooltip>}
       {drawn && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
         <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />

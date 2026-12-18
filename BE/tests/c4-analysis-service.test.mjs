@@ -1,0 +1,227 @@
+// The C4 container analysis service on a real MongoDB and a real (temporary) git repository: it reads the snapshot's
+// commit from git objects, stores one finished result per snapshot and analysis version, serves it again without the
+// clone, and writes nothing but its own collection.
+import "./setup-env.mjs";
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
+import { BSON } from "mongodb";
+import { ContainerAnalysisService, browsableRepoUrl, fitEvidence } from "../src/infrastructure/c4/ContainerAnalysisService.ts";
+import { ArchitectureContainerAnalysisModel } from "../src/infrastructure/database/models/ArchitectureContainerAnalysisModel.ts";
+import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.ts";
+import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.ts";
+import { ArchitectureMappingModel } from "../src/infrastructure/database/models/ArchitectureMappingModel.ts";
+import { MiningJobModel, JobKind, JobStatus } from "../src/infrastructure/database/models/MiningJobModel.ts";
+import { C4_ANALYSIS_VERSION } from "../src/domain/c4/assemble.ts";
+
+const SECRET = "SUPERSECRET-c4-test-value";
+const FILES = {
+  "package.json": JSON.stringify({ name: "shop", private: true, workspaces: ["web", "api"] }),
+  "web/package.json": JSON.stringify({ name: "web", dependencies: { react: "^19", "react-dom": "^19" }, devDependencies: { vite: "^6" } }),
+  "web/index.html": '<script type="module" src="/src/main.tsx"></script>\n',
+  "web/src/main.tsx": 'import { createRoot } from "react-dom/client";\nimport { load } from "./api";\ncreateRoot(document.body).render(null);\nload();\n',
+  "web/src/api.ts": 'export const load = () => fetch(`${import.meta.env.VITE_API}/api/items`).then((r) => r.json());\n',
+  "api/package.json": JSON.stringify({ name: "api", dependencies: { express: "^5", mongoose: "^8" } }),
+  "api/src/server.ts": 'import express from "express";\nimport mongoose from "mongoose";\nconst app = express();\napp.get("/api/items", (q, s) => s.json([]));\nmongoose.connect(process.env.DB!);\napp.listen(3000);\n',
+  // Never listed, never read, never stored.
+  ".env": `DB=mongodb://admin:${SECRET}@db/shop\n`,
+  "api/token.json": JSON.stringify({ token: SECRET }),
+};
+
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@test.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@test.invalid" } }).trim();
+let repoDir;
+let commit;
+
+const uri = process.env.MONGODB_TEST_URI ?? "mongodb://127.0.0.1:27017";
+const dbName = `archtime_test_c4_${randomUUID().slice(0, 8)}`;
+let connected = false;
+let unavailable = "MongoDB is not reachable";
+before(async () => {
+  repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "archtime-c4-"));
+  git(repoDir, "init", "-q");
+  for (const [file, text] of Object.entries(FILES)) {
+    fs.mkdirSync(path.dirname(path.join(repoDir, file)), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, file), text);
+  }
+  git(repoDir, "add", "-A");
+  git(repoDir, "commit", "-q", "-m", "shop");
+  commit = git(repoDir, "rev-parse", "HEAD");
+  try {
+    await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 1500 });
+    await ArchitectureContainerAnalysisModel.syncIndexes();
+    connected = true;
+  } catch (error) {
+    unavailable = `MongoDB is not usable: ${error.message}`;
+  }
+});
+after(async () => {
+  if (connected) await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+  if (repoDir) fs.rmSync(repoDir, { recursive: true, force: true });
+});
+
+async function project(fields = {}) {
+  const p = await ProjectModel.create({ name: "Shop", repoUrl: "https://someone:hidden@github.com/acme/shop.git", visibility: "private", userId: "owner", ...fields });
+  return String(p._id);
+}
+async function snapshot(projectId, fields = {}) {
+  const s = await SnapshotModel.create({ projectId, hash: commit.slice(0, 7), fullHash: commit, title: "shop", author: "t", date: new Date("2026-12-01"), graphHash: "g1", timelineIndex: 0, ...fields });
+  return String(s._id);
+}
+const service = (dir = repoDir, options = {}) => new ContainerAnalysisService({ cloneDir: () => dir, reanalyzeIntervalMs: 60_000, ...options });
+
+test("a repository web address for links keeps no credentials and no .git", () => {
+  assert.equal(browsableRepoUrl("https://someone:hidden@github.com/acme/shop.git"), "https://github.com/acme/shop");
+  assert.equal(browsableRepoUrl("file:///d/repos/shop"), undefined);
+  assert.equal(browsableRepoUrl("git@github.com:acme/shop.git"), undefined);
+});
+
+test("the first request analyses the snapshot's commit and stores one finished result", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const result = await service().containers(projectId, snapshotId);
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  const kinds = result.data.elements.map((e) => e.id).sort();
+  assert.deepEqual(kinds, ["api-api", "store-mongodb", "web-app-web"]);
+  assert.equal(result.data.provenance.repository.url, "https://github.com/acme/shop");
+  assert.equal(result.data.provenance.repository.commit, commit);
+  assert.equal(result.data.system.name, "Shop");
+
+  const docs = await ArchitectureContainerAnalysisModel.find({ projectId }).lean();
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0].analysisVersion, C4_ANALYSIS_VERSION);
+  assert.equal(docs[0].fullHash, commit);
+  assert.equal(docs[0].graphHash, "g1");
+  const stored = JSON.stringify(docs[0]);
+  assert.equal(stored.includes(SECRET), false, "nothing of .env or token.json is stored");
+  assert.equal(stored.includes("hidden"), false, "the clone address's credentials are not stored");
+
+  const http = result.data.relationships.find((r) => r.source === "web-app-web" && r.target === "api-api");
+  const evidence = await service().evidence(projectId, http.id, snapshotId);
+  assert.equal(evidence.status, "ready");
+  assert.equal(evidence.data.length, 1);
+  assert.equal(evidence.data[0].status, "unique");
+  assert.equal(evidence.data[0].source.file, "web/src/api.ts");
+  assert.equal(evidence.data[0].target.file, "api/src/server.ts");
+  assert.equal((await service().evidence(projectId, "rel-nope", snapshotId)).reason, "relationship-not-found");
+});
+
+test("C4-BE-08: evidence lists are shortened by their BSON size, longest first, and the record says how many were found", () => {
+  const item = (i) => ({ id: `rel-a:${i}`, kind: "http-call", source: { file: `web/src/f${i}.ts`, line: i, code: "x".repeat(150) }, status: "unique", detection: "d", snapshot: "s", analysisVersion: "v" });
+  const long = Array.from({ length: 3000 }, (_, i) => item(i + 1));
+  const short = [item(1), item(2)];
+  const budget = 120_000;
+  const { evidence, truncated } = fitEvidence([["rel-a", long], ["rel-b", short]], budget);
+  assert.ok(BSON.calculateObjectSize({ e: evidence }) <= budget);
+  assert.deepEqual(truncated, [["rel-a", 3000]]);
+  assert.equal(evidence[1][1].length, 2, "a short list is kept whole");
+  assert.ok(evidence[0][1].length < 3000 && evidence[0][1][0].id === "rel-a:1", "the first items are kept, in order");
+  assert.deepEqual(fitEvidence([["rel-b", short]], budget).truncated, []);
+  assert.throws(() => fitEvidence([["rel-a", long]], 100), /analysis-too-large/);
+});
+
+test("C4-BE-08: evidence is served by pages; an analysis of the previous version is not served again", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  // A result stored by the previous rules for this very snapshot: never answered, the snapshot is analysed again.
+  await ArchitectureContainerAnalysisModel.create({ projectId, snapshotId, analysisVersion: "c4-static-v1", fullHash: commit, graphHash: "g1", status: "ready", view: { elements: [{ id: "stale" }], relationships: [], limitations: [] }, computedAt: new Date() });
+  const result = await service().containers(projectId, snapshotId);
+  assert.equal(result.status, "ready");
+  assert.ok(!result.data.elements.some((e) => e.id === "stale"));
+  const http = result.data.relationships.find((r) => r.type === "http-request");
+  const all = await service().evidence(projectId, http.id, snapshotId);
+  // No limit named: a default page (200), never the whole list.
+  assert.equal(all.page.limit, 200);
+  assert.deepEqual({ ...all.page, topTargets: undefined }, { offset: 0, limit: 200, stored: 1, total: 1, matched: 1, counts: { unique: 1 }, topTargets: undefined });
+  assert.equal(all.page.topTargets.length, 1);
+  const none = await service().evidence(projectId, http.id, snapshotId, { offset: 1, limit: 10 });
+  assert.deepEqual(none.data, []);
+  assert.equal(none.page.matched, 1);
+  const filtered = await service().evidence(projectId, http.id, snapshotId, { status: ["conflict"] });
+  assert.deepEqual([filtered.data.length, filtered.page.matched, filtered.page.counts], [0, 0, { unique: 1 }]);
+});
+
+test("a stored result is served without the clone, until the snapshot's graph or commit changes", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const first = await service().containers(projectId, snapshotId);
+  const gone = service(path.join(repoDir, "does-not-exist"));
+  const again = await gone.containers(projectId, snapshotId);
+  assert.equal(again.status, "ready");
+  assert.equal(again.data.analysis.computedAt, first.data.analysis.computedAt, "the stored result, not a new run");
+
+  await SnapshotModel.updateOne({ _id: snapshotId }, { graphHash: "g2" });
+  assert.deepEqual(await gone.containers(projectId, snapshotId), { status: "unavailable", reason: "source-not-available" });
+  assert.equal((await gone.evidence(projectId, "rel-web-app-web-api-api", snapshotId)).reason, "not-analyzed");
+});
+
+test("a snapshot whose commit is not in the clone is unavailable, and nothing is stored", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId, { hash: "1234567", fullHash: "1234567".padEnd(40, "0") });
+  assert.deepEqual(await service().containers(projectId, snapshotId), { status: "unavailable", reason: "commit-not-in-clone" });
+  assert.equal(await ArchitectureContainerAnalysisModel.countDocuments({ projectId }), 0);
+});
+
+test("without a snapshot there is nothing to analyse; another project's snapshot is not found", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const empty = await project();
+  assert.deepEqual(await service().containers(empty), { status: "empty", reason: "no-snapshot" });
+  const other = await project({ name: "Other" });
+  const foreign = await snapshot(other);
+  assert.deepEqual(await service().containers(empty, foreign), { status: "unavailable", reason: "snapshot-not-found" });
+  assert.equal((await service().evidence(empty, "rel-web-app-web-api-api", foreign)).reason, "snapshot-not-found");
+});
+
+test("requests for one snapshot share one run; a long run is reported as analyzing", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const s = service();
+  const [a, b] = await Promise.all([s.containers(projectId, snapshotId), s.containers(projectId, snapshotId)]);
+  assert.equal(a.status, "ready");
+  assert.equal(a.data.analysis.computedAt, b.data.analysis.computedAt);
+  assert.equal(await ArchitectureContainerAnalysisModel.countDocuments({ projectId }), 1);
+
+  const other = await snapshot(projectId, { graphHash: "g-other" });
+  const impatient = service(repoDir, { waitMs: 0 });
+  assert.deepEqual(await impatient.containers(projectId, other), { status: "analyzing" });
+  // The run goes on and finishes; the next request finds it.
+  for (let i = 0; i < 100 && !(await ArchitectureContainerAnalysisModel.exists({ projectId, snapshotId: other })); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await service(path.join(repoDir, "none")).containers(projectId, other)).status, "ready");
+});
+
+test("analysing again waits for mining to finish and is not repeated within the interval", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const job = await MiningJobModel.create({ projectId, requestedBy: "owner", status: JobStatus.RUNNING, kind: JobKind.MINE });
+  const s = service();
+  assert.deepEqual(await s.analyze(projectId, snapshotId), { status: "unavailable", reason: "mining-in-progress" });
+  await MiningJobModel.updateOne({ _id: job._id }, { status: JobStatus.COMPLETED });
+  const first = await s.analyze(projectId, snapshotId);
+  assert.equal(first.status, "ready");
+  assert.deepEqual(await s.analyze(projectId, snapshotId), { status: "unavailable", reason: "reanalyze-too-soon" });
+});
+
+test("the analysis writes nothing but its own collection: snapshots and mappings are untouched", async (t) => {
+  if (!connected) return t.skip(unavailable);
+  const projectId = await project();
+  const snapshotId = await snapshot(projectId);
+  const before = await SnapshotModel.findById(snapshotId).lean();
+  const mappings = await ArchitectureMappingModel.countDocuments({});
+  await service().containers(projectId, snapshotId);
+  const s = new ContainerAnalysisService({ cloneDir: () => repoDir, reanalyzeIntervalMs: 0 });
+  await s.analyze(projectId, snapshotId);
+  assert.deepEqual(await SnapshotModel.findById(snapshotId).lean(), before);
+  assert.equal(await ArchitectureMappingModel.countDocuments({}), mappings);
+  assert.equal(await ArchitectureContainerAnalysisModel.countDocuments({ projectId }), 1, "analysing again replaces the result");
+});

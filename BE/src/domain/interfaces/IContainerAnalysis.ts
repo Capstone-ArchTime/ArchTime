@@ -1,0 +1,15 @@
+import type { EvidenceQuery } from "../c4/evidencePage.js";
+import type { C4Result, ContainerView, RelationshipEvidence } from "../c4/types.js";
+
+/** A page of evidence: the items of the given statuses that contain `q`, from `offset`, at most `limit` (200 when absent). */
+export type EvidencePageRequest = EvidenceQuery;
+
+/** The C4 container analysis of a project's snapshots (infrastructure/c4/ContainerAnalysisService.ts). */
+export interface IContainerAnalysis {
+  /** The C2 view of a snapshot (the default one when none is named): from the cache, else analysed now (or "analyzing"). */
+  containers(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>>;
+  /** The evidence behind one relationship (or the unplaced calls of a container) of a snapshot's stored analysis. */
+  evidence(projectId: string, relationshipId: string, snapshotId?: string, page?: EvidencePageRequest): Promise<C4Result<RelationshipEvidence[]>>;
+  /** Analyses the snapshot again (the stored analysis is replaced only when the new one succeeds). */
+  analyze(projectId: string, snapshotId?: string): Promise<C4Result<ContainerView>>;
+}
