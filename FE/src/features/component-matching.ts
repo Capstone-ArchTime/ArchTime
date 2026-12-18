@@ -40,6 +40,8 @@ export interface ComponentMatchResult {
     files: { common: number; added: number; removed: number; moved: number };
     summary: Record<ChangeKind, number>;
   };
+  /** BIZ-03A: false when the two revisions were read by different extractor versions (absent from older servers). */
+  extraction?: { comparable: boolean; before: string; after: string };
 }
 
 export async function getComponentMatch(projectId: string, baseId: string, targetId: string, signal?: AbortSignal): Promise<ComponentMatchResult> {

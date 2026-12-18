@@ -5,13 +5,21 @@ import type { Params } from '../i18n/index.ts';
 const TEXT = defineMessages({
   note: 'INFERENCE: computed by comparing mined snapshots.', commitNotGrouped: 'This commit has not been grouped into components yet.',
   snapshotNotGrouped: 'This snapshot has not been grouped into components yet.', deps: '+{added} / -{removed} dependencies', deps_one: '+{added} / -{removed} dependency',
-  first: 'First mined commit: there is nothing earlier to compare with', notGrouped: 'Not grouped into components yet · {deps}', changed: 'Changed {count} components · {deps}',
+  notGrouped: 'Not grouped into components yet · {deps}', changed: 'Changed {count} components · {deps}',
   changed_one: 'Changed 1 component · {deps}', noneChanged: 'No component changed · {deps}', more: 'and {n} more', noComponent: 'files in no component', inside: 'Inside {name}',
+  noBaseline: 'There is no suitable ancestor snapshot to compare with', unavailable: 'Not compared: the snapshot it was measured against is no longer stored',
+  incompatible: 'Not compared: the snapshot before it was read by another extractor version', dateFallback: 'Compared with the snapshot dated just before (mined before baselines were recorded)',
+  scopeRange: 'Cumulative over {n} commits: not the work of this commit alone', scopeRangeUnknown: 'Cumulative over several commits: not the work of this commit alone',
+  scopeMerge: 'Merge: what it brought into the branch, against its first parent',
 }, {
   note: 'INFERENCE: tính bằng cách so sánh các ảnh chụp đã mining.', commitNotGrouped: 'Commit này chưa được nhóm thành thành phần.',
   snapshotNotGrouped: 'Ảnh chụp này chưa được nhóm thành thành phần.', deps: '+{added} / -{removed} phụ thuộc',
-  first: 'Commit đầu tiên đã mining: không có gì trước đó để so sánh', notGrouped: 'Chưa được nhóm thành thành phần · {deps}', changed: 'Thay đổi {count} thành phần · {deps}',
+  notGrouped: 'Chưa được nhóm thành thành phần · {deps}', changed: 'Thay đổi {count} thành phần · {deps}',
   noneChanged: 'Không thành phần nào thay đổi · {deps}', more: 'và {n} mục nữa', noComponent: 'tệp không thuộc thành phần nào', inside: 'Bên trong {name}',
+  noBaseline: 'Không có ảnh chụp tổ tiên phù hợp trên nhánh của commit này để so sánh', unavailable: 'Không so sánh: ảnh chụp dùng để đo commit này không còn được lưu',
+  incompatible: 'Không so sánh: ảnh chụp trước đó do phiên bản bộ trích xuất khác đọc', dateFallback: 'So với ảnh chụp có ngày ngay trước (mining trước khi baseline được ghi lại)',
+  scopeRange: 'Tích lũy qua {n} commit: không phải của riêng commit này', scopeRangeUnknown: 'Tích lũy qua nhiều commit: không phải của riêng commit này',
+  scopeMerge: 'Merge: những gì được đưa vào nhánh, so với cha thứ nhất',
 });
 const tx = (key: Parameters<typeof message<typeof TEXT.en>>[1], params?: Params) => message(TEXT, key, params);
 /** IMPACT_NOTE in the chosen language. */
@@ -39,6 +47,21 @@ export const MAX_COMMITS = 50;
 const MAX_TEXT = 400;
 
 export interface SnapshotRef { id: string; hash: string; title: string; date: string }
+/** What an evidence record covers (BE Evidence.scope); null on records written before it was kept. */
+export type EvidenceScope = 'commit' | 'merge' | 'range';
+/** compared; none (no earlier snapshot on its line); incompatible (another extractor version); unavailable (no longer stored). */
+export type BaselineStatus = 'compared' | 'none' | 'incompatible' | 'unavailable';
+const baselineStatusOf = (value: unknown, hasBaseline: boolean): BaselineStatus =>
+  value === 'compared' || value === 'none' || value === 'incompatible' || value === 'unavailable' ? value : (hasBaseline ? 'compared' : 'none');
+const scopeOf = (value: unknown): EvidenceScope | null => (value === 'commit' || value === 'merge' || value === 'range' ? value : null);
+const rangeOf = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null);
+
+/** The scope of an evidence record in a few words, or '' for one commit's own change (and older records). */
+export function evidenceScopeText(scope: unknown, rangeCommits?: unknown): string {
+  if (scope === 'merge') return tx('scopeMerge');
+  if (scope !== 'range') return '';
+  return typeof rangeCommits === 'number' && Number.isInteger(rangeCommits) && rangeCommits > 1 ? tx('scopeRange', { n: rangeCommits }) : tx('scopeRangeUnknown');
+}
 export interface FilePair { source: string; target: string }
 /** All file pairs behind an entry (`total`) and the first few the server listed (`pairs`). */
 export interface PairSample { total: number; pairs: FilePair[] }
@@ -51,10 +74,14 @@ export interface ComponentChange { id: string; kind: ChangeKind; source: string 
 interface ImpactHead {
   label: typeof IMPACT_LABEL;
   note: string;
-  evidence: { id: string; commit: string; title: string; date: string; type: string; depsAdded: number; depsRemoved: number };
+  evidence: { id: string; commit: string; title: string; date: string; type: string; depsAdded: number; depsRemoved: number; scope: EvidenceScope | null; rangeCommits: number | null };
   snapshot: SnapshotRef;
   baseline: SnapshotRef | null;
   hasBaseline: boolean;
+  /** Why there is or is not a baseline: none before it on its line, or one read by another extractor version. */
+  baselineStatus: BaselineStatus;
+  /** first-parent: the baseline mining used; date-fallback: an older snapshot, compared with the one dated just before. */
+  baselineRule: 'first-parent' | 'date-fallback';
   fileChanges: FileChanges;
 }
 export type EvidenceImpact = ImpactHead & (
@@ -68,8 +95,11 @@ export interface CommitImpact {
   title: string;
   date: string;
   evidenceId: string;
-  /** False when the commit's snapshot or the one before it could not be compared. */
+  /** False when the commit's snapshot or its baseline could not be compared. */
   comparable: boolean;
+  /** What the change covers: a range is cumulative over rangeCommits commits, not this commit's work alone. */
+  scope: EvidenceScope | null;
+  rangeCommits: number | null;
   components: string[];
   componentEdges: { id: string; kind: ChangeKind; source: string | null; target: string | null; added: number; removed: number }[];
   unmappedCount: number;
@@ -125,8 +155,14 @@ export function parseEvidenceImpact(body: unknown): EvidenceImpact | null {
   if (!snapshot || typeof e.commit !== 'string' || !e.commit) return null;
   const head: ImpactHead = {
     label: IMPACT_LABEL, note: text(data.note),
-    evidence: { id: text(e.id), commit: e.commit.slice(0, MAX_TEXT), title: text(e.title), date: stamp(e.date), type: text(e.type), depsAdded: count(e.depsAdded), depsRemoved: count(e.depsRemoved) },
-    snapshot, baseline: snapshotRef(data.baseline), hasBaseline: data.hasBaseline === true, fileChanges: fileChanges(data.fileChanges),
+    evidence: {
+      id: text(e.id), commit: e.commit.slice(0, MAX_TEXT), title: text(e.title), date: stamp(e.date), type: text(e.type), depsAdded: count(e.depsAdded), depsRemoved: count(e.depsRemoved),
+      scope: scopeOf(e.scope), rangeCommits: rangeOf(e.rangeCommits),
+    },
+    snapshot, baseline: snapshotRef(data.baseline), hasBaseline: data.hasBaseline === true,
+    baselineStatus: baselineStatusOf(data.baselineStatus, data.hasBaseline === true),
+    baselineRule: data.baselineRule === 'date-fallback' ? 'date-fallback' : 'first-parent',
+    fileChanges: fileChanges(data.fileChanges),
   };
   if (!data.grouped) return { ...head, grouped: false, reason: text(data.reason, tx('commitNotGrouped')) };
 
@@ -164,7 +200,10 @@ export function parseCommitImpacts(body: unknown): CommitImpacts | null {
       return isRec(x) && kind && typeof x.id === 'string' && x.id
         ? [{ id: x.id.slice(0, MAX_TEXT), kind, source: side(x.source), target: side(x.target), added: count(x.added), removed: count(x.removed) }] : [];
     });
-    return [{ commit: c.commit.slice(0, MAX_TEXT), title: text(c.title), date: stamp(c.date), evidenceId: text(c.evidenceId), comparable: c.comparable === true, components, componentEdges, unmappedCount: count(c.unmappedCount) }];
+    return [{
+      commit: c.commit.slice(0, MAX_TEXT), title: text(c.title), date: stamp(c.date), evidenceId: text(c.evidenceId), comparable: c.comparable === true,
+      scope: scopeOf(c.scope), rangeCommits: rangeOf(c.rangeCommits), components, componentEdges, unmappedCount: count(c.unmappedCount),
+    }];
   });
   const mapping = isRec(data.mapping) ? data.mapping : {};
   return { ...head, grouped: true, mapping: { generator: text(mapping.generator), createdAt: stamp(mapping.createdAt) }, commits, skipped: count(data.skipped) };
@@ -217,11 +256,24 @@ export function deltaText(delta: { added: number; removed: number }): string {
 
 /** One line for the head of an impact: "Changed 2 components · +3 / -1 dependencies". File-level dependency counts, as the server compares them. */
 export function impactSummary(impact: EvidenceImpact): string {
-  if (!impact.hasBaseline) return tx('first');
+  if (!impact.hasBaseline) return baselineNote(impact);
   const { pairsAdded, pairsRemoved } = impact.fileChanges;
   const deps = tx('deps', { added: pairsAdded, removed: pairsRemoved, count: pairsAdded + pairsRemoved });
   if (!impact.grouped) return tx('notGrouped', { deps });
   return impact.components.length ? tx('changed', { count: impact.components.length, deps }) : tx('noneChanged', { deps });
+}
+
+/**
+ * Why a commit has no baseline (the first on its line, or one read by another extractor version), or that its baseline
+ * was found by date (a snapshot mined before baselines were recorded); '' when it was compared with the baseline mining used.
+ */
+export function baselineNote(impact: { hasBaseline: boolean; baselineStatus: BaselineStatus; baselineRule: 'first-parent' | 'date-fallback' }): string {
+  if (!impact.hasBaseline) {
+    if (impact.baselineStatus === 'incompatible') return tx('incompatible');
+    if (impact.baselineStatus === 'unavailable') return tx('unavailable');
+    return tx('noBaseline');
+  }
+  return impact.baselineRule === 'date-fallback' ? tx('dateFallback') : '';
 }
 
 /** "and 3 more" when a list shows `shown` of `total`; '' otherwise. */

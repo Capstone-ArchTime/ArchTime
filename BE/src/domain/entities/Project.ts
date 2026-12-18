@@ -51,6 +51,11 @@ export interface IProject {
   status: ProjectStatus;
   history?: IRepoHistory;
   suitability?: RepositorySuitability;
+  /**
+   * The default branch and its tip when mining last read them (decision Q-30, domain/mining/timeline.ts). The pages show
+   * the newest mined snapshot of that branch's first-parent line; the tip may not be mined yet. Absent before it was read.
+   */
+  timeline?: { branch: string; head: string; readAt: Date };
   userId: string;
   /**
    * Who registered the project, kept for the audit trail (BR-ACC-09). Differs from userId when an Organization Admin

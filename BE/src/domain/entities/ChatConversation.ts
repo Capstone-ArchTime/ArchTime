@@ -12,10 +12,21 @@ export interface ChatCitationItem {
   summary?: string;
   files: number;
   dependencies: { added: number; removed: number };
+  /**
+   * What `dependencies` counts (decision Q-29): 'resolved' file dependencies or 'raw' import edges, with the raw counts beside
+   * resolved ones. Absent on citations saved before, and on the research path, where they are raw.
+   */
+  dependencyBasis?: "resolved" | "raw";
+  rawDependencies?: { added: number; removed: number };
   sourceFiles: string[];
   moreFiles: number;
 }
-export interface ChatCitations { commits: string[]; files: number; dependencies: { added: number; removed: number }; items: ChatCitationItem[] }
+export interface ChatCitations {
+  commits: string[]; files: number; dependencies: { added: number; removed: number }; items: ChatCitationItem[];
+  /** 'resolved' only when every counted item has resolved counts; otherwise the totals are raw, never a mix of both. */
+  dependencyBasis?: "resolved" | "raw";
+  rawDependencies?: { added: number; removed: number };
+}
 
 /** One message of a saved Project Chat conversation. Assistant messages keep the citations so the page can show them again. */
 export interface IChatMessage {

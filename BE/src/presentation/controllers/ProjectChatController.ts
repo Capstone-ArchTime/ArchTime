@@ -8,6 +8,7 @@ export class ProjectChatController {
   constructor(
     private readonly useCase: ProjectChatUseCase,
     private readonly history: ChatHistoryUseCases,
+    private readonly c4: import("../../application/use-cases/projects/C4UseCase.js").C4UseCase,
   ) {}
 
   /** The signed-in user and the project the middleware already checked. */
@@ -17,6 +18,14 @@ export class ProjectChatController {
     if (!req.project) throw new NotFoundError("Workspace not found.");
     return { userId, projectId: req.project.id };
   }
+
+  public diagram = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { userId } = this.scope(req);
+      const answer = await this.useCase.diagram({ userId, project:req.project!, viewer:req.projectAccess?.role === 'viewer', body:req.body }, this.c4);
+      sendSuccess(res, { status:'ready', data:answer });
+    } catch (error) { next(error); }
+  };
 
   public chat = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

@@ -9,7 +9,8 @@ import type { AiReading } from './ai-reading';
 import { parseSnapshotChanges } from './heat';
 import type { SnapshotChanges } from './heat';
 
-export interface SnapshotSummary { id: string; hash: string; title: string; date: string }
+/** onTimeline (decision Q-30): whether the snapshot sits on the default branch's first-parent line (not branch membership: a merged commit can be off it); absent before mining read it. */
+export interface SnapshotSummary { id: string; hash: string; title: string; date: string; onTimeline?: boolean }
 export interface RefineReceipt {
   mode: 'refine' | 'name-only';
   /** Why the model was asked for names only (its request limit). */

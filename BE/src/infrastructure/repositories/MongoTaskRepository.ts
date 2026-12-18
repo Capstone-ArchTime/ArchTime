@@ -95,7 +95,7 @@ type Graph = { nodes: { id: string }[]; edges: { source: string; target: string 
 /** A linked commit's snapshot, the snapshot it was measured against, and its evidence (DS-07a). */
 export const mongoCommitArchitecture: ICommitArchitectureSource = {
   async ofCommit(projectId: string, hash: string): Promise<CommitArchitecture | null> {
-    const snap = await SnapshotModel.findOne({ projectId, hash, missingSince: null }).select("depAdded depRemoved baseHash nodes edges").lean<Graph & { depAdded?: number; depRemoved?: number; baseHash?: string }>();
+    const snap = await SnapshotModel.findOne({ projectId, hash, missingSince: null }).select("depAdded depRemoved baseHash scope rangeCommits nodes edges").lean<Graph & { depAdded?: number; depRemoved?: number; baseHash?: string; scope?: "commit" | "merge" | "range" | null; rangeCommits?: number | null }>();
     if (!snap) return null;
     const [base, evidence] = await Promise.all([
       snap.baseHash ? SnapshotModel.findOne({ projectId, fullHash: snap.baseHash }).select("nodes edges").lean<Graph>() : Promise.resolve(null),
@@ -106,6 +106,7 @@ export const mongoCommitArchitecture: ICommitArchitectureSource = {
       graph: { nodes: snap.nodes ?? [], edges: snap.edges ?? [] },
       baseGraph: base ? { nodes: base.nodes ?? [], edges: base.edges ?? [] } : null,
       evidenceId: evidence ? String(evidence._id) : null,
+      scope: snap.scope ?? null, rangeCommits: snap.rangeCommits ?? null,
     };
   },
 };

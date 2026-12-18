@@ -9,6 +9,7 @@ import {
   STATUS_COLORS, clearTasks, edgeLabel, fetchTaskBoard, fetchTaskImpact, filterTasks, impactSummary, importJiraExport, importSummary, progressLabel, relinkCommits,
 } from '@/features/tasks';
 import type { Sprint, Task, TaskBoard, TaskFilter, TaskImpact } from '@/features/tasks';
+import { evidenceScopeText } from '@/features/evidence-bridge';
 import { ApiError } from '@/api/client';
 import JiraSync from './JiraSync';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -104,6 +105,7 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
           <span className="min-w-0 max-w-[36rem] truncate" title={`${c.title}\n${c.author} · ${day(c.date)}`}>{c.title}</span>
           <span className="min-w-0 truncate text-xs text-[var(--at-muted)]">{c.author ? `${c.author} · ` : ''}{day(c.date)}</span>
           {i && !i.mined && <Tag className="!m-0">{tx('notMined')}</Tag>}
+          {i?.scope === 'range' && <Tag color="orange" className="!m-0">{evidenceScopeText(i.scope, i.rangeCommits)}</Tag>}
           {i?.edges.length
             ? i.edges.map(e => <Tag key={`${e.source}>${e.target}`} color="purple" className="!m-0">{edgeLabel(e)}</Tag>)
             : change && <Tag color="gold" className="!m-0">{tx('depsChange', { change })}</Tag>}
@@ -118,12 +120,12 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
   </div>;
 }
 
-function Board({ project, maintains }: { project: string; maintains: boolean }) {
+function Board({ project, maintains, task }: { project: string; maintains: boolean; task: string }) {
   const { message } = App.useApp();
   const [board, setBoard] = useState<TaskBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [filter, setFilter] = useState<TaskFilter>({ sprint: 'all', showRemoved: false, query: '' });
+  const [filter, setFilter] = useState<TaskFilter>({ sprint: 'all', showRemoved: !!task, query: task });
   const [importing, setImporting] = useState(false);
   const [linking, setLinking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -244,6 +246,7 @@ function Board({ project, maintains }: { project: string; maintains: boolean }) 
           expandable={{
             rowExpandable: t => t.commits.length > 0,
             expandRowByClick: true,
+            defaultExpandedRowKeys: task ? [task] : [],
             expandedRowRender: t => <TaskCommits project={project} task={t} />,
             expandIcon: ({ expanded, onExpand, record, expandable }) => expandable
               ? <button type="button" aria-expanded={expanded} aria-label={m(expanded ? 'hideCommits' : 'showCommits', { key: record.key })}
@@ -289,7 +292,7 @@ export default function TasksSprints() {
       {error && <Alert type="error" showIcon title={error} />}
       {!projects && !error && <div className="py-20 flex justify-center"><Spin /></div>}
       {projects && !projects.length && <div className={panel}><Empty description={m('noWorkspace')} /></div>}
-      {project && projects?.length ? <Board key={project} project={project} maintains={managed.has(project)} /> : null}
+      {project && projects?.length ? <Board key={JSON.stringify([project, params.get('task')])} task={params.get('task') ?? ''} project={project} maintains={managed.has(project)} /> : null}
     </div>
   </DashboardLayout>;
 }

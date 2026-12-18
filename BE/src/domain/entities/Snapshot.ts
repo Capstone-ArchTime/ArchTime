@@ -15,8 +15,15 @@ export interface ISnapshot {
   branches: string[];
   files: number;
   archChanges: number;
+  /** Raw import edges added / removed against baseHash (packages and unresolved imports included). The research reads these. */
   depAdded: number;
   depRemoved: number;
+  /**
+   * Resolved file-to-file dependencies added / removed against baseHash, as the views read them (domain/architecture/bridge.ts).
+   * Null when not compared; absent on snapshots counted before they were kept.
+   */
+  resolvedAdded?: number | null;
+  resolvedRemoved?: number | null;
   /**
    * Full hash of the snapshot depAdded/depRemoved were measured against: the nearest mined commit on this commit's
    * first-parent line, or "" when there is none. Absent on snapshots counted before this rule; they are recounted.
@@ -39,12 +46,24 @@ export interface ISnapshot {
   baseGraphHash?: string | null;
   /** Extractor version of the baseline when the counts were measured: the same graph read by another version is re-checked. */
   baseExtractor?: "v1" | "current" | null;
+  /**
+   * What the counts cover (domain/mining/baseline.ts evidenceScope): this commit's own change ('commit'), a merge against its
+   * first parent ('merge'), or a cumulative change over `rangeCommits` commits that were not all mined ('range'). Null with no
+   * baseline; absent on snapshots counted before it was kept.
+   */
+  scope?: "commit" | "merge" | "range" | null;
+  rangeCommits?: number | null;
   /** Extractor version that read this commit (config/method.ts, decision Q-28). Absent on snapshots mined before: v1. */
   extractor?: "v1" | "current";
   nodes: { id: string; name: string; type: string }[];
   edges: { source: string; target: string; type: string }[];
   /** Set when a scan found the commit no longer reachable from the remote's branches and tags (force-push, deleted branch). */
   missingSince?: Date | null;
+  /**
+   * Position on the default branch's first-parent line, counted from its root (decision Q-30, domain/mining/timeline.ts);
+   * null off that line. Absent until mining read the line: the pages then fall back to the newest snapshot by date.
+   */
+  timelineIndex?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

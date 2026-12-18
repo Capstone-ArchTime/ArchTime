@@ -37,8 +37,10 @@ ArchitectureMappingModel.findOneAndUpdate = (filter, update) => {
   Object.assign(row, update.$set, { updatedAt: new Date() });
   return q(row);
 };
-ProjectModel.findOne = async filter => (filter._id === PROJECT ? { _id: PROJECT } : null); // who may act is checked on the route (projectRole)
-ProjectModel.findById = async id => (id === PROJECT ? { _id: PROJECT } : null);
+// who may act is checked on the route (projectRole); findById(...).select(...).lean() (snapshotPolicy.projectTimeline) is chained
+const projectQuery = value => Object.assign(Promise.resolve(value), { select() { return this; }, lean: () => Promise.resolve(value) });
+ProjectModel.findOne = filter => projectQuery(String(filter._id) === PROJECT ? { _id: PROJECT } : null);
+ProjectModel.findById = id => projectQuery(String(id) === PROJECT ? { _id: PROJECT } : null);
 const jobs = [];
 MiningJobModel.exists = async () => (jobs.some(j => ['queued', 'running'].includes(j.status)) ? { _id: 1 } : null);
 MiningJobModel.create = async data => { const job = { _id: `job${jobs.length + 1}`, id: `job${jobs.length + 1}`, ...data }; jobs.push(job); return job; };

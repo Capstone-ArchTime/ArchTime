@@ -145,8 +145,22 @@ test('commits on two branches are each counted against their own line, not again
   assert.equal(snap(H.m2).baseHash, H.c1);
   assert.equal(snap(H.merge).baseHash, H.m2);
   assert.equal(snap(H.c0).baseHash, '');
+  // ARCH-08A: the snapshot says what its counts cover, so every reader (Inspector, Task Impact) can show it.
+  assert.deepEqual([snap(H.m2).scope, snap(H.m2).rangeCommits], ['commit', 1]);
+  assert.deepEqual([snap(H.merge).scope, snap(H.merge).rangeCommits], ['merge', 1]);
+  assert.deepEqual([snap(H.c0).scope, snap(H.c0).rangeCommits], [null, null], 'nothing to compare with');
   const evidence = fakes.evid.rows.find((e) => e.commit === H.m2.substring(0, 7));
-  assert.match(evidence.summary, /1 dependencies added, 0 dependencies removed/);
+  assert.match(evidence.summary, /1 file dependencies added, 0 removed \(resolved imports; raw import edges \+1\/-0\)/);
+  // ARCH-08: each record covers exactly what its counts cover.
+  assert.deepEqual([evidence.scope, evidence.rangeCommits, evidence.baseHash, evidence.fullHash], ['commit', 1, H.c1, H.m2]);
+  assert.deepEqual(evidence.sourceFiles, ['util.js'], "m2's own change");
+  const merge = fakes.evid.rows.find((e) => e.commit === H.merge.substring(0, 7));
+  assert.deepEqual([merge.scope, merge.rangeCommits, merge.baseHash], ['merge', 1, H.m2]);
+  assert.deepEqual([...merge.sourceFiles].sort(), Array.from({ length: 10 }, (_, i) => `feature${i}.js`).sort(),
+    'what the merge brought in against its first parent; git show lists no file for a merge');
+  assert.equal(merge.files, 10);
+  assert.match(merge.diffBefore, /feature0\.js/);
+  assert.match(merge.summary, /brought in by this merge/);
 });
 
 test('a scan recounts snapshots counted under the old rule, and redoes their evidence', async () => {
@@ -163,7 +177,7 @@ test('a scan recounts snapshots counted under the old rule, and redoes their evi
   assert.equal(snap(H.m2).baseHash, H.c1);
   const m2Evidence = fakes.evid.rows.filter((e) => e.commit === H.m2.substring(0, 7));
   assert.equal(m2Evidence.length, 1);
-  assert.match(m2Evidence[0].summary, /1 dependencies added, 0 dependencies removed/);
+  assert.match(m2Evidence[0].summary, /1 file dependencies added, 0 removed \(resolved imports; raw import edges \+1\/-0\)/);
   assert.equal(fakes.evid.rows.some((e) => /10 dependencies removed/.test(e.summary)), false, 'the wrong evidence is gone');
 });
 

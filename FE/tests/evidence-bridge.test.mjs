@@ -6,6 +6,7 @@ const {
   MAX_COMMITS, MAX_COMPONENTS, MAX_EDGES, MAX_FILES, MAX_PAIRS, IMPACT_NOTE,
   parseEvidenceImpact, parseCommitImpacts, getEvidenceImpact, getCommitImpacts,
   commitsTouchingComponent, componentDelta, deltaText, impactSummary, andMore, shortHash, shortDate, evidenceLink, changeLabel, linkedEvidence, linkedCommitMissing,
+  baselineNote, evidenceScopeText,
 } = await import('../src/features/evidence-bridge.ts');
 
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
@@ -37,7 +38,8 @@ test('a grouped evidence impact is read with its components, changed dependencie
   const impact = parseEvidenceImpact({ success: true, data: evidenceBody() });
   assert.equal(impact.grouped, true);
   assert.equal(impact.label, 'INFERENCE');
-  assert.deepEqual(impact.evidence, { id: 'e3', commit: 'h3', title: 'change 3', date: '2024-01-03T10:00:00.000Z', type: 'DEPENDENCY CHANGE', depsAdded: 3, depsRemoved: 1 });
+  assert.deepEqual(impact.evidence, { id: 'e3', commit: 'h3', title: 'change 3', date: '2024-01-03T10:00:00.000Z', type: 'DEPENDENCY CHANGE', depsAdded: 3, depsRemoved: 1, scope: null, rangeCommits: null },
+    'an older server sends no scope');
   assert.equal(impact.snapshot.id, 's3');
   assert.equal(impact.baseline.id, 's2');
   assert.equal(impact.hasBaseline, true);
@@ -128,7 +130,7 @@ test('the commits of a snapshot are read with their component ids and counts', (
   assert.equal(out.limit, 20);
   assert.equal(out.snapshot.id, 's5');
   assert.equal(out.skipped, 2);
-  assert.deepEqual(out.commits[0], { commit: 'h4', title: 'change 4', date: '2024-01-04T10:00:00.000Z', evidenceId: 'e4', comparable: true, components: ['api'], componentEdges: [edge('ui->api', 'ui', 'api', 2, 1)], unmappedCount: 3 });
+  assert.deepEqual(out.commits[0], { commit: 'h4', title: 'change 4', date: '2024-01-04T10:00:00.000Z', evidenceId: 'e4', comparable: true, scope: null, rangeCommits: null, components: ['api'], componentEdges: [edge('ui->api', 'ui', 'api', 2, 1)], unmappedCount: 3 });
   assert.deepEqual(out.mapping, { generator: 'cluster-only', createdAt: '2024-02-02T00:00:00.000Z' });
 });
 
@@ -151,7 +153,7 @@ test('malformed commit lists never throw; bad rows are dropped', () => {
     { commit: 'h1', components: ['ui', 4, '', null], componentEdges: [{ id: 'a', kind: 'cross', source: 'a', target: 'b', added: '2', removed: -1 }, { id: 'b', kind: 'bad' }], comparable: 'yes', date: 'not a date', unmappedCount: 'x' },
   ]) });
   assert.equal(withRows.commits.length, 1);
-  assert.deepEqual(withRows.commits[0], { commit: 'h1', title: '', date: '', evidenceId: '', comparable: false, components: ['ui'], componentEdges: [edge('a', 'a', 'b', 0, 0)], unmappedCount: 0 });
+  assert.deepEqual(withRows.commits[0], { commit: 'h1', title: '', date: '', evidenceId: '', comparable: false, scope: null, rangeCommits: null, components: ['ui'], componentEdges: [edge('a', 'a', 'b', 0, 0)], unmappedCount: 0 });
   assert.equal(out.skipped, 0);
 });
 
@@ -231,7 +233,7 @@ test('impactSummary says what changed in one line, and what it does not know', (
   assert.equal(impactSummary(parseEvidenceImpact(evidenceBody({ components: [{ id: 'ui' }] }))), 'Changed 1 component · +3 / -1 dependencies');
   assert.equal(impactSummary(parseEvidenceImpact(evidenceBody({ components: [], fileChanges: { pairsAdded: 0, pairsRemoved: 0 } }))), 'No component changed · +0 / -0 dependencies');
   assert.equal(impactSummary(parseEvidenceImpact(evidenceBody({ grouped: false }))), 'Not grouped into components yet · +3 / -1 dependencies');
-  assert.match(impactSummary(parseEvidenceImpact(evidenceBody({ hasBaseline: false, baseline: null }))), /^First mined commit/);
+  assert.match(impactSummary(parseEvidenceImpact(evidenceBody({ hasBaseline: false, baseline: null }))), /^There is no suitable ancestor snapshot to compare with/);
 });
 
 test('andMore only speaks when something is hidden', () => {
@@ -295,4 +297,43 @@ test('changeLabel names both sides, or says a side has no component', () => {
 
 test('the note says what the data is', () => {
   assert.match(IMPACT_NOTE, /^INFERENCE: computed by comparing mined snapshots/);
+});
+
+// ARCH-01 / ARCH-08: the baseline mining used, why there is none, and what an evidence record covers.
+test('an impact says why it has no baseline: the first on its line, or a baseline read by another extractor version', () => {
+  const first = parseEvidenceImpact({ data: evidenceBody({ baseline: null, hasBaseline: false, baselineStatus: 'none', baselineRule: 'first-parent' }) });
+  const incompatible = parseEvidenceImpact({ data: evidenceBody({ baseline: null, hasBaseline: false, baselineStatus: 'incompatible', baselineRule: 'first-parent' }) });
+  assert.equal(first.baselineStatus, 'none');
+  assert.equal(incompatible.baselineStatus, 'incompatible');
+  assert.match(baselineNote(first), /no suitable ancestor snapshot/);
+  assert.match(baselineNote(incompatible), /another extractor version/);
+  // ARCH-01A: a baseline mining recorded but whose snapshot is gone is neither "none" nor a first commit.
+  const unavailable = parseEvidenceImpact({ data: evidenceBody({ baseline: null, hasBaseline: false, baselineStatus: 'unavailable', baselineRule: 'first-parent' }) });
+  assert.equal(unavailable.baselineStatus, 'unavailable');
+  assert.match(baselineNote(unavailable), /no longer stored/);
+  assert.doesNotMatch(impactSummary(unavailable), /no suitable ancestor|first/i);
+  assert.equal(new Set([first, incompatible, unavailable].map(baselineNote)).size, 3, 'three different reasons');
+  assert.match(impactSummary(incompatible), /another extractor version/, 'never read as "nothing changed"');
+  assert.equal(parseEvidenceImpact({ data: evidenceBody({ baselineStatus: 'weird' }) }).baselineStatus, 'compared', 'unknown values fall back on hasBaseline');
+});
+
+test('a baseline found by date (a snapshot mined before baselines were recorded) is said so; the mining baseline is not', () => {
+  const fallback = parseEvidenceImpact({ data: evidenceBody({ baselineStatus: 'compared', baselineRule: 'date-fallback' }) });
+  const mined = parseEvidenceImpact({ data: evidenceBody({ baselineStatus: 'compared', baselineRule: 'first-parent' }) });
+  assert.match(baselineNote(fallback), /dated just before/);
+  assert.equal(baselineNote(mined), '');
+});
+
+test('an evidence record says when its change is cumulative or a merge, never as the last commit alone', () => {
+  const range = parseEvidenceImpact({ data: evidenceBody({ evidence: { ...evidenceBody().evidence, scope: 'range', rangeCommits: 4 } }) });
+  assert.deepEqual([range.evidence.scope, range.evidence.rangeCommits], ['range', 4]);
+  assert.match(evidenceScopeText('range', 4), /Cumulative over 4 commits: not the work of this commit alone/);
+  assert.match(evidenceScopeText('range', null), /several commits/);
+  assert.match(evidenceScopeText('merge'), /Merge/);
+  assert.equal(evidenceScopeText('commit', 1), '');
+  assert.equal(evidenceScopeText(undefined), '', 'older records say nothing');
+  assert.equal(parseEvidenceImpact({ data: evidenceBody({ evidence: { ...evidenceBody().evidence, scope: 'everything', rangeCommits: -2 } }) }).evidence.scope, null);
+  // ARCH-08A: the commits behind the Inspector carry the scope too.
+  const listed = parseCommitImpacts({ data: commitsBody([{ ...commit(4, ['api']), scope: 'range', rangeCommits: 3 }, { ...commit(3, ['api']), scope: 'merge', rangeCommits: 1 }, { ...commit(2, ['api']), scope: 'bad', rangeCommits: 0 }]) });
+  assert.deepEqual(listed.commits.map(c => [c.scope, c.rangeCommits]), [['range', 3], ['merge', 1], [null, null]]);
 });

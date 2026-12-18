@@ -199,6 +199,12 @@ export interface TaskCommitImpact {
   depAdded: number;
   depRemoved: number;
   evidenceId: string | null;
+  /**
+   * What the counts and edges cover: a 'range' is cumulative over rangeCommits commits (commits in between were not mined),
+   * so it is not this commit's work alone. Null when unknown (no baseline, or counted before it was kept).
+   */
+  scope: "commit" | "merge" | "range" | null;
+  rangeCommits: number | null;
   /** Component names, from the workspace's component diagram; empty when the diagram maps no path. */
   components: string[];
   edges: { source: string; target: string; added: number; removed: number }[];
@@ -210,7 +216,7 @@ export interface TaskImpact {
   diagram: { confirmed: boolean; components: number } | null;
   commits: TaskCommitImpact[];
   /** Union over the task's commits. */
-  totals: { commits: number; depAdded: number; depRemoved: number; components: string[]; architecturalCommits: number };
+  totals: { commits: number; depAdded: number; depRemoved: number; components: string[]; architecturalCommits: number; cumulativeCommits: number };
 }
 
 /** TaskImpactUseCase (DS-07a): what each commit of a task changed in the architecture. Read-only; computed on request. */
@@ -235,10 +241,10 @@ export class TaskImpactUseCase {
     for (const link of links) {
       const arch = await this.commits.ofCommit(projectId, link.hash);
       const base = { hash: link.hash, title: link.title, date: link.date, source: link.source };
-      if (!arch) { commits.push({ ...base, mined: false, depAdded: 0, depRemoved: 0, evidenceId: null, components: [], edges: [] }); continue; }
+      if (!arch) { commits.push({ ...base, mined: false, depAdded: 0, depRemoved: 0, evidenceId: null, scope: null, rangeCommits: null, components: [], edges: [] }); continue; }
       const impact = components.length ? commitComponentImpact({ before: arch.baseGraph, after: arch.graph, components }) : null;
       commits.push({
-        ...base, mined: true, depAdded: arch.depAdded, depRemoved: arch.depRemoved, evidenceId: arch.evidenceId,
+        ...base, mined: true, depAdded: arch.depAdded, depRemoved: arch.depRemoved, evidenceId: arch.evidenceId, scope: arch.scope, rangeCommits: arch.rangeCommits,
         components: (impact?.components ?? []).map(name),
         edges: (impact?.edges ?? []).map(e => ({ ...e, source: name(e.source), target: name(e.target) })),
       });
@@ -253,6 +259,8 @@ export class TaskImpactUseCase {
         depRemoved: commits.reduce((s, c) => s + c.depRemoved, 0),
         components: [...new Set(commits.flatMap(c => c.components))].sort(),
         architecturalCommits: commits.filter(c => c.edges.length).length,
+        // Commits whose counts are cumulative over unmined commits: the sums above include work that is not only this task's.
+        cumulativeCommits: commits.filter(c => c.scope === "range").length,
       },
     };
   }

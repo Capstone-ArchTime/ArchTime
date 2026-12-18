@@ -7,7 +7,7 @@ import { ROLE_LABEL } from '@/features/architecture/scene';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { Highlight } from '@/features/architecture/highlight';
 import SourcePath from './SourcePath';
-import { impactNote, commitsTouchingComponent, componentDelta, deltaText, evidenceLink, shortDate, shortHash } from '@/features/evidence-bridge';
+import { impactNote, commitsTouchingComponent, componentDelta, deltaText, evidenceLink, evidenceScopeText, shortDate, shortHash } from '@/features/evidence-bridge';
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -114,6 +114,7 @@ export function ChangedInCommits({ projectId, componentId, state, onRetry }: { p
             <span className="min-w-0 truncate text-[var(--at-text)]" title={c.title}>{c.title || m('untitled')}</span>
           </div>
           <div className="mt-0.5 text-[var(--at-muted)]">{[shortDate(c.date), delta].filter(Boolean).join(' · ')}</div>
+          {evidenceScopeText(c.scope, c.rangeCommits) && <div className="mt-0.5 font-semibold text-[var(--at-warn)]">{evidenceScopeText(c.scope, c.rangeCommits)}</div>}
         </li>;
       })}</ul>}
       {all.length > shown.length && <p className="mt-1 text-xs text-[var(--at-muted)]">{m('andMore', { n: all.length - shown.length })}</p>}

@@ -81,6 +81,11 @@ import { createOnboardingDeps } from "./infrastructure/services/OnboardingDeps.j
 import { OnboardingPathUseCases } from "./application/use-cases/onboarding/OnboardingPathUseCases.js";
 import { OnboardingLearningUseCases } from "./application/use-cases/onboarding/OnboardingLearningUseCases.js";
 import { OnboardingController } from "./presentation/controllers/OnboardingController.js";
+// ── C4 views ──
+import { ContainerAnalysisService } from "./infrastructure/c4/ContainerAnalysisService.js";
+import { FeatureFlowService } from "./infrastructure/c4/FeatureFlowService.js";
+import { C4UseCase } from "./application/use-cases/projects/C4UseCase.js";
+import { C4Controller } from "./presentation/controllers/C4Controller.js";
 
 // ─────────────────────────────────────────
 // Infrastructure instances
@@ -161,6 +166,11 @@ export const onboardingController = new OnboardingController(
   onboardingPathUseCases,
   new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps),
 );
+
+// ── C4 views (static analysis of the snapshot's source, cached in architecture_container_analyses) ──
+const containerAnalysis = new ContainerAnalysisService();
+const c4UseCase = new C4UseCase(containerAnalysis, new FeatureFlowService(containerAnalysis));
+export const c4Controller = new C4Controller(c4UseCase);
 const jwtTokenService = new JwtTokenService(
   env.jwtSecret,
   env.jwtExpiresIn,
@@ -493,7 +503,7 @@ import { ProjectChatController } from "./presentation/controllers/ProjectChatCon
 import { MongoChatConversationRepository } from "./infrastructure/repositories/MongoChatConversationRepository.js";
 import { chatRunLog, chatSources, minedCommits, viewerQuestions } from "./infrastructure/services/projectChatSources.js";
 const chatHistory = new ChatHistoryUseCases(new MongoChatConversationRepository());
-export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory, chatRunLog, minedCommits, viewerQuestions, chatSources), chatHistory);
+export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory, chatRunLog, minedCommits, viewerQuestions, chatSources), chatHistory, c4UseCase);
 
 // ── Conformance check (RF-08, UC-40, UC-41) ──
 const conformanceRepository = new MongoConformanceRepository();

@@ -44,6 +44,49 @@ export interface ArchitectureOverview {
   folder: { depth: number; view: ArchitectureView | null; validation: ValidationResult | null };
   /** Null before a scan recorded it (or from an older server). */
   suitability: Suitability | null;
+  /** How the snapshot was chosen when none was asked for (decision Q-30); absent when one was asked for, or from an older server. */
+  timeline?: TimelineInfo;
+}
+
+/** The server's answer on the default snapshot (BE domain/mining/timeline.ts). */
+export interface TimelineInfo {
+  /**
+   * 'default-branch': the newest mined commit of the default branch's first-parent line; 'latest-date': that line is not
+   * read yet; 'default-branch-unmined': the line was read but none of its commits is mined, so the newest snapshot by date
+   * is shown and may belong to another branch.
+   */
+  basis: 'default-branch' | 'latest-date' | 'default-branch-unmined';
+  branch: string | null;
+  /** Full hash of the branch's tip when mining read it. */
+  head: string | null;
+  /** Whether the snapshot shown is that tip (false: the tip is not mined yet, an older commit of the line is shown). */
+  headMined: boolean;
+}
+
+/** The timeline in a server answer, or undefined when it is missing or not understood. */
+export function parseTimeline(value: unknown): TimelineInfo | undefined {
+  const t = value as Partial<TimelineInfo> | null | undefined;
+  if (!t || (t.basis !== 'default-branch' && t.basis !== 'latest-date' && t.basis !== 'default-branch-unmined')) return undefined;
+  return {
+    basis: t.basis,
+    branch: typeof t.branch === 'string' && t.branch ? t.branch : null,
+    head: typeof t.head === 'string' && t.head ? t.head : null,
+    headMined: t.headMined === true,
+  };
+}
+
+/**
+ * What the header says about the snapshot shown by default: the default branch's tip ('tip'), an older commit of that
+ * branch because the tip is not mined yet ('behind', with the tip's short hash), or the newest snapshot by date because
+ * mining has not read the default branch yet ('date'), or because none of the default branch's commits is mined yet
+ * ('unmined', with the branch's tip).
+ */
+export function describeTimeline(t: TimelineInfo | undefined): { kind: 'tip' | 'behind' | 'date' | 'unmined'; branch: string; head: string } | null {
+  if (!t) return null;
+  const branch = t.branch ?? '';
+  if (t.basis === 'latest-date') return { kind: 'date', branch, head: '' };
+  if (t.basis === 'default-branch-unmined') return { kind: 'unmined', branch, head: t.head ? t.head.slice(0, 7) : '' };
+  return t.headMined || !t.head ? { kind: 'tip', branch, head: '' } : { kind: 'behind', branch, head: t.head.slice(0, 7) };
 }
 
 const SUITABILITY: SuitabilityLevel[] = ['supported', 'partial', 'limited', 'unsupported'];
@@ -82,6 +125,8 @@ export function parseOverview(data: unknown): ArchitectureOverview {
     scope.styles = scope.styles.filter(s => STYLES.includes(s.style) && LEVELS.includes(s.level));
   }
   d.suitability = parseSuitability(d.suitability);
+  const timeline = parseTimeline(d.timeline);
+  if (timeline) d.timeline = timeline; else delete d.timeline;
   return d as ArchitectureOverview;
 }
 

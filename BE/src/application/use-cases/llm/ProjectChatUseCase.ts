@@ -1,4 +1,6 @@
 ﻿import { viewerAccessOf } from "../../../domain/entities/Project.js";
+import type { C4UseCase } from "../projects/C4UseCase.js";
+import { parseScope, compose, SELECT_PROMPT, selectRecords } from "../../../domain/c4/diagramMentor.js";
 import { ForbiddenError } from "../../../shared/errors/AppError.js";
 import type { IProject } from "../../../domain/entities/Project.js";
 import { LlmError, sumUsage } from "../../../domain/architecture/llm/types.js";
@@ -8,7 +10,7 @@ import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.j
 import { AppError, BadRequestError } from "../../../shared/errors/AppError.js";
 import {
   buildProjectContext, CHAT_LIMITS, citedEvidence, parseChatMessages,
-  type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure,
+  shortHash, type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure, type NamedCommit,
 } from "./ProjectChatContext.js";
 import { ChatHistoryUseCases, parseConversationId } from "./ChatHistoryUseCases.js";
 import { citedHashes, enforceClaimLabels, minedCommitMatcher, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
@@ -18,7 +20,7 @@ import {
 } from "../../../domain/mentor/architectureContext.js";
 import { isTestSetRepo, testSetLocked } from "../../../domain/evaluation/testSet.js";
 import { fileDependencies, type SnapshotGraph } from "../../../domain/architecture/buildView.js";
-import { MENTOR_CONTEXT_VERSION, type MentorContextVersion } from "./ProjectChatContext.js";
+import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
 
 /** The mentor's instructions; exported so the RQ2 evaluation runs exactly the mentor people use (scripts/rq2.ts, C2). */
 export const SYSTEM_PROMPT = `You are ArchTime AI, an assistant that explains how a software project's architecture evolved.
@@ -54,12 +56,64 @@ export interface MentorDataSource {
   mappedSnapshots(projectId: string, snapshotIds: string[]): Promise<MentorMappedSnapshot[]>;
   /** The largest dependency changes of the mined history, commits still in the repository only. */
   topChanges(projectId: string, limit: number): Promise<TopChange[]>;
+  /**
+   * The product's count (decision Q-29). Absent on the research path (scripts/rq2.ts, mentor-trial.ts): raw, as before.
+   * With 'resolved', `countedTopChanges` ranks by file dependencies and says which count it used.
+   */
+  countBasis?: CountBasis;
+  countedTopChanges?(projectId: string, limit: number): Promise<{ basis: CountBasis; changes: TopChange[] }>;
+  /**
+   * Product only: every mined commit (still in the repository, any branch) whose 7-character hash is among `shortHashes`,
+   * so a question about a specific commit keeps its data when the snapshot list follows the default branch's first-parent
+   * line. Commits sharing those 7 characters all come back: `resolveNamedCommits` tells them apart. The research source
+   * leaves it out.
+   */
+  namedSnapshots?(projectId: string, shortHashes: string[]): Promise<ChatSnapshot[]>;
+}
+
+/** Most commits a question can bring into the context by naming them. */
+export const MAX_NAMED_COMMITS = 5;
+
+/**
+ * The commit-like tokens of a question, lower case and as long as typed (7 to 40 hex characters), at most
+ * MAX_NAMED_COMMITS. They are not cut to 7 characters: two commits sharing their first 7 must stay apart.
+ */
+export function namedHashes(question: string | undefined): string[] {
+  if (!question) return [];
+  const found = new Set<string>();
+  for (const m of question.matchAll(/(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/gi)) {
+    found.add(m[0].toLowerCase());
+    if (found.size >= MAX_NAMED_COMMITS) break;
+  }
+  return [...found];
+}
+
+const commitKey = (s: Pick<ChatSnapshot, "hash" | "fullHash">) => String(s.fullHash || s.hash).toLowerCase();
+
+/**
+ * What each named token names among `candidates` (the mined commits sharing its first 7 characters): a token matches a
+ * commit whose full hash starts with it; a snapshot kept before full hashes were stored can only be compared on its 7
+ * characters, and says so. Two or more commits make the token ambiguous, none makes it unknown.
+ */
+export function resolveNamedCommits(tokens: string[], candidates: ChatSnapshot[]): NamedCommit[] {
+  return tokens.map((token): NamedCommit => {
+    const seen = new Map<string, ChatSnapshot>();
+    for (const c of candidates) {
+      const matches = c.fullHash ? c.fullHash.toLowerCase().startsWith(token) : shortHash(c.hash) === token.slice(0, 7);
+      if (matches && !seen.has(commitKey(c))) seen.set(commitKey(c), c);
+    }
+    const found = [...seen.values()];
+    if (!found.length) return { token, status: "unknown" };
+    if (found.length > 1) return { token, status: "ambiguous", candidates: found.map(c => commitKey(c).slice(0, 12)).sort() };
+    const [snapshot] = found;
+    return { token, status: "found", snapshot, ...(!snapshot.fullHash && token.length > 7 ? { prefixOnly: true } : {}) };
+  });
 }
 
 export async function mentorProjectData(
   project: Pick<IProject, "id" | "name" | "description" | "repoUrl">,
   data: MentorDataSource,
-  options: { version?: MentorContextVersion; env?: Record<string, string | undefined> } = {},
+  options: { version?: MentorContextVersion; env?: Record<string, string | undefined>; question?: string } = {},
 ) {
   const version = options.version ?? MENTOR_CONTEXT_VERSION;
   const projectId = project.id;
@@ -73,15 +127,32 @@ export async function mentorProjectData(
   const structure: ChatStructure | null = latest && latest.nodes?.length
     ? { hash: latest.hash, title: latest.title, nodeCount: latest.nodes.length, edgeCount: latest.edges?.length ?? 0, nodes: latest.nodes }
     : null;
-  const base = buildProjectContext({
+  const counts: CountBasis = data.countBasis ?? "raw";
+  // A commit already in the SNAPSHOTS list, or named twice (a short and a longer form), is given once.
+  const tokens = data.namedSnapshots ? namedHashes(options.question) : [];
+  const candidates = tokens.length && data.namedSnapshots ? await data.namedSnapshots(projectId, [...new Set(tokens.map(t => t.slice(0, 7)))]) : [];
+  const given = new Set(snapshots.map(commitKey));
+  const named = resolveNamedCommits(tokens, candidates).filter(n => {
+    if (n.status !== "found") return true;
+    if (given.has(commitKey(n.snapshot))) return false;
+    given.add(commitKey(n.snapshot));
+    return true;
+  });
+  const namedFound = named.flatMap(n => (n.status === "found" ? [n.snapshot] : []));
+  const contextInput = {
     project: { name: project.name, description: project.description, repoUrl: project.repoUrl },
     snapshots, snapshotTotal, evidences, evidenceTotal, structure,
-  }, { version });
-  if (version === "1.2") return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots, evidences };
+    ...(named.length ? { named } : {}),
+  };
+  if (version === "1.2") {
+    const base = buildProjectContext(contextInput, { version, counts });
+    return { context: assembleMentorContext({ version, base, architecture: null, withheld: false }), snapshots: [...snapshots, ...namedFound], evidences, counts };
+  }
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
-  const architecture = withheld ? null : await architectureForMentor(data, projectId, latest);
-  return { context: assembleMentorContext({ version, base, architecture, withheld }), snapshots, evidences };
+  const found = withheld ? null : await architectureForMentor(data, projectId, latest);
+  const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
+  return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...namedFound], evidences, counts };
 }
 
 /**
@@ -89,7 +160,7 @@ export async function mentorProjectData(
  * first) with their snapshots' import edges, the folders of the latest snapshot, and the ten largest dependency changes of
  * the whole mined history (commits still in the repository). Null when no grouping is stored.
  */
-async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<ArchitectureContext | null> {
+async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null } | null> {
   const mappings = await data.mappings(projectId);
   if (!mappings.length) return null;
   const snaps = await data.mappedSnapshots(projectId, mappings.map(m => m.snapshotId));
@@ -99,9 +170,12 @@ async function architectureForMentor(data: MentorDataSource, projectId: string, 
     return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges: fileDependencies({ nodes: s.nodes, edges: s.edges }).edges, components: m.components };
   });
   if (!milestones.length) return null;
-  const topChanges = await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges);
+  // The research path keeps the raw ranking; the product ranks by file dependencies when they were counted (and says so).
+  const counted = data.countBasis === "resolved" && data.countedTopChanges
+    ? await data.countedTopChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges)
+    : { basis: null, changes: await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges) };
   const latestFiles = latest?.nodes?.length ? fileDependencies({ nodes: latest.nodes as SnapshotGraph["nodes"], edges: (latest.edges ?? []) as SnapshotGraph["edges"] }).files : [];
-  return buildArchitectureContext(milestones, latestFiles, {}, topChanges);
+  return { context: buildArchitectureContext(milestones, latestFiles, {}, counted.changes), topChanges: counted.changes.length ? counted.basis : null };
 }
 
 const WINDOW_MS = 60_000;
@@ -180,6 +254,45 @@ export const RUN_LOG_WAIT_MS = 3_000;
  * is also logged as an AI run (who, which workspace, which model, tokens, cost, outcome), answered or not.
  */
 export class ProjectChatUseCase {
+  /** Diagram turns are stateless. They never read workspace-wide Mentor/RQ2 context. */
+  async diagram(input: {project: IProject; userId: string; viewer: boolean; body: unknown}, c4: Pick<C4UseCase, 'diagram'|'enrichDiagram'>) {
+    const scope = parseScope(input.body);
+    const projectId = input.project.id;
+    await this.checkAccess(input);
+    const {items, limitations} = await c4.diagram(projectId, scope);
+    let records = items.slice(0, 8);
+    let model: string | undefined;
+    if (scope.ai && items.length) {
+      await this.sources.credits.assertAvailable(projectId);
+      const resolved = await this.sources.models.resolveForProject(projectId);
+      const started = performance.now();
+      const usages: LlmUsage[] = [];
+      let latencyMs = 0;
+      let failure: string | undefined;
+      try {
+        // The provider ranks opaque indices only. No server action, URL, identifier or free prose comes from it.
+        const content = JSON.stringify({ question: scope.question, records: items.map((r,index) => ({
+          index, basis:r.basis, text:r.text.slice(0,300), side:r.snapshotId===scope.baseId?'before':'current'
+        })) });
+        const raw = await resolved.client.complete([{role:'system',content:SELECT_PROMPT},{role:'user',content}],
+          {maxTokens:240,plain:true,onUsage:(u,ms)=>{usages.push(u);latencyMs+=ms;}});
+        model = resolved.client.info.model;
+        records = selectRecords(raw,items);
+      } catch(error) {
+        failure = error instanceof LlmError ? error.kind : 'other';
+        throw toAppError(error);
+      } finally {
+        const wallMs = Math.round(performance.now()-started);
+        await this.logRun({projectId,userId:input.userId,model:resolved,snapshotId:scope.snapshotId,
+          status:failure?'failed':'accepted',errorKind:failure,latencyMs:latencyMs||wallMs,wallMs,
+          usage:usages.length ? sumUsage(usages.map(usage=>({usage}))) : null});
+      }
+    }
+    if (!scope.ai && items.length > records.length) limitations.push(scope.vi ? 'Hiện tối đa 8 trích dẫn.' : 'Showing up to 8 citations.');
+    await c4.enrichDiagram(projectId, scope, records);
+    return compose(scope,records,limitations,model);
+  }
+
   constructor(
     private readonly history: Pick<ChatHistoryUseCases, "assertCanAppend" | "append">,
     private readonly runs: ChatRunLog,
@@ -219,10 +332,7 @@ export class ProjectChatUseCase {
     }
   }
 
-  async execute(input: { project: IProject; userId: string; messages: unknown; conversationId?: unknown; viewer?: boolean }): Promise<ProjectChatResult> {
-    const askedAt = new Date();
-    const turns = parseChatMessages(input.messages);
-    const conversationId = parseConversationId(input.conversationId);
+  private async checkAccess(input: {project: IProject; userId: string; viewer?: boolean}) {
     if (input.viewer) {
       const access = viewerAccessOf(input.project);
       if (!access.allowChat) throw new ForbiddenError("The owner of this workspace has not allowed viewers to ask the mentor.");
@@ -231,10 +341,18 @@ export class ProjectChatUseCase {
       }
     }
     throttle(input.userId);
+  }
+
+  async execute(input: { project: IProject; userId: string; messages: unknown; conversationId?: unknown; viewer?: boolean }): Promise<ProjectChatResult> {
+    const askedAt = new Date();
+    const turns = parseChatMessages(input.messages);
+    const conversationId = parseConversationId(input.conversationId);
+    await this.checkAccess(input);
 
     const projectId = input.project.id;
     if (conversationId) await this.history.assertCanAppend(conversationId, projectId, input.userId);
-    const { context, snapshots, evidences } = await mentorProjectData(input.project, this.sources.data);
+    const question = [...turns].reverse().find(t => t.role === "user")?.content;
+    const { context, snapshots, evidences, counts } = await mentorProjectData(input.project, this.sources.data, { question });
 
     const messages: LlmMessage[] = [
       { role: "system", content: `${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---\n${context.text}\n--- END PROJECT DATA ---` },
@@ -267,7 +385,7 @@ export class ProjectChatUseCase {
       const result = {
         answer: checked.text,
         // Built from the checked text, so a removed citation shows no evidence either.
-        evidence: citedEvidence(checked.text, evidences, snapshots),
+        evidence: citedEvidence(checked.text, evidences, snapshots, { counts }),
         model: { name: info.model, host: info.host, external: info.external },
         usage: used ? { inputTokens: used.inputTokens, outputTokens: used.outputTokens } : null,
         labelCheck: checked.check,

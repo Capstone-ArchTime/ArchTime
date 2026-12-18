@@ -3,7 +3,7 @@ import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, FileCode, GitCommit, Network, X } from 'lucide-react';
 import {
-  countedItems, evidenceHref, parseAnswer, toggleDetail,
+  countedItems, depsLabel, evidenceHref, parseAnswer, toggleDetail,
   type AnswerSegment, type ChatEvidence, type CitedItem, type EvidenceDetail,
 } from '@/features/chat-answer';
 import { formatDate } from '@/i18n/format';
@@ -12,24 +12,27 @@ import type { Params } from '@/i18n';
 
 const MSG = defineMessages({
   noDetails: 'No further details were recorded for {commit}.', snapshotOnly: 'Snapshot only: no architectural change evidence was recorded for this commit, so it is not counted in the totals above.',
-  filesInSnapshot: '{count} files in snapshot', filesInSnapshot_one: '1 file in snapshot', filesChanged: '{count} files changed', filesChanged_one: '1 file changed', deps: 'deps',
+  filesInSnapshot: '{count} files in snapshot', filesInSnapshot_one: '1 file in snapshot', filesChanged: '{count} files changed', filesChanged_one: '1 file changed',
   moreFiles: '+{n} more files', openEvidence: 'Open in Changes & Evidence', showCommit: 'Show evidence for commit {commit}',
   skipped: '{count} cited commits have a snapshot but no change evidence and are not counted.', skipped_one: '1 cited commit has a snapshot but no change evidence and is not counted.',
   details: 'Evidence details', closeDetails: 'Close evidence details', filesTitle: 'Files changed in the cited commits', files: '{count} files', files_one: '1 file', more: ' +{n} more',
   filesTotal: 'Total: {files} files across {count} commits', filesTotal_one: 'Total: {files} files across 1 commit', depsTitle: 'Dependency changes in the cited commits', total: 'Total:',
   cited: 'Evidence cited', selectHint: 'Select a commit, file count or dependency count for details', showFiles: 'Show the {n} files changed in the cited commits',
   showDeps: 'Show dependency changes (+{added}/-{removed} deps)',
+  rawBeside: 'raw imports +{added}/-{removed}',
 }, {
   noDetails: 'Không có thêm chi tiết nào được ghi lại cho {commit}.', snapshotOnly: 'Chỉ có ảnh chụp: commit này không có bằng chứng thay đổi kiến trúc, nên không được tính vào tổng ở trên.',
-  filesInSnapshot: '{count} tệp trong ảnh chụp', filesChanged: '{count} tệp thay đổi', deps: 'phụ thuộc',
+  filesInSnapshot: '{count} tệp trong ảnh chụp', filesChanged: '{count} tệp thay đổi',
   moreFiles: '+{n} tệp nữa', openEvidence: 'Mở trong Thay đổi & Bằng chứng', showCommit: 'Xem bằng chứng cho commit {commit}',
   skipped: '{count} commit được dẫn có ảnh chụp nhưng không có bằng chứng thay đổi nên không được tính.',
   details: 'Chi tiết bằng chứng', closeDetails: 'Đóng chi tiết bằng chứng', filesTitle: 'Tệp thay đổi trong các commit được dẫn', files: '{count} tệp', more: ' +{n} nữa',
   filesTotal: 'Tổng: {files} tệp trên {count} commit', depsTitle: 'Thay đổi phụ thuộc trong các commit được dẫn', total: 'Tổng:',
   cited: 'Bằng chứng được dẫn', selectHint: 'Chọn một commit, số tệp hoặc số phụ thuộc để xem chi tiết', showFiles: 'Xem {n} tệp thay đổi trong các commit được dẫn',
   showDeps: 'Xem thay đổi phụ thuộc (+{added}/-{removed})',
+  rawBeside: 'import thô +{added}/-{removed}',
 });
 const tx = (key: Parameters<typeof message<typeof MSG.en>>[1], params?: Params) => message(MSG, key, params);
+
 
 const mono = { fontFamily: 'var(--at-font-mono)' };
 
@@ -81,7 +84,8 @@ function CommitCard({ item, commit, projectId }: { item: CitedItem | undefined; 
       {snapshotOnly && <p className="text-xs text-[var(--at-warn)] leading-relaxed">{tx('snapshotOnly')}</p>}
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono text-[var(--at-text)]" style={mono}>
         <span>{tx(snapshotOnly ? 'filesInSnapshot' : 'filesChanged', { count: item.files })}</span>
-        <span><Deps {...item.dependencies} /> {tx('deps')}</span>
+        <span><Deps {...item.dependencies} /> {depsLabel(item.dependencyBasis)}</span>
+        {item.dependencyBasis === 'resolved' && item.rawDependencies && <span className="text-[var(--at-muted)]">{tx('rawBeside', item.rawDependencies)}</span>}
       </p>
       {item.sourceFiles.length > 0 && (
         <ul className="border border-[var(--at-line)] divide-y divide-[var(--at-line)] max-h-48 overflow-y-auto">
@@ -156,7 +160,7 @@ function DetailPanel({ id, innerRef, detail, evidence, items, projectId, onPick,
         <Breakdown
           title={tx('depsTitle')} rows={rows} skipped={skipped} onPick={onPick}
           detail={item => <Deps {...item.dependencies} />}
-          total={<>{tx('total')} <Deps {...evidence.dependencies} /> {tx('deps')}</>}
+          total={<>{tx('total')} <Deps {...evidence.dependencies} /> {depsLabel(evidence.dependencyBasis)}</>}
         />
       )}
     </div>
@@ -282,10 +286,10 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
                 expanded={isOpen('deps')} controls={panelId} label={tx('showDeps', { added: evidence.dependencies.added, removed: evidence.dependencies.removed })}
                 tone="text-[var(--at-muted)]" onClick={() => toggle({ kind: 'deps' })}
               >
-                <Network size={10} /> +{evidence.dependencies.added}/-{evidence.dependencies.removed} {tx('deps')}
+                <Network size={10} /> +{evidence.dependencies.added}/-{evidence.dependencies.removed} {depsLabel(evidence.dependencyBasis)}
               </ChipButton>
             ) : (
-              <span className={`${CHIP} ${CHIP_IDLE} text-[var(--at-muted)]`} style={mono}><Network size={10} /> +{evidence.dependencies.added}/-{evidence.dependencies.removed} {tx('deps')}</span>
+              <span className={`${CHIP} ${CHIP_IDLE} text-[var(--at-muted)]`} style={mono}><Network size={10} /> +{evidence.dependencies.added}/-{evidence.dependencies.removed} {depsLabel(evidence.dependencyBasis)}</span>
             ))}
           </div>
           {interactive && detail && (
