@@ -22,6 +22,8 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     archChanges: { type: Number, default: 0 },
     depAdded: { type: Number, default: 0 },
     depRemoved: { type: Number, default: 0 },
+    resolvedAdded: { type: Number, default: undefined },
+    resolvedRemoved: { type: Number, default: undefined },
     baseHash: { type: String },
     baselineStatus: { type: String, enum: ["compared", "none", "incompatible"] },
     incompatibleBase: { type: String, default: undefined },

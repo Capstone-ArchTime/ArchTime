@@ -38,8 +38,9 @@ import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../..
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
-import { extractorVersion, type ExtractorVersion } from '../../config/method.js';
+import { evidenceBasis, extractorVersion, type EvidenceBasis, type ExtractorVersion } from '../../config/method.js';
 import { graphHash } from '../../domain/architecture/buildView.js';
+import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
 const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
 const PROGRESS_WRITE_INTERVAL_MS = 750;
@@ -51,6 +52,18 @@ const RECENT_GRAPHS = 64;
  * fingerprint (buildView.ts graphHash; absent on snapshots mined before it was kept).
  */
 type MinedGraph = Graph & { extractor?: ExtractorVersion; graphHash?: string };
+/** The counts of one comparison: raw import edges (depAdded/depRemoved) and resolved file dependencies (null when not compared). */
+type Counts = { depAdded: number; depRemoved: number; resolvedAdded: number | null; resolvedRemoved: number | null };
+/** Each graph is resolved once, however many commits are measured against it. */
+const resolvedCache = new WeakMap<Graph, ResolvedGraph>();
+const resolvedOf = (graph: Graph): ResolvedGraph => {
+  let resolved = resolvedCache.get(graph);
+  if (!resolved) { resolved = resolveGraph(graph); resolvedCache.set(graph, resolved); }
+  return resolved;
+};
+/** Whether a measured change makes an evidence record (decision Q-29; see config/method.ts). */
+const isEvident = (basis: EvidenceBasis, diff: Counts) =>
+  basis === 'raw' ? diff.depAdded + diff.depRemoved > 0 : (diff.resolvedAdded ?? 0) + (diff.resolvedRemoved ?? 0) > 0;
 /**
  * Snapshots saved per insert. Mongoose turns every node and edge into a subdocument, so one insert of a whole batch of a
  * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
@@ -456,6 +469,7 @@ export class MiningService {
       // Read once, so one run never mixes extractor versions. Go imports through go.mod unless the frozen v1 extractor is
       // asked for (config/method.ts, Q-28).
       const extractor = extractorVersion();
+      const basis = evidenceBasis();
       // Graphs of this batch (not saved yet) and of the last few commits mined, by full hash.
       const batchGraphs = new Map<string, MinedGraph>();
       const recent = new Map<string, MinedGraph>();
@@ -494,10 +508,11 @@ export class MiningService {
               tags: tags.get(commit.hash.toLowerCase()) ?? [],
               title: commit.message || '(no message)', trailers: commit.trailers ?? [], author: commit.author || 'unknown', date: commit.date,
               branches: commit.ref ? [commit.ref] : [], files: nodes.length, archChanges,
-              depAdded: diff.depAdded, depRemoved: diff.depRemoved, ...baseline, ...this.span(commit.hash, baseline.baseHash, parents),
+              depAdded: diff.depAdded, depRemoved: diff.depRemoved, resolvedAdded: diff.resolvedAdded, resolvedRemoved: diff.resolvedRemoved,
+              ...baseline, ...this.span(commit.hash, baseline.baseHash, parents),
               extractor, graphHash: graph.graphHash, nodes, edges,
             });
-            if (archChanges > 0 && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, baseline.baseHash, parents, before, nodes.length, diff));
+            if (isEvident(basis, diff) && before) evidenceDocs.push(await this.evidenceDoc(project, git, commit, baseline.baseHash, parents, before, nodes.length, diff, basis));
 
             batchGraphs.set(commit.hash, graph);
             recent.set(commit.hash, graph);
@@ -725,7 +740,7 @@ export class MiningService {
    * measures again.
    */
   private static measure(candidate: string, before: MinedGraph | null, after: MinedGraph) {
-    const nothing = { depAdded: 0, depRemoved: 0 };
+    const nothing: Counts = { depAdded: 0, depRemoved: 0, resolvedAdded: null, resolvedRemoved: null };
     if (!candidate || !before) {
       return { baseHash: '', baselineStatus: 'none' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash: null as string | null, baseExtractor: null as ExtractorVersion | null, before: null, diff: nothing };
     }
@@ -737,13 +752,19 @@ export class MiningService {
     return { baseHash: candidate, baselineStatus: 'compared' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash, baseExtractor, before: before as Graph | null, diff: this.diffGraphs(before, after) };
   }
 
-  private static diffGraphs(before: Graph | null, after: Graph) {
-    if (!before) return { depAdded: 0, depRemoved: 0 };
+  /**
+   * Raw counts (import edges as stored, packages and unresolved imports included: the meaning of depAdded / depRemoved,
+   * which the research scripts read) and resolved counts (file-to-file dependencies as the views read them, bridge.ts).
+   */
+  private static diffGraphs(before: Graph, after: Graph): Counts {
     const prevKeys = new Set(before.edges.map(edgeKey));
     const nextKeys = new Set(after.edges.map(edgeKey));
+    const resolved = diffResolved(resolvedOf(before), resolvedOf(after));
     return {
       depAdded: after.edges.filter(e => !prevKeys.has(edgeKey(e))).length,
       depRemoved: before.edges.filter(e => !nextKeys.has(edgeKey(e))).length,
+      resolvedAdded: resolved.addedPairs.length,
+      resolvedRemoved: resolved.removedPairs.length,
     };
   }
 
@@ -760,7 +781,7 @@ export class MiningService {
    * diff from the baseline (a merge against its first parent, or a range of commits that were not all mined). A range is
    * recorded as cumulative, with how many commits it spans, so it is never read as the work of its last commit alone.
    */
-  private static async evidenceDoc(project: any, git: SimpleGit, commit: CommitRef, baseHash: string, parents: ParentIndex, before: Graph, files: number, diff: { depAdded: number; depRemoved: number }) {
+  private static async evidenceDoc(project: any, git: SimpleGit, commit: CommitRef, baseHash: string, parents: ParentIndex, before: Graph, files: number, diff: Counts, basis: EvidenceBasis) {
     const { scope, commits } = evidenceScope(commit.hash, baseHash, parents);
     let patch = '';
     let changedFiles: string[] = [];
@@ -776,7 +797,10 @@ export class MiningService {
     let type = 'DEPENDENCY CHANGE';
     if (files > before.nodes.length) type = 'MODULE EXTRACTION';
     if (files < before.nodes.length) type = 'MODULE REMOVAL';
-    const counts = `${diff.depAdded} dependencies added, ${diff.depRemoved} dependencies removed`;
+    // Under v1 (raw) the text is the one the research data was mined with; the product says which count it means.
+    const counts = basis === 'raw' || diff.resolvedAdded === null
+      ? `${diff.depAdded} dependencies added, ${diff.depRemoved} dependencies removed`
+      : `${diff.resolvedAdded} file dependencies added, ${diff.resolvedRemoved} removed (resolved imports; raw import edges +${diff.depAdded}/-${diff.depRemoved})`;
     const summary = scope === 'range'
       ? `Detected structural change over ${commits ?? 'several'} commits since ${baseHash.substring(0, 7)} (cumulative, not this commit alone): ${counts}.`
       : scope === 'merge'
@@ -786,7 +810,8 @@ export class MiningService {
       projectId: project._id, changeTitle: commit.message.split('\n')[0] || 'Architectural Change', type,
       repository: project.name || 'repository', commit: commit.hash.substring(0, 7), fullHash: commit.hash, baseHash, scope, rangeCommits: commits,
       files: changedFiles.length, date: commit.date, summary,
-      depsAdded: diff.depAdded, depsRemoved: diff.depRemoved, sourceFiles: changedFiles, diffBefore: patch, diffAfter: '',
+      depsAdded: diff.depAdded, depsRemoved: diff.depRemoved, resolvedAdded: diff.resolvedAdded, resolvedRemoved: diff.resolvedRemoved, countBasis: basis,
+      sourceFiles: changedFiles, diffBefore: patch, diffAfter: '',
     };
   }
 
@@ -800,6 +825,7 @@ export class MiningService {
     const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
     const byFull = new Map(commits.map(c => [c.hash, c]));
     const byShort = new Map(commits.map(c => [c.hash.substring(0, 7), c.hash]));
+    const basis = evidenceBasis();
     const rows = await SnapshotModel.find({ projectId }).select('hash fullHash baseHash baselineStatus incompatibleBase graphHash baseGraphHash extractor baseExtractor').lean() as any[];
     const fullOf = (r: any): string | undefined => r.fullHash ?? byShort.get(r.hash);
     const mined = new Set(rows.map(fullOf).filter((h): h is string => !!h));
@@ -819,9 +845,12 @@ export class MiningService {
       if (!after) continue;
       const { before, diff, ...baseline } = this.measure(candidate, candidate ? await this.loadGraph(projectId, candidate) : null, after);
       const archChanges = diff.depAdded + diff.depRemoved > 0 ? 1 : 0;
-      await SnapshotModel.updateOne({ _id: row._id }, { $set: { depAdded: diff.depAdded, depRemoved: diff.depRemoved, archChanges, ...baseline, ...this.span(full, baseline.baseHash, parents), fullHash: full } });
+      await SnapshotModel.updateOne({ _id: row._id }, { $set: {
+        depAdded: diff.depAdded, depRemoved: diff.depRemoved, resolvedAdded: diff.resolvedAdded, resolvedRemoved: diff.resolvedRemoved, archChanges,
+        ...baseline, ...this.span(full, baseline.baseHash, parents), fullHash: full,
+      } });
       await EvidenceModel.deleteMany({ projectId, commit: row.hash });
-      if (archChanges && before) await EvidenceModel.insertMany([await this.evidenceDoc(project, git, byFull.get(full)!, baseline.baseHash, parents, before, after.nodes.length, diff)]);
+      if (isEvident(basis, diff) && before) await EvidenceModel.insertMany([await this.evidenceDoc(project, git, byFull.get(full)!, baseline.baseHash, parents, before, after.nodes.length, diff, basis)]);
       recounted++;
     }
     return recounted;

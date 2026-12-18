@@ -20,3 +20,16 @@ export function extractorVersion(env: NodeJS.ProcessEnv = process.env): Extracto
   if (own) return isV1(own) ? "v1" : "current";
   return isV1(env.ARCHTIME_METHOD) ? "v1" : "current";
 }
+
+// What makes a mined commit an evidence record (decision Q-29, 16/12/2026).
+//
+// "resolved" (the product default): a change in the resolved file-to-file dependencies, as the views and the bridge read
+// them (domain/architecture/bridge.ts). An import written differently (`./b` to `./b.js`) is no change; an import that
+// starts to resolve because its target file was added is one.
+// "raw" (ARCHTIME_METHOD=v1): a change in the raw import edges stored on the snapshot, the rule every published result was
+// mined with. depAdded, depRemoved and archChanges keep that raw meaning under both rules.
+export type EvidenceBasis = "resolved" | "raw";
+
+export function evidenceBasis(env: NodeJS.ProcessEnv = process.env): EvidenceBasis {
+  return isV1(env.ARCHTIME_METHOD) ? "raw" : "resolved";
+}

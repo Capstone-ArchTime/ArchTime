@@ -13,7 +13,7 @@ import {
   FolderKanban
 } from 'lucide-react';
 
-import { App, Button, Segmented, Select, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Segmented, Select, Tag, Tooltip } from 'antd';
 import { getArchitectureVersions, setArchitectureVersion, withMilestones, type ArchitectureVersion } from '@/features/change-review';
 import ArchitectureChangeSummary from '@/components/compare/ArchitectureChangeSummary';
 import { getArchitectureOverview } from '@/features/architecture/api';
@@ -29,6 +29,8 @@ import type { ComponentMatchResult } from '@/features/component-matching';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 import MiningCoverageNotice from '@/components/MiningCoverageNotice';
+import { readResolvedCompare } from '@/features/dependency-counts';
+import { compareReport, compareReportHtml } from '@/features/compare-report';
 
 const MSG = defineMessages({
   loadFailed: 'Could not load your workspaces.', pickBoth: 'Please select a workspace and two revisions to compare.', compareFailed: 'Failed to compare revisions.',
@@ -47,7 +49,7 @@ const MSG = defineMessages({
   moduleAdded: 'Module Added', moduleAddedBody: 'New module introduced in the target revision. This component adds new functionality to the system architecture.', impact: 'Impact', plusComponent: '+1 Component',
   moduleRemoved: 'Module Removed', moduleRemovedBody: 'Module was removed or refactored out of the architecture. Check if functionality was merged into other components.', minusComponent: '-1 Component',
   depAdded: 'Dependency Added', depAddedBody: 'New dependency relationship established. This may indicate coupling or integration between components.',
-  depRemoved: 'Dependency Removed', depRemovedBody: 'Dependency was removed. This may indicate decoupling or refactoring of module relationships.', report: 'GENERATE REPORT',
+  depRemoved: 'Dependency Removed', depRemovedBody: 'Dependency was removed. This may indicate decoupling or refactoring of module relationships.',
   byRelease: 'Releases (tags)', byCommit: 'Any commit', compareBy: 'Compare by',
   noReleases: 'Fewer than two tagged releases have been mined, so any two commits can be compared. Mine by tags (milestones) to compare releases.',
   releaseHint: 'Comparing two releases: what changed in the architecture first, then in the components; files are the detail.',
@@ -56,6 +58,14 @@ const MSG = defineMessages({
   versionsTitle: 'Architecture versions', versionsHint: '● confirmed by a project manager · ○ detected (a tag or a marked commit)',
   confirmVersion: 'Confirm this version', unconfirmVersion: 'Take the confirmation back', markMilestone: 'Mark the After commit as a milestone',
   unmarkMilestone: 'Unmark the After milestone', versionFailed: 'Could not update the version.', milestone: 'milestone',
+  fileDeps: 'File dependencies', rawImports: 'raw imports +{added} / −{removed}',
+  fileDepsHint: 'Imports between files of the repository, as the Architecture page reads them. Packages, unresolved imports and tests are left out; raw imports count every import edge.',
+  rawEdges: 'Raw import edges (+{added} / −{removed})', rawEdgesHint: 'Every import edge as mined: packages, unresolved imports and tests included. An import written differently shows here as one removed and one added edge.',
+  morePairs: 'and {n} more', morePairs_one: 'and 1 more',
+  notCompared: 'not compared',
+  incompatibleDeps: 'Dependencies are not compared: these two revisions were read by different versions of the dependency extractor ({base} and {target}), so their import edges differ because of the extractor, not only the code. The file changes are shown; mine both revisions again with the same version to compare their dependencies.',
+  incompatibleMatch: 'These two revisions were read by different versions of the dependency extractor: their component groupings differ partly because of it. Read the component changes below with care.',
+  downloadReport: 'DOWNLOAD COMPARISON REPORT', handoffReports: 'Workspace reports',
 }, {
   loadFailed: 'Không tải được các không gian làm việc của bạn.', pickBoth: 'Hãy chọn một không gian làm việc và hai phiên bản để so sánh.', compareFailed: 'Không so sánh được hai phiên bản.',
   chooseTwo: 'Hãy chọn hai phiên bản khác nhau để đối chiếu thành phần.', matchFailed: 'Không đối chiếu được thành phần.', pressCompare: 'Chọn hai phiên bản rồi bấm So sánh.',
@@ -73,7 +83,7 @@ const MSG = defineMessages({
   moduleAdded: 'Thêm module', moduleAddedBody: 'Module mới xuất hiện ở phiên bản đích, bổ sung chức năng mới cho kiến trúc hệ thống.', impact: 'Ảnh hưởng', plusComponent: '+1 thành phần',
   moduleRemoved: 'Xoá module', moduleRemovedBody: 'Module đã bị xoá hoặc tách khỏi kiến trúc. Hãy kiểm tra xem chức năng có được gộp vào thành phần khác không.', minusComponent: '-1 thành phần',
   depAdded: 'Thêm phụ thuộc', depAddedBody: 'Có quan hệ phụ thuộc mới. Điều này có thể cho thấy sự gắn kết hoặc tích hợp giữa các thành phần.',
-  depRemoved: 'Xoá phụ thuộc', depRemovedBody: 'Phụ thuộc đã bị xoá. Điều này có thể cho thấy việc tách rời hoặc tái cấu trúc quan hệ giữa các module.', report: 'TẠO BÁO CÁO',
+  depRemoved: 'Xoá phụ thuộc', depRemovedBody: 'Phụ thuộc đã bị xoá. Điều này có thể cho thấy việc tách rời hoặc tái cấu trúc quan hệ giữa các module.',
   byRelease: 'Theo release (tag)', byCommit: 'Theo commit bất kỳ', compareBy: 'So sánh theo',
   noReleases: 'Mới mine được dưới hai release có tag, nên đang so sánh giữa hai commit bất kỳ. Hãy mine theo tag (milestone) để so sánh theo release.',
   releaseHint: 'So sánh hai release: thay đổi kiến trúc trước, rồi đến thành phần; chi tiết theo tệp nằm ở cuối.',
@@ -82,6 +92,14 @@ const MSG = defineMessages({
   versionsTitle: 'Các phiên bản kiến trúc', versionsHint: '● đã được quản lý dự án xác nhận · ○ phát hiện (tag hoặc commit được đánh dấu)',
   confirmVersion: 'Xác nhận phiên bản này', unconfirmVersion: 'Bỏ xác nhận', markMilestone: 'Đánh dấu commit Sau là milestone',
   unmarkMilestone: 'Bỏ đánh dấu milestone của commit Sau', versionFailed: 'Không cập nhật được phiên bản.', milestone: 'milestone',
+  fileDeps: 'Phụ thuộc giữa các tệp', rawImports: 'import thô +{added} / −{removed}',
+  fileDepsHint: 'Các import giữa tệp trong repository, như trang Kiến trúc đọc. Không tính package, import không giải được và tệp test; import thô đếm mọi cạnh import.',
+  rawEdges: 'Cạnh import thô (+{added} / −{removed})', rawEdgesHint: 'Mọi cạnh import như khi mining: gồm cả package, import không giải được và tệp test. Một import chỉ đổi cách viết sẽ hiện ở đây thành một cạnh bị xoá và một cạnh được thêm.',
+  morePairs: 'và {n} mục nữa',
+  notCompared: 'không so sánh',
+  incompatibleDeps: 'Không so sánh phụ thuộc: hai phiên bản này được đọc bởi hai phiên bản khác nhau của bộ trích xuất phụ thuộc ({base} và {target}), nên cạnh import khác nhau một phần do bộ trích xuất chứ không chỉ do mã nguồn. Thay đổi tệp vẫn được hiển thị; hãy mine lại cả hai phiên bản bằng cùng một phiên bản để so sánh phụ thuộc.',
+  incompatibleMatch: 'Hai phiên bản này được đọc bởi hai phiên bản khác nhau của bộ trích xuất phụ thuộc: cách gom thành phần khác nhau một phần do đó. Hãy đọc các thay đổi thành phần dưới đây một cách thận trọng.',
+  downloadReport: 'TẢI BÁO CÁO SO SÁNH', handoffReports: 'Báo cáo của workspace',
 });
 
 /** A marked commit without a tag shows as a release in the pickers under this name. */
@@ -258,6 +276,62 @@ const Compare: React.FC = () => {
 
   // Clicking a folder box lists its files; a file shows its imports before and after.
   const files = useMemo(() => (compareData && graph ? compareFiles(compareData.baseSnapshot, compareData.targetSnapshot, graph.fileGroup) : new Map()), [compareData, graph]);
+  // BIZ-03: the dependencies the views read; null from a server that does not send them (raw edges only, as before).
+  const resolved = useMemo(() => readResolvedCompare(compareData), [compareData]);
+  // BIZ-03A: revisions read by different extractor versions; no dependency diff is shown as a result.
+  const depsComparable = resolved ? resolved.comparable : compareData?.extraction?.comparable !== false;
+  /** BIZ-03B: the report of what this page shows, from the same answer. */
+  const downloadReport = () => {
+    const report = compareReport(selectedWorkspace?.name ?? '', compareData);
+    if (!report) return;
+    const url = URL.createObjectURL(new Blob([compareReportHtml(report)], { type: 'text/html' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `compare-${compareData.baseSnapshot.hash.slice(0, 7)}-${compareData.targetSnapshot.hash.slice(0, 7)}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  /** The raw import edges of the comparison, as the change log always listed them. */
+  const rawEdgeRows = () => (
+    <>
+      {compareData.diff.edgesAdded.map((edge: any, i: number) => {
+        const src = compareData.targetSnapshot.nodes.find((n: any) => n.id === edge.source)?.name || edge.source;
+        const tgt = compareData.targetSnapshot.nodes.find((n: any) => n.id === edge.target)?.name || edge.target;
+        return (
+          <div key={`ea-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="px-2 py-0.5 bg-[var(--at-accent)]/10 border border-[var(--at-accent)]/20 text-[var(--at-link)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                  style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depAdded')}</span>
+                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
+                  style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
+              </div>
+              <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2">{src} <ArrowRight size={14} className="text-[var(--at-link)]" /> {tgt}</div>
+              <p className="text-xs text-[var(--at-muted)]">{m('depAddedBody')}</p>
+            </div>
+          </div>
+        );
+      })}
+      {compareData.diff.edgesRemoved.map((edge: any, i: number) => {
+        const src = compareData.baseSnapshot.nodes.find((n: any) => n.id === edge.source)?.name || edge.source;
+        const tgt = compareData.baseSnapshot.nodes.find((n: any) => n.id === edge.target)?.name || edge.target;
+        return (
+          <div key={`er-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                  style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depRemoved')}</span>
+                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
+                  style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
+              </div>
+              <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2 line-through opacity-70">{src} <ArrowRight size={14} className="text-[var(--at-danger)]" /> {tgt}</div>
+              <p className="text-xs text-[var(--at-muted)]">{m('depRemovedBody')}</p>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openFile, setOpenFile] = useState<string | null>(null);
   // Stable, so the two drawings (memoised) only redraw when the outlined folder changes.
@@ -428,6 +502,7 @@ const Compare: React.FC = () => {
         {arch && <ArchitectureChangeSummary before={arch.before} after={arch.after} loading={arch.loading} error={arch.error} />}
         {match && (
           <section aria-label={m('componentsTitle')} className="space-y-2">
+            {match.result?.extraction?.comparable === false && <Alert type="warning" showIcon message={m('incompatibleMatch')} />}
             <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} canReview={canManage} />
             {match.error && selectedProjectId && <p className="text-xs"><Link className="text-[var(--at-link)] hover:underline" to={`/workspace/${encodeURIComponent(selectedProjectId)}#project=${encodeURIComponent(selectedProjectId)}&snapshot=${encodeURIComponent(match.targetId)}`}>{m('openArchitecture')}</Link></p>}
           </section>
@@ -439,6 +514,9 @@ const Compare: React.FC = () => {
             {m('fileDetails')} <span className="ml-2 text-xs font-normal normal-case tracking-normal text-[var(--at-muted)]">{m('fileDetailsHint')}</span>
           </summary>
         {/* SUMMARY METRICS */}
+        {compareData && !depsComparable && (
+          <Alert type="warning" showIcon className="shrink-0" message={m('incompatibleDeps', { base: compareData.extraction?.base ?? 'v1', target: compareData.extraction?.target ?? 'v1' })} />
+        )}
         {compareData && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
@@ -454,13 +532,17 @@ const Compare: React.FC = () => {
             
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
               <h4 className="text-[10px] font-mono font-semibold text-[var(--at-muted)] tracking-widest uppercase mb-2"
-              style={{ fontFamily: 'var(--at-font-mono)' }}>{m('dependencies')}</h4>
+              style={{ fontFamily: 'var(--at-font-mono)' }}>{resolved ? <Tooltip title={m('fileDepsHint')}>{m('fileDeps')}</Tooltip> : m('dependencies')}</h4>
               <div className="flex items-center gap-2 text-xl font-bold font-mono"
               style={{ fontFamily: 'var(--at-font-mono)' }}>
-                <span className="text-[var(--at-success)]">+{compareData.diff.edgesAdded.length}</span>
-                <span className="text-[var(--at-muted)]">/</span>
-                <span className="text-[var(--at-danger)]">-{compareData.diff.edgesRemoved.length}</span>
+                {depsComparable ? <>
+                  <span className="text-[var(--at-success)]">+{resolved ? resolved.totals.pairsAdded : compareData.diff.edgesAdded.length}</span>
+                  <span className="text-[var(--at-muted)]">/</span>
+                  <span className="text-[var(--at-danger)]">-{resolved ? resolved.totals.pairsRemoved : compareData.diff.edgesRemoved.length}</span>
+                </> : <span className="text-[var(--at-muted)]">—</span>}
               </div>
+              {!depsComparable && <div className="text-[11px] text-[var(--at-warn)] mt-1">{m('notCompared')}</div>}
+              {depsComparable && resolved && <div className="text-[11px] text-[var(--at-muted)] mt-1">{m('rawImports', { added: compareData.diff.edgesAdded.length, removed: compareData.diff.edgesRemoved.length })}</div>}
             </div>
 
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
@@ -477,7 +559,11 @@ const Compare: React.FC = () => {
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('structural')}</h4>
               <div className="text-xl font-bold font-mono text-[var(--at-warn)] flex items-center gap-1 z-10"
               style={{ fontFamily: 'var(--at-font-mono)' }}>
-                {(() => { const n = compareData.diff.nodesAdded.length + compareData.diff.nodesRemoved.length + compareData.diff.edgesAdded.length + compareData.diff.edgesRemoved.length; return n ? m('changes', { count: n }) : m('noChanges'); })()}
+                {(() => {
+                  const deps = !depsComparable ? 0 : resolved ? (resolved.totals.pairsAdded ?? 0) + (resolved.totals.pairsRemoved ?? 0) : compareData.diff.edgesAdded.length + compareData.diff.edgesRemoved.length;
+                  const n = compareData.diff.nodesAdded.length + compareData.diff.nodesRemoved.length + deps;
+                  return n ? m('changes', { count: n }) : m('noChanges');
+                })()}
               </div>
             </div>
           </div>
@@ -593,43 +679,37 @@ const Compare: React.FC = () => {
                 </div>
               ))}
 
-              {compareData.diff.edgesAdded.map((edge: any, i: number) => {
-                const src = compareData.targetSnapshot.nodes.find((n: any) => n.id === edge.source)?.name || edge.source;
-                const tgt = compareData.targetSnapshot.nodes.find((n: any) => n.id === edge.target)?.name || edge.target;
-                return (
-                  <div key={`ea-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="px-2 py-0.5 bg-[var(--at-accent)]/10 border border-[var(--at-accent)]/20 text-[var(--at-link)] text-[11px] font-mono font-bold uppercase tracking-widest"
-                style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depAdded')}</span>
-                        <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
-                style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
+              {resolved && resolved.comparable && ([['added', resolved.pairsAdded, resolved.totals.pairsAdded ?? 0], ['removed', resolved.pairsRemoved, resolved.totals.pairsRemoved ?? 0]] as const).map(([side, list, total]) => (
+                <React.Fragment key={`rp-${side}`}>
+                  {list.map((p, i) => (
+                    <div key={`rp-${side}-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className={`px-2 py-0.5 text-[11px] font-mono font-bold uppercase tracking-widest border ${side === 'added' ? 'bg-[var(--at-accent)]/10 border-[var(--at-accent)]/20 text-[var(--at-link)]' : 'bg-[var(--at-danger)]/10 border-[var(--at-danger)]/20 text-[var(--at-danger)]'}`}
+                style={{ fontFamily: 'var(--at-font-mono)' }}>{m(side === 'added' ? 'depAdded' : 'depRemoved')}</span>
+                        </div>
+                        <div className={`text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2 break-all ${side === 'removed' ? 'line-through opacity-70' : ''}`}
+                style={{ fontFamily: 'var(--at-font-mono)' }}>{p.source} <ArrowRight size={14} className={side === 'added' ? 'text-[var(--at-link)] shrink-0' : 'text-[var(--at-danger)] shrink-0'} /> {p.target}</div>
+                        <p className="text-xs text-[var(--at-muted)]">{m(side === 'added' ? 'depAddedBody' : 'depRemovedBody')}</p>
                       </div>
-                      <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2">{src} <ArrowRight size={14} className="text-[var(--at-link)]" /> {tgt}</div>
-                      <p className="text-xs text-[var(--at-muted)]">{m('depAddedBody')}</p>
                     </div>
+                  ))}
+                  {total > list.length && <div className="p-4 text-xs text-[var(--at-muted)]">{m('morePairs', { count: total - list.length, n: total - list.length })}</div>}
+                </React.Fragment>
+              ))}
+
+              {!depsComparable ? (
+                <p className="p-5 text-xs text-[var(--at-warn)]">{m('incompatibleDeps', { base: compareData.extraction?.base ?? 'v1', target: compareData.extraction?.target ?? 'v1' })}</p>
+              ) : resolved ? (
+                <details className="p-0">
+                  <summary className="p-5 cursor-pointer text-xs text-[var(--at-muted)]">
+                    <span className="font-semibold text-[var(--at-text)]">{m('rawEdges', { added: compareData.diff.edgesAdded.length, removed: compareData.diff.edgesRemoved.length })}</span> · {m('rawEdgesHint')}
+                  </summary>
+                  <div className="divide-y divide-[var(--at-line)] border-t border-[var(--at-line)]">
+                    {rawEdgeRows()}
                   </div>
-                );
-              })}
-              
-              {compareData.diff.edgesRemoved.map((edge: any, i: number) => {
-                const src = compareData.baseSnapshot.nodes.find((n: any) => n.id === edge.source)?.name || edge.source;
-                const tgt = compareData.baseSnapshot.nodes.find((n: any) => n.id === edge.target)?.name || edge.target;
-                return (
-                  <div key={`er-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] text-[11px] font-mono font-bold uppercase tracking-widest"
-                style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depRemoved')}</span>
-                        <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
-                style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
-                      </div>
-                      <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2 line-through opacity-70">{src} <ArrowRight size={14} className="text-[var(--at-danger)]" /> {tgt}</div>
-                      <p className="text-xs text-[var(--at-muted)]">{m('depRemovedBody')}</p>
-                    </div>
-                  </div>
-                );
-              })}
+                </details>
+              ) : rawEdgeRows()}
 
             </div>
           </div>
@@ -639,10 +719,11 @@ const Compare: React.FC = () => {
 
         {/* BOTTOM CTA */}
         <div className="shrink-0 flex items-center justify-end gap-4 py-8">
-           <Link to="/reports" className="h-10 px-5 bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-accent)]/50 text-[var(--at-link)] font-bold text-xs transition-colors flex items-center gap-2 shadow-[0_0_10px_rgba(56,189,248,0.05)]">
+           <Link to="/reports" className="text-xs text-[var(--at-link)] hover:underline">{m('handoffReports')}</Link>
+           <button type="button" onClick={downloadReport} disabled={!compareData} className="h-10 px-5 bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-accent)]/50 disabled:opacity-50 text-[var(--at-link)] font-bold text-xs transition-colors flex items-center gap-2 shadow-[0_0_10px_rgba(56,189,248,0.05)]">
               <Download size={16} />
-              {m('report')}
-           </Link>
+              {m('downloadReport')}
+           </button>
         </div>
         </>}
       </div>
