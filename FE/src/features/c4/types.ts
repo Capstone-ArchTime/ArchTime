@@ -1,0 +1,139 @@
+// C4 views of a workspace (C2 containers, C3 components), as the page reads them from a data source (source.ts).
+// The DTOs come first so the drawing never depends on where the data comes from: today the only filled source is the
+// demo of ArchTime's own repository (demo/archtime.ts, labelled DEMO everywhere); the API source answers "unavailable"
+// until the container analysis exists on the server. Nothing here writes a snapshot, a mapping or a mining result.
+
+/**
+ * What a statement rests on. FACT: seen directly in the source (an import, a route, a call). INFERENCE: concluded from
+ * facts. USER_CONFIRMED: confirmed by a person. UNKNOWN: not enough data. AMBIGUOUS: several readings fit. DEMO:
+ * hand-made for the prototype, never an automatic result.
+ */
+export type C4Label = 'FACT' | 'INFERENCE' | 'USER_CONFIRMED' | 'UNKNOWN' | 'AMBIGUOUS' | 'DEMO';
+export type C4Confidence = 'high' | 'medium' | 'low';
+
+/** C4 element kinds. Folders, workspaces, libraries and packages are never containers by themselves (PO decision 3). */
+export type C4ElementKind = 'person' | 'web-app' | 'api' | 'worker' | 'datastore' | 'external';
+
+/** A place in the source: a file, a line, and what is there (never a value from configuration or a secret). */
+export interface SourceRef { file: string; line?: number; code?: string; note?: string }
+
+export interface C4Element {
+  id: string;
+  name: string;
+  kind: C4ElementKind;
+  technology: string[];
+  description?: string;
+  /** Outside the system boundary (people and external systems). */
+  outside: boolean;
+  /** What the element rests on (FACT, INFERENCE, DEMO...). */
+  basis: C4Label;
+  confidence?: C4Confidence;
+  /** What could not be read from the repository and is assumed (for example who owns a database). */
+  assumptions?: string[];
+  evidence: SourceRef[];
+  /** Has a C3 view. */
+  drillable?: boolean;
+}
+
+export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRules' | 'ambiguous' | 'unmatched' | 'imports' | 'runtimeImports' | 'files' | 'routes'; value: number }
+
+export interface C4Relationship {
+  id: string;
+  source: string;
+  target: string;
+  /** Short wording on the line ("HTTP / JSON", "Mongoose"). */
+  label: string;
+  /** What kind of link it is, for the Inspector ("HTTP request", "Database driver", "Static import"). */
+  type: string;
+  protocol?: string;
+  /** How it was found ("Static analysis: client calls matched to server routes"). */
+  detection: string;
+  basis: C4Label;
+  confidence?: C4Confidence;
+  metrics: C4Metric[];
+  /** Short reason or caveat shown under the facts. */
+  note?: string;
+  /** Number of evidence items getRelationshipEvidence returns. */
+  evidenceCount: number;
+}
+
+/** One piece of evidence behind a relationship. */
+export interface RelationshipEvidence {
+  id: string;
+  /** "http-call" (client call matched to routes), "import", "sdk", "driver", "wiring" (dependency injection), "config". */
+  kind: 'http-call' | 'import' | 'sdk' | 'driver' | 'wiring' | 'config';
+  source: SourceRef;
+  target?: SourceRef & { handler?: string };
+  method?: string;
+  endpoint?: string;
+  /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit. */
+  status: 'unique' | 'specific' | 'order' | 'ambiguous' | 'observed';
+  /** The routes that fit, when more than one. */
+  candidates?: string[];
+  detection: string;
+  snapshot: string;
+  analysisVersion: string;
+}
+
+/** Where a view comes from, shown with it. */
+export interface C4Provenance {
+  source: 'demo' | 'analysis';
+  analysisVersion: string;
+  snapshot: { hash: string; branch?: string; title?: string };
+  /** The repository and full commit the files were read at, for "View source" links (GitHub, GitLab, Bitbucket). */
+  repository?: { url: string; commit: string };
+  generatedAt: string;
+  /** What the person must know about this data (for the demo: hand-made grouping, evidence from a probe). */
+  notes: string[];
+}
+
+export interface ContainerView {
+  system: { name: string; description?: string };
+  elements: C4Element[];
+  relationships: C4Relationship[];
+  limitations: string[];
+  provenance: C4Provenance;
+}
+
+export interface C4Component {
+  id: string;
+  name: string;
+  responsibility: string;
+  basis: C4Label;
+  members: { path: string; lines?: number }[];
+}
+
+export interface ComponentView {
+  container: C4Element;
+  components: C4Component[];
+  /** Other containers, data stores and external systems drawn at the edge for context. */
+  neighbors: C4Element[];
+  relationships: C4Relationship[];
+  /** Named subsets to focus on, such as one flow. */
+  focus: { id: string; name: string; componentIds: string[] }[];
+  limitations: string[];
+  provenance: C4Provenance;
+}
+
+/** The files of one component and the imports between them and the files of other components (a component's third level). */
+export interface FileView {
+  containerId: string;
+  component: C4Component;
+  /** Members of the component, then the files of other components they import or that import them. */
+  files: { path: string; lines?: number; componentId: string; member: boolean }[];
+  edges: { from: string; to: string; line: number; typeOnly: boolean }[];
+  limitations: string[];
+  provenance: C4Provenance;
+}
+
+/**
+ * What a data source answers. 'demo' is data made for the prototype (always labelled); 'degraded' is a real result with
+ * parts missing (limitations say which); 'unavailable' and 'empty' carry the reason shown instead of a drawing.
+ */
+export type C4Result<T> =
+  | { status: 'ready' | 'demo' | 'degraded'; data: T }
+  | { status: 'unavailable' | 'empty'; reason: string }
+  | { status: 'error'; message: string };
+
+/** The page's states for a C4 view (the result's, plus loading while it is asked for). */
+export type C4UiState = 'loading' | C4Result<unknown>['status'];

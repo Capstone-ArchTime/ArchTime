@@ -5,7 +5,7 @@ import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
 import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Sparkles, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import SnapshotList from '@/components/architecture/SnapshotList';
@@ -13,6 +13,10 @@ import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
+import C4Explorer from '@/components/c4/C4Explorer';
+import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
+import { C4_DEMO_ID, c4DemoEnabled, c4SourceFor } from '@/features/c4/source';
+import type { ArchitectureC4DataSource } from '@/features/c4/source';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
 import { coverageShare, defaultSource, describeTimeline, isExperimental, shownOverview } from '@/features/architecture/overview';
@@ -23,6 +27,7 @@ import type { ArchitectureOverview, ViewSource } from '@/features/architecture/o
 import type { RefineReceipt } from '@/features/architecture/api';
 import { EVOLUTION_MARK, evolutionAt, historyOf, lineageNote } from '@/features/architecture/evolution';
 import type { Evolution, LineagePayload } from '@/features/architecture/evolution';
+import { exportFileBase } from '@/features/architecture/export-file';
 import type { ExportMeta } from '@/features/architecture/export-file';
 import type { IssueAction } from '@/features/architecture/issues';
 import { parseHash } from '@/features/architecture/url-state';
@@ -60,6 +65,10 @@ const MSG = defineMessages({
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
+  levels: 'Architecture views', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
+  lvContainersHelp: 'C4 level 2: the applications, data stores and external systems of the software system.', lvComponentsHelp: 'C4 level 3: the components inside one container.',
+  lvDependenciesHelp: 'The file and component dependency map of the snapshot, with its evolution.', lvCompareHelp: 'Compare two snapshots.', lvDemoOff: 'Not part of the C4 demo.',
+  c4Demo: 'ArchTime · C4 demo', c4DemoSwitch: 'Demo · ArchTime C2/C3 (demo data)',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
@@ -84,6 +93,10 @@ const MSG = defineMessages({
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
+  levels: 'Các góc nhìn kiến trúc', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
+  lvContainersHelp: 'C4 mức 2: các ứng dụng, kho dữ liệu và hệ thống ngoài của hệ thống phần mềm.', lvComponentsHelp: 'C4 mức 3: các thành phần bên trong một container.',
+  lvDependenciesHelp: 'Bản đồ phụ thuộc giữa tệp và thành phần của snapshot, cùng tiến hóa của nó.', lvCompareHelp: 'So sánh hai snapshot.', lvDemoOff: 'Không thuộc bản demo C4.',
+  c4Demo: 'ArchTime · Demo C4', c4DemoSwitch: 'Demo · ArchTime C2/C3 (dữ liệu demo)',
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
@@ -163,8 +176,10 @@ export default function ArchitectureWorkspace() {
   const w = useMessages(MSG);
   const [hash, commit] = useHash();
   const parsed = parseHash(hash, { views: SAMPLE_IDS });
-  const sample = sampleId ? getFixture(sampleId) : undefined;
-  const projectId = sample ? undefined : routeProject;
+  // The C4 demo (ArchTime's own repository, demo data) exists only where it is enabled; elsewhere its id is an unknown sample.
+  const c4Demo = sampleId === C4_DEMO_ID && c4DemoEnabled();
+  const sample = sampleId && sampleId !== C4_DEMO_ID ? getFixture(sampleId) : undefined;
+  const projectId = sample || sampleId ? undefined : routeProject;
   const snapshotParam = parsed.snapshot;
   const arch = useProjectArchitecture(projectId, snapshotParam);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -221,7 +236,7 @@ export default function ArchitectureWorkspace() {
   const overviewFailed = !!projectId && overviewLoad?.key === overviewKey && overviewLoad.data === null;
 
   const project = projects.find(p => p.id === projectId);
-  const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
+  const title = c4Demo ? w('c4Demo') : sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
   const pageTitle = w('pageTitle', { title });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
@@ -281,11 +296,62 @@ export default function ArchitectureWorkspace() {
     else navigate(projectId ? `/project?projectId=${encodeURIComponent(projectId)}` : '/architecture');
   };
 
+  // The C4 views (C2 containers, C3 components, a component's files) are chosen in the address (?c4=...), so a view can be
+  // linked and Back returns to the previous one. Real workspaces open on Dependencies; the C4 demo has only C4 views.
+  const [search, setSearch] = useSearchParams();
+  const levelParam = search.get('c4');
+  const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' ? levelParam : c4Demo ? 'containers' : null;
+  const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
+    level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
+  } : null;
+  const setC4Place = useCallback((next: C4Place | null) => {
+    const params = new URLSearchParams();
+    if (next) {
+      params.set('c4', next.level);
+      if (next.container) params.set('container', next.container);
+      if (next.component) params.set('component', next.component);
+      if (next.focus) params.set('focus', next.focus);
+    }
+    setSearch(params);
+  }, [setSearch]);
+  const [c4Source, setC4Source] = useState<{ key: string; source: ArchitectureC4DataSource } | null>(null);
+  // Presentation mode of the C4 views: the page header and the tabs step aside for the drawing.
+  const [c4PresentState, setC4Present] = useState(false);
+  const c4Present = c4PresentState && !!c4Place;
+  const c4Key = c4Place ? (c4Demo ? `demo:${C4_DEMO_ID}` : `api:${projectId}`) : null;
+  useEffect(() => {
+    if (!c4Key) return;
+    let live = true;
+    void c4SourceFor({ sampleId: c4Demo ? C4_DEMO_ID : undefined }).then(source => { if (live) setC4Source({ key: c4Key, source }); });
+    return () => { live = false; };
+  }, [c4Key, c4Demo]);
+  const levelTab = c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
+  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+    {([
+      ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
+      ['components', w('lvComponents'), 'C3', w('lvComponentsHelp'), () => setC4Place({ level: 'components', container: c4Place?.container })],
+      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : () => setC4Place(null)],
+    ] as const).map(([key, label, level, help, go]) => {
+      const on = levelTab === key;
+      return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
+        <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
+          className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
+          {label}{level && <span className="rounded bg-[var(--at-fill)] px-1 font-mono text-[10px] text-[var(--at-muted)]">{level}</span>}
+        </button>
+      </Tooltip>;
+    })}
+    <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
+      {projectId ? <Link to={`/compare?projectId=${encodeURIComponent(projectId)}`} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')} ↗</Link>
+        : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
+    </Tooltip>
+  </nav> : null;
+
   const switcher = {
     items: [
       ...projects.map(p => ({ key: `p:${p.id}`, label: p.name })),
       ...(projects.length ? [{ type: 'divider' as const }] : []),
       ...FIXTURES.map(f => ({ key: `s:${f.id}`, label: <span className="text-[var(--at-muted)]">{w('sample', { label: f.label })}</span> })),
+      ...(c4DemoEnabled() ? [{ key: `s:${C4_DEMO_ID}`, label: <span className="text-[var(--at-muted)]">{w('c4DemoSwitch')}</span> }] : []),
     ],
     onClick: ({ key }: { key: string }) => navigate(key.startsWith('p:') ? `/workspace/${key.slice(2)}` : `/workspace/sample/${key.slice(2)}`),
   };
@@ -351,7 +417,7 @@ export default function ArchitectureWorkspace() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
-      {!focusMode && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+      {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
           <ArrowLeft size={15} aria-hidden="true" /><span className="hidden sm:inline">{w('back')}</span>
@@ -398,12 +464,18 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
+      {!focusMode && !c4Present && levelTabs}
+
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
-      {projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
+      {!c4Place && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
-      {overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
+      {!c4Place && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <main className="relative min-h-0 flex-1">
+        {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
+          place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
+          presenting={c4Present} onPresent={setC4Present} />}
+        {!c4Place && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
@@ -434,7 +506,8 @@ export default function ArchitectureWorkspace() {
             {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('groupFiles')}</Button>}
           </section>
         </div>}
-        {sampleId && !sample && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
+        </>}
+        {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}

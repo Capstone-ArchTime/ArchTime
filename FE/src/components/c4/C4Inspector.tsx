@@ -1,0 +1,341 @@
+import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button, Input, Modal, Segmented, Tabs, Tag, Tooltip } from 'antd';
+import { ExternalLink, FolderOpen, ListTree } from 'lucide-react';
+import type { C4Component, C4Element, C4Label, C4Metric, C4Provenance, C4Relationship, C4Result, FileView, RelationshipEvidence, SourceRef } from '@/features/c4/types';
+import { defineMessages, useMessages } from '@/i18n/define';
+
+const MSG = defineMessages({
+  overview: 'Overview', technology: 'Technology', relations: 'Relations', evidence: 'Evidence', confidence: 'Confidence', files: 'Files',
+  kind_person: 'Person', 'kind_web-app': 'Container: web application', kind_api: 'Container: API application', kind_worker: 'Container: worker',
+  kind_datastore: 'Container: data store', kind_external: 'External system', kind_component: 'Component', kind_file: 'File',
+  outside: 'Outside the system boundary', inside: 'Inside the system boundary', assumptions: 'Assumptions', noTech: 'No technology was read for this element.',
+  techNote: 'Read from package manifests and imports, never from configuration or environment files.',
+  outgoing: 'Uses ({n})', incoming: 'Used by ({n})', none: 'None',
+  noEvidence: 'No evidence in the source code: this element is drawn for the demo or assumed.', viewSource: 'View source', viewSourceHint: 'Open this line on GitHub at the snapshot commit',
+  basis: 'Basis', level: 'Confidence', levelhigh: 'High', levelmedium: 'Medium', levellow: 'Low', levelnone: 'Not given',
+  basisFACT: 'Seen directly in the source code (a manifest entry, an import, a route, a call).',
+  basisINFERENCE: 'Concluded from facts in the code by a rule; it can be wrong.',
+  basisUSER_CONFIRMED: 'Confirmed by a person.',
+  basisUNKNOWN: 'Not enough data to tell.',
+  basisAMBIGUOUS: 'More than one reading fits the code.',
+  basisDEMO: 'Made by hand for this prototype: not a result of ArchTime\'s analysis.',
+  staticNote: 'Static analysis only: what the code can do, not what runs in production.',
+  openComponents: 'Open its components', openFiles: 'Open the files', drillHint: 'Double-click the box on the diagram does the same.',
+  relationship: 'Relationship', type: 'Type', protocol: 'Protocol', detection: 'Detection', counts: 'Counts',
+  m_callSites: 'Call sites in the client', m_uniqueMatches: 'Matched to one route', m_resolvedByRules: 'Resolved by a rule', m_ambiguous: 'Still ambiguous',
+  m_unmatched: 'Not matched', m_imports: 'Imports', m_runtimeImports: 'Imports used at run time', m_files: 'Files', m_routes: 'Routes',
+  st_unique: 'One route fits', st_specific: 'Rule: most specific route', st_order: 'Rule: route order', st_ambiguous: 'Ambiguous', st_observed: 'Seen in the code',
+  all: 'All', resolved: 'By a rule', viewAll: 'View all evidence ({n})', loading: 'Loading the evidence…', evidenceFailed: 'The evidence could not be loaded ({message}).',
+  evidenceNone: 'No evidence is recorded for this relationship.', candidates: 'Routes that fit', handler: 'Handler',
+  routeFiles: 'Server route files reached', examples: 'Examples', example: 'Example', ambiguousTitle: 'Ambiguous calls ({n})', snapshot: 'Snapshot', version: 'Analysis version',
+  search: 'Search path, endpoint or handler', shown: '{n} of {total} shown', allTitle: 'Evidence: {name}', method: 'Method', call: 'Call', route: 'Route',
+  responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
+  member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
+  view: 'This view', provenance: 'Provenance', source: 'Source', demoSource: 'Demo data (hand-made)', analysisSource: 'ArchTime analysis', limitations: 'Limitations',
+  generated: 'Prepared on', selectHint: 'Select a box or a line to see what it rests on.',
+}, {
+  overview: 'Tổng quan', technology: 'Công nghệ', relations: 'Quan hệ', evidence: 'Bằng chứng', confidence: 'Độ tin cậy', files: 'Tệp',
+  kind_person: 'Người', 'kind_web-app': 'Container: ứng dụng web', kind_api: 'Container: ứng dụng API', kind_worker: 'Container: tiến trình nền',
+  kind_datastore: 'Container: kho dữ liệu', kind_external: 'Hệ thống ngoài', kind_component: 'Thành phần', kind_file: 'Tệp',
+  outside: 'Nằm ngoài ranh giới hệ thống', inside: 'Nằm trong ranh giới hệ thống', assumptions: 'Giả định', noTech: 'Chưa đọc được công nghệ nào cho phần tử này.',
+  techNote: 'Đọc từ manifest gói và import, không bao giờ đọc từ tệp cấu hình hay biến môi trường.',
+  outgoing: 'Sử dụng ({n})', incoming: 'Được dùng bởi ({n})', none: 'Không có',
+  noEvidence: 'Không có bằng chứng trong mã nguồn: phần tử này được vẽ cho bản demo hoặc là giả định.', viewSource: 'Xem mã nguồn', viewSourceHint: 'Mở dòng này trên GitHub tại commit của snapshot',
+  basis: 'Cơ sở', level: 'Độ tin cậy', levelhigh: 'Cao', levelmedium: 'Trung bình', levellow: 'Thấp', levelnone: 'Chưa có',
+  basisFACT: 'Thấy trực tiếp trong mã nguồn (một mục manifest, một import, một route, một lời gọi).',
+  basisINFERENCE: 'Suy ra từ các sự kiện trong mã bằng một luật; có thể sai.',
+  basisUSER_CONFIRMED: 'Đã được người dùng xác nhận.',
+  basisUNKNOWN: 'Chưa đủ dữ liệu để kết luận.',
+  basisAMBIGUOUS: 'Có hơn một cách hiểu phù hợp với mã.',
+  basisDEMO: 'Dựng tay cho bản prototype này: không phải kết quả phân tích của ArchTime.',
+  staticNote: 'Chỉ phân tích tĩnh: cho biết mã có thể làm gì, không phải điều thực sự chạy trên production.',
+  openComponents: 'Mở các thành phần', openFiles: 'Mở các tệp', drillHint: 'Nhấp đúp vào ô trên sơ đồ cũng có tác dụng như vậy.',
+  relationship: 'Quan hệ', type: 'Loại', protocol: 'Giao thức', detection: 'Cách phát hiện', counts: 'Số liệu',
+  m_callSites: 'Vị trí gọi phía client', m_uniqueMatches: 'Khớp đúng một route', m_resolvedByRules: 'Giải quyết bằng luật', m_ambiguous: 'Vẫn còn mơ hồ',
+  m_unmatched: 'Không khớp', m_imports: 'Import', m_runtimeImports: 'Import dùng khi chạy', m_files: 'Tệp', m_routes: 'Route',
+  st_unique: 'Khớp một route', st_specific: 'Luật: route cụ thể nhất', st_order: 'Luật: thứ tự route', st_ambiguous: 'Mơ hồ', st_observed: 'Thấy trong mã',
+  all: 'Tất cả', resolved: 'Theo luật', viewAll: 'Xem tất cả bằng chứng ({n})', loading: 'Đang tải bằng chứng…', evidenceFailed: 'Không tải được bằng chứng ({message}).',
+  evidenceNone: 'Chưa ghi nhận bằng chứng nào cho quan hệ này.', candidates: 'Các route phù hợp', handler: 'Hàm xử lý',
+  routeFiles: 'Các tệp route phía server được gọi tới', examples: 'Ví dụ', example: 'Ví dụ', ambiguousTitle: 'Lời gọi mơ hồ ({n})', snapshot: 'Snapshot', version: 'Phiên bản phân tích',
+  search: 'Tìm theo đường dẫn, endpoint hoặc hàm xử lý', shown: 'Hiển thị {n} / {total}', allTitle: 'Bằng chứng: {name}', method: 'Phương thức', call: 'Lời gọi', route: 'Route',
+  responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
+  member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
+  view: 'Góc nhìn này', provenance: 'Nguồn gốc', source: 'Nguồn', demoSource: 'Dữ liệu demo (dựng tay)', analysisSource: 'Phân tích của ArchTime', limitations: 'Giới hạn',
+  generated: 'Chuẩn bị ngày', selectHint: 'Chọn một ô hoặc một đường để xem nó dựa trên cơ sở nào.',
+});
+
+type M = ReturnType<typeof useMessages<typeof MSG.en>>;
+export type SourceLink = (file: string, line?: number) => string | null;
+export interface RelationRow { rel: C4Relationship; other: string; otherName: string; direction: 'out' | 'in' }
+
+export type InspectorTarget =
+  | { type: 'view'; title: string; provenance: C4Provenance; limitations: string[]; counts: string }
+  | { type: 'element'; element: C4Element; relations: RelationRow[]; onOpen?: () => void }
+  | { type: 'relationship'; rel: C4Relationship; sourceName: string; targetName: string; evidence: C4Result<RelationshipEvidence[]> | 'loading' }
+  | { type: 'component'; component: C4Component; relations: RelationRow[]; onOpen: () => void }
+  | { type: 'file'; file: FileView['files'][number]; componentName: string; imports: FileView['edges']; importedBy: FileView['edges'] };
+
+const heading = 'mb-2 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const BASIS_TONE: Record<C4Label, string> = { FACT: 'success', INFERENCE: 'processing', USER_CONFIRMED: 'success', UNKNOWN: 'default', AMBIGUOUS: 'warning', DEMO: 'purple' };
+const STATUS_TONE: Record<RelationshipEvidence['status'], string> = { unique: 'success', specific: 'processing', order: 'processing', ambiguous: 'warning', observed: 'default' };
+
+export function BasisTag({ basis, m }: { basis: C4Label; m: M }) {
+  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis.replace('_', ' ')}</Tag></Tooltip>;
+}
+
+function SourceLine({ at: r, link, m, compact }: { at: SourceRef; link?: SourceLink; m: M; compact?: boolean }) {
+  const href = link?.(r.file, r.line);
+  return <div className="min-w-0">
+    <div className="flex items-center gap-1.5">
+      <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text)]" title={`${r.file}${r.line ? `:${r.line}` : ''}`}>{r.file}{r.line ? `:${r.line}` : ''}</span>
+      {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${r.file}${r.line ? `:${r.line}` : ''}`}
+        className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{!compact && m('viewSource')}</a>}
+    </div>
+    {r.code && <code className="mt-0.5 block truncate rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--at-muted)]" title={r.code}>{r.code}</code>}
+    {r.note && <p className="mt-0.5 text-[11px] text-[var(--at-muted)]">{r.note}</p>}
+  </div>;
+}
+
+function Relations({ rows, m, onSelectEdge }: { rows: RelationRow[]; m: M; onSelectEdge: (id: string) => void }) {
+  const out = rows.filter(r => r.direction === 'out'), inc = rows.filter(r => r.direction === 'in');
+  const list = (items: RelationRow[]) => items.length ? <ul className="space-y-1">{items.map(r => <li key={r.rel.id}>
+    <button type="button" onClick={() => onSelectEdge(r.rel.id)} className="flex w-full items-center gap-2 rounded-lg border border-[var(--at-line)] px-2 py-1.5 text-left text-xs hover:border-[var(--at-accent)]">
+      <span className="min-w-0 flex-1 truncate font-medium text-[var(--at-text)]">{r.otherName}</span>
+      <span className="shrink-0 truncate text-[var(--at-muted)]">{r.rel.label}</span>
+      <BasisTag basis={r.rel.basis} m={m} />
+    </button></li>)}</ul> : <p className="text-xs text-[var(--at-muted)]">{m('none')}</p>;
+  return <div className="space-y-4">
+    <section><h3 className={heading}>{m('outgoing', { n: out.length })}</h3>{list(out)}</section>
+    <section><h3 className={heading}>{m('incoming', { n: inc.length })}</h3>{list(inc)}</section>
+  </div>;
+}
+
+function Confidence({ basis, confidence, m, extra }: { basis: C4Label; confidence?: string; m: M; extra?: ReactNode }) {
+  return <div className="space-y-3 text-xs">
+    <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-2">
+      <dt className="text-[var(--at-muted)]">{m('basis')}</dt><dd><BasisTag basis={basis} m={m} /><p className="mt-1 leading-snug text-[var(--at-text)]">{m(`basis${basis}`)}</p></dd>
+      <dt className="text-[var(--at-muted)]">{m('level')}</dt><dd className="text-[var(--at-text)]">{m(confidence ? `level${confidence as 'high'}` : 'levelnone')}</dd>
+    </dl>
+    {extra}
+    <p className="leading-snug text-[var(--at-muted)]">{m('staticNote')}</p>
+  </div>;
+}
+
+function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLink; m: M }) {
+  return <li className="space-y-1 rounded-lg border border-[var(--at-line)] p-2 text-xs">
+    <div className="flex flex-wrap items-center gap-1.5">
+      {e.method && <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10.5px] font-semibold text-[var(--at-text-strong)]">{e.method}</span>}
+      {e.endpoint && <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text-strong)]">{e.endpoint}</span>}
+      <Tag color={STATUS_TONE[e.status]} className="!m-0 !text-[10px]">{m(`st_${e.status}`)}</Tag>
+    </div>
+    <SourceLine at={e.source} link={link} m={m} compact />
+    {e.target && <div className="flex gap-1 text-[var(--at-muted)]"><span aria-hidden>→</span><div className="min-w-0 flex-1">
+      <SourceLine at={e.target} link={link} m={m} compact />
+      {e.target.handler && <p className="font-mono text-[10.5px] text-[var(--at-muted)]">{m('handler')}: {e.target.handler}</p>}
+    </div></div>}
+    {e.candidates && e.candidates.length > 1 && <div><span className="text-[var(--at-muted)]">{m('candidates')}:</span>
+      <ul className="ml-3 list-disc font-mono text-[10.5px] text-[var(--at-text)]">{e.candidates.map(c => <li key={c}>{c}</li>)}</ul></div>}
+    <p className="text-[10.5px] text-[var(--at-muted)]">{e.detection} · {m('snapshot')} <span className="font-mono">{e.snapshot}</span> · {e.analysisVersion}</p>
+  </li>;
+}
+
+type Filter = 'all' | 'unique' | 'resolved' | 'ambiguous' | 'observed';
+const passes = (e: RelationshipEvidence, f: Filter) => f === 'all' || (f === 'resolved' ? e.status === 'specific' || e.status === 'order' : e.status === f);
+
+function AllEvidence({ open, onClose, items, name, link, m }: { open: boolean; onClose: () => void; items: RelationshipEvidence[]; name: string; link?: SourceLink; m: M }) {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const counts = (f: Filter) => items.filter(e => passes(e, f)).length;
+  const shown = items.filter(e => passes(e, filter) && (!query || [e.source.file, e.endpoint, e.target?.file, e.target?.handler].some(s => s?.toLowerCase().includes(query.toLowerCase()))));
+  const options = (['all', 'unique', 'resolved', 'ambiguous', 'observed'] as Filter[]).filter(f => f === 'all' || counts(f) > 0)
+    .map(f => ({ value: f, label: `${f === 'all' ? m('all') : f === 'resolved' ? m('resolved') : m(`st_${f}`)} (${counts(f)})` }));
+  return <Modal open={open} onCancel={onClose} footer={null} width={860} title={m('allTitle', { name })} destroyOnHidden>
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <Segmented size="small" value={filter} onChange={v => setFilter(v as Filter)} options={options} />
+      <Input.Search size="small" allowClear placeholder={m('search')} aria-label={m('search')} className="!w-64" onChange={e => setQuery(e.target.value)} />
+      <span className="ml-auto text-xs text-[var(--at-muted)]" aria-live="polite">{m('shown', { n: shown.length, total: items.length })}</span>
+    </div>
+    <ul className="max-h-[60vh] space-y-1.5 overflow-auto pr-1">{shown.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul>
+  </Modal>;
+}
+
+function RelationshipEvidenceList({ target, link, m, compact }: { target: Extract<InspectorTarget, { type: 'relationship' }>; link?: SourceLink; m: M; compact?: boolean }) {
+  const [all, setAll] = useState(false);
+  const ev = target.evidence;
+  const items = ev !== 'loading' && (ev.status === 'ready' || ev.status === 'demo' || ev.status === 'degraded') ? ev.data : null;
+  // The route files the calls reach, most called first; one example call to each of the three most called.
+  const files = useMemo(() => {
+    if (!items) return [];
+    const by = new Map<string, RelationshipEvidence[]>();
+    for (const e of items) if (e.target?.file) by.set(e.target.file, [...(by.get(e.target.file) ?? []), e]);
+    return [...by].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+  }, [items]);
+  if (ev === 'loading') return <p role="status" className="text-xs text-[var(--at-muted)]">{m('loading')}</p>;
+  if (ev.status === 'error') return <p className="text-xs text-[var(--at-danger)]">{m('evidenceFailed', { message: ev.message })}</p>;
+  if (!items || !items.length) return <p className="text-xs text-[var(--at-muted)]">{m('evidenceNone')}</p>;
+  const ambiguous = items.filter(e => e.status === 'ambiguous');
+  const examples = files.length ? files.slice(0, 3).map(([, list]) => list.find(e => e.status === 'unique') ?? list[0]) : items.slice(0, 3);
+  const viewAll = <>
+    <Button size="small" block icon={<ListTree size={13} />} onClick={() => setAll(true)}>{m('viewAll', { n: items.length })}</Button>
+    <AllEvidence open={all} onClose={() => setAll(false)} items={items} name={`${target.sourceName} → ${target.targetName}`} link={link} m={m} />
+  </>;
+  if (compact) {
+    // One write call to the most called route file stands for the rest; every item is one click away.
+    const top = files[0]?.[1] ?? items;
+    const example = top.find(e => e.status === 'unique' && e.method && e.method !== 'GET' && e.method !== '?') ?? top.find(e => e.status === 'unique') ?? top[0];
+    return <section className="space-y-2"><h3 className={heading}>{m('example')}</h3><ul><EvidenceItem e={example} link={link} m={m} /></ul>{viewAll}</section>;
+  }
+  return <div className="space-y-4">
+    {files.length > 1 && <section><h3 className={heading}>{m('routeFiles')}</h3>
+      <ul className="space-y-0.5 text-xs">{files.slice(0, 6).map(([file, list]) => <li key={file} className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text)]" title={file}>{file.split('/').pop()}</span>
+        <span className="tabular-nums text-[var(--at-muted)]">{list.length}</span></li>)}</ul></section>}
+    <section><h3 className={heading}>{m('examples')}</h3><ul className="space-y-1.5">{examples.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>
+    {ambiguous.length > 0 && <section><h3 className={heading}>{m('ambiguousTitle', { n: ambiguous.length })}</h3>
+      <ul className="space-y-1.5">{ambiguous.slice(0, 2).map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>}
+    {viewAll}
+  </div>;
+}
+
+const Metrics = ({ list, m }: { list: C4Metric[]; m: M }) => list.length ? <section>
+  <h3 className={heading}>{m('counts')}</h3>
+  <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">{list.map(x => <div key={x.key} className="contents">
+    <dt className="text-[var(--at-muted)]">{m(`m_${x.key}`)}</dt><dd className="text-right font-semibold tabular-nums text-[var(--at-text-strong)]">{x.value}</dd></div>)}</dl>
+</section> : null;
+
+interface Props { target: InspectorTarget; sourceLink?: SourceLink; onSelectEdge: (id: string) => void; onSelectNode: (id: string) => void }
+
+export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelectNode }: Props) {
+  const m = useMessages(MSG);
+  const tabs = (items: { key: string; label: string; children: ReactNode }[]) =>
+    <Tabs size="small" items={items} tabBarGutter={14} className="[&_.ant-tabs-nav]:!mb-3 [&_.ant-tabs-tab]:!text-[12.5px]" />;
+
+  if (target.type === 'view') {
+    return <div className="space-y-4 text-xs">
+      <div><p className={heading}>{m('view')}</p><p className="text-sm font-semibold text-[var(--at-text-strong)]">{target.title}</p>
+        <p className="mt-0.5 text-[var(--at-muted)]">{target.counts}</p><p className="mt-2 text-[var(--at-muted)]">{m('selectHint')}</p></div>
+      <section><h3 className={heading}>{m('provenance')}</h3>
+        <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1">
+          <dt className="text-[var(--at-muted)]">{m('source')}</dt><dd>{target.provenance.source === 'demo' ? <Tag color="purple" className="!m-0">{m('demoSource')}</Tag> : m('analysisSource')}</dd>
+          <dt className="text-[var(--at-muted)]">{m('snapshot')}</dt><dd className="font-mono">{target.provenance.snapshot.hash}{target.provenance.snapshot.branch ? ` · ${target.provenance.snapshot.branch}` : ''}</dd>
+          <dt className="text-[var(--at-muted)]">{m('version')}</dt><dd className="font-mono">{target.provenance.analysisVersion}</dd>
+          <dt className="text-[var(--at-muted)]">{m('generated')}</dt><dd>{target.provenance.generatedAt}</dd>
+        </dl>
+        <ul className="mt-2 list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.provenance.notes.map(n => <li key={n}>{n}</li>)}</ul></section>
+      <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.limitations.map(l => <li key={l}>{l}</li>)}</ul></section>
+    </div>;
+  }
+
+  if (target.type === 'element') {
+    const e = target.element;
+    return <div>
+      <div className="mb-3">
+        <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-[var(--at-text-strong)]">{e.name}</h2><BasisTag basis={e.basis} m={m} /></div>
+        <p className="text-xs text-[var(--at-muted)]">{m(`kind_${e.kind}`)} · {e.outside ? m('outside') : m('inside')}</p>
+        {target.onOpen && <Button type="primary" size="small" className="mt-2" icon={<FolderOpen size={13} />} onClick={target.onOpen} title={m('drillHint')}>{m('openComponents')}</Button>}
+      </div>
+      {tabs([
+        { key: 'overview', label: m('overview'), children: <div className="space-y-3 text-xs">
+          {e.description && <p className="leading-snug text-[var(--at-text)]">{e.description}</p>}
+          {e.technology.length > 0 && <div className="flex flex-wrap gap-1">{e.technology.map(t => <Tag key={t} className="!m-0">{t}</Tag>)}</div>}
+          <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1">
+            <dt className="text-[var(--at-muted)]">{m('relations')}</dt><dd className="text-[var(--at-text)]">{m('outgoing', { n: target.relations.filter(r => r.direction === 'out').length })} · {m('incoming', { n: target.relations.filter(r => r.direction === 'in').length })}</dd>
+            <dt className="text-[var(--at-muted)]">{m('evidence')}</dt><dd className="text-[var(--at-text)]">{e.evidence.length}</dd>
+            <dt className="text-[var(--at-muted)]">{m('confidence')}</dt><dd className="flex items-center gap-1.5"><BasisTag basis={e.basis} m={m} /><span className="text-[var(--at-text)]">{m(e.confidence ? `level${e.confidence}` : 'levelnone')}</span></dd>
+          </dl>
+          {!!e.assumptions?.length && <section><h3 className={heading}>{m('assumptions')}</h3>
+            <ul className="space-y-1">{e.assumptions.map(a => <li key={a} className="rounded-lg border border-dashed border-[var(--at-warn)]/60 px-2 py-1.5 leading-snug text-[var(--at-text)]"><span className="font-mono text-[10px] font-semibold text-[var(--at-warn)]">ASSUMPTION</span> {a}</li>)}</ul></section>}
+        </div> },
+        { key: 'tech', label: m('technology'), children: <div className="space-y-2 text-xs">
+          {e.technology.length ? <div className="flex flex-wrap gap-1">{e.technology.map(t => <Tag key={t} className="!m-0">{t}</Tag>)}</div> : <p className="text-[var(--at-muted)]">{m('noTech')}</p>}
+          <p className="leading-snug text-[var(--at-muted)]">{m('techNote')}</p>
+        </div> },
+        { key: 'rel', label: m('relations'), children: <Relations rows={target.relations} m={m} onSelectEdge={onSelectEdge} /> },
+        { key: 'ev', label: `${m('evidence')} (${e.evidence.length})`, children: e.evidence.length
+          ? <ul className="space-y-1.5">{e.evidence.map((r, i) => <li key={`${r.file}:${r.line}:${i}`} className="rounded-lg border border-[var(--at-line)] p-2"><SourceLine at={r} link={sourceLink} m={m} /></li>)}</ul>
+          : <p className="text-xs text-[var(--at-muted)]">{m('noEvidence')}</p> },
+        { key: 'conf', label: m('confidence'), children: <Confidence basis={e.basis} confidence={e.confidence} m={m} /> },
+      ])}
+    </div>;
+  }
+
+  if (target.type === 'relationship') {
+    const r = target.rel;
+    return <div>
+      <div className="mb-3">
+        <p className={heading}>{m('relationship')}</p>
+        <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-[var(--at-text-strong)]">
+          <button type="button" className="hover:underline" onClick={() => onSelectNode(r.source)}>{target.sourceName}</button>
+          <span className="text-[var(--at-muted)]"> → </span>
+          <button type="button" className="hover:underline" onClick={() => onSelectNode(r.target)}>{target.targetName}</button></h2>
+          <BasisTag basis={r.basis} m={m} /></div>
+      </div>
+      {tabs([
+        { key: 'overview', label: m('overview'), children: <div className="space-y-4 text-xs">
+          <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1.5">
+            <dt className="text-[var(--at-muted)]">{m('type')}</dt><dd className="text-[var(--at-text)]">{r.type}</dd>
+            {r.protocol && <><dt className="text-[var(--at-muted)]">{m('protocol')}</dt><dd className="text-[var(--at-text)]">{r.protocol}</dd></>}
+            <dt className="text-[var(--at-muted)]">{m('detection')}</dt><dd className="leading-snug text-[var(--at-text)]">{r.detection}</dd>
+            <dt className="text-[var(--at-muted)]">{m('confidence')}</dt><dd className="flex items-center gap-1.5"><BasisTag basis={r.basis} m={m} /><span className="text-[var(--at-text)]">{m(r.confidence ? `level${r.confidence}` : 'levelnone')}</span></dd>
+          </dl>
+          <Metrics list={r.metrics} m={m} />
+          {r.note && <p className="rounded-lg border border-dashed border-[var(--at-warn)]/60 px-2 py-1.5 leading-snug text-[var(--at-text)]">{r.note}</p>}
+          {r.evidenceCount > 0 && <RelationshipEvidenceList target={target} link={sourceLink} m={m} compact />}
+        </div> },
+        { key: 'ev', label: `${m('evidence')} (${r.evidenceCount})`, children: <RelationshipEvidenceList target={target} link={sourceLink} m={m} /> },
+        { key: 'conf', label: m('confidence'), children: <Confidence basis={r.basis} confidence={r.confidence} m={m} /> },
+      ])}
+    </div>;
+  }
+
+  if (target.type === 'component') {
+    const c = target.component;
+    const total = c.members.reduce((s, x) => s + (x.lines ?? 0), 0);
+    return <div>
+      <div className="mb-3">
+        <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-[var(--at-text-strong)]">{c.name}</h2><BasisTag basis={c.basis} m={m} /></div>
+        <p className="text-xs text-[var(--at-muted)]">{m('kind_component')} · {m('members', { n: c.members.length })}{total ? ` · ${m('lines', { n: total })}` : ''}</p>
+        <Button type="primary" size="small" className="mt-2" icon={<FolderOpen size={13} />} onClick={target.onOpen} title={m('drillHint')}>{m('openFiles')}</Button>
+      </div>
+      {tabs([
+        { key: 'files', label: m('files'), children: <div className="space-y-3 text-xs">
+          <p className="leading-snug text-[var(--at-text)]"><span className="text-[var(--at-muted)]">{m('responsibility')}: </span>{c.responsibility}</p>
+          <ul className="space-y-1">{c.members.map(f => {
+            const href = sourceLink?.(f.path);
+            const name = f.path.split('/').pop();
+            return <li key={f.path} className="flex items-center gap-2 rounded-lg border border-[var(--at-line)] px-2 py-1.5" title={f.path}>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-[11.5px] font-semibold text-[var(--at-text-strong)]">{name}</p>
+                <p className="truncate font-mono text-[10.5px] text-[var(--at-muted)]">{f.path.slice(0, f.path.length - (name?.length ?? 0))}</p>
+              </div>
+              {f.lines !== undefined && <span className="shrink-0 tabular-nums text-[var(--at-muted)]">{m('lines', { n: f.lines })}</span>}
+              {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${f.path}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
+            </li>;
+          })}</ul>
+        </div> },
+        { key: 'rel', label: m('relations'), children: <Relations rows={target.relations} m={m} onSelectEdge={onSelectEdge} /> },
+        { key: 'conf', label: m('confidence'), children: <Confidence basis={c.basis} m={m} /> },
+      ])}
+    </div>;
+  }
+
+  const f = target.file;
+  const edgeList = (edges: FileView['edges'], other: 'from' | 'to') => edges.length ? <ul className="space-y-1">{edges.map(e => <li key={`${e.from}>${e.to}:${e.line}`}>
+    <button type="button" onClick={() => onSelectNode(e[other])} className="w-full rounded-lg border border-[var(--at-line)] px-2 py-1.5 text-left hover:border-[var(--at-accent)]">
+      <span className="block truncate font-mono text-[11px] text-[var(--at-text)]" title={e[other]}>{e[other].split('/').pop()}</span>
+      <span className="text-[10.5px] text-[var(--at-muted)]">{e.from.split('/').pop()}, {m('line', { n: e.line })}{e.typeOnly ? ` · ${m('typeOnly')}` : ''}</span>
+    </button></li>)}</ul> : <p className="text-[var(--at-muted)]">{m('none')}</p>;
+  return <div className="space-y-4 text-xs">
+    <div>
+      <p className={heading}>{m('kind_file')}</p>
+      <h2 className="break-all font-mono text-sm font-semibold text-[var(--at-text-strong)]">{f.path.split('/').pop()}</h2>
+      <SourceLine at={{ file: f.path }} link={sourceLink} m={m} />
+      <p className="mt-1 text-[var(--at-muted)]">{f.member ? m('member') : m('otherComponent', { name: target.componentName })}{f.lines ? ` · ${m('lines', { n: f.lines })}` : ''}</p>
+      <div className="mt-1"><BasisTag basis="FACT" m={m} /></div>
+    </div>
+    <section><h3 className={heading}>{m('importsOut', { n: target.imports.length })}</h3>{edgeList(target.imports, 'to')}</section>
+    <section><h3 className={heading}>{m('importsIn', { n: target.importedBy.length })}</h3>{edgeList(target.importedBy, 'from')}</section>
+  </div>;
+}
+
