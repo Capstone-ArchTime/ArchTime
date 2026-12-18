@@ -632,13 +632,14 @@ interface Locks { run(id: string, work: () => Promise<unknown>): Promise<unknown
 class RealLocks implements Locks { async run(id: string, work: () => Promise<unknown>) { return work(); } }
 async function withLock(id: string, work: () => Promise<unknown>) { return work(); }
 class Svc {
-  constructor(private readonly lock: (id: string, work: () => Promise<unknown>) => Promise<unknown>, private readonly locks: Locks) {}
-  async add() { await this.lock("a", async () => Item.create({})); await this.locks.run("b", async () => Item.find()); }
+  constructor(private readonly lock: (id: string, work: () => Promise<unknown>) => Promise<unknown>, private readonly locks: Locks, private readonly later?: (work: () => Promise<unknown>) => Promise<unknown>) {}
+  async add() { await this.lock("a", async () => Item.create({})); await this.locks.run("b", async () => Item.find()); await this.later!(async () => Item.deleteOne({})); }
 }
-const svc = new Svc(withLock, new RealLocks());
+const svc = new Svc(withLock, new RealLocks(), (work) => work());
 router.post("/x", async () => { await svc.add(); });`,
     "src/m.ts": MODEL,
   }), { method: "POST", path: "/x", file: "src/r.ts", line: 10 });
-  assert.ok(r.edges.some((e) => e.kind === "DATABASE_WRITE") && r.edges.some((e) => e.kind === "DATABASE_READ"), r.edges.map((e) => e.id).join(" | "));
+  assert.ok(r.edges.some((e) => e.kind === "DATABASE_WRITE" && e.via === "Mongoose: create()") && r.edges.some((e) => e.kind === "DATABASE_READ"), r.edges.map((e) => e.id).join(" | "));
+  assert.ok(r.edges.some((e) => e.via === "Mongoose: deleteOne()"), "an optional field called with ! is the same field");
   assert.deepEqual(r.nodes.filter((n) => n.basis === "UNKNOWN").map((n) => n.name), [], "a callback the project's own code runs is not UNKNOWN");
 });

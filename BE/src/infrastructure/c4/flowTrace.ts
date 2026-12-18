@@ -737,9 +737,11 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
    * code's parameter (the call is followed and binds it), never here. */
   const throughProject = (host: ts.CallExpression | ts.NewExpression): boolean => {
     const sig = (() => { try { return checker.getResolvedSignature(host); } catch { return undefined; } })();
+    let callee: ts.Expression = host.expression;
+    while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
     let decl: ts.Node | undefined = sig?.declaration && !ts.isJSDocSignature(sig.declaration) ? sig.declaration : undefined;
-    if (decl && (ts.isFunctionTypeNode(decl) || (decl.parent && ts.isTypeLiteralNode(decl.parent)))) { const d = declOf(symbolOf(host.expression)); if (d && inProject(d)) decl = d; }
-    if (!decl || !inProject(decl)) { const d = declOf(symbolOf(host.expression)); decl = d && inProject(d) ? d : undefined; }
+    if (decl && (ts.isFunctionTypeNode(decl) || (decl.parent && ts.isTypeLiteralNode(decl.parent)))) { const d = declOf(symbolOf(callee)); if (d && inProject(d)) decl = d; }
+    if (!decl || !inProject(decl)) { const d = declOf(symbolOf(callee)); decl = d && inProject(d) ? d : undefined; }
     if (!decl) return false;
     if ((decl as Fn).body) return true;
     const r = fromDecl(decl, 0);
@@ -822,7 +824,9 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   const cond = (call: ts.Node, boundary: ts.Node) => { const c = conditionOf(call, boundary); return c ? { condition: c } : {}; };
 
   const step = (call: ts.CallExpression, boundary: Fn, from: FlowNode, depth: number) => {
-    const callee = call.expression;
+    // `this.run!(...)`, `(fn)(...)`: the same function as `this.run(...)`.
+    let callee: ts.Expression = call.expression;
+    while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
     const member = ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
     const receiver = ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
     const root = rootOf(callee);
