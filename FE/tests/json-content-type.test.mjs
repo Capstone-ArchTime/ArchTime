@@ -33,8 +33,10 @@ test('every apiRequest that sends a JSON body says so (Content-Type or the json(
   const files = [];
   const walk = dir => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p); } };
   walk(fileURLToPath(root)); // decodes %20 and drive letters, so a checkout path with spaces works
+  // The C4 demo data quotes client code as evidence (strings, not calls): it sends nothing.
+  const quoted = path.join(fileURLToPath(root), 'features', 'c4', 'demo');
   const missing = [];
-  for (const file of files) {
+  for (const file of files.filter(f => !f.startsWith(quoted))) {
     const text = fs.readFileSync(file, 'utf8');
     for (const m of text.matchAll(/body:\s*JSON\.stringify/g)) {
       const start = text.lastIndexOf('apiRequest', m.index);

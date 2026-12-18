@@ -22,6 +22,8 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     archChanges: { type: Number, default: 0 },
     depAdded: { type: Number, default: 0 },
     depRemoved: { type: Number, default: 0 },
+    resolvedAdded: { type: Number, default: undefined },
+    resolvedRemoved: { type: Number, default: undefined },
     baseHash: { type: String },
     baselineStatus: { type: String, enum: ["compared", "none", "incompatible"] },
     incompatibleBase: { type: String, default: undefined },
@@ -29,7 +31,10 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     graphHash: { type: String },
     baseGraphHash: { type: String, default: undefined },
     baseExtractor: { type: String, enum: ["v1", "current", null], default: undefined },
+    scope: { type: String, enum: ["commit", "merge", "range", null], default: undefined },
+    rangeCommits: { type: Number, default: undefined },
     missingSince: { type: Date, default: null },
+    timelineIndex: { type: Number, default: undefined },
     nodes: [
       {
         id: { type: String },

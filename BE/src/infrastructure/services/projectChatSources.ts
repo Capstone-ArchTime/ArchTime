@@ -10,6 +10,8 @@ import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { AiCreditService } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { aiModelAccess } from "./architecturePorts.js";
+import { evidenceBasis } from "../../config/method.js";
+import { defaultSnapshot, historyQuery } from "./snapshotPolicy.js";
 
 // What the mentor (ProjectChatUseCase) reads and writes, on MongoDB. Shared with the RQ2 scripts through mentorData, so
 // both see the same project data.
@@ -37,6 +39,68 @@ export const mentorData: MentorDataSource = {
   ]),
 };
 
+/** The largest raw dependency changes among `scope`'s snapshots (as mentorData.topChanges ranks them). */
+const rawTopChanges = (scope: Record<string, unknown>, limit: number) => SnapshotModel.aggregate<TopChange>([
+  { $match: scope },
+  { $addFields: { total: { $add: [{ $ifNull: ["$depAdded", 0] }, { $ifNull: ["$depRemoved", 0] }] } } },
+  { $match: { total: { $gt: 0 } } },
+  { $sort: { total: -1, date: -1 } },
+  { $limit: limit },
+  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: 1, depRemoved: 1, files: 1 } },
+]);
+
+/** The commits of `scope` with the largest resolved file-dependency change (Snapshot.resolvedAdded / resolvedRemoved). */
+const resolvedTopChanges = (scope: Record<string, unknown>, limit: number) => SnapshotModel.aggregate<TopChange>([
+  { $match: { ...scope, resolvedAdded: { $type: "number" }, resolvedRemoved: { $type: "number" } } },
+  { $addFields: { total: { $add: ["$resolvedAdded", "$resolvedRemoved"] } } },
+  { $match: { total: { $gt: 0 } } },
+  { $sort: { total: -1, date: -1 } },
+  { $limit: limit },
+  // TopChange (domain/mentor, frozen) names its counts depAdded / depRemoved; here they carry the file dependencies.
+  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: "$resolvedAdded", depRemoved: "$resolvedRemoved", files: 1 } },
+]);
+
+/**
+ * What the product's mentor reads: the research data source with
+ * - file dependencies first (decision Q-29): under ARCHTIME_METHOD=v1 the product reads raw too, and a workspace mined
+ *   before file dependencies were counted keeps the raw ranking of its largest changes (the context says so);
+ * - the project's timeline (decision Q-30, snapshotPolicy.ts): the snapshots, the latest graph, the groupings followed and
+ *   the largest changes are those of the default branch's first-parent line once mining read it, else every snapshot
+ *   still in the repository by date; never a commit a force-push removed.
+ * The research scripts keep `mentorData` (every snapshot by date, raw counts, as published).
+ */
+export const productMentorData: MentorDataSource = {
+  ...mentorData,
+  async recentSnapshots(projectId, limit) {
+    const { filter, sort } = await historyQuery(projectId);
+    return SnapshotModel.find(filter).sort(sort).limit(limit).select("-nodes -edges").lean<ChatSnapshot[]>();
+  },
+  async countSnapshots(projectId) {
+    return SnapshotModel.countDocuments((await historyQuery(projectId)).filter);
+  },
+  latestGraph: (projectId) => defaultSnapshot<MentorSnapshotGraph>(projectId, "hash title nodes edges"),
+  async mappedSnapshots(projectId, snapshotIds) {
+    // Oldest first, as mentorData gives them: along the line, or by date before mining read it.
+    const { filter, basis } = await historyQuery(projectId);
+    const oldestFirst: Record<string, 1> = basis === "default-branch" ? { timelineIndex: 1 } : { date: 1 };
+    return SnapshotModel.find({ ...filter, _id: { $in: snapshotIds } }).select("hash date version nodes edges").sort(oldestFirst).lean<MentorMappedSnapshot[]>();
+  },
+  async topChanges(projectId, limit) {
+    return rawTopChanges((await historyQuery(projectId)).filter, limit);
+  },
+  get countBasis() { return evidenceBasis(); },
+  async countedTopChanges(projectId, limit) {
+    const { filter } = await historyQuery(projectId);
+    const counted = await SnapshotModel.exists({ ...filter, resolvedAdded: { $type: "number" } });
+    return counted ? { basis: "resolved", changes: await resolvedTopChanges(filter, limit) } : { basis: "raw", changes: await rawTopChanges(filter, limit) };
+  },
+  // A commit the question names keeps its data whatever its branch (the lists above follow the default branch).
+  async namedSnapshots(projectId, shortHashes) {
+    if (!shortHashes.length) return [];
+    return SnapshotModel.find({ projectId, hash: { $in: shortHashes }, missingSince: null }).sort({ date: -1 }).select("-nodes -edges").lean<ChatSnapshot[]>();
+  },
+};
+
 export const chatRunLog: ChatRunLog = { record: input => LlmRunService.recordChat(input) };
 
 export const minedCommits: MinedCommitLookup = {
@@ -56,7 +120,7 @@ export const viewerQuestions: ViewerQuestionCount = {
 };
 
 export const chatSources: ChatSources = {
-  data: mentorData,
+  data: productMentorData,
   credits: { assertAvailable: (projectId) => AiCreditService.assertAvailable(projectId) },
   models: aiModelAccess,
 };

@@ -51,6 +51,17 @@ test("buildProjectContext strips repo credentials and lists known commits", () =
   assert.deepEqual(new Set(knownCommits), new Set(["a1b2c3d", "ffff000"]));
 });
 
+test("ARCH-08/ARCH-02: an evidence line says what it covers and which count it gives; older records read as before (RQ2 data)", () => {
+  const line = (e, counts) => buildProjectContext({ ...base, evidences: [e], evidenceTotal: 1 }, { counts }).text.split("\n").find(l => l.includes("`a1b2c3d`") && l.startsWith("- ["));
+  const old = line(evidences[0]);
+  assert.match(old, /`a1b2c3d` 2026-03-01 .*\(12 files, \+4\/-1 dependencies; files: core\/Billing\.java\)$/, "unchanged for a record without scope or resolved counts");
+  const range = line({ ...evidences[0], scope: "range", rangeCommits: 3, baseHash: "0123456789abcdef", resolvedAdded: 0, resolvedRemoved: 0 }, "resolved");
+  assert.match(range, /`a1b2c3d` \[cumulative over 3 commits since 0123456, not this commit alone\]/);
+  assert.match(range, /\+0\/-0 file dependencies, raw imports \+4\/-1/);
+  assert.match(line({ ...evidences[0], scope: "merge" }), /`a1b2c3d` \[merge: what it brought in\]/);
+  assert.match(line({ ...evidences[0], scope: "commit", rangeCommits: 1 }), /`a1b2c3d` 2026-03-01/, "a commit's own change needs no note");
+});
+
 test("buildProjectContext stays within the size limit even with huge data", () => {
   const big = Array.from({ length: 25 }, (_, i) => ({ ...evidences[0], commit: `c${i}`.padEnd(7, "0"), summary: "s".repeat(5000), sourceFiles: Array.from({ length: 50 }, () => "p".repeat(500)) }));
   const nodes = Array.from({ length: 500 }, (_, i) => ({ name: "n".repeat(300) + i, type: "module" }));

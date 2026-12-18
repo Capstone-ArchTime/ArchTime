@@ -402,7 +402,7 @@ function segmentsFromPoints(pts: Point[]): Segment[] {
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /** A polyline of straight runs, drawn with small rounded bends. */
-function orthogonalPath(pts: Point[]): string {
+export function orthogonalPath(pts: Point[]): string {
   let d = `M${round(pts[0].x)},${round(pts[0].y)}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[i - 1], p = pts[i], b = pts[i + 1];

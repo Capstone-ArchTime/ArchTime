@@ -53,12 +53,27 @@ const otherGraph = graph([A, B, X, Y, DB, Z], [[A, 'src/ui/b'], [Z, 'src/api/x']
 snapshots.push({ _id: id('b', 2), projectId: OTHER, hash: 'h4', title: 'other h4', date: new Date('2024-01-04T11:00:00Z'), ...otherGraph });
 snapshots.push({ _id: id('b', 3), projectId: OTHER, hash: 'ox', title: 'other before h4', date: new Date('2024-01-04T09:00:00Z'), ...otherGraph });
 
+// ARCH-01: a project with two branches. main: t1 -> t3; feature: t1 -> t2, dated between them. Mining measured t3 against
+// t1 (its first parent, baseHash); the snapshot dated just before t3 is the feature commit t2. t4 had an incompatible baseline.
+const BRANCHES = '64b000000000000000000004';
+const T = n => id('d', n), full = n => `${n}`.repeat(40);
+snapshots.push({ _id: T(1), projectId: BRANCHES, hash: 't1', fullHash: full(1), title: 'main base', date: day(1), baseHash: '', baselineStatus: 'none', ...graph([A, X], [[A, 'src/api/x']]) });
+snapshots.push({ _id: T(2), projectId: BRANCHES, hash: 't2', fullHash: full(2), title: 'feature', date: day(3), baseHash: full(1), baselineStatus: 'compared', ...graph([A, X, B, Y], [[A, 'src/api/x'], [B, 'src/api/y']]) });
+snapshots.push({ _id: T(3), projectId: BRANCHES, hash: 't3', fullHash: full(3), title: 'main after', date: day(4), baseHash: full(1), baselineStatus: 'compared', ...graph([A, X, DB], [[A, 'src/api/x'], [X, 'src/db/m']]) });
+snapshots.push({ _id: T(4), projectId: BRANCHES, hash: 't4', fullHash: full(4), title: 'go switch', date: day(5), baseHash: '', baselineStatus: 'incompatible', incompatibleBase: full(3), ...graph([A, X, DB], [[A, 'src/api/x'], [X, 'src/db/m'], [A, 'src/db/m']]) });
+// t5 was measured against a commit whose snapshot is gone (removed after a force-push): its baseline is unavailable, not "none".
+snapshots.push({ _id: T(5), projectId: BRANCHES, hash: 't5', fullHash: full(5), title: 'after a gap', date: day(6), baseHash: full(9), baselineStatus: 'compared', ...graph([A, X, DB], [[A, 'src/api/x'], [X, 'src/db/m']]) });
+
 const evidences = [1, 2, 3, 4, 5].map(n => ({
   _id: E(n), projectId: PROJECT, changeTitle: `change ${n}`, type: 'DEPENDENCY CHANGE', repository: 'repo', commit: `h${n}`, files: 1, date: day(n),
   summary: 's', depsAdded: n, depsRemoved: 0, sourceFiles: ['f'], diffBefore: 'HUGE PATCH', diffAfter: '',
 }));
 evidences.push({ _id: id('e', 8), projectId: PROJECT, changeTitle: 'ghost', type: 'DEPENDENCY CHANGE', repository: 'repo', commit: 'zzzzzzz', files: 1, date: new Date('2023-12-31T10:00:00Z'), summary: 's', depsAdded: 1, depsRemoved: 0, sourceFiles: [], diffBefore: 'HUGE PATCH', diffAfter: '' });
 evidences.push({ _id: id('e', 9), projectId: OTHER, changeTitle: 'someone else', type: 'DEPENDENCY CHANGE', repository: 'repo', commit: 'h3', files: 1, date: day(3), summary: 's', depsAdded: 1, depsRemoved: 0, sourceFiles: [], diffBefore: 'HUGE PATCH', diffAfter: '' });
+
+evidences.push({ _id: id('f', 3), projectId: BRANCHES, changeTitle: 'main after', type: 'DEPENDENCY CHANGE', repository: 'repo', commit: 't3', fullHash: full(3), baseHash: full(1), scope: 'commit', rangeCommits: 1, files: 1, date: day(4), summary: 's', depsAdded: 1, depsRemoved: 0, sourceFiles: [DB], diffBefore: 'HUGE PATCH', diffAfter: '' });
+evidences.push({ _id: id('f', 4), projectId: BRANCHES, changeTitle: 'go switch', type: 'DEPENDENCY CHANGE', repository: 'repo', commit: 't4', fullHash: full(4), files: 1, date: day(5), summary: 's', depsAdded: 0, depsRemoved: 0, sourceFiles: [], diffBefore: '', diffAfter: '' });
+evidences.push({ _id: id('f', 5), projectId: BRANCHES, changeTitle: 'after a gap', type: 'DEPENDENCY CHANGE', repository: 'repo', commit: 't5', fullHash: full(5), baseHash: full(9), scope: 'range', rangeCommits: 4, files: 1, date: day(6), summary: 's', depsAdded: 1, depsRemoved: 0, sourceFiles: [DB], diffBefore: '', diffAfter: '' });
 
 const mapping = (n, components, hash = graphHash(graphs[n])) => ({
   _id: M(n), projectId: PROJECT, snapshotId: S(n), generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: hash,
@@ -75,7 +90,9 @@ const log = { graphLoads: [], evidenceFinds: 0, evidenceLimits: [], heavyEvidenc
 function matches(doc, filter) {
   return Object.entries(filter).every(([key, want]) => {
     const have = doc[key];
+    if (want === null) return have === null || have === undefined; // as MongoDB: null also matches a missing field
     if (want && typeof want === 'object' && !(want instanceof Date)) {
+      if ('$type' in want) return typeof have === want.$type;
       if ('$in' in want) return want.$in.map(String).includes(String(have));
       if ('$lt' in want) return have < want.$lt;
       if ('$lte' in want) return have <= want.$lte;
@@ -121,7 +138,7 @@ EvidenceModel.findOne = filter => query(evidences, filter, false, watchEvidence)
 EvidenceModel.find = filter => { log.evidenceFinds++; return query(evidences, filter, true, watchEvidence); };
 ArchitectureMappingModel.findOne = filter => query(mappings, filter, false);
 for (const name of ['findOneAndUpdate', 'create', 'updateOne', 'insertMany']) ArchitectureMappingModel[name] = () => { log.mappingWrites++; throw new Error('the bridge must never write a mapping'); };
-ProjectModel.findOne = async filter => ([PROJECT, OTHER].includes(String(filter._id)) ? { _id: filter._id } : null);
+ProjectModel.findOne = async filter => ([PROJECT, OTHER, BRANCHES].includes(String(filter._id)) ? { _id: filter._id } : null);
 
 const reset = () => { log.graphLoads = []; log.evidenceFinds = 0; log.evidenceLimits = []; };
 const useCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies());
@@ -136,9 +153,10 @@ test('a commit is projected onto the grouping stored for its own snapshot, again
   assert.match(out.note, /computed grouping/);
   assert.match(out.note, /comparing two mined snapshots/);
   assert.equal(out.grouped, true);
-  assert.deepEqual(out.evidence, { id: E(3), commit: 'h3', title: 'change 3', date: day(3), type: 'DEPENDENCY CHANGE', depsAdded: 3, depsRemoved: 0 });
+  assert.deepEqual(out.evidence, { id: E(3), commit: 'h3', title: 'change 3', date: day(3), type: 'DEPENDENCY CHANGE', depsAdded: 3, depsRemoved: 0, scope: null, rangeCommits: null });
   assert.equal(out.snapshot.id, S(3));
-  assert.equal(out.baseline.id, S(2), 'the snapshot dated just before, as MiningService picks it');
+  assert.equal(out.baseline.id, S(2), 'a snapshot counted before baseHash was kept: the one dated just before');
+  assert.equal(out.baselineRule, 'date-fallback', 'and it says so');
   assert.equal(out.hasBaseline, true);
   assert.deepEqual(out.fileChanges, { pairsAdded: 1, pairsRemoved: 0, filesAdded: 0, filesRemoved: 0 });
   // In this snapshot's grouping api and db are one component, so the new dependency is internal to it.
@@ -228,7 +246,7 @@ test('commits come newest first, projected onto the viewed snapshot\'s own group
   assert.deepEqual(by.h5.componentEdges.map(e => [e.id, e.kind]), [['ui', 'internal'], [`${UNMAPPED}->db`, 'unmapped']]);
   assert.equal(by.h5.unmappedCount, 1);
   // h1 is the first snapshot: nothing to compare with.
-  assert.deepEqual(by.h1, { commit: 'h1', title: 'change 1', date: day(1), evidenceId: E(1), comparable: false, components: [], componentEdges: [], unmappedCount: 0 });
+  assert.deepEqual(by.h1, { commit: 'h1', title: 'change 1', date: day(1), evidenceId: E(1), comparable: false, baselineRule: 'date-fallback', baselineStatus: 'none', scope: null, rangeCommits: null, baseHash: null, components: [], componentEdges: [], unmappedCount: 0 });
   assert.equal(by.h5.comparable, true);
 });
 
@@ -362,4 +380,67 @@ test('over HTTP the usual errors apply: unknown project 404, foreign evidence 40
 test('the bridge never wrote anything', () => {
   assert.equal(log.mappingWrites, 0);
   assert.equal(mappings.length, 2);
+});
+
+// ---- ARCH-01: the baseline is the one mining measured the commit against ---------------------------------------------------
+
+test('a commit is compared with the baseline mining used (first parent), not with a newer commit of another branch', async () => {
+  const out = await useCase.evidenceImpact(BRANCHES, OWNER, id('f', 3));
+  assert.equal(out.snapshot.id, T(3));
+  assert.equal(out.baseline.id, T(1), 'its first parent on main, not the feature commit t2 dated just before it');
+  assert.deepEqual([out.baselineStatus, out.baselineRule, out.hasBaseline], ['compared', 'first-parent', true]);
+  assert.deepEqual(out.fileChanges, { pairsAdded: 1, pairsRemoved: 0, filesAdded: 1, filesRemoved: 0 }, 'x -> db only; nothing of the feature branch is "removed"');
+  assert.deepEqual([out.evidence.scope, out.evidence.rangeCommits], ['commit', 1]);
+});
+
+test('a commit whose baseline was read by another extractor version is not compared, and says why', async () => {
+  const out = await useCase.evidenceImpact(BRANCHES, OWNER, id('f', 4));
+  assert.equal(out.baseline, null);
+  assert.deepEqual([out.baselineStatus, out.hasBaseline], ['incompatible', false]);
+  assert.deepEqual(out.fileChanges, { pairsAdded: 0, pairsRemoved: 0, filesAdded: 0, filesRemoved: 0 });
+  assert.deepEqual([out.evidence.scope, out.evidence.rangeCommits], [null, null], 'an older record has no scope');
+});
+
+test('the commits of a viewed snapshot are each compared with the baseline mining used', async () => {
+  const t3Graph = snapshots.find(r => r._id === T(3));
+  const grouping = {
+    _id: id('c', 9), projectId: BRANCHES, snapshotId: T(3), generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(t3Graph),
+    createdAt: new Date('2024-02-01'), updatedAt: new Date('2024-02-02'),
+    components: [['ui', A], ['api', X], ['db', DB]].map(([cid, ...memberIds]) => ({ id: cid, name: cid, role: 'service', label: 'INFERENCE', description: '', memberIds })),
+  };
+  mappings.push(grouping);
+  try {
+    const out = await useCase.commitImpacts(BRANCHES, OWNER, { snapshotId: T(3) });
+    assert.equal(out.grouped, true);
+    const [t3] = out.commits;
+    assert.deepEqual([t3.commit, t3.comparable, t3.baselineRule], ['t3', true, 'first-parent']);
+    assert.deepEqual([t3.baselineStatus, t3.baseHash, t3.scope, t3.rangeCommits], ['compared', full(1), 'commit', 1], 'the Inspector gets what the counts cover');
+    assert.deepEqual(t3.componentEdges, [{ id: 'api->db', kind: 'cross', source: 'api', target: 'db', added: 1, removed: 0 }],
+      "against t1 only x -> db is new; against the feature commit t2 the branch's files would read as removed");
+    assert.equal(t3.unmappedCount, 0);
+  } finally {
+    mappings.splice(mappings.indexOf(grouping), 1);
+  }
+});
+
+test('a baseline whose snapshot is missing is "unavailable": never read as a first commit, and never compared by date', async () => {
+  const out = await useCase.evidenceImpact(BRANCHES, OWNER, id('f', 5));
+  assert.equal(out.baseline, null);
+  assert.deepEqual([out.baselineStatus, out.baselineRule, out.baseHash, out.hasBaseline], ['unavailable', 'first-parent', full(9), false]);
+  assert.deepEqual([out.evidence.scope, out.evidence.rangeCommits], ['range', 4]);
+  const t5Graph = snapshots.find(r => r._id === T(5));
+  const grouping = {
+    _id: id('c', 8), projectId: BRANCHES, snapshotId: T(5), generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(t5Graph),
+    createdAt: new Date('2024-02-01'), updatedAt: new Date('2024-02-02'),
+    components: [['ui', A], ['api', X], ['db', DB]].map(([cid, ...memberIds]) => ({ id: cid, name: cid, role: 'service', label: 'INFERENCE', description: '', memberIds })),
+  };
+  mappings.push(grouping);
+  try {
+    const { commits } = await useCase.commitImpacts(BRANCHES, OWNER, { snapshotId: T(5) });
+    const t5 = commits.find(c => c.commit === 't5');
+    assert.deepEqual([t5.comparable, t5.baselineStatus, t5.baseHash, t5.scope, t5.rangeCommits], [false, 'unavailable', full(9), 'range', 4]);
+    assert.deepEqual(t5.componentEdges, [], 'nothing is compared with the commit dated just before (t4)');
+  } finally {
+    mappings.splice(mappings.indexOf(grouping), 1);
+  }
 });

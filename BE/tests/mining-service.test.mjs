@@ -78,7 +78,10 @@ const fakes = { project: collection(), job: collection(), snap: collection(), ev
 const patch = (model, fake) => Object.assign(model, fake);
 patch(ProjectModel, { findById: fakes.project.findById, findOne: fakes.project.findOne, updateOne: fakes.project.updateOne });
 patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
-patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
+patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments ,
+  // Where each snapshot sits on the default branch's line (Q-30), set by id.
+  bulkWrite: async (ops) => { for (const { updateOne } of ops) await fakes.snap.updateOne(updateOne.filter, updateOne.update); },
+});
 patch(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
 // The changed files recorded for the onboarding hotspots (J1): upserts keyed by hash.
 patch(CommitChangeModel, {
@@ -216,6 +219,12 @@ test('milestones: tagged commits are mined first, the rest follows, nothing is m
     const v2 = fakes.snap.rows.find((s) => s.fullHash === hashes[4]);
     assert.deepEqual(v2.tags, ['v0.2.0']);
     assert.equal(v2.depAdded, 3, 'measured against the previous release on the same line: three imports were added in between');
+    assert.deepEqual([v2.scope, v2.rangeCommits], ['range', 3]);
+    // ARCH-08: the change is cumulative over the three commits since v0.1.0, not the work of the release commit alone.
+    const cumulative = fakes.evid.rows.find((e) => e.commit === hashes[4].substring(0, 7));
+    assert.deepEqual([cumulative.scope, cumulative.rangeCommits, cumulative.baseHash], ['range', 3, hashes[1]]);
+    assert.deepEqual([...cumulative.sourceFiles].sort(), ['m2.js', 'm3.js', 'm4.js']);
+    assert.match(cumulative.summary, /over 3 commits since .* \(cumulative, not this commit alone\)/);
 
     const order = [];
     const original = SnapshotModel.insertMany;
@@ -231,6 +240,10 @@ test('milestones: tagged commits are mined first, the rest follows, nothing is m
     assert.equal(fakes.snap.rows.length, 6);
     assert.equal(new Set(fakes.snap.rows.map((s) => s.fullHash)).size, 6, 'no duplicate snapshots');
     assert.equal(fakes.snap.rows.find((s) => s.fullHash === hashes[4]).depAdded, 1, 'rebaselined once the commit before it was mined');
+    assert.deepEqual(['scope', 'rangeCommits'].map((k) => fakes.snap.rows.find((s) => s.fullHash === hashes[4])[k]), ['commit', 1], 'the rebaselined snapshot no longer claims a range');
+    const own = fakes.evid.rows.filter((e) => e.commit === hashes[4].substring(0, 7));
+    assert.equal(own.length, 1, 'the cumulative record is replaced, not kept beside the new one');
+    assert.deepEqual([own[0].scope, own[0].rangeCommits, own[0].sourceFiles], ['commit', 1, ['m4.js']]);
 
     git('tag', 'v0.0.1', hashes[0]); // a release tagged after its commit was mined
     const scan = await settled(await MiningService.startScanJob(project._id, 'u1'));

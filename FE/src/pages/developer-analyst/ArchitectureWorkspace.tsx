@@ -5,7 +5,7 @@ import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
 import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Sparkles, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import SnapshotList from '@/components/architecture/SnapshotList';
@@ -13,16 +13,21 @@ import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import MiningPanel from '@/components/MiningPanel';
+import C4Explorer from '@/components/c4/C4Explorer';
+import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
+import { C4_DEMO_ID, c4DemoEnabled, c4SourceFor } from '@/features/c4/source';
+import type { ArchitectureC4DataSource } from '@/features/c4/source';
 import { FIXTURES, getFixture } from '@/features/architecture/fixtures';
 import { getArchitectureOverview, getLineage } from '@/features/architecture/api';
-import { coverageShare, defaultSource, isExperimental, shownOverview } from '@/features/architecture/overview';
+import { coverageShare, defaultSource, describeTimeline, isExperimental, shownOverview } from '@/features/architecture/overview';
 import ModelView from '@/components/architecture/ModelView';
 import type { AiReadingContext } from '@/components/architecture/ModelView';
 import { aiReadingModelFor } from '@/features/architecture/ai-reading';
 import type { ArchitectureOverview, ViewSource } from '@/features/architecture/overview';
 import type { RefineReceipt } from '@/features/architecture/api';
-import { EVOLUTION_MARK, evolutionAt, historyOf } from '@/features/architecture/evolution';
+import { EVOLUTION_MARK, evolutionAt, historyOf, lineageNote } from '@/features/architecture/evolution';
 import type { Evolution, LineagePayload } from '@/features/architecture/evolution';
+import { exportFileBase } from '@/features/architecture/export-file';
 import type { ExportMeta } from '@/features/architecture/export-file';
 import type { IssueAction } from '@/features/architecture/issues';
 import { parseHash } from '@/features/architecture/url-state';
@@ -40,6 +45,13 @@ const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
   noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
   evolution: 'Changes since the previous snapshot', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
+  tlTip: 'Branch {branch}', tlTipHelp: 'The newest commit on the first-parent line of {branch}, the default branch. Other snapshots open from the list.',
+  tlBehind: '{branch}: {head} not mined', tlBehindHelp: 'The tip {head} of {branch} is not mined yet, so its newest mined commit is shown. Mine new commits to see the tip.',
+  tlDate: 'Newest by date', tlDateHelp: 'The default branch has not been read yet, so the newest snapshot by date is shown, whatever its branch. The next scan or mining run reads it.',
+  tlUnmined: '{branch}: line not mined', tlUnminedHelp: 'None of the commits on the first-parent line of {branch}, the default branch, is mined yet, so the newest snapshot by date is shown: it may not be on that line, and the evolution of {branch} is not inferred from it. Mine the commits of {branch} to follow it.',
+  noLineMapped: 'No snapshot on the first-parent line of {branch}, the default branch, has components yet, so no evolution is followed. Groupings off that line are not chained here: open them from the list or use Compare.',
+  offTimeline: 'This commit is not on the first-parent line of {branch}, the default branch. You can still open it and compare it; evolution is followed along that line only.',
+  offTimelineCount: 'Following the first-parent line of {branch}: {n} snapshots with components off that line are not followed here.',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
@@ -53,10 +65,23 @@ const MSG = defineMessages({
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
+  levels: 'Architecture views', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
+  lvScreens: 'Screens', lvScreensHelp: 'Explore UI actions and follow their HTTP calls to the server.',
+  lvFlows: 'Feature Flow', lvFlowsHelp: 'What an HTTP endpoint\'s code calls: handler, use cases, services, data and external systems (static analysis).',
+  lvContainersHelp: 'C4 level 2: the applications, data stores and external systems of the software system.', lvComponentsHelp: 'C4 level 3: the components inside one container.',
+  lvDependenciesHelp: 'The file and component dependency map of the snapshot, with its evolution.', lvCompareHelp: 'Compare two snapshots.', lvDemoOff: 'Not part of the C4 demo.',
+  c4Demo: 'ArchTime · C4 demo', c4DemoSwitch: 'Demo · ArchTime C2/C3 (demo data)',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
   noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
   evolution: 'Thay đổi từ phiên bản trước', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Phiên bản đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Phiên bản cũ nhất trong {n} phiên bản gần nhất có thành phần: các phiên bản cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
+  tlTip: 'Nhánh {branch}', tlTipHelp: 'Commit mới nhất trên dòng first-parent của {branch}, nhánh mặc định. Các phiên bản khác mở từ danh sách.',
+  tlBehind: '{branch}: {head} chưa mine', tlBehindHelp: 'Commit đầu nhánh {head} của {branch} chưa được mine nên đang hiển thị commit mới nhất đã mine của nhánh này. Mine commit mới để xem commit đầu nhánh.',
+  tlDate: 'Mới nhất theo ngày', tlDateHelp: 'Chưa đọc được nhánh mặc định nên đang hiển thị phiên bản mới nhất theo ngày, bất kể nhánh nào. Lần quét hoặc mine tiếp theo sẽ đọc nhánh này.',
+  tlUnmined: '{branch}: chưa mine dòng first-parent', tlUnminedHelp: 'Chưa có commit nào trên dòng first-parent của {branch}, nhánh mặc định, được mine nên đang hiển thị phiên bản mới nhất theo ngày: phiên bản này có thể không nằm trên dòng đó và không được dùng để suy ra tiến hóa của {branch}. Mine các commit của {branch} để theo dõi nhánh này.',
+  noLineMapped: 'Chưa có phiên bản nào trên dòng first-parent của {branch}, nhánh mặc định, được nhóm thành phần nên chưa theo dõi tiến hóa. Nhóm thành phần ngoài dòng này không được nối vào đây: mở chúng từ danh sách hoặc dùng So sánh.',
+  offTimeline: 'Commit này không nằm trên dòng first-parent của nhánh mặc định {branch}. Bạn vẫn có thể mở và so sánh commit này; tiến hóa chỉ được theo dõi dọc dòng đó.',
+  offTimelineCount: 'Đang theo dòng first-parent của {branch}: {n} phiên bản có thành phần nằm ngoài dòng này không được theo dõi ở đây.',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
@@ -70,6 +95,12 @@ const MSG = defineMessages({
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
+  levels: 'Các góc nhìn kiến trúc', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
+  lvScreens: 'Màn hình', lvScreensHelp: 'Khám phá từng thao tác và lần theo lời gọi HTTP tới backend.',
+  lvFlows: 'Luồng chức năng', lvFlowsHelp: 'Mã của một endpoint HTTP gọi tới đâu: handler, use case, service, dữ liệu và hệ thống ngoài (phân tích tĩnh).',
+  lvContainersHelp: 'C4 mức 2: các ứng dụng, kho dữ liệu và hệ thống ngoài của hệ thống phần mềm.', lvComponentsHelp: 'C4 mức 3: các thành phần bên trong một container.',
+  lvDependenciesHelp: 'Bản đồ phụ thuộc giữa tệp và thành phần của snapshot, cùng tiến hóa của nó.', lvCompareHelp: 'So sánh hai snapshot.', lvDemoOff: 'Không thuộc bản demo C4.',
+  c4Demo: 'ArchTime · Demo C4', c4DemoSwitch: 'Demo · ArchTime C2/C3 (dữ liệu demo)',
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
@@ -101,7 +132,7 @@ function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
 }
 
 /** What changed in the components since the previous snapshot that has them; the names focus the component on the map. */
-function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocus: (componentId: string) => void }) {
+function EvolutionSummary({ evolution, followed, onFocus }: { evolution: Evolution; followed?: LineagePayload['timeline']; onFocus: (componentId: string) => void }) {
   const { previous, items, window } = evolution;
   const m = useMessages(MSG);
   const [all, setAll] = useState(false);
@@ -120,7 +151,23 @@ function EvolutionSummary({ evolution, onFocus }: { evolution: Evolution; onFocu
     })}</ul>}
     {items.length > 4 && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
       {all ? m('fewerChanges') : m('moreChanges', { n: items.length - 4 })}</button>}
+    {followed?.basis === 'default-branch' && followed.offTimeline > 0 && <p className="text-[var(--at-muted)]">{m('offTimelineCount', { branch: followed.branch ?? '', n: followed.offTimeline })}</p>}
   </section></Folded>;
+}
+
+/** The header's word on the snapshot shown by default (decision Q-30): which branch, and whether its tip is mined. */
+function TimelineChip({ timeline }: { timeline: ArchitectureOverview['timeline'] }) {
+  const m = useMessages(MSG);
+  const said = describeTimeline(timeline);
+  if (!said) return null;
+  const params = { branch: said.branch, head: said.head };
+  const [label, help] = said.kind === 'tip' ? [m('tlTip', params), m('tlTipHelp', params)]
+    : said.kind === 'behind' ? [m('tlBehind', params), m('tlBehindHelp', params)]
+    : said.kind === 'unmined' ? [m('tlUnmined', params), m('tlUnminedHelp', params)]
+    : [m('tlDate'), m('tlDateHelp')];
+  return <Tooltip title={help}>
+    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-amber-500/60 text-amber-600'}`}>{label}</span>
+  </Tooltip>;
 }
 
 /**
@@ -133,8 +180,10 @@ export default function ArchitectureWorkspace() {
   const w = useMessages(MSG);
   const [hash, commit] = useHash();
   const parsed = parseHash(hash, { views: SAMPLE_IDS });
-  const sample = sampleId ? getFixture(sampleId) : undefined;
-  const projectId = sample ? undefined : routeProject;
+  // The C4 demo (ArchTime's own repository, demo data) exists only where it is enabled; elsewhere its id is an unknown sample.
+  const c4Demo = sampleId === C4_DEMO_ID && c4DemoEnabled();
+  const sample = sampleId && sampleId !== C4_DEMO_ID ? getFixture(sampleId) : undefined;
+  const projectId = sample || sampleId ? undefined : routeProject;
   const snapshotParam = parsed.snapshot;
   const arch = useProjectArchitecture(projectId, snapshotParam);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -191,7 +240,7 @@ export default function ArchitectureWorkspace() {
   const overviewFailed = !!projectId && overviewLoad?.key === overviewKey && overviewLoad.data === null;
 
   const project = projects.find(p => p.id === projectId);
-  const title = sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
+  const title = c4Demo ? w('c4Demo') : sample ? sample.label.split(':')[0] : project?.name ?? w('workspace');
   const pageTitle = w('pageTitle', { title });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
@@ -251,11 +300,78 @@ export default function ArchitectureWorkspace() {
     else navigate(projectId ? `/project?projectId=${encodeURIComponent(projectId)}` : '/architecture');
   };
 
+  // The C4 views (C2 containers, C3 components, a component's files) are chosen in the address (?c4=...), so a view can be
+  // linked and Back returns to the previous one. Real workspaces open on Dependencies; the C4 demo has only C4 views.
+  const [search] = useSearchParams();
+  const levelParam = search.get('c4');
+  const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' || (levelParam === 'flows' && !c4Demo) ? levelParam : c4Demo ? 'containers' : null;
+  const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
+    mode: c4Level === 'flows' && search.get('mode') === 'screens' ? 'screens' : undefined,
+    screen: search.get('screen') ?? undefined, action: search.get('action') ?? undefined,
+    level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
+    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined,
+  } : null;
+  const setC4Place = useCallback((next: C4Place | null) => {
+    const params = new URLSearchParams();
+    if (next) {
+      params.set('c4', next.level);
+      if (next.mode) params.set('mode', next.mode);
+      if (next.screen) params.set('screen', next.screen);
+      if (next.action) params.set('action', next.action);
+      if (next.container) params.set('container', next.container);
+      if (next.component) params.set('component', next.component);
+      // Empty means all groups. An absent filter opens the default overview.
+      if (next.focus !== undefined) params.set('focus', next.focus);
+      if (next.path) params.set('path', next.path);
+      if (next.entry) params.set('entry', next.entry);
+    }
+    // Snapshot selection lives in the fragment, independently of the C4 filters.
+    navigate({ search: params.toString(), hash });
+  }, [navigate, hash]);
+  const [c4Source, setC4Source] = useState<{ key: string; source: ArchitectureC4DataSource } | null>(null);
+  // Presentation mode of the C4 views: the page header and the tabs step aside for the drawing.
+  const [c4PresentState, setC4Present] = useState(false);
+  const c4Present = c4PresentState && !!c4Place;
+  const c4Key = c4Place ? (c4Demo ? `demo:${C4_DEMO_ID}` : `api:${projectId}`) : null;
+  useEffect(() => {
+    if (!c4Key) return;
+    let live = true;
+    void c4SourceFor({ sampleId: c4Demo ? C4_DEMO_ID : undefined }).then(source => { if (live) setC4Source({ key: c4Key, source }); });
+    return () => { live = false; };
+  }, [c4Key, c4Demo]);
+  const levelTab = c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
+  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+    {([
+      ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
+      ['components', w('lvComponents'), 'C3', w('lvComponentsHelp'), () => setC4Place({ level: 'components', container: c4Place?.container })],
+      // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
+      ['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })],
+      ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.mode ? undefined : c4Place?.container })],
+      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : () => setC4Place(null)],
+    ] as const).map(([key, label, level, help, go]) => {
+      const on = levelTab === key;
+      return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
+        <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
+          className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
+          {label}{level && <span className="rounded bg-[var(--at-fill)] px-1 font-mono text-[10px] text-[var(--at-muted)]">{level}</span>}
+        </button>
+      </Tooltip>;
+    })}
+    {projectId && c4Place && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
+      to={'/compare?' + new URLSearchParams({ projectId, view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' })}>
+      {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'} ↗</Link>}
+    <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
+      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')} ↗</Link>
+        : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
+    </Tooltip>
+  </nav> : null;
+
   const switcher = {
     items: [
       ...projects.map(p => ({ key: `p:${p.id}`, label: p.name })),
       ...(projects.length ? [{ type: 'divider' as const }] : []),
       ...FIXTURES.map(f => ({ key: `s:${f.id}`, label: <span className="text-[var(--at-muted)]">{w('sample', { label: f.label })}</span> })),
+      ...(c4DemoEnabled() ? [{ key: `s:${C4_DEMO_ID}`, label: <span className="text-[var(--at-muted)]">{w('c4DemoSwitch')}</span> }] : []),
     ],
     onClick: ({ key }: { key: string }) => navigate(key.startsWith('p:') ? `/workspace/${key.slice(2)}` : `/workspace/sample/${key.slice(2)}`),
   };
@@ -293,8 +409,12 @@ export default function ArchitectureWorkspace() {
   // The long explanations sit in collapsed disclosures; an out-of-date snapshot is an issue card (with its Regenerate button), not a box here.
   const mapKind = computedMapKind(payload?.mapping?.generator);
   // What changed since the previous snapshot comes right after the issues; the provenance and the folded detail follow.
-  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && evolution
-    ? <EvolutionSummary evolution={evolution} onFocus={id => commit({ ...base, focus: id })} /> : null;
+  const note = lineageNote(lineageData, payload?.snapshot, !!evolution);
+  const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && (evolution || note)
+    ? evolution
+      ? <EvolutionSummary evolution={evolution} followed={lineageData?.timeline} onFocus={id => commit({ ...base, focus: id })} />
+      : <Folded title={w('evolution')}><p className="text-xs text-[var(--at-muted)]">{w(note === 'no-line' ? 'noLineMapped' : 'offTimeline', { branch: lineageData?.timeline?.branch ?? '' })}</p></Folded>
+    : null;
   // One folded section: the snapshot itself is named in the strip above the map, so it is not repeated here (UX-08).
   const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <Folded title={w('sourceQuality')}>
     <section className="space-y-1.5 text-xs" aria-label={w('architecture')}>
@@ -317,7 +437,7 @@ export default function ArchitectureWorkspace() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
-      {!focusMode && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+      {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
           <ArrowLeft size={15} aria-hidden="true" /><span className="hidden sm:inline">{w('back')}</span>
@@ -332,6 +452,7 @@ export default function ArchitectureWorkspace() {
         {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="w-32 shrink-0 sm:w-44" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
           onChange={(id?: string) => openSnapshot(id)} />}
+        {projectId && !snapshotParam && <TimelineChip timeline={archOverview?.timeline} />}
 
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
@@ -363,12 +484,18 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
+      {!focusMode && !c4Present && levelTabs}
+
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
-      {projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
+      {!c4Place && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
-      {overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
+      {!c4Place && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <main className="relative min-h-0 flex-1">
+        {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
+          place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
+          presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain} />}
+        {!c4Place && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}
@@ -399,7 +526,8 @@ export default function ArchitectureWorkspace() {
             {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('groupFiles')}</Button>}
           </section>
         </div>}
-        {sampleId && !sample && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
+        </>}
+        {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}

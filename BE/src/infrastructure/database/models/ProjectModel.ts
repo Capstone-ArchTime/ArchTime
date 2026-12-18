@@ -43,6 +43,11 @@ const ProjectSchema = new Schema<IProjectDocument>(
     },
     /** CF-04: what ArchTime can show for this repository, read at scan time (domain/mining/suitability.ts). */
     suitability: { type: Schema.Types.Mixed },
+    /** Q-30: the default branch and its tip when mining last read them (domain/mining/timeline.ts). */
+    timeline: {
+      type: new Schema({ branch: { type: String }, head: { type: String }, readAt: { type: Date } }, { _id: false }),
+      default: undefined,
+    },
     userId: { type: String, required: true, ref: "User" },
     createdBy: { type: String, ref: "User" },
     organizationId: { type: String, ref: "Organization", index: true },

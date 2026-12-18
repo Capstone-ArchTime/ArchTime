@@ -50,6 +50,7 @@ export function createProjectChatRouter(
    *       503:
    *         description: Dịch vụ AI chưa sẵn sàng
    */
+  router.post("/:id/architecture/mentor", createAuthenticateMiddleware(jwtTokenService), projectRoleMiddleware("read"), controller.diagram);
   router.post("/:id/chat", createAuthenticateMiddleware(jwtTokenService), projectRoleMiddleware("read"), controller.chat);
 
   /**

@@ -51,3 +51,29 @@ export function baselineStatusOf(row: { baselineStatus?: string | null; baseHash
   if (row.baselineStatus === 'compared' || row.baselineStatus === 'none' || row.baselineStatus === 'incompatible') return row.baselineStatus;
   return row.baseHash ? 'compared' : 'none';
 }
+
+/**
+ * What an evidence record's change covers, measured from its baseline to its commit (domain/mining/baseline.ts):
+ * - commit: the baseline is the commit's parent, so the change is this commit's own;
+ * - merge: a merge measured against its first parent, so the change is what the merge brought into the line;
+ * - range: commits in between were not mined, so the change is cumulative over `commits` commits and is not this
+ *   commit's alone.
+ */
+export type EvidenceScope = 'commit' | 'merge' | 'range';
+
+/** How many first-parent steps lead from `hash` back to `base` (1 for its parent); null when `base` is not on that line. */
+export function firstParentDistance(hash: string, base: string, parents: ParentIndex): number | null {
+  let current = parents.get(hash)?.[0];
+  for (let steps = 1; current && steps < MAX_STEPS; steps++) {
+    if (current === base) return steps;
+    current = parents.get(current)?.[0];
+  }
+  return null;
+}
+
+/** The scope of the change from `base` to `hash`, and how many commits of the first-parent line it spans. */
+export function evidenceScope(hash: string, base: string, parents: ParentIndex): { scope: EvidenceScope; commits: number | null } {
+  const commits = firstParentDistance(hash, base, parents);
+  if (commits === 1) return { scope: (parents.get(hash)?.length ?? 0) > 1 ? 'merge' : 'commit', commits };
+  return { scope: 'range', commits };
+}

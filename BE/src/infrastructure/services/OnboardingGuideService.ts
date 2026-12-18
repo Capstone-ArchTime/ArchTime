@@ -11,6 +11,7 @@ import { commitsInWindow } from "../../domain/onboarding/history.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { CommitChangeModel } from "../database/models/CommitChangeModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
+import { chooseSnapshot } from "./snapshotPolicy.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import { componentOf } from "../../domain/architecture/conformance.js";
 import { draftPath, type DraftLanguage } from "../../domain/onboarding/draft.js";
@@ -69,8 +70,8 @@ export class OnboardingGuideService {
 
   /** The snapshot (default: the latest) with its source files and the imports between them. */
   private static async snapshotFiles(projectId: string, snapshotId?: string) {
-    const query = snapshotId ? { _id: snapshotId, projectId } : { projectId };
-    const snapshot = await SnapshotModel.findOne(query).sort({ date: -1 }).lean() as any;
+    // The snapshot asked for, else the one the Architecture Map shows by default (snapshotPolicy.ts, Q-30).
+    const snapshot = await chooseSnapshot(projectId, snapshotId);
     if (!snapshot) throw new NotFoundError(snapshotId ? "Snapshot not found" : "This workspace has no mined snapshots yet");
     const graph: SnapshotGraph = { nodes: snapshot.nodes ?? [], edges: snapshot.edges ?? [] };
     if (graph.nodes.length > MAX_FILES) throw new BadRequestError(`This snapshot has ${graph.nodes.length} files; the guide is limited to ${MAX_FILES}`);
