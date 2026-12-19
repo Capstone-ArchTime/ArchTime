@@ -12,6 +12,8 @@ export interface IProjectInvitationRepository {
   create(invitation: Omit<IProjectInvitation, "id" | "createdAt" | "updatedAt" | "acceptedAt">): Promise<IProjectInvitation>;
   /** The project's pending invitations that have not expired, newest first. */
   findActiveByProject(projectId: string): Promise<IProjectInvitation[]>;
+  /** The pending invitation with this token, expired or not, read without changing it; null when there is none. */
+  findPendingByToken(token: string): Promise<IProjectInvitation | null>;
   /** Deletes an invitation of the project; false when there is none. */
   deleteInProject(invitationId: string, projectId: string): Promise<boolean>;
   /**

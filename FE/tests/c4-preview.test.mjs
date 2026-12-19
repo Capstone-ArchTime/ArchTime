@@ -370,3 +370,12 @@ test('adaptive layout keeps boundary membership, evidence IDs and labels across 
   }
   assert.ok(fitDrawing({ width: 10000, height: 4000 }, size).k < 0.1);
 });
+
+test('an empty C4 view tells a reader who can fix it, not to run a scan they cannot run', async () => {
+  const { readerReason } = await import('../src/features/c4/unavailable.ts');
+  assert.equal(readerReason('source-not-available', true), 'source-not-available');
+  assert.equal(readerReason('no-snapshot', true), 'no-snapshot');
+  assert.equal(readerReason('source-not-available', false), null);
+  // Reasons with no maintainer remedy read the same for everyone.
+  assert.equal(readerReason('no-manifest', true), null);
+});

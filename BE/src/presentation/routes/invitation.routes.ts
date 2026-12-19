@@ -9,6 +9,29 @@ export function createInvitationRouter(pmController: ProjectMaintainerController
 
   /**
    * @swagger
+   * /api/invitations/{token}:
+   *   get:
+   *     tags: [Projects - Invitations]
+   *     summary: Xem trước lời mời tham gia dự án qua token (chỉ đọc)
+   *     description: >-
+   *       Không cần đăng nhập. Trả tên dự án, tên người mời, vai trò, hạn và email được mời đã che (`n•••@example.com`)
+   *       để trang lời mời hiện trước khi người nhận trả lời. Không đổi trạng thái lời mời (trình quét email tự mở link).
+   *       404 khi lời mời không còn chờ trả lời.
+   *     parameters:
+   *       - in: path
+   *         name: token
+   *         required: true
+   *         schema: { type: string }
+   *     responses:
+   *       200:
+   *         description: "{ projectId, projectName, inviterName, role, expiresAt, expired, emailHint }"
+   *       404:
+   *         description: Không có lời mời đang chờ với token này
+   */
+  router.get("/:token", pmController.previewInvitation);
+
+  /**
+   * @swagger
    * /api/invitations/{token}/accept:
    *   post:
    *     tags: [Projects - Invitations]

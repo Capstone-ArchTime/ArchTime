@@ -109,6 +109,56 @@ export class CancelProjectInvitationUseCase {
   }
 }
 
+/** What the invitation page shows before the person answers. */
+export interface InvitationPreview {
+  projectId: string;
+  projectName: string;
+  /** Who sent it; null when that account no longer exists. */
+  inviterName: string | null;
+  role: ProjectMemberRole;
+  expiresAt: Date;
+  expired: boolean;
+  /** The invited address with most of its name hidden ("n•••@example.com"), so the person signs in with the right one. */
+  emailHint: string;
+}
+
+/** "newcomer@example.com" -> "n•••@example.com"; the domain stays readable. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at <= 0) return "•••";
+  return `${email[0]}•••${email.slice(at)}`;
+}
+
+/**
+ * The invitation behind an emailed link, for the page that asks the person to accept or decline. Read only: mail scanners
+ * open links on their own, so looking changes nothing. The token is the secret; the page shows what the email already said
+ * (the workspace and who invited) and never the full invited address.
+ */
+export class PreviewProjectInvitationUseCase {
+  constructor(
+    private readonly invitations: Pick<IProjectInvitationRepository, "findPendingByToken">,
+    private readonly projectRepository: Pick<IProjectRepository, "findById">,
+    private readonly userRepository: Pick<IUserRepository, "findById">,
+  ) {}
+
+  async execute(token: string): Promise<InvitationPreview> {
+    const invitation = token?.trim() ? await this.invitations.findPendingByToken(token.trim()) : null;
+    if (!invitation) throw new NotFoundError("Invitation not found. It may have been accepted, declined or cancelled already.");
+    const project = await this.projectRepository.findById(invitation.projectId);
+    if (!project) throw new NotFoundError("Invitation not found. It may have been accepted, declined or cancelled already.");
+    const inviter = await this.userRepository.findById(invitation.invitedBy).catch(() => null);
+    return {
+      projectId: invitation.projectId,
+      projectName: project.name,
+      inviterName: inviter?.name ?? null,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
+      expired: new Date() > invitation.expiresAt,
+      emailHint: maskEmail(invitation.email),
+    };
+  }
+}
+
 export class AcceptProjectInvitationUseCase {
   constructor(
     private readonly invitations: IProjectInvitationRepository,

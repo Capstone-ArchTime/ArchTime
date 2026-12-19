@@ -494,7 +494,8 @@ export default function ArchitectureWorkspace() {
       <main className="relative min-h-0 flex-1">
         {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
           place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
-          presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain} />}
+          presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain}
+          readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
         {!c4Place && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
