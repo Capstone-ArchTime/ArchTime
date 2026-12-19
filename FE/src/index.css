@@ -127,7 +127,6 @@
     background: var(--at-page);
     color: var(--at-text);
     font-family: "Inter", system-ui, sans-serif;
-    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -219,19 +218,19 @@ html[data-theme] .at-home video { mix-blend-mode: var(--at-film-blend); filter: 
    breathes, the lantern flickers, stars twinkle and the mist drifts. With prefers-reduced-motion everything stands still.
    It always wears frost (.at-frost-scope is one of the frost theme's scopes, src/theme/themes/frost.ts). */
 .at-frost-scope { color: var(--at-text); font-family: "Montserrat", system-ui, sans-serif; letter-spacing: 0.005em; }
-.at-404-oops { font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -0.02em; color: #ffffff; text-shadow: 0 0 28px rgb(220 232 255 / 0.35); }
+.at-404-oops { font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -0.02em; color: var(--at-text-strong); text-shadow: 0 0 28px rgb(220 232 255 / 0.35); }
 .at-404-headline { font-size: clamp(2rem, 4.2vw, 3.25rem); line-height: 1.15; letter-spacing: -0.01em; color: #c3cdd9; text-shadow: 0 0 22px rgb(220 232 255 / 0.18); }
 .at-404-gradient { background: linear-gradient(90deg, #ffffff, #c7d3ff 45%, #8fa3e8); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.at-404-pearl { background: #e4eaf5; color: #18212c; box-shadow: 0 0 22px rgb(214 228 255 / 0.4), inset 0 -1px 0 rgb(24 33 44 / 0.12); transition: background-color 150ms; }
-.at-404-pearl:hover { background: #ffffff; color: #18212c; }
+.at-404-pearl { background: var(--at-fill); color: var(--at-on-fill); box-shadow: 0 0 22px rgb(214 228 255 / 0.4), inset 0 -1px 0 rgb(24 33 44 / 0.12); transition: background-color 150ms; }
+.at-404-pearl:hover { background: var(--at-fill-hover); color: var(--at-on-fill); }
 .at-404-pearl:active { background: #cdd8ea; }
-.at-404-glass { background: rgb(214 225 240 / 0.07); color: #eef2f8; border: 1px solid rgb(225 234 248 / 0.26); transition: background-color 150ms, border-color 150ms; }
-a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: #d3def3; color: #ffffff; }
-.at-404-avatar { background: #e4eaf5; color: #18212c; box-shadow: 0 0 16px rgb(214 228 255 / 0.32); }
+.at-404-glass { background: rgb(214 225 240 / 0.07); color: var(--at-text); border: 1px solid rgb(225 234 248 / 0.26); transition: background-color 150ms, border-color 150ms; }
+a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: var(--at-link); color: var(--at-text-strong); }
+.at-404-avatar { background: var(--at-fill); color: var(--at-on-fill); box-shadow: 0 0 16px rgb(214 228 255 / 0.32); }
 .at-404-nav { position: relative; padding-bottom: 6px; transition: color 150ms; }
-.at-404-nav.active { color: #ffffff; }
-.at-404-nav.active::after { content: ""; position: absolute; left: -10px; right: -10px; bottom: -4px; height: 2px; border-radius: 2px; background: #e4eaf5; box-shadow: 0 0 10px rgb(214 228 255 / 0.5); }
-:is(.at-404-pearl, .at-404-glass, .at-404-nav, .at-404-avatar):focus-visible { outline: 2px solid #9db3dc; outline-offset: 3px; }
+.at-404-nav.active { color: var(--at-text-strong); }
+.at-404-nav.active::after { content: ""; position: absolute; left: -10px; right: -10px; bottom: -4px; height: 2px; border-radius: 2px; background: var(--at-fill); box-shadow: 0 0 10px rgb(214 228 255 / 0.5); }
+:is(.at-404-pearl, .at-404-glass, .at-404-nav, .at-404-avatar):focus-visible { outline: 2px solid var(--at-accent); outline-offset: 3px; }
 
 .at-404-mist { position: absolute; pointer-events: none; border-radius: 50%; filter: blur(40px); opacity: 0.55; z-index: 0; }
 .at-404-mist-1 { width: 70vw; height: 30vh; left: -20vw; bottom: -10vh; background: radial-gradient(closest-side, rgb(150 165 185 / 0.55), transparent); animation: at404-drift 38s ease-in-out infinite alternate; }
@@ -256,7 +255,7 @@ a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: #d3def
   background: radial-gradient(closest-side, rgb(200 210 255 / 0.5), rgb(150 160 240 / 0.15) 55%, transparent); mix-blend-mode: screen; animation: at404-breathe 6s ease-in-out infinite; }
 .at-404-lantern-glow { position: absolute; left: 69.2%; top: 65.5%; width: 7%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
   background: radial-gradient(closest-side, rgb(255 236 200 / 0.75), rgb(240 194 126 / 0.25) 50%, transparent); mix-blend-mode: screen; animation: at404-flicker 2.4s ease-in-out infinite; }
-.at-404-star { position: absolute; translate: -50% -50%; width: 4px; height: 4px; border-radius: 50%; background: #ffffff; box-shadow: 0 0 8px #eaf1ff; animation: at404-twinkle 3.2s ease-in-out infinite; }
+.at-404-star { position: absolute; translate: -50% -50%; width: 4px; height: 4px; border-radius: 50%; background: #ffffff; box-shadow: 0 0 8px var(--at-glow); animation: at404-twinkle 3.2s ease-in-out infinite; }
 /* Darker on the left, where the text is, and over the whole picture on narrow screens. */
 .at-404-veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(14 18 23 / 0.9) 0%, rgb(14 18 23 / 0.7) 30%, rgb(14 18 23 / 0.15) 55%, transparent 70%); }
 /* Narrow screens: the whole picture below the text, at full width, fading into the page above it. */

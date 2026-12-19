@@ -93,15 +93,11 @@ function IsometricCard({
   description: string;
 }) {
   return (
-    <motion.div
-      className="border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 space-y-4"
-      whileHover={{ y: -6, scale: 1.01, borderColor: "var(--at-line-strong)" }}
-      transition={{ duration: 0.4, ease: "easeOut" }}
-    >
+    <div className="border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 space-y-4">
       <Icon icon={icon} className="text-3xl" style={{ color: iconColor }} />
       <h3 className="text-xl font-semibold text-[var(--at-text-strong)]">{title}</h3>
       <p className="text-sm leading-relaxed text-[var(--at-muted)] font-light">{description}</p>
-    </motion.div>
+    </div>
   );
 }
 
@@ -538,7 +534,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-8 md:grid-cols-3">
-            <div className="group flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 transition-colors hover:border-[var(--at-accent)]/40">
+            <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
                   <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-accent)]/20 bg-[var(--at-accent)]/10 text-xl text-[var(--at-link)]">
@@ -548,7 +544,7 @@ export default function HomePage() {
                     {t("home.changes.counter", { n: "01" })}
                   </span>
                 </div>
-                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)] transition-colors group-hover:text-[var(--at-link)]">
+                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)]">
                   {t("home.changes.split.title")}
                 </h3>
                 <p className="text-sm leading-relaxed text-[var(--at-muted)] font-light">
@@ -563,7 +559,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="group flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 transition-colors hover:border-[var(--at-warn)]/40">
+            <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
                   <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-warn)]/20 bg-[var(--at-warn)]/10 text-xl text-[var(--at-warn)]">
@@ -573,7 +569,7 @@ export default function HomePage() {
                     {t("home.changes.counter", { n: "02" })}
                   </span>
                 </div>
-                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)] transition-colors group-hover:text-[var(--at-warn)]">
+                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)]">
                   {t("home.changes.shift.title")}
                 </h3>
                 <p className="text-sm leading-relaxed text-[var(--at-muted)] font-light">
@@ -588,7 +584,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="group flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 transition-colors hover:border-[var(--at-glow)]/40">
+            <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
                   <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-glow)]/20 bg-[var(--at-glow)]/10 text-xl text-[var(--at-glow)]">
@@ -598,7 +594,7 @@ export default function HomePage() {
                     {t("home.changes.counter", { n: "03" })}
                   </span>
                 </div>
-                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)] transition-colors group-hover:text-[var(--at-glow)]">
+                <h3 className="mb-2 text-xl font-bold text-[var(--at-text-strong)]">
                   {t("home.changes.package.title")}
                 </h3>
                 <p className="text-sm leading-relaxed text-[var(--at-muted)] font-light">
@@ -714,12 +710,12 @@ export default function HomePage() {
 
             <div className="grid w-full gap-12 md:grid-cols-3 lg:col-span-7">
               <div>
-                <h4
+                <h3
                   className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
                   style={{ fontFamily: fontFamily.mono }}
                 >
                   {t("home.footer.pipeline")}
-                </h4>
+                </h3>
                 <ul className="space-y-4 text-xs">
                   <li><a href="#how-it-works" className="text-[var(--at-text-strong)] visited:text-[var(--at-text-strong)] transition-colors hover:text-[var(--at-link)]">{t("home.footer.mining")}</a></li>
                   <li><a href="#diff" className="text-[var(--at-text-strong)] visited:text-[var(--at-text-strong)] transition-colors hover:text-[var(--at-link)]">{t("home.footer.evolution")}</a></li>
@@ -728,12 +724,12 @@ export default function HomePage() {
                 </ul>
               </div>
               <div>
-                <h4
+                <h3
                   className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
                   style={{ fontFamily: fontFamily.mono }}
                 >
                   {t("home.footer.scope")}
-                </h4>
+                </h3>
                 <ul className="space-y-4 text-xs text-[var(--at-muted)]">
                   <li>JavaScript / TypeScript</li>
                   <li>Java, C#, Python, Go</li>
@@ -743,12 +739,12 @@ export default function HomePage() {
                 </ul>
               </div>
               <div className="col-span-2 md:col-span-1">
-                <h4
+                <h3
                   className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
                   style={{ fontFamily: fontFamily.mono }}
                 >
                   {t("home.footer.project")}
-                </h4>
+                </h3>
                 <div className="flex gap-4 text-xl text-[var(--at-muted)]" aria-label={t("home.footer.linksSoon")}>
                   <span className="cursor-not-allowed opacity-60" aria-disabled="true" title={t("common.comingSoon")}>
                     <Icon icon="ph:github-logo-light" />

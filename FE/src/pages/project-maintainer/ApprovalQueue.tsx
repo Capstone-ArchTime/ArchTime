@@ -219,7 +219,7 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
                           {formatDate(item.requestedAt)}
                         </span>
                       </div>
-                      <h4 className="text-[var(--at-text)] font-bold text-sm mb-2">{item.title}</h4>
+                      <h3 className="text-[var(--at-text)] font-bold text-sm mb-2 [font-family:inherit] [letter-spacing:inherit]">{item.title}</h3>
                       <div className="flex items-center gap-2 text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                         <GitCommit size={12} />
                         <span>{item.project}</span>
