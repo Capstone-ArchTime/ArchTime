@@ -315,9 +315,9 @@ const Compare: React.FC = () => {
           <div key={`ea-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-2">
-                <span className="px-2 py-0.5 bg-[var(--at-accent)]/10 border border-[var(--at-accent)]/20 text-[var(--at-link)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                <span className="px-2 py-0.5 bg-[var(--at-accent)]/10 border border-[var(--at-accent)]/20 text-[var(--at-link)] at-label uppercase"
                   style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depAdded')}</span>
-                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
+                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] at-caption font-mono"
                   style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
               </div>
               <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2">{src} <ArrowRight size={14} className="text-[var(--at-link)]" /> {tgt}</div>
@@ -333,9 +333,9 @@ const Compare: React.FC = () => {
           <div key={`er-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-2">
-                <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] at-label uppercase"
                   style={{ fontFamily: 'var(--at-font-mono)' }}>{m('depRemoved')}</span>
-                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] text-[11px] font-mono"
+                <span className="px-2 py-0.5 bg-[var(--at-panel-2)] border border-[var(--at-line)] text-[var(--at-muted)] at-caption font-mono"
                   style={{ fontFamily: 'var(--at-font-mono)' }}>{edge.type || 'imports'}</span>
               </div>
               <div className="text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2 line-through opacity-70">{src} <ArrowRight size={14} className="text-[var(--at-danger)]" /> {tgt}</div>
@@ -379,7 +379,7 @@ const Compare: React.FC = () => {
           <div className="mt-6 mb-2 flex items-center gap-4">
             <div className="relative group flex items-center h-10 rounded-[10px] bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] transition-colors">
               <FolderKanban size={16} className="text-[var(--at-muted)] ml-4" />
-              <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
+              <span className="at-label text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
               <select 
                 value={selectedProjectId} 
                 onChange={(e) => { setSelectedProjectId(e.target.value); setCompareData(null); setMatch(null); }}
@@ -464,7 +464,7 @@ const Compare: React.FC = () => {
             <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
               <GitCommit size={64} className="text-[var(--at-muted)]" />
             </div>
-            <h3 className="text-[10px] font-mono font-semibold text-[var(--at-muted)] tracking-widest uppercase mb-4"
+            <h3 className="at-label text-[var(--at-muted)] uppercase mb-4"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('baseRevision')}</h3>
             <div className="flex items-center gap-4 relative z-10">
               <Select
@@ -506,7 +506,7 @@ const Compare: React.FC = () => {
             <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
               <GitCommit size={64} className="text-[var(--at-link)]" />
             </div>
-            <h3 className="text-[10px] font-mono font-semibold text-[var(--at-link)] tracking-widest uppercase mb-4"
+            <h3 className="at-label text-[var(--at-link)] uppercase mb-4"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('targetRevision')}</h3>
             <div className="flex items-center gap-4 relative z-10">
               <Select
@@ -562,7 +562,7 @@ const Compare: React.FC = () => {
         {compareData && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
-              <h4 className="text-[10px] font-mono font-semibold text-[var(--at-muted)] tracking-widest uppercase mb-2"
+              <h4 className="at-label text-[var(--at-muted)] uppercase mb-2"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('modules')}</h4>
               <div className="text-xl font-bold font-mono flex items-center gap-2"
               style={{ fontFamily: 'var(--at-font-mono)' }}>
@@ -573,7 +573,7 @@ const Compare: React.FC = () => {
             </div>
             
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
-              <h4 className="text-[10px] font-mono font-semibold text-[var(--at-muted)] tracking-widest uppercase mb-2"
+              <h4 className="at-label text-[var(--at-muted)] uppercase mb-2"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{resolved ? <Tooltip title={m('fileDepsHint')}>{m('fileDeps')}</Tooltip> : m('dependencies')}</h4>
               <div className="flex items-center gap-2 text-xl font-bold font-mono"
               style={{ fontFamily: 'var(--at-font-mono)' }}>
@@ -583,12 +583,12 @@ const Compare: React.FC = () => {
                   <span className="text-[var(--at-danger)]">-{resolved ? resolved.totals.pairsRemoved : compareData.diff.edgesRemoved.length}</span>
                 </> : <span className="text-[var(--at-muted)]">—</span>}
               </div>
-              {!depsComparable && <div className="text-[11px] text-[var(--at-warn)] mt-1">{m('notCompared')}</div>}
-              {depsComparable && resolved && <div className="text-[11px] text-[var(--at-muted)] mt-1">{m('rawImports', { added: compareData.diff.edgesAdded.length, removed: compareData.diff.edgesRemoved.length })}</div>}
+              {!depsComparable && <div className="at-caption text-[var(--at-warn)] mt-1">{m('notCompared')}</div>}
+              {depsComparable && resolved && <div className="at-caption text-[var(--at-muted)] mt-1">{m('rawImports', { added: compareData.diff.edgesAdded.length, removed: compareData.diff.edgesRemoved.length })}</div>}
             </div>
 
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-line)] p-4 flex flex-col justify-between">
-              <h4 className="text-[10px] font-mono font-semibold text-[var(--at-muted)] tracking-widest uppercase mb-2"
+              <h4 className="at-label text-[var(--at-muted)] uppercase mb-2"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('files')}</h4>
               <div className="text-xl font-bold text-[var(--at-text)] flex items-center gap-2">
                 {compareData.targetSnapshot.files} <span className="text-xs font-sans text-[var(--at-muted)] font-normal">{m('totalTarget')}</span>
@@ -597,7 +597,7 @@ const Compare: React.FC = () => {
 
             <div className="bg-[var(--at-panel-2)] border border-[var(--at-warn)]/30 p-4 flex flex-col justify-between relative overflow-hidden">
               <div className="absolute inset-0 bg-[var(--at-warn)]/5 pointer-events-none"></div>
-              <h4 className="text-[10px] font-mono font-semibold text-[var(--at-warn)] tracking-widest uppercase mb-2 z-10"
+              <h4 className="at-label text-[var(--at-warn)] uppercase mb-2 z-10"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('structural')}</h4>
               <div className="text-xl font-bold font-mono text-[var(--at-warn)] flex items-center gap-1 z-10"
               style={{ fontFamily: 'var(--at-font-mono)' }}>
@@ -621,7 +621,7 @@ const Compare: React.FC = () => {
                 <div className="w-2 h-2 rounded-full bg-[var(--at-line-strong)]"></div>
                 <span className="text-xs font-bold text-[var(--at-text)] tracking-wide uppercase">{m('before')}</span>
               </div>
-              <div className="text-[10px] font-mono text-[var(--at-muted)]"
+              <div className="at-caption font-mono text-[var(--at-muted)]"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{getBaseSnapshot()?.version || getBaseSnapshot()?.hash.substring(0, 7) || m('selectBase')}</div>
             </div>
             
@@ -637,7 +637,7 @@ const Compare: React.FC = () => {
                 <div className="w-2 h-2 rounded-full bg-[var(--at-accent)] animate-pulse motion-reduce:animate-none shadow-[0_0_8px_var(--at-glow)]"></div>
                 <span className="text-xs font-bold text-[var(--at-text)] tracking-wide uppercase">{m('after')}</span>
               </div>
-              <div className="text-[10px] font-mono text-[var(--at-muted)]"
+              <div className="at-caption font-mono text-[var(--at-muted)]"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{getTargetSnapshot()?.version || getTargetSnapshot()?.hash.substring(0, 7) || m('selectTarget')}</div>
             </div>
             
@@ -657,22 +657,22 @@ const Compare: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center gap-6 py-2">
           <div className="flex items-center gap-2">
              <div className="w-2.5 h-2.5 bg-[var(--at-success)] shadow-[0_0_5px_var(--at-success)]"></div>
-             <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider"
+             <span className="at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('added')}</span>
           </div>
           <div className="flex items-center gap-2">
              <div className="w-2.5 h-2.5 bg-[var(--at-danger)] shadow-[0_0_5px_var(--at-danger)]"></div>
-             <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider"
+             <span className="at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('removed')}</span>
           </div>
           <div className="flex items-center gap-2">
              <div className="w-2.5 h-2.5 bg-[var(--at-muted)]"></div>
-             <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider"
+             <span className="at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('unchanged')}</span>
           </div>
           <div className="flex items-center gap-2">
              <div className="w-2.5 h-2.5 bg-[var(--at-warn)]"></div>
-             <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider"
+             <span className="at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('changed')}</span>
           </div>
         </div>
@@ -691,7 +691,7 @@ const Compare: React.FC = () => {
                 <div key={`na-${node.id}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2 py-0.5 bg-[var(--at-success)]/10 border border-[var(--at-success)]/20 text-[var(--at-success)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                      <span className="px-2 py-0.5 bg-[var(--at-success)]/10 border border-[var(--at-success)]/20 text-[var(--at-success)] at-label uppercase"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('moduleAdded')}</span>
                     </div>
                     <div className="text-sm font-bold text-[var(--at-text)] mb-1">{node.name}</div>
@@ -708,7 +708,7 @@ const Compare: React.FC = () => {
                 <div key={`nr-${node.id}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] text-[11px] font-mono font-bold uppercase tracking-widest"
+                      <span className="px-2 py-0.5 bg-[var(--at-danger)]/10 border border-[var(--at-danger)]/20 text-[var(--at-danger)] at-label uppercase"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{m('moduleRemoved')}</span>
                     </div>
                     <div className="text-sm font-bold text-[var(--at-text)] mb-1">{node.name}</div>

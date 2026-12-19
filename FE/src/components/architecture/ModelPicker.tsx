@@ -18,7 +18,7 @@ function OptionLabel({ m: model, defaultId }: { m: UserModelOption; defaultId: s
       <Tag className="!m-0" color={m.external ? 'blue' : 'green'}>{m.external ? t('external') : t('local')}</Tag>
       {m.health !== 'up' && m.health !== 'unknown' && <Tag className="!m-0" color={healthColor[m.health]}>{m.health}</Tag>}
     </span>
-    <span className="text-[11px] text-[var(--at-muted)]">
+    <span className="at-caption text-[var(--at-muted)]">
       {m.score ? `${t('score', { value: m.score.value })}${m.score.confident ? '' : t('fewRuns')} · ${t('success', { pct: formatPercent(m.score.successRate) })} · ` : t('noRuns')}
       {m.estimate ? t('estimate', { tokens: formatCompactTokens(m.estimate.tokens), cost: formatCost(m.estimate.cost, m.pricing.currency) }) : t('perMillion', { in: formatCost(m.pricing.inputPerMTok, m.pricing.currency), out: formatCost(m.pricing.outputPerMTok, m.pricing.currency) })}
     </span>

@@ -104,7 +104,7 @@ function TokensByDay({ rows, days }: { rows: UsageRow[]; days: number }) {
         })}
       </div>
     </div>
-    <div className="flex justify-between text-[11px] text-[var(--at-muted)] mt-1"><span>{series[0].day}</span><span>{series[series.length - 1].day}</span></div>
+    <div className="flex justify-between at-caption text-[var(--at-muted)] mt-1"><span>{series[0].day}</span><span>{series[series.length - 1].day}</span></div>
   </figure>;
 }
 
@@ -116,9 +116,9 @@ const leaderboardColumns = (): ColumnsType<LeaderboardRow> => [
   { title: '#', width: 40, render: (_, __, i) => i + 1 },
   { title: tx('model'), render: (_, r) => <div>
     <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{r.displayName}</span>{r.recommended && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{tx('recommended')}</Tag>}{!r.enabled && <Tag>{tx('off')}</Tag>}{r.health !== 'unknown' && r.health !== 'up' && <Tag color={healthColor[r.health]}>{r.health}</Tag>}</div>
-    <p className="text-[11px] text-[var(--at-muted)] font-mono">{r.provider} · {r.model}</p>
+    <p className="at-caption text-[var(--at-muted)] font-mono">{r.provider} · {r.model}</p>
   </div> },
-  { title: <Tooltip title={tx('scoreTip')}>{tx('score')}</Tooltip>, render: (_, r) => r.stats.n ? <Tooltip title={r.reasons.length ? tx('notRecommended', { reasons: r.reasons.join('; ') }) : r.confident ? undefined : tx('fewTip')}><div><ScoreBar value={r.score} />{!r.confident && <span className="text-[10px] text-[var(--at-muted)]">{tx('fewRuns')}</span>}</div></Tooltip> : <span className="text-[var(--at-muted)]">{tx('noRunsWord')}</span> },
+  { title: <Tooltip title={tx('scoreTip')}>{tx('score')}</Tooltip>, render: (_, r) => r.stats.n ? <Tooltip title={r.reasons.length ? tx('notRecommended', { reasons: r.reasons.join('; ') }) : r.confident ? undefined : tx('fewTip')}><div><ScoreBar value={r.score} />{!r.confident && <span className="at-caption text-[var(--at-muted)]">{tx('fewRuns')}</span>}</div></Tooltip> : <span className="text-[var(--at-muted)]">{tx('noRunsWord')}</span> },
   { title: <Tooltip title={tx('qualityTip')}>{tx('qualityCol')}</Tooltip>, align: 'right', render: (_, r) => r.stats.n ? formatPercent(r.components.quality) : '–' },
   { title: <Tooltip title={tx('groundedTip')}>{tx('grounded')}</Tooltip>, align: 'right', render: (_, r) => (typeof r.stats.groundingMean === 'number' ? formatPercent(r.stats.groundingMean) : '–') },
   { title: <Tooltip title={tx('matchesTip')}>{tx('matches')}</Tooltip>, align: 'right', render: (_, r) => (typeof r.stats.agreementMean === 'number' ? formatPercent(Math.max(0, r.stats.agreementMean)) : '–') },
@@ -289,9 +289,9 @@ export default function AiMetrics() {
     <div className={featurePanel}>
       <Tabs items={[
         { key: 'model', label: m('byModel'), children: <Table<UsageRow> rowKey={r => JSON.stringify(r.key)} size="small" pagination={false} dataSource={byModel?.rows ?? []} scroll={{ x: 900 }}
-          columns={usageColumns({ title: m('model'), render: (_, r) => { const k = r.key as { model?: string; provider?: string; modelId?: string | null }; return <span>{k?.model}<span className="block text-[11px] text-[var(--at-muted)]">{k?.provider}{k?.modelId ? '' : m('serverConfig')}</span></span>; } })} /> },
+          columns={usageColumns({ title: m('model'), render: (_, r) => { const k = r.key as { model?: string; provider?: string; modelId?: string | null }; return <span>{k?.model}<span className="block at-caption text-[var(--at-muted)]">{k?.provider}{k?.modelId ? '' : m('serverConfig')}</span></span>; } })} /> },
         { key: 'user', label: m('byUser'), children: <Table<UsageRow> rowKey={r => String(r.key)} size="small" pagination={{ pageSize: 10 }} dataSource={byUser?.rows ?? []} scroll={{ x: 900 }}
-          columns={usageColumns({ title: m('user'), render: (_, r) => <span>{r.user?.name ?? r.user?.id}<span className="block text-[11px] text-[var(--at-muted)]">{r.user?.email}</span></span> })} /> },
+          columns={usageColumns({ title: m('user'), render: (_, r) => <span>{r.user?.name ?? r.user?.id}<span className="block at-caption text-[var(--at-muted)]">{r.user?.email}</span></span> })} /> },
         { key: 'day', label: m('byDay'), children: <Table<UsageRow> rowKey={r => String(r.key)} size="small" pagination={{ pageSize: 10 }} dataSource={[...(daily?.rows ?? [])].reverse()} scroll={{ x: 900 }}
           columns={usageColumns({ title: m('day'), render: (_, r) => String(r.key) })} /> },
         { key: 'benchmark', label: m('benchmark'), children: <BenchmarkPanel models={models} /> },

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { App, Select } from 'antd';
 import {
-  Sparkles,
+  Bot,
   Loader2,
   Send,
   Plus,
@@ -372,7 +372,7 @@ const Insights: React.FC = () => {
                           <button type="button" onClick={() => void openConversation(conversation)} disabled={isTyping || opening} aria-current={current ? 'true' : undefined}
                             className="flex-1 min-w-0 text-left px-3 py-2.5 disabled:opacity-60">
                             <span className="block text-sm text-[var(--at-text)] truncate">{conversation.title}</span>
-                            <span className="block mt-0.5 text-[11px] text-[var(--at-muted)]">{describeWhen(conversation.updatedAt)} · {m('messages', { count: conversation.messageCount })}</span>
+                            <span className="block mt-0.5 at-caption text-[var(--at-muted)]">{describeWhen(conversation.updatedAt)} · {m('messages', { count: conversation.messageCount })}</span>
                           </button>
                           <button type="button" onClick={() => removeConversation(conversation)} aria-label={m('deleteSaved', { title: conversation.title })}
                             className="shrink-0 w-9 flex items-center justify-center rounded-lg text-[var(--at-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[var(--at-danger)]">
@@ -385,7 +385,7 @@ const Insights: React.FC = () => {
                 )}
               </div>
 
-              <p className="shrink-0 px-4 py-3 border-t border-[var(--at-line)] text-[11px] text-[var(--at-muted)]">{m('onlyYou')}</p>
+              <p className="shrink-0 px-4 py-3 border-t border-[var(--at-line)] at-caption text-[var(--at-muted)]">{m('onlyYou')}</p>
             </aside>
           )}
 
@@ -401,7 +401,7 @@ const Insights: React.FC = () => {
 
               {fresh && canChat ? (
                 <div className="flex min-h-full flex-col items-center justify-center text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Sparkles size={20} aria-hidden="true" /></span>
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Bot size={20} aria-hidden="true" /></span>
                   <h3 className="mt-4 text-xl font-semibold text-[var(--at-text)]">{m('whatKnow', { name: workspaceName ?? m('thisWorkspace') })}</h3>
                   <p className="mt-2 max-w-md text-sm text-[var(--at-muted)]">{m('answersFrom')}</p>
                   <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
@@ -423,7 +423,7 @@ const Insights: React.FC = () => {
                           className={`flex gap-3 ${user ? 'justify-end' : ''}`}>
                           {!user && (
                             <span className={`mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${message.isError ? 'bg-[var(--at-danger)]/20' : 'bg-[var(--at-panel-2)]'}`}>
-                              {message.isError ? <AlertTriangle size={13} className="text-[var(--at-danger)]" /> : <Sparkles size={13} className="text-[var(--at-link)]" />}
+                              {message.isError ? <AlertTriangle size={13} className="text-[var(--at-danger)]" /> : <Bot size={13} className="text-[var(--at-link)]" />}
                             </span>
                           )}
                           <div className={`flex max-w-[85%] flex-col ${user ? 'items-end' : 'min-w-0'}`}>
@@ -434,10 +434,10 @@ const Insights: React.FC = () => {
                                 ? <AssistantMessage content={message.content} evidence={message.evidence} projectId={selectedProjectId} />
                                 : <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${message.isError ? 'text-[var(--at-danger-text)]' : 'text-[var(--at-text)]'}`}>{message.content}</p>}
                             </div>
-                            <p className="mt-1 px-1 text-[11px] text-[var(--at-muted)]">
+                            <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">
                               {time(message.timestamp)}{labelCheckNote(message.labelCheck) ? ` · ${labelCheckNote(message.labelCheck)}` : ''}
                             </p>
-                            {message.unsaved && <p role="status" className="px-1 text-[11px] text-[var(--at-warn)]">{m('unsaved')}</p>}
+                            {message.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
                           </div>
                         </motion.div>
                       );
@@ -446,7 +446,7 @@ const Insights: React.FC = () => {
 
                   {isTyping && (
                     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex gap-3">
-                      <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--at-panel-2)]"><Sparkles size={13} className="text-[var(--at-link)]" /></span>
+                      <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--at-panel-2)]"><Bot size={13} className="text-[var(--at-link)]" /></span>
                       <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3 text-sm text-[var(--at-muted)]">
                         <Loader2 size={14} className="animate-spin text-[var(--at-link)]" /> {m('reading')}
                       </div>
@@ -479,7 +479,7 @@ const Insights: React.FC = () => {
                     <Send size={15} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="mt-2 text-center text-[11px] text-[var(--at-muted)]">
+                <p className="mt-2 text-center at-caption text-[var(--at-muted)]">
                   {m('uses')}
                   {modelNote
                     ? m(modelNote.external ? 'modelExternal' : 'modelHosted', { name: modelNote.name, host: modelNote.host })

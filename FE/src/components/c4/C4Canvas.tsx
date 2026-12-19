@@ -252,7 +252,7 @@ export default function C4Canvas({ layout: original, level, theme, lightTheme, d
         }} />}
       </div>
 
-      {legend && <div className="flex max-h-[25%] shrink-0 flex-wrap overflow-auto items-center gap-x-3.5 gap-y-1 rounded-xl border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1.5 text-[11.5px] text-[var(--at-text)] shadow-lg" role="note" aria-label={m('legend')}>
+      {legend && <div className="flex max-h-[25%] shrink-0 flex-wrap overflow-auto items-center gap-x-3.5 gap-y-1 rounded-xl border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1.5 at-caption text-[var(--at-text)] shadow-lg" role="note" aria-label={m('legend')}>
         <span className="font-semibold uppercase tracking-wider text-[var(--at-muted)]">{m('legend')}</span>
         {legendKeys.map(key => <span key={key} className="flex items-center gap-1.5">
           <svg width="22" height="14" aria-hidden style={{ background: theme.background, borderRadius: 3 }}><LegendMark k={key} theme={theme} /></svg>{legendText(m, key, level)}</span>)}

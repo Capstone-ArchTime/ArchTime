@@ -77,7 +77,7 @@ const MSG = defineMessages({
   none: 'Không có', showDeps: 'Xem {n} phụ thuộc tới {label}',
 });
 
-const heading = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
+const heading = 'at-label uppercase text-[var(--at-muted)] mb-2';
 /** Recent commits shown for one component; the list asked from the server is longer. */
 const COMMITS_SHOWN = 5;
 const roleName = (role: keyof typeof ROLE_LABEL) => translateOr(`archRole.${role}`, ROLE_LABEL[role]);
@@ -216,7 +216,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
         <li>{m(folderView ? 'read1Folder' : 'read1')}</li><li>{m('read2')}</li>
       </ul>}</div>
     <details className="group text-xs">
-      <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
+      <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">
         {(['how1', 'how2', 'how3', folderView ? 'how4Folder' : 'how4', folderView ? 'how5Folder' : 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
       </ul>

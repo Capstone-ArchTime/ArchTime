@@ -219,7 +219,7 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
               </button>;
             })}
           </div>
-          <div className="flex justify-between text-[11px] text-[var(--at-muted)] mt-1"><span>{rows[0]?.month}</span><span>{rows.at(-1)?.month}</span></div>
+          <div className="flex justify-between at-caption text-[var(--at-muted)] mt-1"><span>{rows[0]?.month}</span><span>{rows.at(-1)?.month}</span></div>
         </section>
 
         {/* Choosing what to mine: hidden while a job runs (every control would be disabled anyway). */}

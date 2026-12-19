@@ -74,7 +74,7 @@ export default function PathPeopleModal({ projectId, path, onClose, onChanged }:
   const candidates = (data?.members ?? []).filter(member => !taken.has(member.userId));
 
   const columns: ColumnsType<LearnerProgress> = [
-    { title: m('person'), render: (_, l) => <span>{l.name ?? m('unknown')}<span className="block text-[11px] text-[var(--at-muted)]">{l.email}</span></span> },
+    { title: m('person'), render: (_, l) => <span>{l.name ?? m('unknown')}<span className="block at-caption text-[var(--at-muted)]">{l.email}</span></span> },
     { title: m('progress'), render: (_, l) => <div className="min-w-32"><Progress percent={l.percent} size="small" showInfo={false} /><span className="text-xs text-[var(--at-muted)]">{progressText(l)}</span></div> },
     {
       title: m('steps'), render: (_, l) => <div className="flex flex-wrap gap-1" role="list" aria-label={m('stepStates')}>

@@ -76,7 +76,7 @@ function FileDetail({ file, onOpen, known }: { file: CompareFile; onOpen: (path:
     </div>
     <Links title={m('imports')} hint={m('importsHint')} links={file.imports} onOpen={onOpen} known={known} />
     <Links title={m('importedBy')} hint={m('importedByHint')} links={file.importedBy} onOpen={onOpen} known={known} />
-    <p className="border-t border-[var(--at-line)] pt-3 text-[11px] text-[var(--at-muted)]">
+    <p className="border-t border-[var(--at-line)] pt-3 at-caption text-[var(--at-muted)]">
       {m('readFrom')}
     </p>
   </div>;

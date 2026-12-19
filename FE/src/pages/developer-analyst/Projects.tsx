@@ -295,7 +295,7 @@ const Projects: React.FC = () => {
                       <p className="text-sm text-[var(--at-muted)]">
                         <span className="text-[var(--at-text)]">{translateOr(`status.${project.status}`, STATUS_LABELS[project.status])}</span>
                         {' · '}{project.totalCommits == null ? t('ws.notScanned') : t('ws.commits', { count: project.totalCommits })}
-                        {!project.canMaintain && <span title={t('ws.readOnlyHelp')} className="ml-2 rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[11px]">{t('ws.readOnly')}</span>}
+                        {!project.canMaintain && <span title={t('ws.readOnlyHelp')} className="ml-2 rounded-full border border-[var(--at-line)] px-2 py-0.5 at-caption">{t('ws.readOnly')}</span>}
                       </p>
                       <p className="mt-3 mb-6 flex-1 text-xs leading-relaxed text-[var(--at-muted)] line-clamp-2">{translateOr(`step.${step.id}.hint`, step.hint, { count: project.totalCommits ?? 0 })}</p>
 
@@ -382,7 +382,7 @@ const Projects: React.FC = () => {
                   {t('ws.create.intro')}
                 </p>
                 <div className="space-y-1.5">
-                  <label htmlFor="project-name" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <label htmlFor="project-name" className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.name')}</label>
                   <input
                     id="project-name"
@@ -395,7 +395,7 @@ const Projects: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="project-description" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <label htmlFor="project-description" className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.description')} <span className="text-[var(--at-muted)]">{t('common.optional')}</span></label>
                   <textarea
                     id="project-description"
@@ -407,7 +407,7 @@ const Projects: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="project-space" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <label htmlFor="project-space" className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.space')}</label>
                   <select
                     id="project-space"
@@ -417,7 +417,7 @@ const Projects: React.FC = () => {
                   >
                     {workspaceSpaces(organizations ?? []).map(o => <option key={o.value} value={o.value} className="bg-[var(--at-panel-2)]">{o.label}</option>)}
                   </select>
-                  <p className="text-[10px] text-[var(--at-muted)]">
+                  <p className="at-caption text-[var(--at-muted)]">
                     {organizationId
                       ? t('ws.create.spaceOrg')
                       : t('ws.create.spacePersonal')}
@@ -428,7 +428,7 @@ const Projects: React.FC = () => {
                 {organizationId && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label htmlFor="project-owner" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                      <label htmlFor="project-owner" className="at-label text-[var(--at-muted)] uppercase block"
                         style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.owner')}</label>
                       <select id="project-owner" value={ownerUserId} onChange={(e) => { setOwnerUserId(e.target.value); setPmUserId(''); }}
                         className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
@@ -439,7 +439,7 @@ const Projects: React.FC = () => {
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="project-manager" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                      <label htmlFor="project-manager" className="at-label text-[var(--at-muted)] uppercase block"
                         style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.manager')} <span className="text-[var(--at-muted)]">{t('common.optional')}</span></label>
                       <select id="project-manager" value={pmUserId} onChange={(e) => setPmUserId(e.target.value)}
                         className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
@@ -447,12 +447,12 @@ const Projects: React.FC = () => {
                         {managerChoices.map(x => <option key={x.userId} value={x.userId} className="bg-[var(--at-panel-2)]">{x.name}</option>)}
                       </select>
                     </div>
-                    <p className="sm:col-span-2 text-[10px] text-[var(--at-muted)]">{t(chosenOrg?.myRole === 'owner' ? 'ws.create.ownerHintOwner' : 'ws.create.ownerHintAdmin')}</p>
+                    <p className="sm:col-span-2 at-caption text-[var(--at-muted)]">{t(chosenOrg?.myRole === 'owner' ? 'ws.create.ownerHintOwner' : 'ws.create.ownerHintAdmin')}</p>
                   </div>
                 )}
 
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <span className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.provider')}</span>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="flex items-center justify-center gap-2 h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] cursor-pointer hover:border-[var(--at-muted)] transition-colors has-[:checked]:border-[var(--at-accent)] has-[:checked]:bg-[var(--at-accent)]/5 group">
@@ -469,7 +469,7 @@ const Projects: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="repository-url" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <label htmlFor="repository-url" className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.repoUrl')}</label>
                   <input
                     id="repository-url"
@@ -483,7 +483,7 @@ const Projects: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                  <span className="at-label text-[var(--at-muted)] uppercase block"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.visibility')}</span>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="flex items-center justify-center gap-2 h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] cursor-pointer hover:border-[var(--at-muted)] transition-colors has-[:checked]:border-[var(--at-accent)] has-[:checked]:bg-[var(--at-accent)]/5 group">
@@ -501,7 +501,7 @@ const Projects: React.FC = () => {
 
                 {visibility === 'private' && organizationId && (
                   <div className="space-y-1.5">
-                    <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
+                    <span className="at-label text-[var(--at-muted)] uppercase block"
               style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.cloneWith')}</span>
                     {credentials === null ? (
                       <p className="text-xs text-[var(--at-muted)]">{t('ws.create.loadingCredentials')}</p>
@@ -546,7 +546,7 @@ const Projects: React.FC = () => {
                       className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm font-mono text-[var(--at-text)] placeholder:text-[var(--at-muted)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20 transition-[color,background-color,border-color,box-shadow,opacity,transform]"
                       style={{ fontFamily: 'var(--at-font-mono)' }}
                     />
-                    <p className="text-[10px] text-[var(--at-muted)]">{t('ws.create.tokenHelp')}</p>
+                    <p className="at-caption text-[var(--at-muted)]">{t('ws.create.tokenHelp')}</p>
                   </div>
                 )}
               </div>

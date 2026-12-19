@@ -2,13 +2,15 @@
 // export (SVG, PNG, dark or light), which adds a frame naming the project, snapshot, level, analysis and data source.
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { DiagramTheme } from '@/features/architecture/theme';
-import { headRoom, labelBox, mix } from '@/features/c4/layout';
+import { headRoom, labelBox, labelLead, mix } from '@/features/c4/layout';
 import { EXPORT_FOOT, EXPORT_HEAD, boundaryStroke, swatch, swatchOf, tagColor } from '@/features/c4/palette';
 import type { LegendKey, NodeMeta } from '@/features/c4/palette';
 import type { DiagramLayout } from '@/features/c4/layout';
 import type { C4Label } from '@/features/c4/types';
 
 export type C4Selection = { type: 'node' | 'edge'; id: string } | null;
+/** lucide's Zap (24×24, stroked), drawn in the drawing itself so the SVG and PNG exports keep it. */
+const ZAP = 'M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z';
 export interface EdgeMeta { change?: NodeMeta['change']; basis: C4Label; dashed?: boolean }
 export type { C4LevelKind, NodeMeta } from '@/features/c4/palette';
 
@@ -77,12 +79,15 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
 
     {[...layout.edges].sort((x, y) => Number(!!lit?.edges.has(x.id)) - Number(!!lit?.edges.has(y.id))).map(e => {
       const on = !!lit?.edges.has(e.id);
-      if (!e.text || (!on && quietLabels?.has(e.id))) return null;
-      const box = labelBox(e.label, e.text);
+      if ((!e.text && !e.icon) || (!on && quietLabels?.has(e.id))) return null;
+      const lead = labelLead(e);
+      const box = labelBox(e.label, e.text, lead);
+      const ink = on ? theme.text : mix(theme.text, theme.muted, 0.35);
       const select = interactive ? (ev: { stopPropagation: () => void }) => { ev.stopPropagation(); interactive.onSelect({ type: 'edge', id: e.id }); } : undefined;
       return <g key={`label-${e.id}`} opacity={lit && !on ? 0.22 : 1} data-hit={interactive ? true : undefined} style={interactive ? { cursor: 'pointer' } : undefined} onClick={select}>
         <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={9} fill={theme.background} stroke={on ? theme.focus : theme.cardStroke} strokeOpacity={on ? 1 : 0.6} />
-        <text x={box.x + box.width / 2} y={box.y + 13} textAnchor="middle" fill={on ? theme.text : mix(theme.text, theme.muted, 0.35)} fontFamily={sans} fontSize={11.5} fontWeight={on ? 600 : 500}>{e.text}</text>
+        {e.icon === 'async' && <path d={ZAP} transform={`translate(${box.x + 7},${box.y + 3.5}) scale(${11 / 24})`} fill="none" stroke={ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden />}
+        <text x={box.x + lead + (box.width - lead) / 2} y={box.y + 13} textAnchor="middle" fill={ink} fontFamily={sans} fontSize={11.5} fontWeight={on ? 600 : 500}>{e.text}</text>
       </g>;
     })}
 

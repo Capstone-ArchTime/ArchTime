@@ -58,7 +58,7 @@ function Badge({ kind }: { kind: ChangeKind }) {
   const color = COLORS[kind];
   const m = useMessages(MSG);
   return (
-    <span className="px-2 py-0.5 text-[11px] font-mono font-bold uppercase tracking-widest border" style={{ ...mono, color, borderColor: `color-mix(in srgb, ${color} 20%, transparent)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
+    <span className="px-2 py-0.5 at-label uppercase border" style={{ ...mono, color, borderColor: `color-mix(in srgb, ${color} 20%, transparent)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
       {m(kind) || CHANGE_LABELS[kind]}
     </span>
   );
@@ -71,7 +71,7 @@ function Names({ list }: { list: MatchedComponent[] }) {
     <span className="inline-flex flex-wrap gap-x-2 gap-y-1">
       {list.map((c, i) => (
         <span key={c.id} className="text-[var(--at-text)]">
-          {c.name} <span className="text-[10px] text-[var(--at-muted)] font-mono" style={mono}>{m('files', { count: c.files })}</span>
+          {c.name} <span className="at-caption text-[var(--at-muted)] font-mono" style={mono}>{m('files', { count: c.files })}</span>
           {i < list.length - 1 && <span className="text-[var(--at-muted)]">,</span>}
         </span>
       ))}
@@ -85,11 +85,11 @@ function Files({ files }: { files: string[] }) {
   const shown = all ? files : files.slice(0, FILES_SHOWN);
   return (
     <>
-      <ul className="mt-1 space-y-0.5 text-[11px] font-mono text-[var(--at-muted)] break-all" style={mono}>
+      <ul className="mt-1 space-y-0.5 at-caption font-mono text-[var(--at-muted)] break-all" style={mono}>
         {shown.map(f => <li key={f}>{f}</li>)}
       </ul>
       {files.length > FILES_SHOWN && (
-        <button type="button" onClick={() => setAll(v => !v)} className="mt-1 text-[11px] text-[var(--at-link)] hover:underline">
+        <button type="button" onClick={() => setAll(v => !v)} className="mt-1 at-caption text-[var(--at-link)] hover:underline">
           {all ? m('showFewer') : m('showAll', { n: files.length })}
         </button>
       )}
@@ -133,7 +133,7 @@ function Row({ row, review, onReview }: { row: ChangeRow; review?: ChangeReview;
             {row.links.map(l => (
               <div key={`${l.before}>${l.after}`}>
                 <div className="text-xs text-[var(--at-text)]">{l.beforeName} → {l.afterName}</div>
-                <div className="text-[11px] text-[var(--at-muted)]">{linkStrength(l)}</div>
+                <div className="at-caption text-[var(--at-muted)]">{linkStrength(l)}</div>
                 <Files files={l.shared} />
               </div>
             ))}
@@ -242,7 +242,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
             <span className="text-sm font-bold font-mono text-[var(--at-text)]" style={mono}>{summary[k]}</span>
           </div>
         ))}
-        <div className="flex items-center gap-3 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 py-2 text-[11px] text-[var(--at-muted)] font-mono" style={mono}>
+        <div className="flex items-center gap-3 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 py-2 at-caption text-[var(--at-muted)] font-mono" style={mono}>
           <span>{m('kept_files', { n: files.common })}</span>
           {files.moved > 0 && <span>{m('moved', { n: files.moved })}</span>}
           <span className="text-[var(--at-success)]">+{files.added}</span>
@@ -274,7 +274,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
           <summary className="cursor-pointer text-xs text-[var(--at-link)] select-none">
             {m('moves', { n: result.matching.moves.length })}
           </summary>
-          <ul className="mt-2 space-y-0.5 text-[11px] font-mono text-[var(--at-muted)] break-all" style={mono}>
+          <ul className="mt-2 space-y-0.5 at-caption font-mono text-[var(--at-muted)] break-all" style={mono}>
             {result.matching.moves.map(mv => <li key={mv.from}>{mv.from} → {mv.to}</li>)}
           </ul>
         </details>

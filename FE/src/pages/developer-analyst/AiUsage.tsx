@@ -70,7 +70,7 @@ export default function AiUsage() {
   const columns: ColumnsType<LlmRun> = [
     { title: m('when'), dataIndex: 'createdAt', render: (v: string) => formatDateTime(v) },
     { title: m('workspace'), render: (_, r) => r.project.name ? <Link to={`/architecture#project=${encodeURIComponent(r.project.id)}${r.snapshotId ? `&snapshot=${encodeURIComponent(r.snapshotId)}` : ''}`}>{r.project.name}</Link> : <span className="text-[var(--at-muted)]">{m('deleted')}</span> },
-    { title: m('model'), render: (_, r) => <span><span className="font-medium">{r.model}</span><span className="block text-[11px] text-[var(--at-muted)]">{r.provider}{runKindNote(r.mode) ? ` · ${runKindNote(r.mode)}` : ''}</span></span> },
+    { title: m('model'), render: (_, r) => <span><span className="font-medium">{r.model}</span><span className="block at-caption text-[var(--at-muted)]">{r.provider}{runKindNote(r.mode) ? ` · ${runKindNote(r.mode)}` : ''}</span></span> },
     { title: m('input'), align: 'right', render: (_, r) => <span className="font-mono">{formatTokens(r.usage.inputTokens)}</span> },
     { title: m('output'), align: 'right', render: (_, r) => <span className="font-mono">{formatTokens(r.usage.outputTokens)}</span> },
     { title: m('total'), align: 'right', render: (_, r) => <Tooltip title={r.usage.estimated ? m('estimated') : undefined}><span className="font-mono font-semibold">{formatTokens(r.usage.totalTokens)}{r.usage.estimated ? '*' : ''}</span></Tooltip> },

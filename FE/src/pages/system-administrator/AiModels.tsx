@@ -172,8 +172,8 @@ export default function AiModels() {
   const columns: ColumnsType<AdminModel> = [
     { title: t('model'), render: (_, m) => <div>
       <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{m.displayName}</span>{m.isDefault && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{t('default')}</Tag>}</div>
-      <p className="text-[11px] text-[var(--at-muted)] font-mono">{m.provider} · {m.model}</p>
-      <p className="text-[11px] text-[var(--at-muted)]">{m.host || t('noHost')} · <Tag className="!text-[10px]">{m.external ? t('external') : t('local')}</Tag><Tag className="!text-[10px]" color={m.effectiveAccess === 'source' ? 'green' : undefined}>{m.effectiveAccess === 'source' ? t('readsSource') : t('readsMetadata')}</Tag>{m.hasApiKey ? t('keyEnds', { last4: m.apiKeyLast4 ?? '' }) : t('noKey')}</p>
+      <p className="at-caption text-[var(--at-muted)] font-mono">{m.provider} · {m.model}</p>
+      <p className="at-caption text-[var(--at-muted)]">{m.host || t('noHost')} · <Tag className="!at-caption">{m.external ? t('external') : t('local')}</Tag><Tag className="!at-caption" color={m.effectiveAccess === 'source' ? 'green' : undefined}>{m.effectiveAccess === 'source' ? t('readsSource') : t('readsMetadata')}</Tag>{m.hasApiKey ? t('keyEnds', { last4: m.apiKeyLast4 ?? '' }) : t('noKey')}</p>
     </div> },
     { title: t('health'), render: (_, m) => <Tooltip title={m.health?.lastError ?? (m.health?.checkedAt ? t('checked', { date: formatDateTime(m.health.checkedAt) }) : t('notChecked'))}>
       <Tag color={healthColor[m.health?.status ?? 'unknown']}>{m.health?.status ?? 'unknown'}</Tag>{m.health?.latencyMs !== undefined && <span className="text-xs text-[var(--at-muted)]">{formatMs(m.health.latencyMs)}</span>}

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import React, { useCallback, useEffect, useState } from 'react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { FolderGit2, ArrowRight, Loader2, Plus, ScanSearch, Pickaxe, Boxes, Eye, Building2, Mail, GraduationCap, Sparkles } from 'lucide-react';
+import { FolderGit2, ArrowRight, Loader2, Plus, ScanSearch, Pickaxe, Boxes, Eye, Building2, Mail, GraduationCap, MessagesSquare } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { byRecent, getRecentJobs, getWorkspaces, nextStep, STATUS_LABELS, workspaceStats, type Workspace, type WorkspaceStats } from '@/features/workspace-summary';
 import type { MiningJob } from '@/features/mining-jobs';
@@ -260,7 +260,7 @@ const Dashboard: React.FC = () => {
                       {start && <Link to={`/workspace/${encodeURIComponent(start.id)}`} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('openArchitecture')}</Link>}</div></li>
                   <li className="flex items-start gap-3 px-5 py-4"><GraduationCap size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
                     <div><p className="text-[var(--at-text)]">{m('catchUp2')}</p><Link to="/learning" className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('learning')}</Link></div></li>
-                  <li className="flex items-start gap-3 px-5 py-4"><Sparkles size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
+                  <li className="flex items-start gap-3 px-5 py-4"><MessagesSquare size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
                     <div><p className="text-[var(--at-text)]">{m('catchUp3')}</p>
                       <Link to={start ? `/insights?projectId=${encodeURIComponent(start.id)}` : '/insights'} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('askAi')}</Link></div></li>
                 </ol>

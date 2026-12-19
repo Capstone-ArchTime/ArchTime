@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Popconfirm, Tag, Tooltip } from 'antd';
-import { ChevronDown, ChevronUp, FolderTree, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, FolderTree, ScanSearch } from 'lucide-react';
 import type { ArchitectureOverview, Level } from '@/features/architecture/overview';
 import { architectureModels, drawnArrows } from '@/features/architecture/model-view';
 import type { ArrowStatus, ModelArrow, ModelRegion, ModelShape, PatternStyle, RegionId, ScopeModel } from '@/features/architecture/model-view';
@@ -306,7 +306,7 @@ function ScopeCard({ model, m, a, level }: { model: ScopeModel; m: M; a: A; leve
   const Shape = SHAPES[model.shape];
   return <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)] p-4" aria-label={model.name || model.style || ''}>
     <header className="flex flex-wrap items-center gap-2">
-      {model.name && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{model.name}</span>}
+      {model.name && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]">{model.name}</span>}
       <h3 className="text-base font-semibold text-[var(--at-text-strong)]">{model.style ? styleName(m, a, model.style) : m('noPattern')}</h3>
       {model.style && level && <Tag color={LEVEL_COLOR[level]}>{a(`level_${level}` as Parameters<A>[0])}</Tag>}
     </header>
@@ -346,7 +346,7 @@ function AiSystemCard({ system: stored, m, a, index }: { system: AiSystem; m: M;
   };
   return <section className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--at-line)] bg-[var(--at-panel)] p-3">
     <header className="flex flex-wrap items-center gap-2">
-      {system.root && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{system.root}</span>}
+      {system.root && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]">{system.root}</span>}
       <h4 className="text-sm font-semibold text-[var(--at-text-strong)]">{styleName(m, a, system.style)}</h4>
       <Tag color={CONFIDENCE_COLOR[system.confidence]} className="!m-0">{system.confidenceLowered ? m('conf_lowered') : m(`conf_${system.confidence}`)}</Tag>
       {agreement}
@@ -415,7 +415,7 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
   const target = ctx.model;
   const host = target?.host || '?';
   const external = !!target?.external;
-  const runButton = <Button size="small" type={reading ? 'default' : 'primary'} icon={<Sparkles size={13} />} loading={busy} disabled={!target} onClick={external ? undefined : run} className="ml-auto">
+  const runButton = <Button size="small" type={reading ? 'default' : 'primary'} icon={<ScanSearch size={13} />} loading={busy} disabled={!target} onClick={external ? undefined : run} className="ml-auto">
     {reading ? m('aiRerun') : m('aiRun')}
   </Button>;
   // An external model is asked only after the user agrees to send it the folder names (PO decision 14/12/2026).
@@ -428,7 +428,6 @@ function AiPanel({ ctx, m, a }: { ctx: AiReadingContext; m: M; a: A }) {
   </Tooltip>;
   return <section aria-label={m('aiTitle')} className="mb-4 flex flex-col gap-2 rounded-lg border border-dashed border-[var(--at-line-strong,var(--at-line))] bg-[var(--at-panel-2)] p-3">
     <header className="flex flex-wrap items-center gap-2">
-      <Sparkles size={15} aria-hidden className="text-[var(--at-muted)]" />
       <h3 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('aiTitle')}</h3>
       <Tag color="purple" className="!m-0">{m('aiTag')}</Tag>
       {reading && <span className="text-xs text-[var(--at-muted)]">{m('aiBy', { model: reading.model.displayName || reading.model.model, time: when })}</span>}

@@ -54,7 +54,7 @@ export default function ThemeSwitch({ className = '', size = 'sm' }: { className
     </button>
     {open && <div id={menuId} role="menu" aria-label={t('layout.theme')} onKeyDown={onMenuKey}
       className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--at-overlay-edge)] bg-[var(--at-solid)] p-1.5 text-left shadow-[var(--at-shadow-overlay)]">
-      <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--at-muted)]">{t('layout.theme')}</p>
+      <p className="px-2.5 pb-1 pt-1.5 at-label uppercase text-[var(--at-muted)]">{t('layout.theme')}</p>
       {SELECTABLE_THEMES.map(theme => {
         const active = theme.id === choice;
         return <button key={theme.id} type="button" role="menuitemradio" aria-checked={active} onClick={() => pick(theme.id)}

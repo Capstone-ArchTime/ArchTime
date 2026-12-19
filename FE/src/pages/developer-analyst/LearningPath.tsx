@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Collapse, Progress, Radio, Skeleton, Tag, Tooltip } from 'antd';
 import { MAP_KIND, canonicalSummary } from '@/features/canonical-map';
-import { ArrowLeft, CheckCircle2, Circle, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, MessageCircleQuestionMark } from 'lucide-react';
 import FeaturePage from '@/components/FeaturePage';
 import WhereToStart from '@/components/onboarding/WhereToStart';
 import { evidenceHref } from '@/features/chat-answer';
@@ -48,7 +48,7 @@ const MSG = defineMessages({
 });
 
 const reference = 'border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3 text-sm space-y-2';
-const heading = 'text-[10px] font-mono uppercase tracking-widest text-[var(--at-muted)]';
+const heading = 'at-label uppercase text-[var(--at-muted)]';
 const link = 'text-[var(--at-link)] hover:text-[var(--at-link-hover)] hover:underline';
 const anchor = (stepId: string) => `learning-step-${stepId}`;
 
@@ -344,7 +344,7 @@ export default function LearningPath() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               {action(step)}
               <Link to={mentorHref(projectId, mentorQuestion(subject(step)))}>
-                <Button icon={<Sparkles size={14} aria-hidden="true" />}>{m('askMentor')}</Button>
+                <Button icon={<MessageCircleQuestionMark size={14} aria-hidden="true" />}>{m('askMentor')}</Button>
               </Link>
             </div>
           </div>,

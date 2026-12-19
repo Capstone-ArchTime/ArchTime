@@ -43,7 +43,7 @@ const MSG = defineMessages({
 
 const mono = { fontFamily: 'var(--at-font-mono)' };
 const panel = 'bg-[var(--at-panel)] border border-[var(--at-line)] p-6';
-const label = 'text-[11px] text-[var(--at-muted)] uppercase tracking-widest block mb-2';
+const label = 'at-label text-[var(--at-muted)] uppercase block mb-2';
 const when = (iso: string | null) => (iso ? formatDateTime(iso) : translate(MSG, 'unknownDate'));
 
 /** Saves a file the page received (a link would not carry the session's token). */

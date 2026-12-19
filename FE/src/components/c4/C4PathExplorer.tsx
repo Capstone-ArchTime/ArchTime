@@ -96,7 +96,7 @@ export default function C4PathExplorer(props: Props) {
   const kinds = new Set<PathKind>(query.kinds);
   const options = [...graph.nodes.values()].map(n => ({ value: n.key, label: nameOf(n.key) })).sort((a, b) => a.label.localeCompare(b.label));
   const pick = (key: 'from' | 'to', value?: string) => onQuery({ ...query, [key]: value });
-  const select = (key: 'from' | 'to', label: string) => <label className="block text-[11px] text-[var(--at-muted)]">{label}
+  const select = (key: 'from' | 'to', label: string) => <label className="block at-caption text-[var(--at-muted)]">{label}
     <Select showSearch={{ optionFilterProp: 'label' }} allowClear size="small" className="mt-0.5 w-full" placeholder={m('pick')} value={query[key]} options={options}
       onChange={(v?: string) => pick(key, v)} aria-label={label} /></label>;
 
@@ -115,17 +115,17 @@ export default function C4PathExplorer(props: Props) {
       {select('to', m('to'))}
     </div> : select('from', m('of'))}
     <fieldset>
-      <legend className="mb-1 text-[11px] text-[var(--at-muted)]">{m('kinds')}</legend>
+      <legend className="mb-1 at-caption text-[var(--at-muted)]">{m('kinds')}</legend>
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {PATH_KINDS.map(k => <Checkbox key={k} checked={kinds.has(k)} onChange={e => onQuery({ ...query, kinds: PATH_KINDS.filter(x => x === k ? e.target.checked : kinds.has(x)) })}>
-          <span className="text-[11px]">{m(`k_${k}`)}</span></Checkbox>)}
+          <span className="at-caption">{m(`k_${k}`)}</span></Checkbox>)}
       </div>
     </fieldset>
     {canCross && <label className="flex items-start gap-2"><Switch size="small" checked={query.across} onChange={on => onQuery({ ...query, across: on })} />
-      <span className="leading-snug text-[11px] text-[var(--at-text)]">{m('across')}</span></label>}
+      <span className="leading-snug at-caption text-[var(--at-text)]">{m('across')}</span></label>}
     {crossLoading && <div role="status" className="flex items-center gap-2 text-[var(--at-muted)]"><Spin size="small" />{m('loadingAcross')}</div>}
     {props.scope && props.scope.eligible > 1 && !crossLoading && <div className="space-y-1">
-      <p className="text-[11px] text-[var(--at-muted)]">{props.scope.across
+      <p className="at-caption text-[var(--at-muted)]">{props.scope.across
         ? m('scope', { eligible: props.scope.eligible, loaded: props.scope.loaded, failed: props.scope.failed.length, limited: props.scope.limited.length, limit: props.acrossLimit ?? 0 })
         : m('scopeOne', { total: props.scope.eligible })}</p>
       {!scopeComplete(props.scope) && <Alert type="warning" showIcon className="text-xs" title={<div className="space-y-0.5">
@@ -148,14 +148,14 @@ function Results({ query, outcome, maxHops, nameOf, onQuery, onFocusPath, scope,
       {incomplete && <p className="mb-1 text-[var(--at-muted)]">{m('reachedIncomplete')}</p>}
       <ul className="space-y-1">{outcome.nodes.map(n => <li key={n.key} className="flex items-center gap-2 rounded-lg border border-[var(--at-line)] px-2 py-1">
         <span className="min-w-0 flex-1 truncate" title={nameOf(n.key)}>{nameOf(n.key)}</span>
-        <span className="shrink-0 text-[10.5px] text-[var(--at-muted)]">{m('stepsAway', { n: n.steps, count: n.steps })}</span>
+        <span className="shrink-0 at-caption text-[var(--at-muted)]">{m('stepsAway', { n: n.steps, count: n.steps })}</span>
         <Button size="small" type="link" className="!px-0" onClick={() => onQuery({ ...query, mode: 'route', ...(query.mode === 'downstream' ? { to: n.key } : { from: n.key, to: query.from }) })}>{m('findRoute')}</Button>
       </li>)}</ul>
     </div>;
   }
   const { result } = outcome;
   const status = pathSearchStatus(result, maxHops, !incomplete);
-  const badge = <Tag color={status === 'FOUND' ? 'green' : status === 'NOT_FOUND' ? 'default' : 'orange'} className="!m-0 !text-[10.5px]" data-status={status}>{m(`s_${status}`)}</Tag>;
+  const badge = <Tag color={status === 'FOUND' ? 'green' : status === 'NOT_FOUND' ? 'default' : 'orange'} className="!m-0 !at-caption" data-status={status}>{m(`s_${status}`)}</Tag>;
   if (status !== 'FOUND') return <Alert type={status === 'NOT_FOUND' ? 'info' : 'warning'} showIcon className="text-xs"
     title={<span className="flex flex-wrap items-center gap-1.5">{badge}{status === 'EXCEEDED_LIMIT' ? m('tooLong', { n: result.shortest ?? 0, max: maxHops })
       : m(status === 'INCOMPLETE' ? 'noneIncomplete' : 'none', { from: nameOf(query.from), to: nameOf(query.to!) })}</span>} />;
@@ -180,14 +180,14 @@ function Step({ edge, nameOf, m, drawnEdge, onSelectEdge, onOpenContainer, elsew
   return <li className="border-l-2 border-[var(--at-line-strong)] pl-2">
     <div className="flex flex-wrap items-center gap-1">
       <ArrowRight size={12} aria-hidden className="text-[var(--at-muted)]" />
-      <Tag color={KIND_COLOR[edge.kind]} className="!m-0 !text-[10.5px]">{m(`k_${edge.kind}`)}</Tag>
-      <span className="text-[10.5px] text-[var(--at-muted)]">{m(countKey, { n: edge.count })}</span>
-      <Button size="small" type="link" className="!h-auto !px-1 !text-[11px]" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? m('hideEvidence') : m('evidence')}</Button>
-      {drawn?.exact && <Button size="small" type="link" className="!h-auto !px-1 !text-[11px]" onClick={() => onSelectEdge(drawn.id)}>{m('show')}</Button>}
+      <Tag color={KIND_COLOR[edge.kind]} className="!m-0 !at-caption">{m(`k_${edge.kind}`)}</Tag>
+      <span className="at-caption text-[var(--at-muted)]">{m(countKey, { n: edge.count })}</span>
+      <Button size="small" type="link" className="!h-auto !px-1 !at-caption" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? m('hideEvidence') : m('evidence')}</Button>
+      {drawn?.exact && <Button size="small" type="link" className="!h-auto !px-1 !at-caption" onClick={() => onSelectEdge(drawn.id)}>{m('show')}</Button>}
     </div>
     {/* The line drawn between the two boxes is broader than this step: said so, with its own count, before it is selected. */}
-    {drawn && !drawn.exact && <p className="text-[10.5px] leading-snug text-[var(--at-muted)]">{m('aggregate', { label: drawn.label, n: drawn.count, m: edge.count })}{' '}
-      <Button size="small" type="link" className="!h-auto !p-0 !text-[10.5px]" onClick={() => onSelectEdge(drawn.id)}>{m('showAggregate')}</Button></p>}
+    {drawn && !drawn.exact && <p className="at-caption leading-snug text-[var(--at-muted)]">{m('aggregate', { label: drawn.label, n: drawn.count, m: edge.count })}{' '}
+      <Button size="small" type="link" className="!h-auto !p-0 !at-caption" onClick={() => onSelectEdge(drawn.id)}>{m('showAggregate')}</Button></p>}
     <p className="flex items-center gap-1 truncate font-medium text-[var(--at-text)]" title={nameOf(edge.target)}>
       <span className="min-w-0 truncate">{nameOf(edge.target)}</span>
       {onOpenContainer && elsewhere?.(edge.target) && <button type="button" onClick={() => onOpenContainer(edge.target)} title={m('open')} aria-label={`${m('open')}: ${nameOf(edge.target)}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={11} /></button>}
@@ -223,9 +223,9 @@ function StepEvidence({ edge, m, loadEvidence, nameOf }: { edge: PathEdge; m: M;
   const shown = allRoutes ? routes : routes.slice(0, 5);
   const notListed = Math.max(0, (edge.routesTotal ?? routes.length) - routes.length);
   const matched = state && 'page' in state ? state.page?.matched ?? items.length : items.length;
-  return <div className="mt-1 space-y-1 rounded border border-[var(--at-line)] bg-[var(--at-solid)] p-1.5 text-[10.5px] text-[var(--at-text)]">
+  return <div className="mt-1 space-y-1 rounded border border-[var(--at-line)] bg-[var(--at-solid)] p-1.5 at-caption text-[var(--at-text)]">
     {shown.map(r => <p key={`${r.method} ${r.path} ${r.file}:${r.line}`} className="break-all font-mono">{m('calledAt', { method: r.method, path: r.path, calls: r.calls, file: file(r.file), line: r.line, declared: file(r.declared.file), dline: r.declared.line })}</p>)}
-    {routes.length > 5 && <Button size="small" type="link" className="!h-auto !p-0 !text-[10.5px]" onClick={() => setAllRoutes(a => !a)}>{allRoutes ? m('fewerRoutes') : m('allRoutes', { n: routes.length })}</Button>}
+    {routes.length > 5 && <Button size="small" type="link" className="!h-auto !p-0 !at-caption" onClick={() => setAllRoutes(a => !a)}>{allRoutes ? m('fewerRoutes') : m('allRoutes', { n: routes.length })}</Button>}
     {notListed > 0 && <p className="text-[var(--at-muted)]">{m('notListed', { n: notListed })}</p>}
     {!relId ? <p className="text-[var(--at-muted)]">{m('noRel')}</p>
       : !state ? <Spin size="small" />
@@ -239,7 +239,7 @@ function StepEvidence({ edge, m, loadEvidence, nameOf }: { edge: PathEdge; m: M;
             {e.source.code && <code className="block truncate text-[var(--at-muted)]" title={e.source.code}>{e.source.code}</code>}
           </div>)}
         </div>
-        {edge.scope ? items.length < matched && <Button size="small" type="link" className="!h-auto !p-0 !text-[10.5px]" onClick={() => setOffset(items.length)}>{m('loadMore', { n: Math.min(SCOPE_PAGE, matched - items.length) })}</Button>
+        {edge.scope ? items.length < matched && <Button size="small" type="link" className="!h-auto !p-0 !at-caption" onClick={() => setOffset(items.length)}>{m('loadMore', { n: Math.min(SCOPE_PAGE, matched - items.length) })}</Button>
           : (state.page?.total ?? state.data.length) > 3 && <p className="text-[var(--at-muted)]">{m('more')}</p>}
       </> : <p className="text-[var(--at-muted)]">{'reason' in state ? state.reason : ''}</p>}
   </div>;

@@ -37,7 +37,7 @@ export default function PaginationBar({ current, pageSize, total, onChange }: Pr
   return (
     <nav aria-label={t('pagination.label')} className="flex items-center justify-between border-t border-[var(--at-line)] pt-4 mt-2">
       {/* Items Range Info */}
-      <div className="text-[10px] font-mono text-[var(--at-muted)] uppercase hidden md:block" style={{ fontFamily: 'var(--at-font-mono)' }}>
+      <div className="at-label text-[var(--at-muted)] uppercase hidden md:block" style={{ fontFamily: 'var(--at-font-mono)' }}>
         {t('pagination.range', { start: startItem, end: endItem, total })}
       </div>
 
@@ -85,7 +85,7 @@ export default function PaginationBar({ current, pageSize, total, onChange }: Pr
 
       {/* Page Size Selector (Optional display for larger screens) */}
       <div className="hidden md:flex items-center gap-2">
-        <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase" style={{ fontFamily: 'var(--at-font-mono)' }}>{t('pagination.perPage')}</span>
+        <span className="at-label text-[var(--at-muted)] uppercase" style={{ fontFamily: 'var(--at-font-mono)' }}>{t('pagination.perPage')}</span>
         <select 
           aria-label={t('pagination.perPage')}
           value={pageSize}

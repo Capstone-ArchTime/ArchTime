@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiC4Source } from '../src/features/c4/source.ts';
-import { layoutSteps, reflow } from '../src/features/c4/layout.ts';
+import { ICON_ROOM, labelBox, labelLead, layoutSteps, reflow } from '../src/features/c4/layout.ts';
 import { entryLocator, flowNoteText, foldable, isAsyncBoundary, isHelper, limitationParts, resolveEntry, searchEntries, visibleFlow } from '../src/features/c4/flow.ts';
 
 const entries = [
@@ -84,6 +84,21 @@ test('Feature Flow: laid out as a C4 drawing, callers above what they call; line
   assert.equal(horizontal.boundary, null);
   assert.deepEqual(horizontal.edges.map(e => e.id).sort(), layout.edges.map(e => e.id).sort());
   for (const n of layout.nodes) assert.ok(n.x >= 0 && n.y >= 0 && n.x + n.width <= layout.width && n.y + n.height <= layout.height);
+});
+
+test('Feature Flow: an async line carries a drawn icon, not an emoji, and its label pill makes room for it', () => {
+  const items = ['a', 'b', 'c'].map(id => ({ id, kind: 'component', title: id, kindLine: '[component]' }));
+  const layout = layoutSteps(items, [
+    { id: 'sync', source: 'a', target: 'b', text: 'Call' },
+    { id: 'async', source: 'b', target: 'c', text: 'Call', icon: 'async' },
+  ]);
+  const edge = id => layout.edges.find(e => e.id === id);
+  assert.equal(edge('async').icon, 'async');
+  assert.equal(edge('sync').icon, undefined);
+  assert.equal(edge('async').text, 'Call', 'the label text stays plain');
+  assert.equal(labelBox(edge('async').label, 'Call', labelLead(edge('async'))).width - labelBox(edge('sync').label, 'Call', labelLead(edge('sync'))).width, ICON_ROOM);
+  // The icon survives a re-route (direction, density).
+  assert.equal(reflow(layout, true, true).edges.find(e => e.id === 'async').icon, 'async');
 });
 
 test('Feature Flow: the server\'s notes and limitations said in Vietnamese; unknown ones kept as written', () => {

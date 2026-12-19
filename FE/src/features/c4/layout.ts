@@ -12,7 +12,8 @@ export interface Box { x: number; y: number; width: number; height: number }
 export interface NodeText { title: string; kindLine: string[]; body: string[]; drill?: boolean }
 export interface PlacedNode extends Box { inside?: boolean; layer?: number; name?: string; id: string; kind: C4ElementKind | 'component' | 'file'; text: NodeText }
 export interface LabelSpot { x: number; y: number; anchor: 'start' | 'middle' | 'end' }
-export interface PlacedEdge { id: string; source: string; target: string; path: string; label: LabelSpot; text: string }
+/** `icon`: a mark drawn before the label's text (`async`: lucide's Zap, as in the Feature Flow legend). */
+export interface PlacedEdge { id: string; source: string; target: string; path: string; label: LabelSpot; text: string; icon?: 'async' }
 /** `titleAt`: where the boundary's name sits (C2 puts it at the foot, clear of the lines coming down from the people). */
 export interface DiagramLayout { width: number; height: number; boundary: (Box & { title: string; subtitle: string; titleAt?: 'top' | 'bottom' }) | null; nodes: PlacedNode[]; edges: PlacedEdge[] }
 
@@ -72,11 +73,14 @@ const heightOf = (text: NodeText, kind: PlacedNode['kind']) =>
 
 const center = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 
-/** The width of a line's label pill as the canvas draws it (11.5px text). */
-export const labelWidth = (text: string) => Math.max(28, text.length * 6.6 + 14);
+/** Room an edge's icon takes at the start of its label pill: an 11px mark and a 3px gap. */
+export const ICON_ROOM = 14;
+export const labelLead = (e: { icon?: PlacedEdge['icon'] }) => (e.icon ? ICON_ROOM : 0);
+/** The width of a line's label pill as the canvas draws it (11.5px text), `lead` px wider for an icon. */
+export const labelWidth = (text: string, lead = 0) => Math.max(28, text.length * 6.6 + 14 + lead);
 /** The pill a label takes on the drawing. */
-export function labelBox(spot: LabelSpot, text: string): Box {
-  const w = labelWidth(text);
+export function labelBox(spot: LabelSpot, text: string, lead = 0): Box {
+  const w = labelWidth(text, lead);
   const x = spot.anchor === 'end' ? spot.x - w + 4 : spot.anchor === 'start' ? spot.x - 4 : spot.x - w / 2;
   return { x, y: spot.y - 12, width: w, height: 18 };
 }
@@ -93,12 +97,12 @@ const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.width, b.x + b.wid
  * (each segment's middle and quarters, beside vertical runs), each also nudged up and down. When nothing is free, the
  * spot that covers least wins. Labels are placed longest line first, so short labels fill the gaps.
  */
-function placeLabels(items: { id: string; text: string; preferred: LabelSpot; points?: { x: number; y: number }[] }[], boxes: Box[]): Map<string, LabelSpot> {
+function placeLabels(items: { id: string; text: string; lead?: number; preferred: LabelSpot; points?: { x: number; y: number }[] }[], boxes: Box[]): Map<string, LabelSpot> {
   const out = new Map<string, LabelSpot>();
   const taken: Box[] = [];
   for (const item of items) {
-    if (!item.text) { out.set(item.id, item.preferred); continue; }
-    const w = labelWidth(item.text);
+    if (!item.text && !item.lead) { out.set(item.id, item.preferred); continue; }
+    const w = labelWidth(item.text, item.lead);
     const spots: LabelSpot[] = [item.preferred];
     const pts = item.points ?? [];
     for (let i = 1; i < pts.length; i++) {
@@ -113,13 +117,13 @@ function placeLabels(items: { id: string; text: string; preferred: LabelSpot; po
     const tried = spots.flatMap(s => [0, -19, 19, -38, 38].map(dy => ({ ...s, y: s.y + dy })));
     let best = tried[0], bestCost = Infinity;
     for (const spot of tried) {
-      const box = labelBox(spot, item.text);
+      const box = labelBox(spot, item.text, item.lead);
       const cost = boxes.reduce((c, b) => c + (hits(box, b, 3) ? area(box, b) + 50 : 0), 0) + taken.reduce((c, b) => c + (hits(box, b, 2) ? area(box, b) + 50 : 0), 0);
       if (cost < bestCost) { best = spot; bestCost = cost; }
       if (cost === 0) break;
     }
     out.set(item.id, best);
-    taken.push(labelBox(best, item.text));
+    taken.push(labelBox(best, item.text, item.lead));
   }
   return out;
 }
@@ -266,7 +270,7 @@ export function layoutContainers(view: Pick<ContainerView, 'system' | 'elements'
 
 /** Moves everything so the drawing (boxes and labels) starts at the margin, and measures it. */
 function normalize(layout: DiagramLayout): DiagramLayout {
-  const labels = layout.edges.filter(e => e.text).map(e => labelBox(e.label, e.text));
+  const labels = layout.edges.filter(e => e.text || e.icon).map(e => labelBox(e.label, e.text, labelLead(e)));
   const boxes: Box[] = [...layout.nodes, ...(layout.boundary ? [layout.boundary, boundaryTitleBox(layout.boundary)] : []), ...labels];
   // Return lanes can extend beyond all cards and labels, including above a horizontal layout.
   for (const e of layout.edges) {
@@ -292,14 +296,16 @@ function normalize(layout: DiagramLayout): DiagramLayout {
 type Layered = { name?: string; id: string; kind: PlacedNode['kind']; text: NodeText; layer?: number; inside: boolean; width?: number };
 
 /** The layered drawing of `items` (boxes) and `links`, with a boundary around the boxes marked `inside`. */
-function layered(items: Layered[], links: { id: string; source: string; target: string; text: string }[], boundary: { title: string; subtitle: string } | null, horizontal = false, compact = false): DiagramLayout {
+type Link = { id: string; source: string; target: string; text: string; icon?: PlacedEdge['icon'] };
+
+function layered(items: Layered[], links: Link[], boundary: { title: string; subtitle: string } | null, horizontal = false, compact = false): DiagramLayout {
   // One height for the boxes inside the boundary, one for the context boxes outside it.
   const heightIn = Math.max(0, ...items.filter(i => i.inside).map(i => heightOf(i.text, i.kind)));
   const heightOut = Math.max(0, ...items.filter(i => !i.inside).map(i => heightOf(i.text, i.kind)));
   // Route in layer coordinates. Transpose rectangles before routing so text always stays upright.
   const topContext = boundary && items.some(i => !i.inside && i.layer === -1);
   const layerGap = horizontal
-    ? Math.max(98, ...links.map(link => labelWidth(link.text) + 16))
+    ? Math.max(98, ...links.map(link => labelWidth(link.text, labelLead(link)) + 16))
     : compact ? (topContext ? 64 : 52) : 78;
   const graph = layoutGraph(items.map(i => {
     const w = i.width ?? NODE_WIDTH[i.kind], h = i.inside ? heightIn : heightOut;
@@ -323,9 +329,10 @@ function layered(items: Layered[], links: { id: string; source: string; target: 
     return { x: x0, y: y0, width: Math.max(...inner.map(n => n.x + n.width)) + PAD - x0, height: Math.max(...inner.map(n => n.y + n.height)) + PAD - y0, ...boundary };
   })() : null;
   const text = new Map(links.map(l => [l.id, l.text]));
+  const icon = new Map(links.filter(l => l.icon).map(l => [l.id, l.icon!]));
   const routed = [...graph.edges].sort((a, b) => b.points.length - a.points.length || (a.id < b.id ? -1 : 1));
-  const spots = placeLabels(routed.map(e => ({ id: e.id, text: text.get(e.id) ?? '', preferred: { x: e.labelAt.x, y: e.labelAt.y + 4, anchor: 'middle' as const }, points: e.points })), frame ? [...nodes, boundaryTitleBox(frame)] : nodes);
-  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: e.path, label: spots.get(e.id)!, text: text.get(e.id) ?? '' }));
+  const spots = placeLabels(routed.map(e => ({ id: e.id, text: text.get(e.id) ?? '', lead: labelLead({ icon: icon.get(e.id) }), preferred: { x: e.labelAt.x, y: e.labelAt.y + 4, anchor: 'middle' as const }, points: e.points })), frame ? [...nodes, boundaryTitleBox(frame)] : nodes);
+  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: e.path, label: spots.get(e.id)!, text: text.get(e.id) ?? '', ...(icon.has(e.id) ? { icon: icon.get(e.id) } : {}) }));
   return normalize({ width: 0, height: 0, boundary: frame, nodes, edges });
 }
 
@@ -370,7 +377,7 @@ export interface StepItem { id: string; kind: PlacedNode['kind']; title: string;
  * A Feature Flow: its steps in layers from the endpoint down (callers above what they call), no boundary. The text is
  * the caller's own (name, kind and component, file and line); nothing is added to the steps given.
  */
-export function layoutSteps(items: StepItem[], links: { id: string; source: string; target: string; text: string }[]): DiagramLayout {
+export function layoutSteps(items: StepItem[], links: Link[]): DiagramLayout {
   const width = NODE_WIDTH.component;
   const present = new Set(items.map(i => i.id));
   return layered(items.map(i => ({

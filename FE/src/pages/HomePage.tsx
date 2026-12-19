@@ -2,7 +2,7 @@ import { Icon } from "@iconify/react";
 
 import { useAuth } from "@/auth/auth-context";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Mascot } from "page-mascot";
 import { Logo } from "@/components/Logo";
@@ -17,15 +17,6 @@ const MotionLink = motion.create(Link);
 
 /** A sample analysis anyone signed in can open; signed out, the route guard sends them to sign in first. */
 const SAMPLE_WORKSPACE = "/workspace/sample/shophub";
-
-const particles = [
-  { left: "14%", size: 3, duration: 4.5, delay: 0 },
-  { left: "39%", size: 2, duration: 3.8, delay: 1.2 },
-  { left: "67%", size: 4, duration: 5.2, delay: 2.4 },
-  { left: "83%", size: 2.5, duration: 4.2, delay: 0.7 },
-  { left: "58%", size: 2, duration: 4.9, delay: 3.1 },
-];
-
 
 function TypewriterLine() {
   const [text, setText] = useState("");
@@ -83,18 +74,16 @@ function TypewriterLine() {
 
 function IsometricCard({
   icon,
-  iconColor,
   title,
   description,
 }: {
   icon: string;
-  iconColor: string;
   title: string;
   description: string;
 }) {
   return (
     <div className="border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8 space-y-4">
-      <Icon icon={icon} className="text-3xl" style={{ color: iconColor }} />
+      <Icon icon={icon} aria-hidden="true" className="text-3xl text-[var(--at-muted)]" />
       <h3 className="text-xl font-semibold text-[var(--at-text-strong)]">{title}</h3>
       <p className="text-sm leading-relaxed text-[var(--at-muted)] font-light">{description}</p>
     </div>
@@ -123,12 +112,9 @@ export default function HomePage() {
   const heroVideoRef = useRef<HTMLVideoElement | null>(null);
   const [navScrolled, setNavScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
   // The main call to action starts the real flow: sign up, or straight into the app for someone already signed in.
   const startHref = user ? roleHome[user.role] : "/register";
   const startLabel = user ? t("home.start.signedIn") : t("home.start.signedOut");
-
-  const particleList = useMemo(() => particles, []);
 
   useEffect(() => {
     const onScroll = () => {
@@ -174,28 +160,6 @@ export default function HomePage() {
           }}
         />
         <div className="absolute bottom-[10%] right-[-5%] h-[40vw] w-[40vw] rounded-full bg-[var(--at-accent)]/5 blur-[120px]" />
-        {!prefersReducedMotion && particleList.map((p, i) => (
-          <motion.div
-            key={i}
-            className="absolute rounded-full"
-            style={{
-              left: p.left,
-              width: p.size,
-              height: p.size,
-              background: "var(--at-glow)",
-              boxShadow: "0 0 10px color-mix(in srgb, var(--at-glow) 70%, transparent), 0 0 18px color-mix(in srgb, var(--at-glow) 35%, transparent)",
-              pointerEvents: "none",
-            }}
-            initial={{ y: "-10vh", x: 0, scale: 0.85, opacity: 0 }}
-            animate={{ y: "115vh", x: 24, scale: 1.05, opacity: [0, 0.85, 0.85, 0.7, 0] }}
-            transition={{
-              duration: p.duration,
-              delay: p.delay,
-              repeat: Infinity,
-              ease: "linear",
-            }}
-          />
-        ))}
       </div>
 
       <motion.nav
@@ -356,7 +320,6 @@ export default function HomePage() {
         <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-12 px-6 py-12 lg:grid-cols-12">
           <div className="space-y-8 text-left lg:col-span-7">
             <div className="inline-flex items-center gap-3 border border-[var(--at-line)] bg-[var(--at-panel)]/80 px-4 py-1.5">
-              <Icon icon="radix-icons:dot-filled" className="animate-spin motion-reduce:animate-none text-[var(--at-warn)]" />
               <span
                 className="text-xs uppercase tracking-widest text-[var(--at-muted)]"
                 style={{ fontFamily: fontFamily.mono }}
@@ -433,25 +396,21 @@ export default function HomePage() {
             <div className="grid gap-6 sm:grid-cols-2 lg:col-span-7">
               <IsometricCard
                 icon="ph:graph-light"
-                iconColor="var(--at-accent)"
                 title={t("home.card.graph.title")}
                 description={t("home.card.graph.body")}
               />
               <IsometricCard
                 icon="ph:git-diff-light"
-                iconColor="var(--at-link)"
                 title={t("home.card.diff.title")}
                 description={t("home.card.diff.body")}
               />
               <IsometricCard
                 icon="ph:brain-light"
-                iconColor="var(--at-muted)"
                 title={t("home.card.reasoning.title")}
                 description={t("home.card.reasoning.body")}
               />
               <IsometricCard
                 icon="ph:shield-check-light"
-                iconColor="var(--at-glow)"
                 title="FACT / INFERENCE / UNKNOWN"
                 description={t("home.card.labels.body")}
               />
@@ -483,7 +442,7 @@ export default function HomePage() {
                     archtime_pipeline.sh
                   </span>
                 </div>
-                <span className="text-[10px] text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
+                <span className="at-caption text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                   TTY // 1
                 </span>
               </div>
@@ -537,9 +496,7 @@ export default function HomePage() {
             <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-accent)]/20 bg-[var(--at-accent)]/10 text-xl text-[var(--at-link)]">
-                    <Icon icon="ph:cube-light" />
-                  </div>
+                  <Icon icon="ph:cube-light" aria-hidden="true" className="text-2xl text-[var(--at-muted)]" />
                   <span className="text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                     {t("home.changes.counter", { n: "01" })}
                   </span>
@@ -552,7 +509,7 @@ export default function HomePage() {
                 </p>
               </div>
               <div
-                className="text-[11px] uppercase tracking-widest text-[var(--at-muted)]"
+                className="at-label uppercase text-[var(--at-muted)]"
                 style={{ fontFamily: fontFamily.mono }}
               >
                 {t("home.changes.split.status")}
@@ -562,9 +519,7 @@ export default function HomePage() {
             <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-warn)]/20 bg-[var(--at-warn)]/10 text-xl text-[var(--at-warn)]">
-                    <Icon icon="ph:sliders-horizontal-light" />
-                  </div>
+                  <Icon icon="ph:sliders-horizontal-light" aria-hidden="true" className="text-2xl text-[var(--at-muted)]" />
                   <span className="text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                     {t("home.changes.counter", { n: "02" })}
                   </span>
@@ -577,7 +532,7 @@ export default function HomePage() {
                 </p>
               </div>
               <div
-                className="text-[11px] uppercase tracking-widest text-[var(--at-muted)]"
+                className="at-label uppercase text-[var(--at-muted)]"
                 style={{ fontFamily: fontFamily.mono }}
               >
                 {t("home.changes.shift.status")}
@@ -587,9 +542,7 @@ export default function HomePage() {
             <div className="flex h-80 flex-col justify-between border border-[var(--at-line)] bg-[var(--at-panel-2)] p-8">
               <div>
                 <div className="mb-6 flex items-start justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center border border-[var(--at-glow)]/20 bg-[var(--at-glow)]/10 text-xl text-[var(--at-glow)]">
-                    <Icon icon="ph:command-light" />
-                  </div>
+                  <Icon icon="ph:command-light" aria-hidden="true" className="text-2xl text-[var(--at-muted)]" />
                   <span className="text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                     {t("home.changes.counter", { n: "03" })}
                   </span>
@@ -602,7 +555,7 @@ export default function HomePage() {
                 </p>
               </div>
               <div
-                className="text-[11px] uppercase tracking-widest text-[var(--at-muted)]"
+                className="at-label uppercase text-[var(--at-muted)]"
                 style={{ fontFamily: fontFamily.mono }}
               >
                 {t("home.changes.package.status")}

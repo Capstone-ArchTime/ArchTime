@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert, App, Button, Input, Progress, Skeleton, Tag, Tooltip } from 'antd';
-import { Building2, CalendarDays, FolderKanban, GraduationCap, KeyRound, Sparkles } from 'lucide-react';
+import { Building2, CalendarDays, FolderKanban, GraduationCap, KeyRound, Gauge } from 'lucide-react';
 import { Icon } from '@iconify/react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import PasswordRequirements from '@/components/PasswordRequirements';
@@ -402,7 +402,7 @@ export default function Profile() {
         </>;
       }}</Tile>}
 
-      {tiles.includes('ai') && <Tile icon={<Sparkles size={16} className={iconClass} />} title={m('aiUsage')} load={aiTotals}>{t => <>
+      {tiles.includes('ai') && <Tile icon={<Gauge size={16} className={iconClass} />} title={m('aiUsage')} load={aiTotals}>{t => <>
         <p className="text-2xl font-bold">{m('runs', { count: t.runs })}</p>
         <p className="text-xs text-[var(--at-muted)]">{m('usageLine', { tokens: formatTokens(t.totalTokens), cost: formatCost(t.cost) })}</p>
         <TileLinks role={role} links={[['/ai-usage', m('seeDetails')]]} />
