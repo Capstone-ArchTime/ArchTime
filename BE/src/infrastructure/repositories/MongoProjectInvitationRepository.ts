@@ -39,6 +39,11 @@ export class MongoProjectInvitationRepository implements IProjectInvitationRepos
     return docs.map((d) => d.toJSON() as IProjectInvitation);
   }
 
+  async findPendingByToken(token: string): Promise<IProjectInvitation | null> {
+    const doc = (await ProjectInvitationModel.findOne({ token, status: InvitationStatus.PENDING })) as unknown as InvitationDocument | null;
+    return doc ? current(doc) : null;
+  }
+
   async deleteInProject(invitationId: string, projectId: string): Promise<boolean> {
     const res = await ProjectInvitationModel.deleteOne({ _id: invitationId, projectId });
     return res.deletedCount !== 0;

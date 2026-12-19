@@ -38,6 +38,7 @@ import type {
   CancelProjectInvitationUseCase,
   AcceptProjectInvitationUseCase,
   DeclineProjectInvitationUseCase,
+  PreviewProjectInvitationUseCase,
 } from "../../application/use-cases/pm/ProjectInvitationUseCases.js";
 import type {
   GetProjectReportsUseCase,
@@ -73,6 +74,7 @@ export interface ProjectMaintainerUseCases {
   cancelInvitationUseCase: CancelProjectInvitationUseCase;
   acceptInvitationUseCase: AcceptProjectInvitationUseCase;
   declineInvitationUseCase: DeclineProjectInvitationUseCase;
+  previewInvitationUseCase: PreviewProjectInvitationUseCase;
   getReportsUseCase: GetProjectReportsUseCase;
   generateReportUseCase: GenerateProjectReportUseCase;
   getReportDetailUseCase: GetProjectReportDetailUseCase;
@@ -480,6 +482,14 @@ export class ProjectMaintainerController {
       const { id: projectId, invitationId } = req.params;
       await this.uc.cancelInvitationUseCase.execute(projectId, invitationId);
       sendSuccess(res, null, { message: "Invitation cancelled." });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public previewInvitation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, await this.uc.previewInvitationUseCase.execute(req.params.token));
     } catch (err) {
       next(err);
     }

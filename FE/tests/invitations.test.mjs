@@ -94,3 +94,32 @@ test('a link without a token explains itself instead of offering buttons', () =>
   assert.match(html, /incomplete/);
   assert.doesNotMatch(html, /Accept invitation/);
 });
+
+const { previewInvitation, mayBeInvitedAddress, joinedWorkspacePath } = await import('../src/features/invitations.ts');
+
+test('the link is read without a session and without answering it: workspace, inviter, role, hidden address', async t => {
+  const calls = serve(t, { success: true, data: { projectId: 'p1', projectName: 'acme-api', inviterName: 'Mentor', role: 'developer-analyst', expiresAt: '2026-12-26T00:00:00.000Z', expired: false, emailHint: 'n•••@archtime.test' } });
+  assert.deepEqual(await previewInvitation('abc/123'), { projectId: 'p1', projectName: 'acme-api', inviterName: 'Mentor', role: 'developer-analyst', expiresAt: '2026-12-26T00:00:00.000Z', expired: false, emailHint: 'n•••@archtime.test' });
+  assert.match(calls[0].url, /\/invitations\/abc%2F123$/);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].authorization, null);
+});
+
+test('a link that is no longer pending is told apart (404), so the page offers no answer', async t => {
+  serve(t, { success: false, error: { message: 'Invitation not found.' } }, 404);
+  const error = await previewInvitation('tok').catch(e => e);
+  assert.ok(error instanceof InvitationError);
+  assert.equal(error.status, 404);
+  await assert.rejects(previewInvitation(' '), /incomplete/);
+});
+
+test('an address that cannot be the invited one is caught before accepting; anything unclear is left to the server', () => {
+  assert.equal(mayBeInvitedAddress('Newcomer@ArchTime.test', 'n•••@archtime.test'), true);
+  assert.equal(mayBeInvitedAddress('mentor@archtime.test', 'n•••@archtime.test'), false);
+  assert.equal(mayBeInvitedAddress('newcomer@other.test', 'n•••@archtime.test'), false);
+  assert.equal(mayBeInvitedAddress('anyone@x.y', ''), true);
+});
+
+test('after joining, the newcomer lands on that workspace, not on the list of all of them', () => {
+  assert.equal(joinedWorkspacePath('p 1'), '/project?projectId=p%201');
+});
