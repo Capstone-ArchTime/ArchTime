@@ -27,7 +27,7 @@ export default function Minimap({ scene, layout, theme, highlight, view, onMove,
     onMove((event.clientX - r.left) / s, (event.clientY - r.top) / s);
   };
   return (
-    <div data-overlay className="absolute bottom-20 right-3 rounded-md border p-1.5 opacity-45 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none" style={{ background: `${theme.card}cc`, borderColor: theme.cardStroke }}>
+    <div data-overlay className="absolute bottom-20 right-3 rounded-md border p-1.5 opacity-45 shadow-[var(--at-shadow-overlay)] transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none" style={{ background: `${theme.card}cc`, borderColor: theme.cardStroke }}>
       <svg width={w} height={h} viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label={m('minimapLabel')} style={{ cursor: 'pointer', display: 'block' }}
         onPointerDown={event => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); move(event); }}
         onPointerMove={event => { if (dragging.current) move(event); }}

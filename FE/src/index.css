@@ -150,6 +150,16 @@ html[data-theme] ::selection { background: var(--at-selection-bg); color: var(--
   html[data-theme] :is(h1, h2, h3) { font-family: var(--at-font-display); letter-spacing: var(--at-heading-tracking); }
   html[data-theme] :is(h1, h2) { text-shadow: var(--at-heading-shadow); }
 }
+/* The label role of DESIGN.md (11px, the theme's label face, weight and tracking, capitals). A utility, so it also
+   wins over the heading rule above when a label is an h3/h4. */
+@utility at-label {
+  font-family: var(--at-font-label);
+  font-size: 11px;
+  font-weight: var(--at-label-weight);
+  letter-spacing: var(--at-label-tracking);
+  text-transform: uppercase;
+  line-height: 1.3;
+}
 /* Small upper-case labels that pages write in monospace: the theme's label face (hashes and code keep monospace). */
 html[data-theme] .uppercase:is(.font-mono, [style*="JetBrains Mono"], [style*="--at-font-mono"]) {
   font-family: var(--at-font-label) !important;

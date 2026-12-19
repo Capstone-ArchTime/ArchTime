@@ -205,7 +205,7 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
             <ArrowLeft size={16} aria-hidden="true" className="shrink-0" /><span className="truncate">{back.label}</span>
           </Link>}
           <div className="min-w-0">
-            <p className="text-[11px] font-medium text-[var(--at-muted)] uppercase tracking-[0.14em] truncate">{currentGroup?.label ? groupLabel(currentGroup.label) : t.or(`navHeading:${user.role}`, navHeadingByRole[user.role])}</p>
+            <p className="at-label text-[var(--at-muted)] truncate">{currentGroup?.label ? groupLabel(currentGroup.label) : t.or(`navHeading:${user.role}`, navHeadingByRole[user.role])}</p>
             <p className="text-lg font-semibold leading-tight text-[var(--at-text)] truncate mt-0.5">{currentPage}</p>
           </div>
         </div>

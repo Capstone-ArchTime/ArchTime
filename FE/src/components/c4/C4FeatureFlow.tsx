@@ -2,7 +2,7 @@ import { fromScreen, initialFolds, type ScreenView } from '@/features/c4/screens
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Search, Workflow, X, Zap } from 'lucide-react';
+import { Boxes, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import type { SourceLink } from './C4Inspector';
@@ -356,7 +356,7 @@ export default function C4FeatureFlow(props: Props) {
           {!filtered.length && <Empty description={list.length ? m('noMatch') : vi ? 'Chưa nhận diện được route màn hình trong ứng dụng này.' : 'No screen routes detected in this application.'}/>}
           <div className="grid gap-3 lg:grid-cols-2">{filtered.map(s => <button key={s.id} type="button" onClick={() => onPlace({container:containerId,screen:s.id})} className="rounded-xl border border-[var(--at-line)] p-4 text-left hover:bg-[var(--at-hover)]">
             <p className="truncate font-medium">{s.name}</p><p className="truncate font-mono text-xs text-[var(--at-link)]">{s.path}</p>
-            <p className="mt-2 text-xs text-[var(--at-muted)]">{s.incomplete && "⚠ "}{s.actions.length} {vi ? 'hành động' : 'actions'} · {s.actions.filter(a=>a.calls.length).length} HTTP</p>
+            <p className="mt-2 flex items-center gap-1 text-xs text-[var(--at-muted)]">{s.incomplete && <TriangleAlert size={12} className="shrink-0 text-[var(--at-warn)]" aria-label={vi ? 'Kết quả một phần' : 'Partial results'} />}{s.actions.length} {vi ? 'hành động' : 'actions'} · {s.actions.filter(a=>a.calls.length).length} HTTP</p>
           </button>)}</div></> : <>
           <div className="my-3 flex flex-wrap items-center gap-2 text-xs"><Tag color="blue">{screen.path}</Tag>
             {screen.wrappers.map((w,i) => <span key={i}>{w} /</span>)}
@@ -471,7 +471,7 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
         <dt className="text-[var(--at-muted)]">{m('from')}</dt><dd><button type="button" className="text-left text-[var(--at-link)] hover:underline" onClick={() => onSelect({ type: 'node', id: e.source })}>{label(e.source)}</button></dd>
         <dt className="text-[var(--at-muted)]">{m('to')}</dt><dd><button type="button" className="text-left text-[var(--at-link)] hover:underline" onClick={() => onSelect({ type: 'node', id: e.target })}>{label(e.target)}</button></dd>
-        <dt className="text-[var(--at-muted)]">{m('how')}</dt><dd>{isAsyncBoundary(e) && '⚡ '}{m(`t_${e.timing}`)}</dd>
+        <dt className="text-[var(--at-muted)]">{m('how')}</dt><dd className="flex items-center gap-1">{isAsyncBoundary(e) && <Zap size={12} aria-hidden className="shrink-0 text-[var(--at-warn)]" />}{m(`t_${e.timing}`)}</dd>
         {e.condition && <><dt className="text-[var(--at-muted)]">{m('condition')}</dt><dd className="font-mono">{e.condition}</dd></>}
         {e.via && <><dt className="text-[var(--at-muted)]">{m('via')}</dt><dd className="break-all font-mono">{e.via}</dd></>}
         {e.count > 1 && <><dt /><dd>{m('callSites', { n: e.count })}</dd></>}

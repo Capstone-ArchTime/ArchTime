@@ -765,8 +765,7 @@ export default function HomePage() {
           </div>
 
           <div
-            className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 border-t border-[var(--at-line)]/40 pt-8 text-[10px] uppercase tracking-widest text-[var(--at-muted)] sm:flex-row"
-            style={{ fontFamily: fontFamily.mono }}
+            className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 border-t border-[var(--at-line)]/40 pt-8 at-label text-[var(--at-muted)] sm:flex-row"
           >
             <p>{t("home.footer.copyright")}</p>
             <div className="flex gap-8" aria-label={t("home.footer.legend")}>

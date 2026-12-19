@@ -196,7 +196,7 @@ const ProjectDetail: React.FC = () => {
               <div className="flex-1 flex flex-col gap-6 min-w-0">
                 <section aria-labelledby="recent-changes-title" className="bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden flex flex-col flex-1">
                   <div className="p-5 border-b border-[var(--at-line)] bg-[var(--at-panel-2)]">
-                    <h3 id="recent-changes-title" className="text-sm font-bold text-[var(--at-text)] tracking-wide uppercase">{m('recent')}</h3>
+                    <h3 id="recent-changes-title" className="at-label text-[var(--at-text)]">{m('recent')}</h3>
                   </div>
                   {data.recent.length ? (
                     <ul className="divide-y divide-[var(--at-line)] flex-1">
