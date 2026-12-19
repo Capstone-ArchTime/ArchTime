@@ -121,7 +121,7 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
       {path !== undefined && <section aria-labelledby="start-path" className={`${card} flex flex-col gap-4 md:flex-row md:items-center`}>
         <GraduationCap size={26} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-1.5">
-          <h3 id="start-path" className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--at-muted)]">{m('path')}</h3>
+          <h3 id="start-path" className="at-label uppercase text-[var(--at-muted)]">{m('path')}</h3>
           {path ? <>
             <p className="truncate font-semibold text-[var(--at-text)]">{path.title}</p>
             <div className="flex items-center gap-3">
@@ -168,7 +168,7 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
             <ul className="space-y-1.5">{shownChanges.map((item, i) => {
               const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];
               return <li key={i} className="flex items-start gap-2 text-sm">
-                {mark && <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono text-[11px] font-bold" style={{ borderColor: mark.color, color: mark.color }}>{mark.label}</span>}
+                {mark && <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono at-caption font-bold" style={{ borderColor: mark.color, color: mark.color }}>{mark.label}</span>}
                 {item.componentIds.length
                   ? <button type="button" className="text-left text-[var(--at-text)] hover:text-[var(--at-link)] hover:underline" onClick={() => onComponent(item.componentIds[0])}>{item.text}</button>
                   : <span className="text-[var(--at-muted)]">{item.text}</span>}

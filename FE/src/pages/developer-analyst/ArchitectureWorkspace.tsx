@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -404,9 +404,9 @@ export default function ArchitectureWorkspace() {
     })}
     {projectId && c4Place && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
       to={'/compare?' + new URLSearchParams({ projectId, view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' })}>
-      {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'} ↗</Link>}
+      {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
     <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
-      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')} ↗</Link>
+      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
     </Tooltip>
   </nav> : null;

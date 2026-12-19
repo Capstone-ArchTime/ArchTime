@@ -418,7 +418,7 @@ const AuthPage: React.FC = () => {
       <div className="flex-1 hidden md:flex flex-col relative z-0 p-6 lg:p-10 xl:px-12 xl:py-8 h-screen overflow-hidden">
         
         {/* Subtle Background Pattern */}
-        <div className="absolute inset-0 z-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(#F5F7FA 1px, transparent 1px)', backgroundSize: '24px 24px' }}></div>
+        <div className="absolute inset-0 z-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(var(--at-text) 1px, transparent 1px)', backgroundSize: '24px 24px' }}></div>
         
         <div className="relative z-10 h-full flex flex-col justify-between max-w-4xl mx-auto w-full">
           
@@ -445,7 +445,7 @@ const AuthPage: React.FC = () => {
 
           {/* Architectural Visualization */}
           <div className="flex-1 my-4 relative flex flex-col w-full min-h-0">
-            <div className="w-full h-full relative border border-[var(--at-line)] bg-[var(--at-page)] overflow-hidden flex flex-col p-6 shadow-2xl">
+            <div className="w-full h-full relative border border-[var(--at-line)] bg-[var(--at-page)] overflow-hidden flex flex-col p-6">
 
               {/* Top Header of Diagram */}
               <div className="flex justify-between items-center z-20 mb-8" style={{ fontFamily: fontFamily.mono }}>
@@ -671,13 +671,13 @@ const AuthPage: React.FC = () => {
           width: 8px;
         }
         ::-webkit-scrollbar-track {
-          background: #1f272e;
+          background: var(--at-page);
         }
         ::-webkit-scrollbar-thumb {
-          background: #4a5662;
+          background: var(--at-line-strong);
         }
         ::-webkit-scrollbar-thumb:hover {
-          background: #7d8996;
+          background: var(--at-muted);
         }
         input[type="password"]::-ms-reveal,
         input[type="password"]::-ms-clear,

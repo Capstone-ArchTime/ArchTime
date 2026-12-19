@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Select, Slider, Spin, Tag } from 'antd';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, ArrowUpRight } from 'lucide-react';
 import { apiC4Source } from '@/features/c4/source';
 import type { ArchitectureVersion } from '@/features/change-review';
 import { buildLine, createReader, readStep, sharedApps, traceComponent, type Evolution,
@@ -58,9 +58,9 @@ function Details({ vi, step, frame, project }: { vi: boolean; step: Step; frame:
         <p>Snapshot · {step.id} · {step.fullHash}</p>
         {step.baseHash && <p>Base · {step.baseline?.id} · {step.baseHash}</p>}
         {ctx.tasks.map(t => <Link key={t.taskKey} to={'/tasks?' + params + '&task=' + encodeURIComponent(t.taskKey)} className="block text-[var(--at-link)]">
-          {t.taskKey} · {step.hash} · {t.source} ↗</Link>)}
+          {t.taskKey} · {step.hash} · {t.source}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>)}
         {ctx.decisions.map(d => <details key={d.id}><summary className="cursor-pointer">ADR-{d.number} · {d.title} · {d.status}</summary><p className="whitespace-pre-wrap break-words">{d.decision}</p></details>)}
-        {ctx.evidence.map(e => <Link key={e.id} className="block text-[var(--at-link)]" to={'/evidence?' + params + '&evidenceId=' + encodeURIComponent(e.id)}>Evidence · {e.commit} ↗</Link>)}
+        {ctx.evidence.map(e => <Link key={e.id} className="block text-[var(--at-link)]" to={'/evidence?' + params + '&evidenceId=' + encodeURIComponent(e.id)}>Evidence · {e.commit}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>)}
         <p>{ctx.fileScope === 'baseline' ? (vi ? 'Tệp theo phạm vi baseline' : 'Files in baseline diff')
           : (vi ? 'Tệp ghi nhận riêng tại commit đích' : 'Files recorded for target commit only')}{ctx.truncated && ' · …'}</p>
         <ul className="max-h-40 overflow-auto font-mono">{ctx.files.map((file, i) => <li key={i}>{file}</li>)}</ul>
@@ -108,7 +108,7 @@ function History({ step, line, reader, container, component, vi, go }: {
     return () => c.abort();
   }, [page, line, reader, container, vi]);
   return <div className="space-y-1 text-xs">
-    {history.map(h => <button className="block text-left text-[var(--at-link)]" key={h.id} onClick={() => go(h.id, h.component)}>{h.text} ↗</button>)}
+    {history.map(h => <button className="block text-left text-[var(--at-link)]" key={h.id} onClick={() => go(h.id, h.component)}>{h.text}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></button>)}
     {!page || end === 'more' ? <Button size="small" onClick={() => { setEnd(''); setPage(next); }}>
       {page ? (vi ? 'Xem 8 mốc trước' : 'Earlier 8') : (vi ? 'Xem lịch sử thành phần' : 'Component history')}</Button>
       : end || <Spin size="small" />}

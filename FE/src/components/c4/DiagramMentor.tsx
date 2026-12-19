@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Drawer, Input, Spin, Tag } from 'antd';
-import { MessageCircleQuestionMark } from 'lucide-react';
+import { MessageCircleQuestionMark, ArrowUpRight, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiC4Source } from '@/features/c4/source';
 import { litAnswer, localSelection, openDiagram, selectionFor, type Answer, type Intent, type MentorScope } from '@/features/c4/mentor';
@@ -63,7 +63,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
           </>}
           {baseId && <Button disabled={busy} onClick={()=>ask('changes')}>{vi?'Xem thay đổi':'Explain changes'}</Button>}
           <Link className="text-[var(--at-link)]" to={'/compare?'+new URLSearchParams({projectId:project,view:'c4',target:snapshotId,...(container?{container}:{}),...(baseId?{base:baseId}:{})})}>
-            {vi?'Mở so sánh':'Open Compare'} ↗</Link>
+            {vi?'Mở so sánh':'Open Compare'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         </div>
         <Input value={question} maxLength={1024} onChange={e=>setQuestion(e.target.value)}
           placeholder={vi?'Hỏi về tệp, route, thành phần…':'Ask about a file, route, component…'}/>
@@ -89,9 +89,9 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
               <div className="flex flex-wrap items-center gap-2 text-[var(--at-link)]">
                 {hit ? <Button size="small" onClick={()=>{ focus(hit); setOpen(false); }}>{vi?'Xem trên sơ đồ':'Locate'}</Button>
                   : <span>{vi?'Ngoài vùng đang hiển thị':'Outside current view'}</span>}
-                {file && <a href={file} target="_blank" rel="noreferrer">{vi?'Mã nguồn':'Source'} ↗</a>}
-                {drill && <Link to={drill}>{r.component?(vi?'Tệp':'Files'):'C3'} ↗</Link>}
-                {flow && <Link to={flow}>Flow · {r.route} ↗</Link>}
+                {file && <a href={file} target="_blank" rel="noreferrer">{vi?'Mã nguồn':'Source'}<ExternalLink size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></a>}
+                {drill && <Link to={drill}>{r.component?(vi?'Tệp':'Files'):'C3'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
+                {flow && <Link to={flow}>Flow · {r.route}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
               </div>
             </div>;
           })}
