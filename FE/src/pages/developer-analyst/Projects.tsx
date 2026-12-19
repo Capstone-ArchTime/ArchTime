@@ -14,7 +14,9 @@ import {
   Loader2,
   Trash2,
   Building2,
-  Eye
+  Eye,
+  Globe,
+  Lock
 } from 'lucide-react';
 import { Icon } from '@iconify/react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -358,7 +360,7 @@ const Projects: React.FC = () => {
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="relative w-full max-h-[90dvh] overflow-y-auto max-w-lg bg-[var(--at-panel)] border border-[var(--at-line)] shadow-2xl overflow-hidden"
+              className="relative w-full max-h-[90dvh] overflow-y-auto max-w-lg bg-[var(--at-panel)] border border-[var(--at-line)] shadow-[var(--at-shadow-overlay)] overflow-hidden"
             >
               <div className="p-6 border-b border-[var(--at-line)] flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -486,12 +488,12 @@ const Projects: React.FC = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <label className="flex items-center justify-center gap-2 h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] cursor-pointer hover:border-[var(--at-muted)] transition-colors has-[:checked]:border-[var(--at-accent)] has-[:checked]:bg-[var(--at-accent)]/5 group">
                       <input type="radio" name="visibility" value="public" className="sr-only" checked={visibility === 'public'} onChange={() => setVisibility('public')} />
-                      <Icon icon="mdi:earth" width="18" height="18" className="text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]" />
+                      <Globe size={18} aria-hidden className="text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]" />
                       <span className="text-xs font-bold text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]">{t('ws.create.public')}</span>
                     </label>
                     <label className="flex items-center justify-center gap-2 h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] cursor-pointer hover:border-[var(--at-muted)] transition-colors has-[:checked]:border-[var(--at-accent)] has-[:checked]:bg-[var(--at-accent)]/5 group">
                       <input type="radio" name="visibility" value="private" className="sr-only" checked={visibility === 'private'} onChange={() => setVisibility('private')} />
-                      <Icon icon="mdi:lock" width="18" height="18" className="text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]" />
+                      <Lock size={18} aria-hidden className="text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]" />
                       <span className="text-xs font-bold text-[var(--at-text)] group-has-[:checked]:text-[var(--at-link)]">{t('ws.create.private')}</span>
                     </label>
                   </div>
@@ -534,8 +536,7 @@ const Projects: React.FC = () => {
 
                 {visibility === 'private' && effectiveAccess === 'token' && (
                   <div className="space-y-1.5">
-                    <label htmlFor="auth-token" className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-wider block"
-              style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.token')}</label>
+                    <label htmlFor="auth-token" className="at-label text-[var(--at-muted)] block">{t('ws.create.token')}</label>
                     <input
                       id="auth-token"
                       type="password"

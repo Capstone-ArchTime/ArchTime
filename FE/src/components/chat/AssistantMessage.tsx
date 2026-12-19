@@ -255,7 +255,7 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
         <div className="mt-4 pt-4 border-t border-[var(--at-line)]">
           <div className="flex items-center gap-2 mb-3">
             <CheckCircle2 size={12} className="text-[var(--at-success)]" />
-            <span className="text-[10px] font-mono font-semibold text-[var(--at-success)] uppercase tracking-wider" style={mono}>{tx('cited')}</span>
+            <span className="at-label text-[var(--at-success)]">{tx('cited')}</span>
             {interactive && <span className="text-[10px] text-[var(--at-muted)]">{tx('selectHint')}</span>}
           </div>
           <div className="flex flex-wrap gap-2">

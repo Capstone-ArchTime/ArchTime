@@ -355,7 +355,7 @@ const AuthPage: React.FC = () => {
 
                 <div className="flex items-center gap-4 my-6 opacity-70">
                   <div className="h-[1px] flex-1 bg-[var(--at-line)]"></div>
-                  <span className="text-xs text-[var(--at-muted)] uppercase tracking-widest" style={{ fontFamily: fontFamily.mono }}>{t('auth.or')}</span>
+                  <span className="at-label text-[var(--at-muted)]">{t('auth.or')}</span>
                   <div className="h-[1px] flex-1 bg-[var(--at-line)]"></div>
                 </div>
 
@@ -479,7 +479,7 @@ const AuthPage: React.FC = () => {
                   <span className="text-xs text-[var(--at-muted)]">03 Service Extract</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-[var(--at-glow)] shadow-[0_0_8px_#eaf1ff]"></div>
+                  <div className="w-2 h-2 rounded-full bg-[var(--at-glow)] shadow-[0_0_8px_var(--at-glow)]"></div>
                   <span className="text-xs text-[var(--at-glow)] font-bold">04 Distributed</span>
                 </div>
               </div>

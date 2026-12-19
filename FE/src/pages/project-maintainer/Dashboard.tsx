@@ -257,7 +257,7 @@ function ProjectMaintainerDashboardView({ projects }: { projects: ProjectSummary
                   className="border border-dashed border-[var(--at-line)] hover:border-[var(--at-accent)]/50 p-4 flex flex-col items-center justify-center gap-2 text-[var(--at-muted)] hover:text-[var(--at-link)] transition-colors"
                 >
                   <UserPlus size={18} />
-                  <span className="text-[10px] uppercase tracking-widest" style={{ fontFamily: fontFamily.mono }}>{m('invite')}</span>
+                  <span className="at-label">{m('invite')}</span>
                 </Link>
               </div>
             )}

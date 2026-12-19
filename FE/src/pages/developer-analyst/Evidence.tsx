@@ -434,8 +434,7 @@ const Evidence: React.FC = () => {
                       {evidenceScopeText(item.scope, item.rangeCommits) && <span className="mt-1 block text-[11px] font-semibold text-[var(--at-warn)]">{evidenceScopeText(item.scope, item.rangeCommits)}</span>}
                     </td>
                     <td className="p-4">
-                       <span className="px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] text-[11px] font-mono font-bold uppercase tracking-widest whitespace-nowrap"
-            style={{ fontFamily: 'var(--at-font-mono)' }}>
+                       <span className="at-label px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] whitespace-nowrap">
                          {item.type}
                        </span>
                     </td>
@@ -491,7 +490,7 @@ const Evidence: React.FC = () => {
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed top-0 right-0 bottom-0 w-[720px] max-w-[92vw] bg-[var(--at-solid)] border-l border-[var(--at-line)] shadow-2xl z-50 flex flex-col"
+                className="fixed top-0 right-0 bottom-0 w-[720px] max-w-[92vw] bg-[var(--at-solid)] border-l border-[var(--at-line)] shadow-[var(--at-shadow-overlay)] z-50 flex flex-col"
               >
                 {/* Head: what changed, in which commit, by whom, and how much. Explanations stay under "Details". */}
                 <div className="px-6 pt-5 pb-4 border-b border-[var(--at-line)] shrink-0">

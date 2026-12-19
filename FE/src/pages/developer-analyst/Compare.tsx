@@ -615,7 +615,7 @@ const Compare: React.FC = () => {
         <div className="flex flex-col xl:flex-row gap-6 shrink-0">
           
           {/* LEFT: BEFORE GRAPH */}
-          <div className="flex-1 flex flex-col bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden shadow-2xl relative">
+          <div className="flex-1 flex flex-col bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden relative">
             <div className="p-4 border-b border-[var(--at-line)] flex items-center justify-between z-10">
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-[var(--at-line-strong)]"></div>
@@ -631,7 +631,7 @@ const Compare: React.FC = () => {
           </div>
 
           {/* RIGHT: AFTER GRAPH */}
-          <div className="flex-1 flex flex-col bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden shadow-2xl relative">
+          <div className="flex-1 flex flex-col bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden relative">
             <div className="p-4 border-b border-[var(--at-line)] flex items-center justify-between z-10">
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-[var(--at-accent)] animate-pulse motion-reduce:animate-none shadow-[0_0_8px_var(--at-glow)]"></div>
@@ -727,8 +727,7 @@ const Compare: React.FC = () => {
                     <div key={`rp-${side}-${i}`} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[var(--at-panel-2)]/50 transition-colors">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-2">
-                          <span className={`px-2 py-0.5 text-[11px] font-mono font-bold uppercase tracking-widest border ${side === 'added' ? 'bg-[var(--at-accent)]/10 border-[var(--at-accent)]/20 text-[var(--at-link)]' : 'bg-[var(--at-danger)]/10 border-[var(--at-danger)]/20 text-[var(--at-danger)]'}`}
-                style={{ fontFamily: 'var(--at-font-mono)' }}>{m(side === 'added' ? 'depAdded' : 'depRemoved')}</span>
+                          <span className={`at-label px-2 py-0.5 border ${side === 'added' ? 'bg-[var(--at-accent)]/10 border-[var(--at-accent)]/20 text-[var(--at-link)]' : 'bg-[var(--at-danger)]/10 border-[var(--at-danger)]/20 text-[var(--at-danger)]'}`}>{m(side === 'added' ? 'depAdded' : 'depRemoved')}</span>
                         </div>
                         <div className={`text-sm font-bold text-[var(--at-text)] mb-1 flex items-center gap-2 break-all ${side === 'removed' ? 'line-through opacity-70' : ''}`}
                 style={{ fontFamily: 'var(--at-font-mono)' }}>{p.source} <ArrowRight size={14} className={side === 'added' ? 'text-[var(--at-link)] shrink-0' : 'text-[var(--at-danger)] shrink-0'} /> {p.target}</div>
@@ -762,7 +761,7 @@ const Compare: React.FC = () => {
         {/* BOTTOM CTA */}
         <div className="shrink-0 flex items-center justify-end gap-4 py-8">
            <Link to="/reports" className="text-xs text-[var(--at-link)] hover:underline">{m('handoffReports')}</Link>
-           <button type="button" onClick={downloadReport} disabled={!compareData} className="h-10 px-5 bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-accent)]/50 disabled:opacity-50 text-[var(--at-link)] font-bold text-xs transition-colors flex items-center gap-2 shadow-[0_0_10px_rgba(56,189,248,0.05)]">
+           <button type="button" onClick={downloadReport} disabled={!compareData} className="h-10 px-5 bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-accent)]/50 disabled:opacity-50 text-[var(--at-link)] font-bold text-xs transition-colors flex items-center gap-2">
               <Download size={16} />
               {m('downloadReport')}
            </button>

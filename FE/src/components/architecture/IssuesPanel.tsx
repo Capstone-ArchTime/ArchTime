@@ -27,7 +27,7 @@ export function IssuesChip({ summary, verified, onClick, className = '' }: { sum
   const tone = summary.worst ? TONE[summary.worst].chip : 'border-[var(--at-success)]/50 bg-[var(--at-success)]/15 text-[var(--at-success)]';
   return <Tooltip placement="bottom" title={<span>{summary.count ? m('issuesTip', { label: summary.label, breakdown: breakdown(summary) }) : m('issuesNone')}<br />{m('consistent', { verified })}</span>}>
     <button type="button" data-overlay onClick={onClick} aria-label={m('openList', { label: summary.label })}
-      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur hover:brightness-125 ${tone} ${className}`}>
+      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-[var(--at-shadow-overlay)] backdrop-blur hover:brightness-125 ${tone} ${className}`}>
       {summary.count ? <TriangleAlert size={13} aria-hidden /> : <CircleCheck size={13} aria-hidden />}
       {summary.label}
     </button>
@@ -123,7 +123,7 @@ export default function IssuesPanel({ issues, summary, verified, activeId, inner
       <CircleCheck size={14} className="mt-px shrink-0" aria-hidden /><span>{message(ARCH, 'nothingWrong', { verified })}</span></p>}
     {shown.length > 0 && <ul className="space-y-2" aria-label={message(ARCH, 'problems')}>{shown.map(card)}</ul>}
     {hintsShown && hints.length > 0 && <>
-      <h4 className="pt-1 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]">{message(ARCH, 'suggestions')}</h4>
+      <h4 className="at-label pt-1 text-[var(--at-muted)]">{message(ARCH, 'suggestions')}</h4>
       <ul className="space-y-2" aria-label={message(ARCH, 'suggestions')}>{hints.map(card)}</ul>
     </>}
     {(hidden > 0 || all) && !activeHidden && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="text-xs font-medium text-[var(--at-link)] hover:text-[var(--at-link-hover)]">

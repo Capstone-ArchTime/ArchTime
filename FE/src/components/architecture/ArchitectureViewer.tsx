@@ -363,7 +363,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const markKinds = [...new Set(Object.values(marks ?? {}).map(m => m.kind))];
   const history = scene.mode === 'components' && state.focus && historyFor ? historyFor(state.focus) : [];
   const roleOptions = COMPONENT_ROLES.filter(r => view.components.some(c => c.role === r)).map(r => ({ value: r, label: translateOr(`archRole.${r}`, ROLE_LABEL[r]) }));
-  const panel = 'rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)]/95 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur';
+  const panel = 'rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)]/95 shadow-[var(--at-shadow-overlay)] backdrop-blur';
 
   if (errors.length > 0) {
     return <div className="p-6"><Alert type="error" showIcon title={t('failedVerification')} description={<ul className="list-disc pl-5">{errors.slice(0, 8).map((i, n) => <li key={n}><code>{i.code}</code> {i.message}</li>)}</ul>} /></div>;
@@ -449,7 +449,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
           {focusMode && <Button size="small" type="primary" icon={<Minimize size={14} />} onClick={exitFocus}>{t('exitFullScreen')}</Button>}
         </div>}
 
-        {activePin && <div data-overlay className="absolute bottom-[4.5rem] left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)]/95 py-1 pl-3 pr-1 text-xs text-[var(--at-text)] shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur">
+        {activePin && <div data-overlay className="absolute bottom-[4.5rem] left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)]/95 py-1 pl-3 pr-1 text-xs text-[var(--at-text)] shadow-[var(--at-shadow-overlay)] backdrop-blur">
           <span className="min-w-0 truncate">{t('showing', { title: activePin.title })}{activePin.suggested && !activePin.whole ? t('showingSuggested', { count: activePin.suggested.size }) : ''}</span>
           {activePin.suggested && <Button size="small" type="text" aria-pressed={activePin.whole} onClick={() => setPin({ ...activePin, whole: !activePin.whole })}>
             {activePin.whole ? t('showSuggested') : t('showWholeLoop', { count: activePin.edges.size })}</Button>}

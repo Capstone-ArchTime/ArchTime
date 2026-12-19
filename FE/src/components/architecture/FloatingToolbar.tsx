@@ -60,7 +60,7 @@ export default function FloatingToolbar({ searchRef, ...p }: {
   const exports = [{ key: 'svg', label: m('svg') }, { key: 'png', label: m('png') }, { key: 'html', label: m('html') }, { key: 'json', label: m('json') }];
   return (
     <div data-overlay role="toolbar" aria-label={m('tools')}
-      className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-0.5 overflow-x-auto rounded-xl border border-[var(--at-line)] bg-[var(--at-panel)]/95 px-2 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur">
+      className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-0.5 overflow-x-auto rounded-xl border border-[var(--at-line)] bg-[var(--at-panel)]/95 px-2 py-1.5 shadow-[var(--at-shadow-overlay)] backdrop-blur">
       <Select ref={searchRef as never} showSearch allowClear size="small" variant="borderless" placeholder={m('find')} aria-label={m('findNode')} className="w-32 shrink-0"
         filterOption={matchesSearch} options={p.options} value={p.focus} onChange={id => p.onFind(id ?? undefined)} />
       {p.focus && <Dropdown trigger={['click']} placement="top" menu={{
