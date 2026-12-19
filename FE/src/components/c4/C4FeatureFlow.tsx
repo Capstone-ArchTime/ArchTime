@@ -130,7 +130,7 @@ const MSG = defineMessages({
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 
 const BASIS_TONE: Record<FlowBasis, string> = { FACT: 'success', INFERENCE: 'processing', AMBIGUOUS: 'warning', UNKNOWN: 'default' };
-const heading = 'mb-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const heading = 'mb-1.5 at-label uppercase text-[var(--at-muted)]';
 const ENTRY_ID = /^[a-z]{3,7}-[0-9a-f]{16}$/;
 
 type Loaded<T> = C4Result<T> | { status: 'loading' };
@@ -254,7 +254,7 @@ export default function C4FeatureFlow(props: Props) {
     const parts = [e.kind === 'MIDDLEWARE' ? '' : m(`e_${e.kind}`)];
     if (e.timing !== 'sync' && (e.kind === 'FUNCTION_CALL' || e.kind === 'METHOD_CALL' || e.kind === 'EXTERNAL_API' || e.kind.startsWith('DATABASE_'))) parts.push(m(`l_${e.timing}`));
     if (e.count > 1) parts.push(`×${e.count}`);
-    return `${isAsyncBoundary(e) ? '⚡ ' : ''}${e.condition ? '? ' : ''}${parts.filter(Boolean).join(' · ')}`;
+    return `${e.condition ? '? ' : ''}${parts.filter(Boolean).join(' · ')}`;
   };
   const drawn = useMemo(() => {
     if (!shown || !data) return null;
@@ -268,7 +268,7 @@ export default function C4FeatureFlow(props: Props) {
         body: n.kind === 'model' || n.kind === 'datastore' || n.kind === 'external' || n.kind === 'boundary' ? (n.note ? flowNoteText(n.note, m.language) : undefined) : where(n),
       };
     });
-    const layout = layoutSteps(items, shown.edges.map(e => ({ id: e.id, source: e.source, target: e.target, text: edgeText(e) })));
+    const layout = layoutSteps(items, shown.edges.map(e => ({ id: e.id, source: e.source, target: e.target, text: edgeText(e), ...(isAsyncBoundary(e) ? { icon: 'async' as const } : {}) })));
     const nodes = new Map<string, NodeMeta>(shown.nodes.map(n => [n.id, { basis: n.basis, drillable: false }]));
     const edges = new Map<string, EdgeMeta>(shown.edges.map(e => [e.id, { basis: e.basis, dashed: e.basis !== 'FACT' }]));
     // A dense flow names only its async, data and undecided lines; the others show their label when selected.
@@ -298,13 +298,13 @@ export default function C4FeatureFlow(props: Props) {
       {apps.length > 1 && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('container')}
         <Select size="small" className="min-w-0 flex-1" value={containerId} options={apps.map(c => ({ value: c.id, label: c.name }))} onChange={(v: string) => onPlace({ container: v })} aria-label={m('container')} /></label>}
       <Input size="small" allowClear prefix={<Search size={13} aria-hidden />} placeholder={web ? (vi ? 'Màn hình, hành động, API' : 'Screen, action, API') : m('search')} aria-label={m('search')} value={query} onChange={e => setQuery(e.target.value)} />
-      {ready(entries) && <p className="text-[11px] text-[var(--at-muted)]">{m('entries', { n: listed.length === entries.data.entries.length ? listed.length : `${listed.length}/${entries.data.entries.length}` })}</p>}
+      {ready(entries) && <p className="at-caption text-[var(--at-muted)]">{m('entries', { n: listed.length === entries.data.entries.length ? listed.length : `${listed.length}/${entries.data.entries.length}` })}</p>}
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto">
       {web ? <div className="p-2">
         <button type="button" onClick={()=>onPlace({container:containerId})} className="mb-2 px-2 text-sm font-semibold">{vi?'Màn hình':'Screens'} · {filtered.length}</button>
         {filtered.map(s=><button key={s.id} type="button" onClick={()=>onPlace({container:containerId,screen:s.id})} aria-current={screen===s} className={'block w-full rounded-lg p-2 text-left hover:bg-[var(--at-hover)] '+(screen===s?'ring-1 ring-[var(--at-accent)]':'')}>
-          <p className="truncate text-xs font-semibold">{s.name}</p><p className="truncate font-mono text-[11px] text-[var(--at-muted)]">{s.path}</p>
+          <p className="truncate text-xs font-semibold">{s.name}</p><p className="truncate font-mono at-caption text-[var(--at-muted)]">{s.path}</p>
         </button>)}</div> : !ready(entries) ? state(entries, m('loading'))
         : !entries.data.entries.length ? <p className="p-3 text-xs text-[var(--at-muted)]">{m('noEntries')}</p>
           : !listed.length ? <p className="p-3 text-xs text-[var(--at-muted)]">{m('noMatch')}</p>
@@ -313,10 +313,10 @@ export default function C4FeatureFlow(props: Props) {
               return <li key={e.id}><button type="button" id={`flow-entry-${e.id}`} aria-current={on ? 'true' : undefined} onClick={() => onPlace({ container: containerId, entry: e.id })}
                 className={`w-full rounded-lg px-2 py-1.5 text-left ${on ? 'bg-[var(--at-hover)] ring-1 ring-[var(--at-accent)]' : 'hover:bg-[var(--at-hover)]'}`}>
                 <div className="flex items-center gap-1.5">
-                  <span className="shrink-0 rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10px] font-semibold text-[var(--at-text-strong)]">{e.method}</span>
-                  <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={e.path}>{e.path}</span>
+                  <span className="shrink-0 rounded border border-[var(--at-line-strong)] px-1 font-mono at-caption font-semibold text-[var(--at-text-strong)]">{e.method}</span>
+                  <span className="min-w-0 truncate font-mono at-caption text-[var(--at-text-strong)]" title={e.path}>{e.path}</span>
                 </div>
-                <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={`${e.file}:${e.line}`}>{[e.handler, e.componentName].filter(Boolean).join(' · ') || `${e.file.split('/').pop()}:${e.line}`}</p>
+                <p className="truncate at-caption text-[var(--at-muted)]" title={`${e.file}:${e.line}`}>{[e.handler, e.componentName].filter(Boolean).join(' · ') || `${e.file.split('/').pop()}:${e.line}`}</p>
               </button></li>;
             })}</ul>}
     </div>
@@ -439,16 +439,16 @@ export default function C4FeatureFlow(props: Props) {
 }
 
 function Basis({ basis, m }: { basis: FlowBasis; m: M }) {
-  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis}</Tag></Tooltip>;
+  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !at-caption tracking-wider">{basis}</Tag></Tooltip>;
 }
 function Source({ file, line, code, link, m }: { file: string; line?: number; code?: string; link?: SourceLink; m: M }) {
   const href = link?.(file, line);
   return <div className="min-w-0">
     <div className="flex items-center gap-1.5">
-      <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text)]" title={`${file}${line ? `:${line}` : ''}`}>{file}{line ? `:${line}` : ''}</span>
-      {href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${m('viewSource')}: ${file}`} className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{m('viewSource')}</a>}
+      <span className="min-w-0 truncate font-mono at-caption text-[var(--at-text)]" title={`${file}${line ? `:${line}` : ''}`}>{file}{line ? `:${line}` : ''}</span>
+      {href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${m('viewSource')}: ${file}`} className="inline-flex shrink-0 items-center gap-0.5 at-caption text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{m('viewSource')}</a>}
     </div>
-    {code && <code className="mt-0.5 block overflow-x-auto whitespace-pre rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--at-muted)]" title={code}>{code}</code>}
+    {code && <code className="mt-0.5 block overflow-x-auto whitespace-pre rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]" title={code}>{code}</code>}
   </div>;
 }
 

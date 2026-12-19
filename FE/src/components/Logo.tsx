@@ -35,7 +35,7 @@ export function Logo({
       <span>
         ARCHTIME
         {tagline && (
-          <p className="mt-0.5 text-[10px] font-normal uppercase tracking-widest text-[var(--at-muted)]">{tagline}</p>
+          <p className="mt-0.5 at-label uppercase text-[var(--at-muted)]">{tagline}</p>
         )}
       </span>
     </Link>

@@ -42,12 +42,12 @@ const LABEL_STYLES = {
   UNKNOWN: 'bg-[var(--at-muted)]/15 text-[var(--at-muted)] border-[var(--at-muted)]/30'
 } as const;
 
-const CHIP = 'px-2 py-1 border text-[10px] font-mono flex items-center gap-1';
+const CHIP = 'px-2 py-1 border at-caption font-mono flex items-center gap-1';
 const CHIP_IDLE = 'bg-[var(--at-line)]/50 border-[var(--at-line)]';
 const CHIP_OPEN = 'bg-[var(--at-accent)]/15 border-[var(--at-accent)]/70';
 const FOCUSABLE = 'cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--at-accent)]';
 const CHIP_HOVER = 'hover:border-[var(--at-accent)]/60 hover:bg-[var(--at-accent)]/10';
-const COMMIT_LINK = 'font-mono text-[11px] text-[var(--at-link)] underline decoration-dotted underline-offset-2 hover:bg-[var(--at-accent)]/10';
+const COMMIT_LINK = 'font-mono at-caption text-[var(--at-link)] underline decoration-dotted underline-offset-2 hover:bg-[var(--at-accent)]/10';
 
 const when = (iso: string) => {
   const date = new Date(iso);
@@ -76,9 +76,9 @@ function CommitCard({ item, commit, projectId }: { item: CitedItem | undefined; 
   return (
     <div className="space-y-3 pr-8">
       <div>
-        <span className="px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] text-[11px] font-mono font-bold uppercase tracking-widest inline-block mb-2" style={mono}>{item.type}</span>
+        <span className="px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] at-label uppercase inline-block mb-2" style={mono}>{item.type}</span>
         <h4 className="text-sm font-bold text-[var(--at-text)] leading-snug break-words">{item.title}</h4>
-        <p className="mt-1 text-[10px] text-[var(--at-muted)] font-mono" style={mono}>{[item.commit, when(item.date), item.author].filter(Boolean).join(' · ')}</p>
+        <p className="mt-1 at-caption text-[var(--at-muted)] font-mono" style={mono}>{[item.commit, when(item.date), item.author].filter(Boolean).join(' · ')}</p>
       </div>
       {item.summary && <p className="text-xs text-[var(--at-muted)] leading-relaxed">{item.summary}</p>}
       {snapshotOnly && <p className="text-xs text-[var(--at-warn)] leading-relaxed">{tx('snapshotOnly')}</p>}
@@ -92,11 +92,11 @@ function CommitCard({ item, commit, projectId }: { item: CitedItem | undefined; 
           {item.sourceFiles.map(file => (
             <li key={file} className="px-3 py-1.5 text-xs font-mono text-[var(--at-text)] truncate" style={mono} title={file}>{file}</li>
           ))}
-          {item.moreFiles > 0 && <li className="px-3 py-1.5 text-[10px] text-[var(--at-muted)]">{tx('moreFiles', { n: item.moreFiles })}</li>}
+          {item.moreFiles > 0 && <li className="px-3 py-1.5 at-caption text-[var(--at-muted)]">{tx('moreFiles', { n: item.moreFiles })}</li>}
         </ul>
       )}
       {!snapshotOnly && (
-        <Link to={evidenceHref(projectId, item.commit)} className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[var(--at-link)] hover:underline uppercase" style={mono}>
+        <Link to={evidenceHref(projectId, item.commit)} className="inline-flex items-center gap-1 at-label text-[var(--at-link)] hover:underline uppercase" style={mono}>
           {tx('openEvidence')} <ExternalLink size={10} />
         </Link>
       )}
@@ -108,7 +108,7 @@ interface BreakdownProps { title: string; rows: CitedItem[]; skipped: number; to
 function Breakdown({ title, rows, skipped, total, onPick, detail, extra }: BreakdownProps) {
   return (
     <div className="pr-8">
-      <h4 className="text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-widest mb-2" style={mono}>{title}</h4>
+      <h4 className="at-label text-[var(--at-muted)] uppercase mb-2" style={mono}>{title}</h4>
       <ul className="divide-y divide-[var(--at-line)]">
         {rows.map(item => (
           <li key={item.commit} className="py-2">
@@ -123,7 +123,7 @@ function Breakdown({ title, rows, skipped, total, onPick, detail, extra }: Break
       </ul>
       <p className="mt-2 pt-2 border-t border-[var(--at-line)] text-xs font-mono text-[var(--at-text)]" style={mono}>{total}</p>
       {skipped > 0 && (
-        <p className="mt-1 text-[10px] text-[var(--at-muted)]">
+        <p className="mt-1 at-caption text-[var(--at-muted)]">
           {tx('skipped', { count: skipped })}
         </p>
       )}
@@ -149,7 +149,7 @@ function DetailPanel({ id, innerRef, detail, evidence, items, projectId, onPick,
           title={tx('filesTitle')} rows={rows} skipped={skipped} onPick={onPick}
           detail={item => tx('files', { count: item.files })}
           extra={item => item.sourceFiles.length > 0 && (
-            <p className="mt-1 text-[10px] font-mono text-[var(--at-muted)] truncate" style={mono} title={item.sourceFiles.join('\n')}>
+            <p className="mt-1 at-caption font-mono text-[var(--at-muted)] truncate" style={mono} title={item.sourceFiles.join('\n')}>
               {item.sourceFiles.slice(0, 3).join(', ')}{item.files > 3 ? tx('more', { n: item.files - 3 }) : ''}
             </p>
           )}
@@ -192,7 +192,7 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
       return <strong key={index} className="font-semibold">{renderSegments(segment.children)}</strong>;
     }
     if (segment.kind === 'label') {
-      return <span key={index} className={`inline-block px-1.5 mr-1 border text-[10px] font-semibold tracking-wider align-middle ${LABEL_STYLES[segment.value]}`} style={mono}>{segment.value}</span>;
+      return <span key={index} className={`inline-block px-1.5 mr-1 border at-caption font-semibold tracking-wider align-middle ${LABEL_STYLES[segment.value]}`} style={mono}>{segment.value}</span>;
     }
     if (segment.kind === 'code') {
       return <code key={index} className="px-1 bg-[var(--at-line)]/60 text-[var(--at-link)] text-[12px]" style={mono}>{segment.value}</code>;
@@ -256,7 +256,7 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
           <div className="flex items-center gap-2 mb-3">
             <CheckCircle2 size={12} className="text-[var(--at-success)]" />
             <span className="at-label text-[var(--at-success)]">{tx('cited')}</span>
-            {interactive && <span className="text-[10px] text-[var(--at-muted)]">{tx('selectHint')}</span>}
+            {interactive && <span className="at-caption text-[var(--at-muted)]">{tx('selectHint')}</span>}
           </div>
           <div className="flex flex-wrap gap-2">
             {evidence.commits.map(commit => interactive ? (

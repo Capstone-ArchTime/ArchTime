@@ -1,5 +1,5 @@
 ﻿import type { ElementType } from 'react';
-import { LayoutDashboard, FolderKanban, GitCompare, FileSearch, Sparkles, FileBarChart, ShieldCheck, GitPullRequest, Users, Network, BookOpen, Users2, SlidersHorizontal, ScrollText, Activity, Boxes, Cpu, Gauge, Coins, GraduationCap, UserRound, ChartNetwork, Briefcase, Building2, ScanSearch, Bot, ListChecks, Settings, CreditCard } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, GitCompare, FileSearch, MessagesSquare, FileBarChart, ShieldCheck, GitPullRequest, Users, Network, BookOpen, Users2, SlidersHorizontal, ScrollText, Activity, Boxes, Cpu, Gauge, Coins, GraduationCap, UserRound, ChartNetwork, Briefcase, Building2, ScanSearch, Bot, ListChecks, Settings, CreditCard } from 'lucide-react';
 import type { Role } from '@/auth/permissions';
 
 /** `tab` is a shorter label for the tab bar of a group, where the group already says what the page belongs to. */
@@ -13,7 +13,7 @@ export const analyzeNavItems: readonly NavItem[] = [
   { path: '/compare', label: 'Compare', icon: GitCompare },
   { path: '/evidence', label: 'Changes & Evidence', icon: FileSearch },
   { path: '/tasks', label: 'Tasks & Sprints', icon: ListChecks },
-  { path: '/insights', label: 'AI Insights', icon: Sparkles },
+  { path: '/insights', label: 'AI Insights', icon: MessagesSquare },
   { path: '/propose-change', label: 'Propose a change', icon: GitPullRequest },
 ];
 

@@ -413,7 +413,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
                 <li>{t('heatLegend', { days: heat.window.days })}</li>
               </>}
               {quietTag && <li>{t('quietTag', { tag: quietTag })}</li>}
-              {changesOn && markKinds.map(kind => <li key={kind} className="flex items-center gap-2"><span className="rounded-full border px-1 font-mono text-[11px] font-bold" style={{ borderColor: EVOLUTION_MARK[kind].color, color: EVOLUTION_MARK[kind].color }}>{EVOLUTION_MARK[kind].label}</span>{EVOLUTION_MARK[kind].help}</li>)}
+              {changesOn && markKinds.map(kind => <li key={kind} className="flex items-center gap-2"><span className="rounded-full border px-1 font-mono at-caption font-bold" style={{ borderColor: EVOLUTION_MARK[kind].color, color: EVOLUTION_MARK[kind].color }}>{EVOLUTION_MARK[kind].label}</span>{EVOLUTION_MARK[kind].help}</li>)}
             </ul>}
           </div>
           {(canHeat || canChanges) && <div className={`${panel} flex max-w-xs flex-col text-xs`}>
@@ -503,7 +503,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
           open={issuesOpen || !!activePin} onToggle={setIssuesOpen} />}
         {!hasSelection && lead}
         {selectedHeat && heat && <section aria-label={t('heatSection')}>
-          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)]">{t('heatSection')}</h3>
+          <h3 className="mb-2 at-label uppercase text-[var(--at-muted)]">{t('heatSection')}</h3>
           <p className="flex items-center gap-2 text-xs text-[var(--at-text)]">
             <HeatIcon level={selectedHeat.level} light={themeName === 'light'} />
             <span><strong>{levelName(selectedHeat.level)}</strong> · {t('heatCount', { count: selectedHeat.commits, days: heat.window.days })}</span>
@@ -512,7 +512,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
             ? <p className="mt-1 text-xs text-[var(--at-muted)]">{t('heatChangedFiles', { changed: selectedHeat.changedFiles, files: selectedHeat.files })}</p>
             : <p className="mt-1 text-xs text-[var(--at-muted)]">{t('heatQuiet', { days: heat.window.days })}</p>}
           {selectedHeat.topFiles.length > 0 && <>
-            <h4 className="mb-1 mt-2 text-[11px] text-[var(--at-muted)]">{t('heatTopFiles')}</h4>
+            <h4 className="mb-1 mt-2 at-caption text-[var(--at-muted)]">{t('heatTopFiles')}</h4>
             <ol className="space-y-1 text-xs">{selectedHeat.topFiles.map(f => <li key={f.file} className="flex items-baseline gap-2">
               <span className="min-w-0 flex-1 truncate"><SourcePath path={f.file} link={sourceLink} title={t('heatOpenSource')} /></span>
               <span className="shrink-0 font-mono text-[var(--at-muted)]">{f.commits}</span>
@@ -520,10 +520,10 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
           </>}
           {heat.truncated && <p className="mt-1 text-xs leading-snug text-[var(--at-muted)]">{t('heatTruncated')}</p>}
         </section>}
-        {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono text-[11px] font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>
+        {state.focus && marks?.[state.focus] && <p className="text-xs text-[var(--at-muted)]"><span className="mr-1.5 rounded-full border px-1.5 font-mono at-caption font-bold" style={{ borderColor: marks[state.focus].color, color: marks[state.focus].color }}>{marks[state.focus].label}</span>
           {EVOLUTION_MARK[marks[state.focus].kind].help}{marks[state.focus].from.length ? `: ${marks[state.focus].from.join(', ')}` : ''}.</p>}
         {history.length > 1 && <section aria-label={t('earlierNames')}>
-          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)]">{t('throughSnapshots')}</h3>
+          <h3 className="mb-2 at-label uppercase text-[var(--at-muted)]">{t('throughSnapshots')}</h3>
           <ol className="space-y-1 text-xs">{history.map(h => <li key={h.snapshotId} className="flex items-baseline gap-2">
             <button type="button" disabled={!onSnapshot || h.snapshotId === snapshotId} onClick={() => onSnapshot?.(h.snapshotId)} className="shrink-0 font-mono text-[var(--at-link)] hover:text-[var(--at-link-hover)] disabled:cursor-default disabled:text-[var(--at-muted)]" aria-label={t('openSnapshot', { hash: h.snapshot?.hash ?? h.snapshotId })}>{h.snapshot?.hash.slice(0, 7) ?? '?'}</button>
             <span className="min-w-0 truncate text-[var(--at-text)]">{h.name}</span>

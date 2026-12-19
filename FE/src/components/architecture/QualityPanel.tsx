@@ -39,7 +39,7 @@ const tone = (x: number) => (x >= 0.8 ? 'text-[var(--at-success)]' : x >= 0.5 ? 
 function Measure({ label, value, hint }: { label: string; value: number | undefined; hint: string }) {
   return <Tooltip title={hint}>
     <div className="min-w-0">
-      <p className="text-[11px] uppercase leading-tight tracking-wider text-[var(--at-muted)]">{label}</p>
+      <p className="at-label uppercase text-[var(--at-muted)]">{label}</p>
       <p className={`font-mono text-lg ${value === undefined ? 'text-[var(--at-muted)]' : tone(value)}`}>{value === undefined ? '–' : pct(Math.max(0, value))}</p>
     </div>
   </Tooltip>;

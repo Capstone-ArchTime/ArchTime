@@ -51,7 +51,7 @@ export default function C4Responsibility({ profile:p, vi, link, nameOf, open }: 
             return <li key={i} className="rounded-lg bg-[var(--at-fill)] p-2">
               <div className="break-words font-medium text-[var(--at-text-strong)]">{s.name}</div>
               {s.detail && <p className="mt-1 break-words">{s.detail}</p>}
-              <p className="my-1 break-all font-mono text-[11px] text-[var(--at-muted)]">
+              <p className="my-1 break-all font-mono at-caption text-[var(--at-muted)]">
                 {href?<a className="text-[var(--at-link)]" href={href} target="_blank" rel="noopener noreferrer">{s.file}:{s.line} ↗</a>:s.file+':'+s.line}
               </p>
               {(s.entry || s.screen) && <Button type="link" size="small" className="!px-0" icon={<ArrowUpRight size={13}/>} onClick={()=>open(s)}>

@@ -32,10 +32,10 @@ export default function SnapshotList({ snapshots, snapshotId, onSnapshot }: {
             className={`relative flex w-full flex-col gap-0.5 px-4 py-2 text-left transition-colors ${current ? 'bg-[var(--at-hover)]' : 'hover:bg-[var(--at-hover)]'}`}>
             {current && <span aria-hidden="true" className="absolute inset-y-1.5 left-1 w-0.5 rounded-full bg-[var(--at-link)]" />}
             <span className={`truncate text-[13px] ${current ? 'font-medium text-[var(--at-text-strong)]' : 'text-[var(--at-text)]'}`}>{s.title.split('\n')[0]}</span>
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--at-muted)]">
+            <span className="flex items-center gap-1.5 at-caption text-[var(--at-muted)]">
               <code className="text-[var(--at-link)]">{s.hash}</code>
               {s.date && <span>· {formatDate(s.date)}</span>}
-              {i === 0 && <span className="ml-auto rounded-full border border-[var(--at-line)] px-1.5 text-[11px]">{m('latest')}</span>}
+              {i === 0 && <span className="ml-auto rounded-full border border-[var(--at-line)] px-1.5 at-caption">{m('latest')}</span>}
             </span>
           </button>
         </li>;

@@ -44,7 +44,7 @@ function Metric({ icon: Icon, value, label }: { icon: React.ElementType; value: 
       <div className="w-12 h-12 bg-[var(--at-line)] flex items-center justify-center text-[var(--at-text)] shrink-0"><Icon size={22} aria-hidden="true" /></div>
       <div className="min-w-0">
         <div className="text-xl font-bold font-mono text-[var(--at-text)] truncate" style={mono}>{value}</div>
-        <div className="text-[10px] font-mono text-[var(--at-muted)] uppercase tracking-widest font-bold mt-1" style={mono}>{label}</div>
+        <div className="at-label text-[var(--at-muted)] uppercase mt-1" style={mono}>{label}</div>
       </div>
     </div>
   );
@@ -203,12 +203,12 @@ const ProjectDetail: React.FC = () => {
                       {data.recent.map(c => (
                         <li key={c.id}>
                           <Link to={`/evidence?${q}&commit=${encodeURIComponent(c.hash)}`} className="block p-4 hover:bg-[var(--at-line)]/30 transition-colors group">
-                            <div className="flex items-center gap-2 mb-1.5 text-[10px] font-mono text-[var(--at-muted)]" style={mono}>
+                            <div className="flex items-center gap-2 mb-1.5 at-caption font-mono text-[var(--at-muted)]" style={mono}>
                               <span className="text-[var(--at-warn)]">{c.hash}</span>
                               <span>{formatDate(c.date)}</span>
                             </div>
                             <div className="text-sm font-bold text-[var(--at-text)] group-hover:text-[var(--at-link)] transition-colors line-clamp-2">{c.title}</div>
-                            <div className="text-[10px] font-mono text-[var(--at-muted)] mt-1" style={mono}>{m('depsChange', { added: c.depAdded, removed: c.depRemoved })}</div>
+                            <div className="at-caption font-mono text-[var(--at-muted)] mt-1" style={mono}>{m('depsChange', { added: c.depAdded, removed: c.depRemoved })}</div>
                           </Link>
                         </li>
                       ))}
@@ -217,7 +217,7 @@ const ProjectDetail: React.FC = () => {
                     <p className="p-5 text-sm text-[var(--at-muted)] flex-1">{m('noChanges')}</p>
                   )}
                   <div className="p-4 border-t border-[var(--at-line)] bg-[var(--at-page)]">
-                    <Link to={`/evidence?${q}`} className="inline-flex h-9 px-4 items-center justify-center gap-2 text-[10px] font-mono font-bold text-[var(--at-muted)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] hover:text-[var(--at-text)] transition-colors uppercase w-full" style={mono}>
+                    <Link to={`/evidence?${q}`} className="inline-flex h-9 px-4 items-center justify-center gap-2 at-label text-[var(--at-muted)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] hover:text-[var(--at-text)] transition-colors uppercase w-full" style={mono}>
                       {m('viewAll')} <SearchCode size={14} aria-hidden="true" />
                     </Link>
                   </div>

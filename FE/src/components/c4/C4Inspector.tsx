@@ -133,24 +133,24 @@ export type InspectorTarget =
   | { type: 'component'; component: C4Component; profile?: Responsibility; peerName?: (id:string)=>string; openSignal?: (s:ResponsibilitySignal)=>void; relations: RelationRow[]; onOpen: () => void; nameOf?: (id: string) => string; onFlow?: (route: { method: string; path: string; file: string; line: number }) => void }
   | { type: 'file'; file: FileView['files'][number]; componentName: string; imports: FileView['edges']; importedBy: FileView['edges'] };
 
-const heading = 'mb-2 text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const heading = 'mb-2 at-label uppercase text-[var(--at-muted)]';
 const BASIS_TONE: Record<C4Label, string> = { FACT: 'success', INFERENCE: 'processing', USER_CONFIRMED: 'success', UNKNOWN: 'default', AMBIGUOUS: 'warning', DEMO: 'purple' };
 const STATUS_TONE: Record<RelationshipEvidence['status'], string> = { unique: 'success', specific: 'processing', order: 'processing', ambiguous: 'warning', weak: 'warning', conflict: 'error', external: 'default', unmatched: 'error', unresolved: 'default', observed: 'default' };
 
 export function BasisTag({ basis, m }: { basis: C4Label; m: M }) {
-  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis.replace('_', ' ')}</Tag></Tooltip>;
+  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !at-caption tracking-wider">{basis.replace('_', ' ')}</Tag></Tooltip>;
 }
 
 function SourceLine({ at: r, link, m, compact }: { at: SourceRef; link?: SourceLink; m: M; compact?: boolean }) {
   const href = link?.(r.file, r.line);
   return <div className="min-w-0">
     <div className="flex items-center gap-1.5">
-      <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text)]" title={`${r.file}${r.line ? `:${r.line}` : ''}`}>{r.file}{r.line ? `:${r.line}` : ''}</span>
+      <span className="min-w-0 truncate font-mono at-caption text-[var(--at-text)]" title={`${r.file}${r.line ? `:${r.line}` : ''}`}>{r.file}{r.line ? `:${r.line}` : ''}</span>
       {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${r.file}${r.line ? `:${r.line}` : ''}`}
-        className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{!compact && m('viewSource')}</a>}
+        className="inline-flex shrink-0 items-center gap-0.5 at-caption text-[var(--at-link)] hover:underline"><ExternalLink size={11} />{!compact && m('viewSource')}</a>}
     </div>
-    {r.code && <code className="mt-0.5 block truncate rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--at-muted)]" title={r.code}>{r.code}</code>}
-    {r.note && <p className="mt-0.5 text-[11px] text-[var(--at-muted)]">{r.note}</p>}
+    {r.code && <code className="mt-0.5 block truncate rounded border border-[var(--at-line)] bg-[var(--at-page)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]" title={r.code}>{r.code}</code>}
+    {r.note && <p className="mt-0.5 at-caption text-[var(--at-muted)]">{r.note}</p>}
   </div>;
 }
 
@@ -180,9 +180,9 @@ function TargetCheckValue({ check, m }: { check: TargetCheck; m: M }) {
   const parts = ([['agrees', check.agrees], ['unverified', check.unverified], ['notRead', check.notRead], ['conflicts', check.conflicts]] as const)
     .filter(([, n]) => n > 0).map(([k, n]) => m(`tcn_${k}`, { n }));
   return <dd className="text-[var(--at-text)]">
-    <Tag color={TC_TONE[check.status]} className="!m-0 !text-[10px]">{m(`tc_${check.status}`)}</Tag>
+    <Tag color={TC_TONE[check.status]} className="!m-0 !at-caption">{m(`tc_${check.status}`)}</Tag>
     {parts.length > 0 && <span className="ml-1.5 text-[var(--at-muted)]">{parts.join(' · ')}</span>}
-    {check.bases?.length ? <ul className="mt-1 list-disc pl-4 text-[11px] leading-snug">{check.bases.map(b => <li key={b.basis}>{m(`b_${b.basis}`)} ({b.calls})</li>)}</ul> : null}
+    {check.bases?.length ? <ul className="mt-1 list-disc pl-4 at-caption leading-snug">{check.bases.map(b => <li key={b.basis}>{m(`b_${b.basis}`)} ({b.calls})</li>)}</ul> : null}
   </dd>;
 }
 
@@ -204,21 +204,21 @@ function Confidence({ basis, confidence, reasons, check, m, extra }: { basis: C4
 function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLink; m: M }) {
   return <li className="space-y-1 rounded-lg border border-[var(--at-line)] p-2 text-xs">
     <div className="flex flex-wrap items-center gap-1.5">
-      {e.method && <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10.5px] font-semibold text-[var(--at-text-strong)]">{e.method}</span>}
-      {e.endpoint && <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text-strong)]">{e.endpoint}</span>}
-      <Tag color={STATUS_TONE[e.status]} className="!m-0 !text-[10px]">{m(`st_${e.status}`)}</Tag>
+      {e.method && <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono at-caption font-semibold text-[var(--at-text-strong)]">{e.method}</span>}
+      {e.endpoint && <span className="min-w-0 truncate font-mono at-caption text-[var(--at-text-strong)]">{e.endpoint}</span>}
+      <Tag color={STATUS_TONE[e.status]} className="!m-0 !at-caption">{m(`st_${e.status}`)}</Tag>
     </div>
     <SourceLine at={e.source} link={link} m={m} compact />
     {e.target && <div className="flex gap-1 text-[var(--at-muted)]"><span aria-hidden>→</span><div className="min-w-0 flex-1">
       <SourceLine at={e.target} link={link} m={m} compact />
-      {e.target.handler && <p className="font-mono text-[10.5px] text-[var(--at-muted)]">{m('handler')}: {e.target.handler}</p>}
+      {e.target.handler && <p className="font-mono at-caption text-[var(--at-muted)]">{m('handler')}: {e.target.handler}</p>}
     </div></div>}
-    {e.targetFit && (e.targetFit.host || e.targetFit.agreement === 'differs') && <p className="text-[10.5px] text-[var(--at-muted)]">
+    {e.targetFit && (e.targetFit.host || e.targetFit.agreement === 'differs') && <p className="at-caption text-[var(--at-muted)]">
       {m('target')}: <span className="font-mono text-[var(--at-text)]">{e.targetFit.host}{e.targetFit.port !== undefined ? `:${e.targetFit.port}` : ''}</span> · {m(`fit_${e.targetFit.fit}`)}{m(`ag_${e.targetFit.agreement}`) ? ` · ${m(`ag_${e.targetFit.agreement}`)}` : ''}{e.targetFit.basis ? ` (${m(`b_${e.targetFit.basis}`)})` : ''}
       {e.targetFit.rewritten && <> · {m('rewritten')} <span className="font-mono text-[var(--at-text)]">{e.targetFit.rewritten}</span></>}</p>}
     {e.candidates && (e.candidates.length > 1 || e.status === 'weak' || e.status === 'conflict') && <div><span className="text-[var(--at-muted)]">{m('candidates')}:</span>
-      <ul className="ml-3 list-disc font-mono text-[10.5px] text-[var(--at-text)]">{e.candidates.map(c => <li key={c}>{c}</li>)}</ul></div>}
-    <p className="text-[10.5px] text-[var(--at-muted)]">{e.detection} · {m('snapshot')} <span className="font-mono">{e.snapshot}</span> · {e.analysisVersion}</p>
+      <ul className="ml-3 list-disc font-mono at-caption text-[var(--at-text)]">{e.candidates.map(c => <li key={c}>{c}</li>)}</ul></div>}
+    <p className="at-caption text-[var(--at-muted)]">{e.detection} · {m('snapshot')} <span className="font-mono">{e.snapshot}</span> · {e.analysisVersion}</p>
   </li>;
 }
 
@@ -300,7 +300,7 @@ function RelationshipEvidenceList({ target, link, m, compact }: { target: Extrac
   const ambiguous = items.filter(e => e.status === 'ambiguous' || e.status === 'weak' || e.status === 'conflict');
   const ambiguousCount = page ? (page.counts.ambiguous ?? 0) + (page.counts.weak ?? 0) + (page.counts.conflict ?? 0) : ambiguous.length;
   const stored = page?.stored ?? items.length;
-  const truncated = page && page.total > page.stored ? <p className="text-[11px] text-[var(--at-warn)]">{m('truncated', { stored: page.stored, total: page.total })}</p> : null;
+  const truncated = page && page.total > page.stored ? <p className="at-caption text-[var(--at-warn)]">{m('truncated', { stored: page.stored, total: page.total })}</p> : null;
   const examples = files.some(([, , list]) => list.length) ? files.filter(([, , list]) => list.length).slice(0, 3).map(([, , list]) => list.find(e => e.status === 'unique') ?? list[0]) : items.slice(0, 3);
   const viewAll = <>
     <Button size="small" block icon={<ListTree size={13} />} onClick={() => setAll(true)}>{m('viewAll', { n: stored })}</Button>
@@ -315,7 +315,7 @@ function RelationshipEvidenceList({ target, link, m, compact }: { target: Extrac
   return <div className="space-y-4">
     {files.length > 1 && <section><h3 className={heading}>{m('routeFiles')}</h3>
       <ul className="space-y-0.5 text-xs">{files.slice(0, 6).map(([file, n]) => <li key={file} className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text)]" title={file}>{file.split('/').pop()}</span>
+        <span className="min-w-0 flex-1 truncate font-mono at-caption text-[var(--at-text)]" title={file}>{file.split('/').pop()}</span>
         <span className="text-[var(--at-muted)]">{n}</span></li>)}</ul></section>}
     <section><h3 className={heading}>{m('examples')}</h3><ul className="space-y-1.5">{examples.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>
     {ambiguousCount > 0 && <section><h3 className={heading}>{m('ambiguousTitle', { n: ambiguousCount })}</h3>
@@ -333,7 +333,7 @@ function UnplacedCalls({ unplaced, name, link, m }: { unplaced: Unplaced; name: 
   return <section>
     <h3 className={heading}>{m('unplaced', { n: total })}</h3>
     <p className="mb-1.5 leading-snug text-[var(--at-muted)]">{m('unplacedHint')}</p>
-    <div className="mb-2 flex flex-wrap gap-1">{entries.map(([k, n]) => <Tag key={k} color={STATUS_TONE[k]} className="!m-0 !text-[10px]">{m(`st_${k}`)} · {n}</Tag>)}</div>
+    <div className="mb-2 flex flex-wrap gap-1">{entries.map(([k, n]) => <Tag key={k} color={STATUS_TONE[k]} className="!m-0 !at-caption">{m(`st_${k}`)} · {n}</Tag>)}</div>
     <Button size="small" block icon={<ListTree size={13} />} onClick={() => setOpen(true)}>{m('viewUnplaced')}</Button>
     <AllEvidence open={open} onClose={() => setOpen(false)} load={unplaced.load} name={name} link={link} m={m} />
   </section>;
@@ -347,13 +347,13 @@ function Interface({ iface, link, nameOf, onFlow, m }: { iface?: C4Component['in
     const href = link?.(at.file, at.line);
     return <li key={key} className="rounded-lg border border-[var(--at-line)] px-2 py-1.5">
       <div className="flex items-center gap-1.5">
-        <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10.5px] font-semibold text-[var(--at-text-strong)]">{method}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={path}>{path}</span>
-        <span className="shrink-0 text-[10.5px] text-[var(--at-muted)]">{aside}</span>
+        <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono at-caption font-semibold text-[var(--at-text-strong)]">{method}</span>
+        <span className="min-w-0 flex-1 truncate font-mono at-caption text-[var(--at-text-strong)]" title={path}>{path}</span>
+        <span className="shrink-0 at-caption text-[var(--at-muted)]">{aside}</span>
         {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${at.file}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
       </div>
-      <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={at.file}>{sub}</p>
-      {flow && <button type="button" onClick={flow} className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-[var(--at-link)] hover:underline" aria-label={`${m('openFlow')}: ${method} ${path}`}><Workflow size={11} aria-hidden />{m('openFlow')}</button>}
+      <p className="truncate at-caption text-[var(--at-muted)]" title={at.file}>{sub}</p>
+      {flow && <button type="button" onClick={flow} className="mt-0.5 inline-flex items-center gap-1 at-caption text-[var(--at-link)] hover:underline" aria-label={`${m('openFlow')}: ${method} ${path}`}><Workflow size={11} aria-hidden />{m('openFlow')}</button>}
     </li>;
   };
   return <div className="space-y-3 text-xs">
@@ -420,7 +420,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
           </dl>
           {target.unplaced && <UnplacedCalls unplaced={target.unplaced} name={e.name} link={sourceLink} m={m} />}
           {!!e.assumptions?.length && <section><h3 className={heading}>{m('assumptions')}</h3>
-            <ul className="space-y-1">{e.assumptions.map(a => <li key={a} className="rounded-lg border border-dashed border-[var(--at-warn)]/60 px-2 py-1.5 leading-snug text-[var(--at-text)]"><span className="font-mono text-[10px] font-semibold text-[var(--at-warn)]">ASSUMPTION</span> {a}</li>)}</ul></section>}
+            <ul className="space-y-1">{e.assumptions.map(a => <li key={a} className="rounded-lg border border-dashed border-[var(--at-warn)]/60 px-2 py-1.5 leading-snug text-[var(--at-text)]"><span className="font-mono at-caption font-semibold text-[var(--at-warn)]">ASSUMPTION</span> {a}</li>)}</ul></section>}
         </div> },
         { key: 'tech', label: m('technology'), children: <div className="space-y-2 text-xs">
           {e.technology.length ? <div className="flex flex-wrap gap-1">{e.technology.map(t => <Tag key={t} className="!m-0">{t}</Tag>)}</div> : <p className="text-[var(--at-muted)]">{m('noTech')}</p>}
@@ -473,7 +473,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
       <div className="mb-3">
         <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-[var(--at-text-strong)]">{c.name}</h2><BasisTag basis={c.basis} m={m} /></div>
         <p className="text-xs text-[var(--at-muted)]">{m('kind_component')} · {m('members', { n: c.members.length })}{total ? ` · ${m('lines', { n: total })}` : ''}</p>
-        {c.naming && <p className="mt-1 text-[11px] leading-snug text-[var(--at-muted)]">
+        {c.naming && <p className="mt-1 at-caption leading-snug text-[var(--at-muted)]">
           {c.naming.method === 'path-term' ? m('namingTerm', { term: c.naming.term ?? '', n: c.naming.filesWithTerm ?? 0, total: c.naming.files })
             : c.naming.method === 'folder' ? m('namingFolder', { basis: c.naming.basis ?? '' }) : m('namingSaved')}
           {c.basis !== 'USER_CONFIRMED' && <> {m('namingNote')}</>}</p>}
@@ -489,8 +489,8 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
             const name = f.path.split('/').pop();
             return <li key={f.path} className="flex items-center gap-2 rounded-lg border border-[var(--at-line)] px-2 py-1.5" title={f.path}>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-[11.5px] font-semibold text-[var(--at-text-strong)]">{name}</p>
-                <p className="truncate font-mono text-[10.5px] text-[var(--at-muted)]">{f.path.slice(0, f.path.length - (name?.length ?? 0))}</p>
+                <p className="truncate font-mono at-caption font-semibold text-[var(--at-text-strong)]">{name}</p>
+                <p className="truncate font-mono at-caption text-[var(--at-muted)]">{f.path.slice(0, f.path.length - (name?.length ?? 0))}</p>
               </div>
               {f.lines !== undefined && <span className="shrink-0 text-[var(--at-muted)]">{m('lines', { n: f.lines })}</span>}
               {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${f.path}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
@@ -507,8 +507,8 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
   const f = target.file;
   const edgeList = (edges: FileView['edges'], other: 'from' | 'to') => edges.length ? <ul className="space-y-1">{edges.map(e => <li key={`${e.from}>${e.to}:${e.line}`}>
     <button type="button" onClick={() => onSelectNode(e[other])} className="w-full rounded-lg border border-[var(--at-line)] px-2 py-1.5 text-left hover:border-[var(--at-accent)]">
-      <span className="block truncate font-mono text-[11px] text-[var(--at-text)]" title={e[other]}>{e[other].split('/').pop()}</span>
-      <span className="text-[10.5px] text-[var(--at-muted)]">{e.from.split('/').pop()}, {m('line', { n: e.line })}{e.typeOnly ? ` · ${m('typeOnly')}` : ''}</span>
+      <span className="block truncate font-mono at-caption text-[var(--at-text)]" title={e[other]}>{e[other].split('/').pop()}</span>
+      <span className="at-caption text-[var(--at-muted)]">{e.from.split('/').pop()}, {m('line', { n: e.line })}{e.typeOnly ? ` · ${m('typeOnly')}` : ''}</span>
     </button></li>)}</ul> : <p className="text-[var(--at-muted)]">{m('none')}</p>;
   return <div className="space-y-4 text-xs">
     <div>

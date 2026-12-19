@@ -182,7 +182,7 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
             <button
               key={opt.key}
               onClick={() => setActiveFilter(opt.key)}
-              className={`h-8 px-3 text-[10px] font-bold uppercase tracking-widest border transition-colors ${
+              className={`h-8 px-3 at-label uppercase border transition-colors ${
                 activeFilter === opt.key
                   ? 'bg-[var(--at-accent)]/10 border-[var(--at-accent)]/40 text-[var(--at-link)]'
                   : 'bg-[var(--at-panel-2)] border-[var(--at-line)] text-[var(--at-muted)] hover:text-[var(--at-text)]'
@@ -209,13 +209,13 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 mb-2">
                         <span
-                          className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-widest px-2 py-1 border"
+                          className="inline-flex items-center gap-1 at-label uppercase px-2 py-1 border"
                           style={{ fontFamily: fontFamily.mono, color: meta.color, borderColor: `color-mix(in srgb, ${meta.color} 20%, transparent)`, backgroundColor: `color-mix(in srgb, ${meta.color} 10%, transparent)` }}
                         >
                           <StatusIcon size={11} />
                           {m(meta.label)}
                         </span>
-                        <span className="text-[10px] text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
+                        <span className="at-caption text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                           {formatDate(item.requestedAt)}
                         </span>
                       </div>

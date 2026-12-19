@@ -22,7 +22,7 @@ export default function LanguageSwitch({ className = '', size = 'sm' }: { classN
       updateUser({ language: next });
     } catch { /* kept in this browser; Settings can save it later */ }
   };
-  return <div role="group" aria-label={t('language.switchTo')} className={`inline-flex shrink-0 items-center rounded-full border border-[var(--at-line)] font-semibold tracking-widest ${large ? 'h-11 bg-[var(--at-panel)] p-1 text-xs' : 'bg-[var(--at-panel)]/70 p-0.5 text-[11px]'} ${className}`}>
+  return <div role="group" aria-label={t('language.switchTo')} className={`inline-flex shrink-0 items-center rounded-full border border-[var(--at-line)] font-semibold tracking-widest ${large ? 'h-11 bg-[var(--at-panel)] p-1 text-xs' : 'bg-[var(--at-panel)]/70 p-0.5 at-caption'} ${className}`}>
     {LANGUAGES.map(option => {
       const active = option.code === language;
       return <button key={option.code} type="button" lang={option.code} aria-pressed={active} title={option.name}

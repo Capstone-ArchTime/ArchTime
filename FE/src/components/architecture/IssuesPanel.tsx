@@ -56,7 +56,7 @@ function Card({ issue, active, onShow, onAction, view, sourceLink }: { issue: Is
     <span aria-hidden className="w-1 shrink-0" style={{ background: tone.bar }} />
     <div className="min-w-0 flex-1 space-y-1.5 p-2.5 text-xs">
       <p className="flex items-start gap-2">
-        <span className={`mt-px shrink-0 font-mono text-[11px] font-bold uppercase tracking-wider ${tone.text}`}>{message(ARCH, issue.kind === 'hint' ? 'tip' : issue.severity)}</span>
+        <span className={`mt-px shrink-0 at-label uppercase ${tone.text}`}>{message(ARCH, issue.kind === 'hint' ? 'tip' : issue.severity)}</span>
         <span className="text-[13px] font-semibold leading-snug text-[var(--at-text)]">{issue.title}</span>
       </p>
       {!open && <p className="line-clamp-2 leading-relaxed text-[var(--at-muted)]">{issue.explanation}</p>}
@@ -76,11 +76,11 @@ function Card({ issue, active, onShow, onAction, view, sourceLink }: { issue: Is
         </div>)}
       </div>}
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="inline-flex h-7 items-center gap-1 text-[11px] font-bold text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="inline-flex h-7 items-center gap-1 at-caption font-bold text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
           {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}{open ? message(ARCH, 'lessDetail') : message(ARCH, 'howToFix')}
         </button>
-        {showable && <button type="button" onClick={() => onShow(issue)} className="h-7 border border-[var(--at-accent)]/50 px-2.5 text-[11px] font-bold text-[var(--at-link)] hover:bg-[var(--at-accent)]/10 hover:text-[var(--at-link-hover)]">{message(ARCH, 'showInDiagram')}</button>}
-        {issue.action && onAction && <button type="button" onClick={() => onAction(issue.action!)} className="h-7 bg-[var(--at-fill)] px-2.5 text-[11px] font-bold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">{ACTION_LABEL[issue.action](issue)}</button>}
+        {showable && <button type="button" onClick={() => onShow(issue)} className="h-7 border border-[var(--at-accent)]/50 px-2.5 at-caption font-bold text-[var(--at-link)] hover:bg-[var(--at-accent)]/10 hover:text-[var(--at-link-hover)]">{message(ARCH, 'showInDiagram')}</button>}
+        {issue.action && onAction && <button type="button" onClick={() => onAction(issue.action!)} className="h-7 bg-[var(--at-fill)] px-2.5 at-caption font-bold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">{ACTION_LABEL[issue.action](issue)}</button>}
       </div>
     </div>
   </li>;
@@ -115,7 +115,7 @@ export default function IssuesPanel({ issues, summary, verified, activeId, inner
   const card = (i: Issue) => <Card key={i.id} issue={i} active={i.id === activeId} onShow={onShow} onAction={onAction} view={view} sourceLink={sourceLink} />;
   return <details id="architecture-issues" aria-label={message(ARCH, 'issues')} className="group space-y-2" open={open} onToggle={event => onToggle?.(event.currentTarget.open)}>
     <summary className="flex cursor-pointer select-none list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
-      <h3 className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] group-hover:text-[var(--at-text-strong)]">
+      <h3 className="flex shrink-0 items-center gap-1 whitespace-nowrap at-label uppercase text-[var(--at-muted)] group-hover:text-[var(--at-text-strong)]">
         <ChevronRight size={12} aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{inner ? message(ARCH, 'issuesWhole') : message(ARCH, 'issues')}</h3>
       <span className={`min-w-0 text-right text-xs font-medium ${summary.worst ? TONE[summary.worst].text : 'text-[var(--at-success)]'}`}>{summary.label}{summary.count ? ` · ${breakdown(summary)}` : ''}</span>
     </summary>

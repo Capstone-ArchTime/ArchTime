@@ -86,7 +86,7 @@ export default function AiModelsTab({ organization }: { organization: Organizati
           <td className="py-2">
             <span className="font-medium text-[var(--at-text-strong)]">{model.displayName}</span>
             {model.id === data.systemDefaultModelId && <span className="ml-1.5 text-xs text-[var(--at-muted)]">({m('systemDefault')})</span>}
-            <p className="font-mono text-[11px] text-[var(--at-muted)]">{model.provider} · {model.model}{model.host ? ` · ${model.host}` : ''}</p>
+            <p className="font-mono at-caption text-[var(--at-muted)]">{model.provider} · {model.model}{model.host ? ` · ${model.host}` : ''}</p>
           </td>
           <td className="py-2">
             <Tag color={model.external ? 'blue' : 'green'}>{model.external ? m('external') : m('local')}</Tag>

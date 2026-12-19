@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Modal, Progress, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
-import { Mail, ScanSearch, Sparkles } from 'lucide-react';
+import { Mail, MessageCircleQuestionMark, ScanSearch } from 'lucide-react';
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
 import {
@@ -107,7 +107,7 @@ function FindingCard({ finding, project, onChange }: { finding: Finding; project
         {finding.decision
           ? <Button size="small" loading={busy} onClick={() => decide('reopen')}>{m('reopen')}</Button>
           : (Object.keys(DECISIONS) as DecisionKind[]).map(kind => <Tooltip key={kind} title={DECISIONS[kind].help}><Button size="small" danger={kind === 'fix'} disabled={busy} onClick={() => (DECISIONS[kind].needsNote ? setDeciding(kind) : decide(kind))}>{DECISIONS[kind].verb}</Button></Tooltip>)}
-        <Button size="small" icon={<Sparkles size={13} />} loading={explaining} onClick={() => (finding.explanation ? setOpen(v => !v) : explain())}>{finding.explanation ? (open ? m('hideExplanation') : m('explanation')) : m('explain')}</Button>
+        <Button size="small" icon={<MessageCircleQuestionMark size={13} />} loading={explaining} onClick={() => (finding.explanation ? setOpen(v => !v) : explain())}>{finding.explanation ? (open ? m('hideExplanation') : m('explanation')) : m('explain')}</Button>
       </div>
     </div>
 

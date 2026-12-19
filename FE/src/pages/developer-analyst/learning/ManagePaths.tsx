@@ -80,7 +80,7 @@ export default function ManagePaths() {
   }
 
   const columns: ColumnsType<PathSummary> = [
-    { title: m('path'), render: (_, p) => <span><Link to={`/learning/manage/${encodeURIComponent(projectId)}/${encodeURIComponent(p.id)}`} className="font-medium text-[var(--at-link)]">{p.title}</Link>{p.description && <span className="block text-[11px] text-[var(--at-muted)] line-clamp-1">{p.description}</span>}</span> },
+    { title: m('path'), render: (_, p) => <span><Link to={`/learning/manage/${encodeURIComponent(projectId)}/${encodeURIComponent(p.id)}`} className="font-medium text-[var(--at-link)]">{p.title}</Link>{p.description && <span className="block at-caption text-[var(--at-muted)] line-clamp-1">{p.description}</span>}</span> },
     { title: m('status'), render: (_, p) => { const tag = pathStatusTag(p.status); return <Tag color={tag.color}>{tag.label}</Tag>; } },
     { title: m('steps'), dataIndex: 'stepCount', align: 'right' },
     { title: m('people'), dataIndex: 'assigned', align: 'right' },

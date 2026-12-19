@@ -552,7 +552,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     </div>;
   } else if (place.level === 'flows' && hasData(containers) && source) {
     const statics = isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
-      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
+      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
     body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
       containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action }} onPlace={flowPlace}
       onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
@@ -570,9 +570,9 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
     const mappingLabel = mapping && m(mapping.stale ? 'stale' : mapping.confirmed ? 'confirmed' : mapping.source);
     const method = mapping?.signals ? m(mapping.generator === 'feature-imports' ? 'featureGrouping' : 'graphGrouping') : mapping?.generator;
     const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
-      <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
+      <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
     </Tooltip> : isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
-      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag>
+      <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag>
     </Tooltip> : null;
     const badge = presenting
       ? <>
@@ -671,10 +671,10 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-fill)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
       </span>}
       {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
+        <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
       </Tooltip>}
       {isAnalysis && provenance && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !text-[11px] font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
+        <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
       </Tooltip>}
       {canAnalyze && source?.analyze && hasData(containers) && <Tooltip title={analysis.note ?? m('analyzeHelp')}>
         <Button size="small" icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>
