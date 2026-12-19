@@ -85,6 +85,21 @@ test("the list is newest edit first and stops at the limit", async t => {
   assert.ok(second.id);
 });
 
+test("remembering which steps were announced is not an edit: revision and edit time stay", async t => {
+  if (!ready(t)) return;
+  const projectId = project();
+  const saved = await paths.create(newPath(projectId));
+  assert.deepEqual(saved.alertedSteps, []);
+  await paths.markAlerted(projectId, saved.id, ["step-1"]);
+  const after = await paths.find(projectId, saved.id);
+  assert.deepEqual(after.alertedSteps, ["step-1"]);
+  assert.equal(after.revision, saved.revision);
+  assert.equal(after.updatedAt.getTime(), saved.updatedAt.getTime());
+  await paths.markAlerted(project(), saved.id, []);
+  assert.deepEqual((await paths.find(projectId, saved.id)).alertedSteps, ["step-1"], "another workspace cannot change it");
+  await paths.markAlerted(projectId, "junk", []);
+});
+
 test("of several saves made from the same revision, exactly one is applied", async t => {
   if (!ready(t)) return;
   const projectId = project();

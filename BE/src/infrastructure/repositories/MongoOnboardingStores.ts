@@ -10,7 +10,7 @@ function toPath(doc: any): IOnboardingPath {
   return {
     id: String(doc._id), projectId: doc.projectId, title: doc.title, description: doc.description ?? "", status: doc.status,
     steps: doc.steps ?? [], revision: doc.revision, createdBy: doc.createdBy, updatedBy: doc.updatedBy,
-    createdAt: doc.createdAt, updatedAt: doc.updatedAt,
+    createdAt: doc.createdAt, updatedAt: doc.updatedAt, alertedSteps: doc.alertedSteps ?? [],
   };
 }
 
@@ -61,6 +61,12 @@ export class MongoPathStore implements PathStore {
   async remove(projectId: string, pathId: string): Promise<boolean> {
     if (!validId(pathId)) return false;
     return (await OnboardingPathModel.deleteOne({ _id: pathId, projectId })).deletedCount > 0;
+  }
+
+  async markAlerted(projectId: string, pathId: string, stepIds: string[]): Promise<void> {
+    if (!validId(pathId)) return;
+    // Not an edit: the revision and the "last edited" time stay as they are.
+    await OnboardingPathModel.updateOne({ _id: pathId, projectId }, { $set: { alertedSteps: stepIds } }, { timestamps: false });
   }
 }
 

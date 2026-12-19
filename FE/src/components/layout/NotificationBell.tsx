@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App, Popover } from 'antd';
-import { Bell, BellRing, CheckCheck, ShieldAlert, UserPlus } from 'lucide-react';
+import { BadgeCheck, Bell, BellRing, CheckCheck, GraduationCap, ShieldAlert, TriangleAlert, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
-  describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, timeAgo,
+  describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, notificationLook, timeAgo,
   type AppNotification,
 } from '@/features/notifications';
 import { refreshUnread } from '@/features/unread-findings';
@@ -23,6 +23,14 @@ const MSG = defineMessages({
  * The bell in the header: the newest notifications, the unread count, and new ones as they happen (a toast and the
  * count go up at once, from the stream). Opening one marks it read and goes where it points.
  */
+/** The picture beside a notification; `toned` colours it for the pop-up toast (in the list, read state sets the colour). */
+function NotificationIcon({ kind, size, toned = false }: { kind: string; size: number; toned?: boolean }) {
+  const look = notificationLook(kind);
+  const Icon = { findings: ShieldAlert, invitation: UserPlus, learning: GraduationCap, attention: TriangleAlert, done: BadgeCheck }[look];
+  const tone = look === 'findings' || look === 'attention' ? 'text-[var(--at-warn)]' : 'text-[var(--at-link)]';
+  return <Icon size={size} aria-hidden="true" className={toned ? tone : undefined} />;
+}
+
 export default function NotificationBell({ userId }: { userId: string }) {
   const m = useMessages(MSG);
   const { notification } = App.useApp();
@@ -71,9 +79,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
       const { title, body } = describeNotification(n);
       notification.open({
         key: n.id, title, description: body, placement: 'bottomRight', duration: 8,
-        icon: n.kind === 'organization.invitation'
-          ? <UserPlus size={20} aria-hidden="true" className="text-[var(--at-link)]" />
-          : <ShieldAlert size={20} aria-hidden="true" className="text-[var(--at-warn)]" />,
+        icon: <NotificationIcon kind={n.kind} size={20} toned />,
         onClick: () => { notification.destroy(n.id); go(n); },
       });
     }, controller.signal);
@@ -112,7 +118,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
         return <li key={n.id}>
           <button type="button" onClick={() => go(n)} className="flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-[var(--at-panel-2)]">
             <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${n.readAt ? 'bg-[var(--at-panel-2)] text-[var(--at-muted)]' : 'bg-[var(--at-warn)]/15 text-[var(--at-warn)]'}`}>
-              {n.kind === 'organization.invitation' ? <UserPlus size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />}
+              <NotificationIcon kind={n.kind} size={15} />
             </span>
             <span className="min-w-0 flex-1">
               <span className={`block text-sm ${n.readAt ? 'text-[var(--at-muted)]' : 'font-semibold text-[var(--at-text)]'}`}>{title}</span>

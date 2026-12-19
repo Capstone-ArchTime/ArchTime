@@ -47,6 +47,12 @@ export interface IOnboardingPath {
   updatedBy: string;
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * The steps whose writers were already told they need attention (outdated or gone), so a step is announced once
+   * when it goes wrong, not after every mine. A step that is fixed leaves the list, and is announced again if it breaks
+   * again.
+   */
+  alertedSteps?: string[];
 }
 
 /** One learner's state on one step; the step is done once `completedAt` is set. */

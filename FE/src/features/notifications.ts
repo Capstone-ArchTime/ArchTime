@@ -22,6 +22,14 @@ const MSG = defineMessages({
   inviteTitle: 'Invitation to {organization}',
   inviteBody: '{inviter} invited you as {role}. Open Organizations to accept or decline.',
   someOrganization: 'an organization', someone: 'An owner', roleOwner: 'an owner', roleMember: 'a member',
+  assignedTitle: 'New learning path: {path}',
+  assignedBody: '{mentor} gave you {count} steps to learn {project}. Open it to start.',
+  assignedBody_one: '{mentor} gave you 1 step to learn {project}. Open it to start.',
+  aMentor: 'A mentor', aPath: 'a learning path',
+  outdatedTitle: '{count} steps of {path} need you', outdatedTitle_one: '1 step of {path} needs you',
+  outdatedBody: 'The code, map or decisions of {project} changed since you wrote them. Open the path to update them.',
+  finishedTitle: '{learner} finished {path}', someLearner: 'Someone',
+  finishedBody: 'Every step of the path in {project} is done. Open Learning to see how it went.',
   unknownTitle: 'New activity', unknownBody: 'Open it to see what changed.',
 }, {
   findingsTitle: '{count} phát hiện tuân thủ mới',
@@ -30,6 +38,13 @@ const MSG = defineMessages({
   inviteTitle: 'Lời mời tham gia {organization}',
   inviteBody: '{inviter} mời bạn với vai trò {role}. Mở trang Tổ chức để chấp nhận hoặc từ chối.',
   someOrganization: 'một tổ chức', someone: 'Một chủ sở hữu', roleOwner: 'chủ sở hữu', roleMember: 'thành viên',
+  assignedTitle: 'Lộ trình học mới: {path}',
+  assignedBody: '{mentor} giao cho bạn {count} bước để làm quen với {project}. Mở để bắt đầu.',
+  aMentor: 'Một mentor', aPath: 'một lộ trình học',
+  outdatedTitle: '{count} bước của {path} cần bạn cập nhật',
+  outdatedBody: 'Mã nguồn, sơ đồ hoặc quyết định thiết kế của {project} đã đổi từ khi bạn soạn các bước này. Mở lộ trình để cập nhật.',
+  finishedTitle: '{learner} đã học xong {path}', someLearner: 'Một người',
+  finishedBody: 'Mọi bước của lộ trình trong {project} đã xong. Mở trang Học tập để xem kết quả.',
   unknownTitle: 'Hoạt động mới', unknownBody: 'Mở để xem thay đổi.',
 });
 
@@ -60,7 +75,34 @@ export function describeNotification(n: AppNotification, language: Language = ge
     const role = message(MSG, n.params.role === 'owner' ? 'roleOwner' : 'roleMember', undefined, language);
     return { title: message(MSG, 'inviteTitle', { organization }, language), body: message(MSG, 'inviteBody', { inviter, role }, language) };
   }
+  if (n.kind.startsWith('onboarding.')) {
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+    const count = (v: unknown) => Math.max(1, Math.floor(Number(v)) || 1);
+    const project = text(n.params.projectName) || message(MSG, 'someProject', undefined, language);
+    const path = text(n.params.pathTitle) || message(MSG, 'aPath', undefined, language);
+    if (n.kind === 'onboarding.assigned') {
+      const mentor = text(n.params.assignedByName) || message(MSG, 'aMentor', undefined, language);
+      return { title: message(MSG, 'assignedTitle', { path }, language), body: message(MSG, 'assignedBody', { mentor, project, count: count(n.params.steps) }, language) };
+    }
+    if (n.kind === 'onboarding.steps-outdated') {
+      return { title: message(MSG, 'outdatedTitle', { path, count: count(n.params.count) }, language), body: message(MSG, 'outdatedBody', { project }, language) };
+    }
+    if (n.kind === 'onboarding.finished') {
+      const learner = text(n.params.learnerName) || message(MSG, 'someLearner', undefined, language);
+      return { title: message(MSG, 'finishedTitle', { learner, path }, language), body: message(MSG, 'finishedBody', { project }, language) };
+    }
+  }
   return { title: message(MSG, 'unknownTitle', undefined, language), body: message(MSG, 'unknownBody', undefined, language) };
+}
+
+/** Which picture the bell shows beside a notification, and whether it asks for something to be fixed. */
+export type NotificationLook = 'findings' | 'invitation' | 'learning' | 'attention' | 'done';
+export function notificationLook(kind: string): NotificationLook {
+  if (kind === 'organization.invitation') return 'invitation';
+  if (kind === 'onboarding.assigned') return 'learning';
+  if (kind === 'onboarding.steps-outdated') return 'attention';
+  if (kind === 'onboarding.finished') return 'done';
+  return 'findings';
 }
 
 /** "5 minutes ago", "vừa xong"…, in `language`. */

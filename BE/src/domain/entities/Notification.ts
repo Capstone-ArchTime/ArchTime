@@ -2,7 +2,9 @@
 // that describe it); the app words it in the reader's language, so a notification reads right after a language change.
 
 /** What a notification is about; each kind lists the params it carries. */
-export type NotificationKind = "conformance.findings" | "organization.invitation";
+export type NotificationKind =
+  | "conformance.findings" | "organization.invitation"
+  | "onboarding.assigned" | "onboarding.steps-outdated" | "onboarding.finished";
 
 /** conformance.findings: the conformance check found problems nobody was told about yet in a workspace. */
 export interface ConformanceFindingsParams {
@@ -22,11 +24,37 @@ export interface OrganizationInvitationParams {
   role: string;
 }
 
+/** What the three onboarding kinds share: the learning path and its workspace. */
+interface OnboardingPathParams {
+  projectId: string;
+  projectName: string;
+  pathId: string;
+  pathTitle: string;
+}
+
+/** onboarding.assigned: a mentor gave the reader a learning path; it leads to the path's first step not done. */
+export interface OnboardingAssignedParams extends OnboardingPathParams {
+  assignedByName: string;
+  steps: number;
+}
+
+/** onboarding.steps-outdated: steps of a path the reader wrote no longer match the code, the map or the decisions. */
+export interface OnboardingStepsOutdatedParams extends OnboardingPathParams {
+  /** Steps that need attention now, and how many of them are new since the last notice. */
+  count: number;
+  newly: number;
+}
+
+/** onboarding.finished: someone the reader gave a path to has done every step of it. */
+export interface OnboardingFinishedParams extends OnboardingPathParams {
+  learnerName: string;
+}
+
 export interface INotification {
   id: string;
   userId: string;
   kind: NotificationKind;
-  params: ConformanceFindingsParams | OrganizationInvitationParams;
+  params: ConformanceFindingsParams | OrganizationInvitationParams | OnboardingAssignedParams | OnboardingStepsOutdatedParams | OnboardingFinishedParams;
   /** Where the notification leads in the app (a path, never an outside address). */
   link: string;
   createdAt: Date;

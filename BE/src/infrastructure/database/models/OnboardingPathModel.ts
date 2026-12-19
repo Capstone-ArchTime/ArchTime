@@ -50,6 +50,7 @@ const OnboardingPathSchema = new Schema<IOnboardingPathDocument>(
     revision: { type: Number, default: 1 },
     createdBy: { type: String, required: true },
     updatedBy: { type: String, required: true },
+    alertedSteps: { type: [String], default: undefined },
   },
   { timestamps: true },
 );

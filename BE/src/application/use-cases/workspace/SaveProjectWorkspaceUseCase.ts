@@ -83,6 +83,8 @@ export class SaveProjectWorkspaceUseCase {
     private readonly users?: Pick<IUserRepository, "findById">,
     /** Baseline of a confirmation (BR-32); without it a confirmation has no baseline. */
     private readonly latestCommit?: LatestCommitLookup,
+    /** Told after every save (the map, rules or decisions changed); not awaited, and its errors never fail the save. */
+    private readonly afterSave?: (projectId: string) => Promise<unknown>,
   ) {}
 
   async execute(req: SaveWorkspaceRequest): Promise<IWorkspace> {
@@ -135,6 +137,9 @@ export class SaveProjectWorkspaceUseCase {
         },
         baseRevision,
       );
+      if (this.afterSave) {
+        void this.afterSave(projectId).catch(error => console.warn(`[workspace] after-save of project ${projectId} failed:`, error instanceof Error ? error.message : error));
+      }
 
       const by = saved.diagram?.confirmedAt && saved.diagram.confirmedBy && this.users
         ? await this.users.findById(saved.diagram.confirmedBy).catch(() => null)

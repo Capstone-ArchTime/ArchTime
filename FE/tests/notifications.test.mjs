@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createEventParser, describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead,
+  createEventParser, describeNotification, notificationLook, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead,
   parseNotification, reconnectDelay, timeAgo,
 } from '../src/features/notifications.ts';
 import { mockGlobal } from './mock-global.mjs';
@@ -117,4 +117,28 @@ test('an organization invitation reads in English and Vietnamese, with fallbacks
   assert.match(describeNotification(owner, 'en').body, /as an owner/);
   const bare = parseNotification(raw({ kind: 'organization.invitation', params: {} }));
   assert.deepEqual(describeNotification(bare, 'en'), { title: 'Invitation to an organization', body: 'An owner invited you as a member. Open Organizations to accept or decline.' });
+});
+test('learning-path notices read in English and Vietnamese, one or many, with fallbacks for missing names', () => {
+  const base = { projectId: 'p1', projectName: 'Shop', pathId: 'x1', pathTitle: 'Week 1' };
+  const assigned = parseNotification(raw({ kind: 'onboarding.assigned', link: '/learning/p1/x1', params: { ...base, assignedByName: 'Mai', steps: 4 } }));
+  assert.equal(assigned.link, '/learning/p1/x1');
+  assert.deepEqual(describeNotification(assigned, 'en'), { title: 'New learning path: Week 1', body: 'Mai gave you 4 steps to learn Shop. Open it to start.' });
+  assert.deepEqual(describeNotification(assigned, 'vi'), { title: 'Lộ trình học mới: Week 1', body: 'Mai giao cho bạn 4 bước để làm quen với Shop. Mở để bắt đầu.' });
+  assert.equal(describeNotification(parseNotification(raw({ kind: 'onboarding.assigned', params: { steps: 1 } })), 'en').body,
+    'A mentor gave you 1 step to learn a workspace. Open it to start.');
+
+  const outdated = parseNotification(raw({ kind: 'onboarding.steps-outdated', params: { ...base, count: 2, newly: 1 } }));
+  assert.equal(describeNotification(outdated, 'en').title, '2 steps of Week 1 need you');
+  assert.equal(describeNotification(parseNotification(raw({ kind: 'onboarding.steps-outdated', params: { ...base, count: 1 } })), 'en').title, '1 step of Week 1 needs you');
+  assert.equal(describeNotification(outdated, 'vi').title, '2 bước của Week 1 cần bạn cập nhật');
+  assert.match(describeNotification(outdated, 'en').body, /Shop changed since you wrote them/);
+
+  const finished = parseNotification(raw({ kind: 'onboarding.finished', params: { ...base, learnerName: 'Lan' } }));
+  assert.deepEqual(describeNotification(finished, 'en'), { title: 'Lan finished Week 1', body: 'Every step of the path in Shop is done. Open Learning to see how it went.' });
+  assert.equal(describeNotification(finished, 'vi').title, 'Lan đã học xong Week 1');
+  assert.equal(describeNotification(parseNotification(raw({ kind: 'onboarding.finished', params: {} })), 'en').title, 'Someone finished a learning path');
+
+  assert.equal(describeNotification(parseNotification(raw({ kind: 'onboarding.later' })), 'en').title, 'New activity');
+  assert.deepEqual(['conformance.findings', 'organization.invitation', 'onboarding.assigned', 'onboarding.steps-outdated', 'onboarding.finished', 'later'].map(notificationLook),
+    ['findings', 'invitation', 'learning', 'attention', 'done', 'findings']);
 });
