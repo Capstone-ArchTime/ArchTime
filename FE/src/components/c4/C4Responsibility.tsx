@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Input, Tag } from 'antd';
-import { ArrowUpRight, Search } from 'lucide-react';
+import { ArrowUpRight, Search, ExternalLink } from 'lucide-react';
 import { describe, kinds, signalTitle, type Responsibility, type ResponsibilitySignal } from '@/features/c4/responsibility';
 import type { SourceLink } from './C4Inspector';
 
@@ -52,7 +52,7 @@ export default function C4Responsibility({ profile:p, vi, link, nameOf, open }: 
               <div className="break-words font-medium text-[var(--at-text-strong)]">{s.name}</div>
               {s.detail && <p className="mt-1 break-words">{s.detail}</p>}
               <p className="my-1 break-all font-mono at-caption text-[var(--at-muted)]">
-                {href?<a className="text-[var(--at-link)]" href={href} target="_blank" rel="noopener noreferrer">{s.file}:{s.line} ↗</a>:s.file+':'+s.line}
+                {href?<a className="text-[var(--at-link)]" href={href} target="_blank" rel="noopener noreferrer">{s.file}:{s.line}<ExternalLink size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></a>:s.file+':'+s.line}
               </p>
               {(s.entry || s.screen) && <Button type="link" size="small" className="!px-0" icon={<ArrowUpRight size={13}/>} onClick={()=>open(s)}>
                 {s.entry?(vi?'Mở luồng':'Open flow'):(vi?'Mở màn hình':'Open screen')}</Button>}

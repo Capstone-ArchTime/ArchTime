@@ -432,7 +432,7 @@ export default function HomePage() {
               </h2>
             </div>
 
-            <div className="mx-auto w-full max-w-4xl overflow-hidden border border-[var(--at-line)] bg-[var(--at-page)] shadow-2xl">
+            <div className="mx-auto w-full max-w-4xl overflow-hidden border border-[var(--at-line)] bg-[var(--at-page)]">
               <div className="flex select-none items-center justify-between border-b border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-[var(--at-danger)]/40" />
