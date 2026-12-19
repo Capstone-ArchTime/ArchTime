@@ -8,6 +8,7 @@ import { compareWarnings, readPair, type Change, type Pair, type Row, type Side 
 import { layoutComponents, layoutContainers } from '@/features/c4/layout';
 import type { C4Component, C4Element, RelationshipEvidence } from '@/features/c4/types';
 import C4Canvas, { type C4Selection, type NodeMeta, type EdgeMeta } from './C4Canvas';
+import { ArrowUpRight } from 'lucide-react';
 
 type Props = { project: string; projectName: string; ids: [string, string]; vi: boolean; extractorChanged: boolean; initialContainer?: string };
 const marks = { added: '+', removed: '−', modified: 'Δ', same: '=' };
@@ -158,7 +159,7 @@ export function Result({ props, pair, open, timeline, initialFocus }: {
       const params = new URLSearchParams({ c4: c3 ? 'components' : 'containers' });
       if ('container' in v) params.set('container', v.container.id);
       return <Link key={i} className="text-[var(--at-link)]" to={'/workspace/' + encodeURIComponent(project) + '?' + params + '#' + new URLSearchParams({ project, snapshot: ids[i] })}>
-        {single ? 'Snapshot' : i ? (vi ? 'Sau' : 'After') : (vi ? 'Trước' : 'Before')} · {info(v, vi)} ↗</Link>;
+        {single ? 'Snapshot' : i ? (vi ? 'Sau' : 'After') : (vi ? 'Trước' : 'Before')} · {info(v, vi)}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>;
     })}</div>
     {!single && !c3 && <p className="text-xs text-[var(--at-muted)]">{vi
       ? 'Ghép container theo ID. Đổi đường dẫn có thể làm đổi ID và hiện thành một ô bỏ, một ô thêm. Quan hệ dựa trên bằng chứng tĩnh. Mở C3 để xem thay đổi từng route.'
