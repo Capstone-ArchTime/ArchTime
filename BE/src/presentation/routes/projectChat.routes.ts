@@ -38,6 +38,17 @@ export function createProjectChatRouter(
    *               conversationId:
    *                 type: string
    *                 description: Cuộc trò chuyện đã lưu cần nối tiếp; bỏ trống để bắt đầu cuộc mới. Câu hỏi và câu trả lời được lưu vào đó.
+   *               focus:
+   *                 type: object
+   *                 description: Phần tử đang xem khi hỏi (tuỳ chọn). Server mô tả nó từ snapshot (import vào và ra, thành phần, ADR, commit gần đây) và thêm vào dữ liệu cho AI. Chỉ file có trong snapshot mới được tính.
+   *                 required: [kind, id]
+   *                 properties:
+   *                   kind: { type: string, enum: [component, file, dependency] }
+   *                   id: { type: string, description: "Id thành phần trên bản đồ, hoặc đường dẫn file" }
+   *                   name: { type: string }
+   *                   files: { type: array, items: { type: string }, description: "File của thành phần khi nhóm đã lưu không có id này (vd. Folder view); tối đa 400" }
+   *                   to: { type: object, description: "Đầu kia của dependency: { id, name, files }" }
+   *                   snapshotId: { type: string, description: "Snapshot đang xem; bỏ trống là snapshot mặc định" }
    *     responses:
    *       200:
    *         description: "{ answer, evidence: { commits, files, dependencies, items: [{ commit, kind, title, type, date, files, dependencies, sourceFiles }] } | null, model: { name, host, external }, usage, conversation: { id, title } | null (null khi không lưu được) }"

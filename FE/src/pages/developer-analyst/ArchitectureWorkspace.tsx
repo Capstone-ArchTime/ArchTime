@@ -40,6 +40,11 @@ import { getWorkspace } from '@/features/workspace-summary';
 import { workspaceTab } from '@/features/workspace-start';
 import type { WorkspaceAccess } from '@/features/workspace-start';
 import WorkspaceStart from '@/components/onboarding/WorkspaceStart';
+import AskAiDock from '@/components/ask/AskAiDock';
+import { AskAiContext } from '@/features/ask-ai-context';
+import type { AskAiApi } from '@/features/ask-ai-context';
+import { isDockShortcut } from '@/features/ask-ai';
+import type { AskFocus } from '@/features/ask-ai';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -68,6 +73,7 @@ const MSG = defineMessages({
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
+  askAi: 'Ask AI', askAiTip: 'Ask the AI about this workspace or the element you select (Ctrl+J)',
   levels: 'Architecture views', lvStart: 'Start here', lvStartHelp: 'What to read first, the decisions to know and who to ask', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
   lvScreens: 'Screens', lvScreensHelp: 'Explore UI actions and follow their HTTP calls to the server.',
   lvFlows: 'Feature Flow', lvFlowsHelp: 'What an HTTP endpoint\'s code calls: handler, use cases, services, data and external systems (static analysis).',
@@ -98,6 +104,7 @@ const MSG = defineMessages({
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
+  askAi: 'Hỏi AI', askAiTip: 'Hỏi AI về không gian làm việc này hoặc phần tử bạn chọn (Ctrl+J)',
   levels: 'Các góc nhìn kiến trúc', lvStart: 'Bắt đầu', lvStartHelp: 'Nên đọc gì trước, các quyết định cần biết và hỏi ai', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
   lvScreens: 'Màn hình', lvScreensHelp: 'Khám phá từng thao tác và lần theo lời gọi HTTP tới backend.',
   lvFlows: 'Luồng chức năng', lvFlowsHelp: 'Mã của một endpoint HTTP gọi tới đâu: handler, use case, service, dữ liệu và hệ thống ngoài (phân tích tĩnh).',
@@ -281,6 +288,25 @@ export default function ArchitectureWorkspace() {
   const fullScreen = useFocusMode();
   const focusMode = fullScreen.focus && !!view;
 
+  // The Ask-AI dock (design: newcomer review N2): beside the drawing in a real workspace, opened from the header, Ctrl+J,
+  // or an "Ask AI" button on an element; it asks about the snapshot shown.
+  const [dock, setDock] = useState<{ open: boolean; focus: AskFocus | null; draft: { text: string; key: number } }>({ open: false, focus: null, draft: { text: '', key: 0 } });
+  const askAi = useMemo<AskAiApi | null>(() => (projectId ? {
+    open: dock.open,
+    ask: (focus, question) => setDock(d => ({
+      open: true,
+      focus: focus ? { ...focus, snapshotId: focus.snapshotId ?? viewedSnapshot } : null,
+      draft: question === undefined ? d.draft : { text: question, key: d.draft.key + 1 },
+    })),
+    toggle: () => setDock(d => ({ ...d, open: !d.open })),
+  } : null), [projectId, dock.open, viewedSnapshot]);
+  useEffect(() => {
+    if (!askAi) return;
+    const onKey = (e: KeyboardEvent) => { if (isDockShortcut(e)) { e.preventDefault(); askAi.toggle(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [askAi]);
+
   // What the Issues list is built from, besides the view itself.
   // The issues are about the suggested components; the Folder view is the repository as it is.
   const issueContext = useMemo(() => (showFolder
@@ -455,6 +481,7 @@ export default function ArchitectureWorkspace() {
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   return (
+    <AskAiContext.Provider value={askAi}>
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
@@ -479,6 +506,8 @@ export default function ArchitectureWorkspace() {
         </div>}
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
+          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<Sparkles size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
+            <span className="hidden sm:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
               there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
@@ -510,7 +539,8 @@ export default function ArchitectureWorkspace() {
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
       {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
-      <main className="relative min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1">
+      <main className="relative min-h-0 min-w-0 flex-1">
         {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
           place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
           presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain}
@@ -552,8 +582,12 @@ export default function ArchitectureWorkspace() {
         </>}
         {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
+      {askAi && projectId && <AskAiDock projectId={projectId} projectName={title} open={dock.open} focus={dock.focus} draft={dock.draft}
+        onClearFocus={() => setDock(d => ({ ...d, focus: null }))} onClose={() => setDock(d => ({ ...d, open: false }))} />}
+      </div>
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
+    </AskAiContext.Provider>
   );
 }

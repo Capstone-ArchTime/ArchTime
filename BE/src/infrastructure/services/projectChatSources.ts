@@ -12,6 +12,7 @@ import { LlmRunService } from "./LlmRunService.js";
 import { aiModelAccess } from "./architecturePorts.js";
 import { evidenceBasis } from "../../config/method.js";
 import { defaultSnapshot, historyQuery } from "./snapshotPolicy.js";
+import { chatFocusSource } from "./chatFocusSource.js";
 
 // What the mentor (ProjectChatUseCase) reads and writes, on MongoDB. Shared with the RQ2 scripts through mentorData, so
 // both see the same project data.
@@ -121,6 +122,7 @@ export const viewerQuestions: ViewerQuestionCount = {
 
 export const chatSources: ChatSources = {
   data: productMentorData,
+  focus: chatFocusSource,
   credits: { assertAvailable: (projectId) => AiCreditService.assertAvailable(projectId) },
   models: aiModelAccess,
 };
