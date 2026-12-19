@@ -182,3 +182,33 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Report working files kept on each member's machine, not in the repo
+# (report builds, PDF exports, Test Cases / Unit Test workbooks, supervisor reviews, internal notes)
+/New report*/
+/SEP490_FA26SE279_Reports_*/
+/_backup/
+/_noi-bo/
+/thong-nhat-*/
+/Phan_cong_hoan_thien_report*.xlsx
+/Nhóm 3 FA26SE279*.xlsx
+*.pptx
+
+# Reference B drafts at the repo root: the B templates are already in docs/architecture-references/b-templates,
+# the *.duc.json drafts were AI-written and not accepted as Reference B
+/*.B.json
+/*.duc.json
+/HUONG-DAN-REFERENCE-B.md
+
+# Downloaded duplicates and local tool config
+* (1).*
+.impeccable/config.json
+
+# Diagrams: earlier versions, handover packages, draw.io backups, the combined review copy
+# and the Word automation scripts that edit the local .docx reports
+Diagram/_backup/
+Diagram/**/_backup_*/
+Diagram/Ban-giao_*
+Diagram/D-tasks_Report_v2_All.drawio
+Diagram/_src_report_v2/word*/
+*.bkp
