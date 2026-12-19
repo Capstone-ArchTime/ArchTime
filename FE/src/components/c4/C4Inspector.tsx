@@ -316,7 +316,7 @@ function RelationshipEvidenceList({ target, link, m, compact }: { target: Extrac
     {files.length > 1 && <section><h3 className={heading}>{m('routeFiles')}</h3>
       <ul className="space-y-0.5 text-xs">{files.slice(0, 6).map(([file, n]) => <li key={file} className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text)]" title={file}>{file.split('/').pop()}</span>
-        <span className="tabular-nums text-[var(--at-muted)]">{n}</span></li>)}</ul></section>}
+        <span className="text-[var(--at-muted)]">{n}</span></li>)}</ul></section>}
     <section><h3 className={heading}>{m('examples')}</h3><ul className="space-y-1.5">{examples.map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>
     {ambiguousCount > 0 && <section><h3 className={heading}>{m('ambiguousTitle', { n: ambiguousCount })}</h3>
       <ul className="space-y-1.5">{ambiguous.slice(0, 2).map(e => <EvidenceItem key={e.id} e={e} link={link} m={m} />)}</ul></section>}
@@ -349,7 +349,7 @@ function Interface({ iface, link, nameOf, onFlow, m }: { iface?: C4Component['in
       <div className="flex items-center gap-1.5">
         <span className="rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10.5px] font-semibold text-[var(--at-text-strong)]">{method}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={path}>{path}</span>
-        <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--at-muted)]">{aside}</span>
+        <span className="shrink-0 text-[10.5px] text-[var(--at-muted)]">{aside}</span>
         {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${at.file}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
       </div>
       <p className="truncate text-[10.5px] text-[var(--at-muted)]" title={at.file}>{sub}</p>
@@ -373,7 +373,7 @@ function Interface({ iface, link, nameOf, onFlow, m }: { iface?: C4Component['in
 const Metrics = ({ list, m }: { list: C4Metric[]; m: M }) => list.length ? <section>
   <h3 className={heading}>{m('counts')}</h3>
   <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">{list.map(x => <div key={x.key} className="contents">
-    <dt className="text-[var(--at-muted)]">{m(`m_${x.key}`)}</dt><dd className="text-right font-semibold tabular-nums text-[var(--at-text-strong)]">{x.value}</dd></div>)}</dl>
+    <dt className="text-[var(--at-muted)]">{m(`m_${x.key}`)}</dt><dd className="text-right font-semibold text-[var(--at-text-strong)]">{x.value}</dd></div>)}</dl>
 </section> : null;
 
 interface Props { target: InspectorTarget; sourceLink?: SourceLink; onSelectEdge: (id: string) => void; onSelectNode: (id: string) => void }
@@ -492,7 +492,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
                 <p className="truncate font-mono text-[11.5px] font-semibold text-[var(--at-text-strong)]">{name}</p>
                 <p className="truncate font-mono text-[10.5px] text-[var(--at-muted)]">{f.path.slice(0, f.path.length - (name?.length ?? 0))}</p>
               </div>
-              {f.lines !== undefined && <span className="shrink-0 tabular-nums text-[var(--at-muted)]">{m('lines', { n: f.lines })}</span>}
+              {f.lines !== undefined && <span className="shrink-0 text-[var(--at-muted)]">{m('lines', { n: f.lines })}</span>}
               {href && <a href={href} target="_blank" rel="noopener noreferrer" title={m('viewSourceHint')} aria-label={`${m('viewSource')}: ${f.path}`} className="shrink-0 text-[var(--at-link)]"><ExternalLink size={12} /></a>}
             </li>;
           })}</ul>

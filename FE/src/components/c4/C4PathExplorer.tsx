@@ -148,7 +148,7 @@ function Results({ query, outcome, maxHops, nameOf, onQuery, onFocusPath, scope,
       {incomplete && <p className="mb-1 text-[var(--at-muted)]">{m('reachedIncomplete')}</p>}
       <ul className="space-y-1">{outcome.nodes.map(n => <li key={n.key} className="flex items-center gap-2 rounded-lg border border-[var(--at-line)] px-2 py-1">
         <span className="min-w-0 flex-1 truncate" title={nameOf(n.key)}>{nameOf(n.key)}</span>
-        <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--at-muted)]">{m('stepsAway', { n: n.steps, count: n.steps })}</span>
+        <span className="shrink-0 text-[10.5px] text-[var(--at-muted)]">{m('stepsAway', { n: n.steps, count: n.steps })}</span>
         <Button size="small" type="link" className="!px-0" onClick={() => onQuery({ ...query, mode: 'route', ...(query.mode === 'downstream' ? { to: n.key } : { from: n.key, to: query.from }) })}>{m('findRoute')}</Button>
       </li>)}</ul>
     </div>;
@@ -181,7 +181,7 @@ function Step({ edge, nameOf, m, drawnEdge, onSelectEdge, onOpenContainer, elsew
     <div className="flex flex-wrap items-center gap-1">
       <ArrowRight size={12} aria-hidden className="text-[var(--at-muted)]" />
       <Tag color={KIND_COLOR[edge.kind]} className="!m-0 !text-[10.5px]">{m(`k_${edge.kind}`)}</Tag>
-      <span className="tabular-nums text-[10.5px] text-[var(--at-muted)]">{m(countKey, { n: edge.count })}</span>
+      <span className="text-[10.5px] text-[var(--at-muted)]">{m(countKey, { n: edge.count })}</span>
       <Button size="small" type="link" className="!h-auto !px-1 !text-[11px]" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? m('hideEvidence') : m('evidence')}</Button>
       {drawn?.exact && <Button size="small" type="link" className="!h-auto !px-1 !text-[11px]" onClick={() => onSelectEdge(drawn.id)}>{m('show')}</Button>}
     </div>

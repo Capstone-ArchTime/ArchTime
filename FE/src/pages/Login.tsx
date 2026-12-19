@@ -648,17 +648,17 @@ const AuthPage: React.FC = () => {
           <div className="grid grid-cols-3 gap-6 shrink-0 border-t border-[var(--at-line)] pt-6">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-[var(--at-link)] font-semibold" style={{ fontFamily: fontFamily.mono }}>01</span>
-              <h4 className="text-[var(--at-text-strong)] text-sm font-medium">{t('auth.feature.mining.title')}</h4>
+              <h3 className="text-[var(--at-text-strong)] text-sm font-medium [font-family:inherit] [letter-spacing:inherit]">{t('auth.feature.mining.title')}</h3>
               <p className="text-[var(--at-muted)] text-xs leading-relaxed font-light">{t('auth.feature.mining.body')}</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-[var(--at-warn)] font-semibold" style={{ fontFamily: fontFamily.mono }}>02</span>
-              <h4 className="text-[var(--at-text-strong)] text-sm font-medium">{t('auth.feature.evolution.title')}</h4>
+              <h3 className="text-[var(--at-text-strong)] text-sm font-medium [font-family:inherit] [letter-spacing:inherit]">{t('auth.feature.evolution.title')}</h3>
               <p className="text-[var(--at-muted)] text-xs leading-relaxed font-light">{t('auth.feature.evolution.body')}</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-[var(--at-glow)] font-semibold" style={{ fontFamily: fontFamily.mono }}>03</span>
-              <h4 className="text-[var(--at-text-strong)] text-sm font-medium">{t('auth.feature.ai.title')}</h4>
+              <h3 className="text-[var(--at-text-strong)] text-sm font-medium [font-family:inherit] [letter-spacing:inherit]">{t('auth.feature.ai.title')}</h3>
               <p className="text-[var(--at-muted)] text-xs leading-relaxed font-light">{t('auth.feature.ai.body')}</p>
             </div>
           </div>
