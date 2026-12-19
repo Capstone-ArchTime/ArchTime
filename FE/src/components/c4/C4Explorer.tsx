@@ -619,7 +619,7 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
         {canDescribe && responsibilities && <div className="mb-3 text-xs text-[var(--at-muted)]">
           {report ? <>
             <p>{report.version} · {report.profiles.filter(p=>p.basis==='INFERENCE').length}/{report.profiles.length} {vi?'nhóm có bằng chứng':'groups with evidence'}</p>
-            {(report.partial || report.stale) && <p className="mt-1 text-amber-600">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
+            {(report.partial || report.stale) && <p className="mt-1 text-[var(--at-warn)]">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
           </> : details?.status==='loading' || details?.status==='analyzing' ? <span><Spin size="small"/> {vi?'Đang phân tích trách nhiệm…':'Analysing responsibilities…'}</span>
             : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
               <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}

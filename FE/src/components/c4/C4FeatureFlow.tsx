@@ -311,7 +311,7 @@ export default function C4FeatureFlow(props: Props) {
             : <ul className="p-1.5">{listed.map(e => {
               const on = e.id === entry?.id;
               return <li key={e.id}><button type="button" id={`flow-entry-${e.id}`} aria-current={on ? 'true' : undefined} onClick={() => onPlace({ container: containerId, entry: e.id })}
-                className={`w-full rounded-lg px-2 py-1.5 text-left ${on ? 'bg-[var(--at-selected,var(--at-fill))] ring-1 ring-[var(--at-accent)]' : 'hover:bg-[var(--at-hover)]'}`}>
+                className={`w-full rounded-lg px-2 py-1.5 text-left ${on ? 'bg-[var(--at-hover)] ring-1 ring-[var(--at-accent)]' : 'hover:bg-[var(--at-hover)]'}`}>
                 <div className="flex items-center gap-1.5">
                   <span className="shrink-0 rounded border border-[var(--at-line-strong)] px-1 font-mono text-[10px] font-semibold text-[var(--at-text-strong)]">{e.method}</span>
                   <span className="min-w-0 truncate font-mono text-[11px] text-[var(--at-text-strong)]" title={e.path}>{e.path}</span>
@@ -334,7 +334,7 @@ export default function C4FeatureFlow(props: Props) {
       onClick={() => selNode && toggleFold(selNode.id)}>{selNode && collapsed.has(selNode.id) ? m('unfold') : m('fold')}</Button></Tooltip>
     {collapsed.size > 0 && <Button size="small" onClick={() => setCollapsed(new Set())}>{vi ? 'Mở tất cả' : 'Expand all'}</Button>}
     {shown.hidden > 0 && <span>{m('hidden', { n: shown.hidden })}</span>}
-    <span className="ml-auto flex items-center gap-1"><Zap size={12} aria-hidden className="text-[var(--at-warning,#d97706)]" />{m('asyncNote')}</span>
+    <span className="ml-auto flex items-center gap-1"><Zap size={12} aria-hidden className="text-[var(--at-warn)]" />{m('asyncNote')}</span>
   </div>;
 
   let center: ReactNode;
@@ -350,7 +350,7 @@ export default function C4FeatureFlow(props: Props) {
         </div>
         <h2 className="mt-3 text-2xl font-semibold text-[var(--at-text-strong)]">{screen?.name ?? (vi ? 'Màn hình & hành động' : 'Screens & actions')}</h2>
         <p className="mt-1 text-sm text-[var(--at-muted)]">{vi ? 'Phân tích tĩnh. Các hành động có thể phụ thuộc quyền và trạng thái giao diện.' : 'Static analysis. Availability may depend on permissions and UI state.'}</p>
-        {(partial || screen?.incomplete) && <p className="mt-2 text-xs text-amber-600">{vi ? 'Kết quả một phần' : 'Partial results'} · {browser.data.limitations.slice(2).join(', ')}</p>}
+        {(partial || screen?.incomplete) && <p className="mt-2 text-xs text-[var(--at-warn)]">{vi ? 'Kết quả một phần' : 'Partial results'} · {browser.data.limitations.slice(2).join(', ')}</p>}
         {!screen ? <>
           <p className="my-4 text-sm">{list.length} {vi ? 'màn hình · chọn để khám phá các hành động' : 'screens · select to explore actions'}</p>
           {!filtered.length && <Empty description={list.length ? m('noMatch') : vi ? 'Chưa nhận diện được route màn hình trong ứng dụng này.' : 'No screen routes detected in this application.'}/>}
@@ -385,7 +385,7 @@ export default function C4FeatureFlow(props: Props) {
                 <p className="my-2 text-[var(--at-muted)]">{c.agreement==='agrees' ? (vi?'Đích khớp cấu hình':'Target agrees') : (vi?'Chưa xác minh đích':'Target unverified')}</p>
                 {c.steps.map((s,i)=><div className="flex flex-wrap items-center gap-2 py-1" key={i}><span>{i+1}. {s.name}</span><Source file={s.file} line={s.line} link={sourceLink} m={m}/></div>)}
                 {!!c.choices?.length && <div className="mt-2 flex flex-wrap gap-2">
-                  <p className="w-full text-amber-600">{vi ? 'Chọn một giả thuyết để xem. Hệ thống chưa xác nhận đích.' : 'Explore a candidate. This link is unverified.'}</p>
+                  <p className="w-full text-[var(--at-warn)]">{vi ? 'Chọn một giả thuyết để xem. Hệ thống chưa xác nhận đích.' : 'Explore a candidate. This link is unverified.'}</p>
                   {c.choices.map(x => <Button key={x.label} size="small" onClick={()=>onPlace({...place,entry:c.id+'~'+x.container+':'+x.entry})}>{x.label}</Button>)}
                 </div>}
                 {!c.choices?.length && c.candidates?.length ? <p className="mt-1 break-words">{vi?'Ứng viên':'Candidates'} · {c.candidates.join(' · ')}</p>:null}
@@ -460,7 +460,7 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
   const label = (id: string) => { const n = byId.get(id); return n ? (n.kind === 'endpoint' ? `${flow.entry.method} ${flow.entry.path}` : n.name) : id; };
   const stepRow = (e: FlowEdge, other: string) => <li key={e.id}><button type="button" onClick={() => onSelect({ type: 'edge', id: e.id })}
     className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-[var(--at-hover)]">
-    {isAsyncBoundary(e) && <Zap size={11} aria-hidden className="shrink-0 text-[var(--at-warning,#d97706)]" />}
+    {isAsyncBoundary(e) && <Zap size={11} aria-hidden className="shrink-0 text-[var(--at-warn)]" />}
     <span className="shrink-0 text-[var(--at-muted)]">{m(`e_${e.kind}`)}</span><span className="min-w-0 truncate font-medium text-[var(--at-text-strong)]">{label(other)}</span>
     <span className="ml-auto shrink-0"><Basis basis={e.basis} m={m} /></span></button></li>;
 

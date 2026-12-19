@@ -19,7 +19,7 @@ export function SuitabilityDetails({ suitability: s }: { suitability: Suitabilit
     {s.frameworks.length > 0 && <p>{m('suitFrameworks', { list: s.frameworks.join(', ') })}</p>}
     <p>{m('suitTags', { count: s.tags })}{s.monorepo ? ` · ${m('suitMonorepo')}` : ''}</p>
     <ul className="list-disc space-y-0.5 pl-4">{s.reasons.map(r => <li key={r.code}>{reasonText(m, s, r)}</li>)}</ul>
-    {s.level !== s.scanLevel && <p className="text-amber-600">{m('suitLowered', { scan: m(`suit_${s.scanLevel}` as Parameters<M>[0]) })}</p>}
+    {s.level !== s.scanLevel && <p className="text-[var(--at-warn)]">{m('suitLowered', { scan: m(`suit_${s.scanLevel}` as Parameters<M>[0]) })}</p>}
   </div>;
 }
 

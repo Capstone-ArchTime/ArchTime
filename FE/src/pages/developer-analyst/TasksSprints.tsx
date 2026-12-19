@@ -56,7 +56,7 @@ const tx = (key: Parameters<typeof translate<typeof MSG.en>>[1], params?: Params
 // Tasks & Sprints (F-13, WF-07): the tasks of a workspace imported from Jira, the commits that name them, and sprint
 // progress (Done / total). Everyone who can read the workspace sees it; project managers import and relink.
 
-const panel = 'rounded-xl border border-[var(--at-border)] bg-[var(--at-surface)] p-4';
+const panel = 'rounded-xl border border-[var(--at-line)] bg-[var(--at-panel)] p-4';
 const day = (iso: string | null) => (iso ? formatDate(iso) : '—');
 /** As the server accepts (TaskUseCases MAX_EXPORT_CHARS): a large project's Jira export is several MB. */
 const MAX_FILE_BYTES = 20_000_000;
