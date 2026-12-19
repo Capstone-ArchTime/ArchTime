@@ -34,7 +34,7 @@ function WhyModal({ scope, result, onClose }: { scope: ScopeResult; result: Styl
     {groups.map(([title, list]) => list.length > 0 && <section key={title} className="mb-3">
       <h4 className="mb-1 text-xs font-medium uppercase tracking-wider text-[var(--at-muted)]">{title}</h4>
       <ul className="space-y-1.5">{list.map(c => <li key={c.id} className="flex gap-2 text-sm">
-        <span className={`mt-0.5 shrink-0 ${c.met ? 'text-green-600' : 'text-[var(--at-muted)]'}`} aria-label={c.met ? '✓' : '✗'}>{c.met ? <Check size={15} /> : <X size={15} />}</span>
+        <span className={`mt-0.5 shrink-0 ${c.met ? 'text-[var(--at-success)]' : 'text-[var(--at-muted)]'}`} aria-label={c.met ? '✓' : '✗'}>{c.met ? <Check size={15} /> : <X size={15} />}</span>
         <span>
           <span className={c.met ? '' : 'text-[var(--at-muted)]'}>{criterionText(m, c)}</span>
           {!!c.evidence.examples?.length && <span className="mt-0.5 block font-mono text-[11px] text-[var(--at-muted)]">{m('examples')} {c.evidence.examples.join(' · ')}</span>}
@@ -87,7 +87,7 @@ function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResu
         <Button size="small" type="link" icon={<CircleHelp size={13} />} className="!px-0" onClick={() => setWhy(main)}>{m('why')}</Button>
       </> : <span className="text-sm font-semibold text-[var(--at-text-strong)]">{m('notDetected')}</span>}
     </div>
-    {coverageShare(scope.coverage) < threshold && <p className="text-xs text-amber-600">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
+    {coverageShare(scope.coverage) < threshold && <p className="text-xs text-[var(--at-warn)]">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
     {detail && <>
       <p className="max-w-3xl text-xs leading-relaxed text-[var(--at-muted)]">{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
       {others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
@@ -137,7 +137,7 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
       {onGroup && !minimal && <Tooltip title={m('groupTip')}><Button size="small" loading={onGroup.busy} disabled={onGroup.busy} onClick={onGroup.run}>{m('group')}</Button></Tooltip>}
       {!minimal && <Button size="small" type="text" className="ml-auto" aria-expanded={detail} icon={detail ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setDetail(v => !v)}>{detail ? m('explainHide') : m('explain')}</Button>}
     </div>
-    {isExperimental(overview.suitability) && !minimal && <p className="mt-1.5 text-xs text-amber-600">{m('suitExperimental')}</p>}
+    {isExperimental(overview.suitability) && !minimal && <p className="mt-1.5 text-xs text-[var(--at-warn)]">{m('suitExperimental')}</p>}
     <div className={`mt-1.5 flex flex-col ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
       {scopes.length
         ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} detail={shownDetail} />)

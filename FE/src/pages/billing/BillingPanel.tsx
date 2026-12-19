@@ -139,7 +139,7 @@ function Formula({ quote }: { quote: Quote }) {
 }
 function PayButton({ quote, problem, text, busy, onBuy }: { quote: Quote | null; problem: string | null; text: string; busy: boolean; onBuy: () => void }) {
   const m = useMessages(BILL);
-  if (problem) return <p className="text-sm text-[var(--at-danger,#c0392b)]">{problem}</p>;
+  if (problem) return <p className="text-sm text-[var(--at-danger)]">{problem}</p>;
   return <Button type="primary" loading={busy} disabled={!quote} onClick={onBuy}>{quote ? `${text} · ${formatVnd(quote.amountVnd)}` : m('quoting')}</Button>;
 }
 
@@ -311,12 +311,12 @@ function PlanCard({ title, current, highlight, price, was, discount, unit, tagli
   const m = useMessages(BILL);
   return (
     <section aria-label={title}
-      className={`flex flex-col rounded-2xl border p-2 ${highlight ? 'border-[var(--at-link)] bg-gradient-to-b from-[rgba(232,89,12,0.55)] via-[rgba(232,89,12,0.18)] to-transparent' : 'border-[var(--at-line)] bg-[var(--at-surface,rgba(255,255,255,0.03))]'}`}>
-      <p className={`py-1 text-center text-xs ${current ? 'text-white' : 'invisible'}`}>{m('activeLabel')}</p>
-      <div className={`space-y-4 rounded-xl p-4 ${highlight ? 'bg-[rgba(255,255,255,0.08)]' : 'bg-[rgba(255,255,255,0.04)]'}`}>
+      className={`flex flex-col rounded-2xl border p-2 ${highlight ? 'border-[var(--at-accent)] bg-[var(--at-tag-accent-bg)]' : 'border-[var(--at-line)] bg-transparent'}`}>
+      <p className={`py-1 text-center text-xs ${current ? 'text-[var(--at-text-strong)]' : 'invisible'}`}>{m('activeLabel')}</p>
+      <div className="space-y-4 rounded-xl bg-[var(--at-hover)] p-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base font-medium">{title}</h3>
-          {discount && <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-[#9a3412]">{discount}</span>}
+          {discount && <span className="rounded-full border border-[var(--at-tag-accent-edge)] bg-[var(--at-tag-accent-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--at-tag-accent-text)]">{discount}</span>}
         </div>
         <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
           {was && <span className="pb-1 text-sm text-[var(--at-muted)] line-through">{was}</span>}
@@ -346,7 +346,7 @@ function PlanCards({ view, space, period, busy, buy }: BuyProps & { period: Peri
   const upgrade: OrderRequest | null = freeCurrent ? (personal ? { kind: 'plan', period } : { kind: 'plan', period, seats }) : null;
   const { quote, problem } = useQuote(space, upgrade);
   const status = (
-    <p className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/40 text-sm font-medium" role="status"><Check size={16} />{m('activeLabel')}</p>
+    <p className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--at-line-strong)] text-sm font-medium" role="status"><Check size={16} />{m('activeLabel')}</p>
   );
   const freeAction = freeCurrent ? status : <p className="flex h-10 items-center justify-center text-center text-xs text-[var(--at-muted)]">{m('autoFree')}</p>;
   const paidAction = !freeCurrent ? status : (
@@ -356,8 +356,8 @@ function PlanCards({ view, space, period, busy, buy }: BuyProps & { period: Peri
           <InputNumber min={minSeats} max={500} value={seats} onChange={v => setSeats(Math.max(minSeats, Number(v) || minSeats))} aria-label={m('seatUnit')} />
         </label>
       )}
-      {problem ? <p className="text-sm text-[var(--at-danger,#c0392b)]">{problem}</p> : (
-        <Button block size="large" className="!h-10 !border-0 !bg-white !font-medium !text-[#9a3412]" loading={busy === 'plan'} disabled={!quote}
+      {problem ? <p className="text-sm text-[var(--at-danger)]">{problem}</p> : (
+        <Button block size="large" type="primary" className="!h-10" loading={busy === 'plan'} disabled={!quote}
           onClick={() => upgrade && buy(upgrade, 'plan', quote)}>
           {quote ? `${view.ended ? m('renewPlan', { plan: personal ? m('pro') : m('team') }) : m('upgrade')} · ${formatVnd(quote.amountVnd)}` : m('quoting')}
         </Button>

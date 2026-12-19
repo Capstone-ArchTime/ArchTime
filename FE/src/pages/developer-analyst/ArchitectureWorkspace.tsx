@@ -166,7 +166,7 @@ function TimelineChip({ timeline }: { timeline: ArchitectureOverview['timeline']
     : said.kind === 'unmined' ? [m('tlUnmined', params), m('tlUnminedHelp', params)]
     : [m('tlDate'), m('tlDateHelp')];
   return <Tooltip title={help}>
-    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-amber-500/60 text-amber-600'}`}>{label}</span>
+    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-[var(--at-warn)]/60 text-[var(--at-warn)]'}`}>{label}</span>
   </Tooltip>;
 }
 
