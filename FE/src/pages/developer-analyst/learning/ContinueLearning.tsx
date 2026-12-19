@@ -21,7 +21,7 @@ export default function ContinueLearning({ path, others }: { path: MyPath; other
   return <section aria-labelledby="continue-learning-title" className="bg-[var(--at-panel)] border border-[var(--at-line)] p-5 flex flex-col md:flex-row md:items-center gap-4">
     <GraduationCap size={28} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
     <div className="flex-1 min-w-0 space-y-2">
-      <p className="text-[10px] font-mono uppercase tracking-widest text-[var(--at-muted)]">{m('continueIn', { name: path.projectName ?? m('workspace') })}</p>
+      <p className="at-label uppercase text-[var(--at-muted)]">{m('continueIn', { name: path.projectName ?? m('workspace') })}</p>
       <h3 id="continue-learning-title" className="text-lg font-bold text-[var(--at-text)] truncate">{path.title}</h3>
       <div className="flex items-center gap-3">
         <div className="h-1.5 flex-1 max-w-xs bg-[var(--at-line)]" role="progressbar" aria-label={m('progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={path.percent}>

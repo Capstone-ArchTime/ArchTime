@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
-import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
@@ -180,15 +180,15 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
       </div>
 
       <section aria-labelledby="start-ai" className={`${card} flex flex-col gap-3 sm:flex-row sm:items-center`}>
-        <Sparkles size={22} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
+        <MessageCircleQuestionMark size={22} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h3 id="start-ai" className="font-semibold text-[var(--at-text)]">{m('askAi')}</h3>
           <p className="text-sm text-[var(--at-muted)]">{m('askAiBody')}</p>
         </div>
         {/* In a workspace the question opens in the dock beside the page, ready to send; elsewhere on AI Insights. */}
         {askAi
-          ? <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><Sparkles size={14} aria-hidden="true" />{m('askAi')}</button>
-          : <Link to={mentorHref(projectId, m('question', { name }))} className={askClass}><Sparkles size={14} aria-hidden="true" />{m('askAi')}</Link>}
+          ? <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</button>
+          : <Link to={mentorHref(projectId, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</Link>}
       </section>
     </div>
   </div>;

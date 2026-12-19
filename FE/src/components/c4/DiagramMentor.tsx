@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Drawer, Input, Spin, Tag } from 'antd';
-import { Sparkles } from 'lucide-react';
+import { MessageCircleQuestionMark } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiC4Source } from '@/features/c4/source';
 import { litAnswer, localSelection, openDiagram, selectionFor, type Answer, type Intent, type MentorScope } from '@/features/c4/mentor';
@@ -49,7 +49,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
     level==='flows' ? (vi?'Giải thích luồng':'Explain flow') :
     selection ? (vi?'Giải thích mục này':'Explain selection') : (vi?'Tổng quan sơ đồ':'Explain diagram');
   return <>
-    <Button size="small" icon={<Sparkles size={14}/>} onClick={()=>setOpen(true)}>Mentor</Button>
+    <Button size="small" icon={<MessageCircleQuestionMark size={14}/>} onClick={()=>setOpen(true)}>{vi?'Hỏi mentor về sơ đồ':'Ask the diagram mentor'}</Button>
     {lit && <Button size="small" onClick={()=>light(null)}>{vi?'Bỏ tô sáng':'Clear highlight'}</Button>}
     <Drawer title="C4 · Mentor" open={open} onClose={()=>setOpen(false)} width={416}>
       <div className="space-y-4 text-sm">

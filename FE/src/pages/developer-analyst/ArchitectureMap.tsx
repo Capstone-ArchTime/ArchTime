@@ -41,7 +41,7 @@ function Card({ to, title, subtitle, icon, sample, badge, dim }: {
       style={{ backgroundImage: 'radial-gradient(circle, var(--at-grid) 1px, transparent 1px)', backgroundSize: '16px 16px' }}>
       <div className={`text-[var(--at-link)] transition-opacity group-hover:opacity-100 ${dim ? 'opacity-35' : 'opacity-70'}`}>{icon}</div>
       {badge && <Tag color={badge.color} className="!absolute left-2 top-2 !m-0">{badge.label}</Tag>}
-      {sample && <span className="absolute left-2 top-2 rounded border border-[var(--at-accent)]/30 bg-[var(--at-accent)]/10 px-1.5 py-0.5 text-[10px] text-[var(--at-link)]">{m('sample')}</span>}
+      {sample && <span className="absolute left-2 top-2 rounded border border-[var(--at-accent)]/30 bg-[var(--at-accent)]/10 px-1.5 py-0.5 at-caption text-[var(--at-link)]">{m('sample')}</span>}
     </div>
     <div className="px-3 py-2.5">
       <p className="truncate text-sm font-medium group-hover:text-[var(--at-text-strong)]">{title}</p>

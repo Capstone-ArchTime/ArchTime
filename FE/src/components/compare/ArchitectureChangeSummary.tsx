@@ -57,7 +57,7 @@ export default function ArchitectureChangeSummary({ before, after, loading, erro
     {!loading && !error && split && <Alert type="info" showIcon title={m('partsChanged')} description={m('partsChangedHint')} />}
     {!loading && !error && changes.map(c => <div key={c.scope || 'root'} className="space-y-1.5 border-t border-[var(--at-line)] pt-3 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-2">
-        {changes.length > 1 && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{c.name}</span>}
+        {changes.length > 1 && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]">{c.name}</span>}
         <Side side={c.before} /> <ArrowRight size={14} className="text-[var(--at-muted)]" aria-hidden="true" /> <Side side={c.after} />
         {c.presence === 'both'
           ? <Tag color={c.styleChanged ? 'orange' : undefined}>{c.styleChanged ? m('changed') : m('unchanged')}</Tag>

@@ -93,7 +93,7 @@ export default function FindModelsModal({ start, models, onClose, onAdded }: { s
 
   const rows = (found ?? []).filter(m => !onlyFree || m.free);
   const columns: ColumnsType<DiscoveredModel> = [
-    { title: t('model'), render: (_, m) => <div><span className="font-mono text-xs">{m.id}</span>{m.name && <span className="block text-[11px] text-[var(--at-muted)]">{m.name}</span>}</div> },
+    { title: t('model'), render: (_, m) => <div><span className="font-mono text-xs">{m.id}</span>{m.name && <span className="block at-caption text-[var(--at-muted)]">{m.name}</span>}</div> },
     { title: '', width: 150, render: (_, m) => <span className="flex flex-wrap gap-1">
       {m.free && <Tag color="green">{t('free')}</Tag>}
       {m.registered && <Tag>{t('addedTag')}</Tag>}

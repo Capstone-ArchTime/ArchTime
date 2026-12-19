@@ -117,7 +117,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
             <span className="min-w-0 flex-1">
               <span className={`block text-sm ${n.readAt ? 'text-[var(--at-muted)]' : 'font-semibold text-[var(--at-text)]'}`}>{title}</span>
               <span className="block text-xs text-[var(--at-muted)] break-words">{body}</span>
-              <span className="mt-0.5 block text-[11px] text-[var(--at-muted)]">{timeAgo(n.createdAt, now, m.language)}</span>
+              <span className="mt-0.5 block at-caption text-[var(--at-muted)]">{timeAgo(n.createdAt, now, m.language)}</span>
             </span>
             {!n.readAt && <span aria-hidden="true" className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--at-link)]" />}
           </button>
@@ -131,7 +131,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
     <button type="button" aria-label={unread ? m('openUnread', { count: unread }) : m('open')} title={m('title')}
       className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[var(--at-line)] bg-[var(--at-panel)] text-[var(--at-muted)] transition-colors hover:border-[var(--at-accent)]/50 hover:text-[var(--at-text)]">
       <Icon size={19} aria-hidden="true" className={ringing ? 'animate-[at-bell-ring_0.8s_ease-in-out_2] motion-reduce:animate-none text-[var(--at-text)]' : ''} />
-      {unread > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-5 rounded-full bg-[var(--at-fill)] px-1 text-center text-[11px] font-semibold leading-5 text-[var(--at-on-fill)] ring-2 ring-[var(--at-page)]">{unread > 99 ? '99+' : unread}</span>}
+      {unread > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-5 rounded-full bg-[var(--at-fill)] px-1 text-center at-caption font-semibold leading-5 text-[var(--at-on-fill)] ring-2 ring-[var(--at-page)]">{unread > 99 ? '99+' : unread}</span>}
     </button>
   </Popover>;
 }

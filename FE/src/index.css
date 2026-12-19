@@ -159,6 +159,12 @@ html[data-theme] ::selection { background: var(--at-selection-bg); color: var(--
   text-transform: uppercase;
   line-height: 1.3;
 }
+/* The caption role: small text that is not a label (meta lines, chips, footnotes, counts). Nothing in the product is
+   smaller than the 11px label. A leading-* class still sets the line height, as with Tailwind's own text sizes. */
+@utility at-caption {
+  font-size: 12px;
+  line-height: var(--tw-leading, 1.45);
+}
 /* Small upper-case labels that pages write in monospace: the theme's label face (hashes and code keep monospace). */
 html[data-theme] .uppercase:is(.font-mono, [style*="JetBrains Mono"], [style*="--at-font-mono"]) {
   font-family: var(--at-font-label) !important;

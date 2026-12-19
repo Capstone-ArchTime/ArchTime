@@ -5,7 +5,7 @@ import { featurePanel } from '@/components/FeaturePage';
 /** Card and section titles: the Title style (20px, bold). */
 export const sectionTitle = 'text-xl font-bold leading-tight';
 /** Small captions over figures and fields: the Label style (11px, semibold, spaced-out capitals). */
-export const statLabel = 'text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--at-muted)]';
+export const statLabel = 'at-label uppercase text-[var(--at-muted)]';
 /** A stat card: a glass panel with the roomier 24px padding. */
 export const statCard = featurePanel.replace('p-5', 'p-6');
 /** A panel inside a panel: Glass Raised. */

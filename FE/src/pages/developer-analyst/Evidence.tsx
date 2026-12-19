@@ -93,7 +93,7 @@ const MSG = defineMessages({
 const tx = (key: Parameters<typeof message<typeof MSG.en>>[1], params?: Params) => message(MSG, key, params);
 
 const monoStyle = { fontFamily: 'var(--at-font-mono)' };
-const blockTitle = 'text-[11px] font-semibold text-[var(--at-muted)] uppercase tracking-[0.14em] flex items-center gap-2';
+const blockTitle = 'at-label text-[var(--at-muted)] uppercase flex items-center gap-2';
 
 type ComponentNames = Map<string, { name: string; role: ComponentRole }>;
 type ImpactState =
@@ -138,8 +138,8 @@ function PairList({ sample, sign }: { sample: PairSample; sign: '+' | '-' }) {
   const more = andMore(sample.total, sample.pairs.length);
   const color = sign === '+' ? 'text-[var(--at-success)]' : 'text-[var(--at-danger)]';
   return <ul className="space-y-0.5">
-    {sample.pairs.map(p => <li key={`${p.source}\u0000${p.target}`} className={`text-[11px] font-mono break-all ${color}`} style={monoStyle}>{sign} {p.source} → {p.target}</li>)}
-    {more && <li className="text-[11px] text-[var(--at-muted)]">{more}</li>}
+    {sample.pairs.map(p => <li key={`${p.source}\u0000${p.target}`} className={`at-caption font-mono break-all ${color}`} style={monoStyle}>{sign} {p.source} → {p.target}</li>)}
+    {more && <li className="at-caption text-[var(--at-muted)]">{more}</li>}
   </ul>;
 }
 
@@ -168,14 +168,14 @@ function AffectedComponents({ state, projectId, retry }: { state: ImpactState; p
           const role = names.get(c.id)?.role;
           return <li key={c.id} className="border border-[var(--at-line)] bg-[var(--at-page)] px-2.5 py-1.5 text-xs">
             <span className="font-bold text-[var(--at-text)]">{nameOf(names, c.id)}</span>
-            {role && <span className="ml-2 border border-[var(--at-accent)]/40 px-1.5 font-mono text-[10px] uppercase text-[var(--at-link)]" style={monoStyle}>{translateOr(`archRole.${role}`, ROLE_LABEL[role])}</span>}
+            {role && <span className="ml-2 border border-[var(--at-accent)]/40 px-1.5 at-label uppercase text-[var(--at-link)]" style={monoStyle}>{translateOr(`archRole.${role}`, ROLE_LABEL[role])}</span>}
             <span className="ml-2 text-[var(--at-muted)]">{deltaText({ added: c.pairsAdded, removed: c.pairsRemoved }) || tx('noDepChange')}</span>
           </li>;
         })}</ul>}
       {impact.unmappedFiles.total > 0 && <details className="text-xs text-[var(--at-muted)]">
         <summary className="cursor-pointer select-none hover:text-[var(--at-text-strong)]">{tx('unmapped', { count: impact.unmappedFiles.total })}</summary>
         <ul className="mt-1.5 space-y-0.5 text-[var(--at-muted)]">
-          {impact.unmappedFiles.files.map(f => <li key={f} className="break-all font-mono text-[11px]" style={monoStyle}>{f}</li>)}
+          {impact.unmappedFiles.files.map(f => <li key={f} className="break-all font-mono at-caption" style={monoStyle}>{f}</li>)}
           {andMore(impact.unmappedFiles.total, impact.unmappedFiles.files.length) && <li>{andMore(impact.unmappedFiles.total, impact.unmappedFiles.files.length)}</li>}
         </ul>
         <p className="mt-1.5 text-[var(--at-muted)]">{tx('deletedFiles')}</p>
@@ -203,12 +203,12 @@ function ChangedDependencies({ state }: { state: ImpactState }) {
     {impact.componentEdges.map(e => <div key={e.id} className="border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-sm font-bold text-[var(--at-text)]">{changeLabel(e, id => nameOf(names, id))}</span>
-        <span className="text-[10px] font-mono uppercase text-[var(--at-muted)]" style={monoStyle}>{kindWord(e)} · +{e.added.total} / -{e.removed.total}</span>
+        <span className="at-label uppercase text-[var(--at-muted)]" style={monoStyle}>{kindWord(e)} · +{e.added.total} / -{e.removed.total}</span>
       </div>
       <div className="mt-2 space-y-1.5"><PairList sample={e.added} sign="+" /><PairList sample={e.removed} sign="-" /></div>
     </div>)}
     {impact.unmappedPairs > 0 && note(tx('unmappedPairs', { count: impact.unmappedPairs }))}
-    <p className="text-[11px] leading-snug text-[var(--at-muted)]">{tx('resolvedOnly')}</p>
+    <p className="at-caption leading-snug text-[var(--at-muted)]">{tx('resolvedOnly')}</p>
   </div>;
 }
 
@@ -334,7 +334,7 @@ const Evidence: React.FC = () => {
               <div className="mt-6 mb-2 flex items-center gap-4">
                 <div className="relative group flex items-center h-10 rounded-[10px] bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] transition-colors">
                   <FolderKanban size={16} className="text-[var(--at-muted)] ml-4" />
-                  <span className="text-[10px] font-mono text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
+                  <span className="at-label text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
                   <select 
                     value={selectedProjectId} 
                     onChange={(e) => setSelectedProjectId(e.target.value)}
@@ -401,19 +401,19 @@ const Evidence: React.FC = () => {
             <table className="w-full text-left border-collapse min-w-[800px]">
               <thead>
                 <tr className="border-b border-[var(--at-line)] bg-[var(--at-panel-2)]">
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('change')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('type')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('repository')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('commit')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('files')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('date')}</th>
-                  <th className="p-4 text-[10px] font-mono font-bold text-[var(--at-muted)] uppercase tracking-wider text-right"
+                  <th className="p-4 at-label text-[var(--at-muted)] uppercase text-right"
             style={{ fontFamily: 'var(--at-font-mono)' }}>{m('action')}</th>
                 </tr>
               </thead>
@@ -431,7 +431,7 @@ const Evidence: React.FC = () => {
                   >
                     <td className="p-4 text-sm font-bold text-[var(--at-text)]">
                       {item.changeTitle}
-                      {evidenceScopeText(item.scope, item.rangeCommits) && <span className="mt-1 block text-[11px] font-semibold text-[var(--at-warn)]">{evidenceScopeText(item.scope, item.rangeCommits)}</span>}
+                      {evidenceScopeText(item.scope, item.rangeCommits) && <span className="mt-1 block at-caption font-semibold text-[var(--at-warn)]">{evidenceScopeText(item.scope, item.rangeCommits)}</span>}
                     </td>
                     <td className="p-4">
                        <span className="at-label px-2 py-1 bg-[var(--at-warn)]/10 border border-[var(--at-warn)]/20 text-[var(--at-warn)] whitespace-nowrap">
@@ -454,7 +454,7 @@ const Evidence: React.FC = () => {
                            setPicked(item);
                          }}
                          aria-label={m('viewFor', { title: item.changeTitle })}
-                         className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[var(--at-muted)] group-hover:text-[var(--at-link)] transition-colors uppercase focus:outline-none focus-visible:text-[var(--at-link)]"
+                         className="inline-flex items-center gap-1 at-label text-[var(--at-muted)] group-hover:text-[var(--at-link)] transition-colors uppercase focus:outline-none focus-visible:text-[var(--at-link)]"
             style={{ fontFamily: 'var(--at-font-mono)' }}>
                           {m('view')} <ArrowRight size={14} />
                        </button>
@@ -496,7 +496,7 @@ const Evidence: React.FC = () => {
                 <div className="px-6 pt-5 pb-4 border-b border-[var(--at-line)] shrink-0">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <span className="inline-block rounded-full border border-[var(--at-warn)]/40 bg-[var(--at-warn)]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--at-warn)]">
+                      <span className="inline-block rounded-full border border-[var(--at-warn)]/40 bg-[var(--at-warn)]/10 px-2.5 py-0.5 at-caption font-semibold text-[var(--at-warn)]">
                         {selectedChange.type}
                       </span>
                       <h3 id="evidence-detail-title" className="mt-2 text-lg font-bold text-[var(--at-text)] leading-snug break-words">{selectedChange.changeTitle}</h3>

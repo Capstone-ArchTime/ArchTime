@@ -37,7 +37,7 @@ function WhyModal({ scope, result, onClose }: { scope: ScopeResult; result: Styl
         <span className={`mt-0.5 shrink-0 ${c.met ? 'text-[var(--at-success)]' : 'text-[var(--at-muted)]'}`} aria-label={c.met ? '✓' : '✗'}>{c.met ? <Check size={15} /> : <X size={15} />}</span>
         <span>
           <span className={c.met ? '' : 'text-[var(--at-muted)]'}>{criterionText(m, c)}</span>
-          {!!c.evidence.examples?.length && <span className="mt-0.5 block font-mono text-[11px] text-[var(--at-muted)]">{m('examples')} {c.evidence.examples.join(' · ')}</span>}
+          {!!c.evidence.examples?.length && <span className="mt-0.5 block font-mono at-caption text-[var(--at-muted)]">{m('examples')} {c.evidence.examples.join(' · ')}</span>}
         </span>
       </li>)}</ul>
     </section>)}
@@ -59,7 +59,7 @@ function LayerFlow({ scope }: { scope: ScopeResult }) {
         </span>
       </Tooltip>)}
     </div>
-    {edges.length > 0 && <ul className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-[var(--at-muted)]" aria-label={m('depsTitle')}>
+    {edges.length > 0 && <ul className="flex flex-wrap gap-x-4 gap-y-0.5 at-caption text-[var(--at-muted)]" aria-label={m('depsTitle')}>
       {edges.map(e => <li key={`${e.from}>${e.to}`} className="flex items-center gap-1">
         {label(e.from)} <ArrowRight size={11} aria-hidden="true" /> {label(e.to)} <span>({m('deps', { count: e.count })})</span>
       </li>)}
@@ -80,7 +80,7 @@ function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResu
   const styleName = (s: Style) => m(`s_${s}` as Parameters<M>[0]);
   return <div className="min-w-0 space-y-1.5">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {multiple && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--at-muted)]">{scope.name}</span>}
+      {multiple && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]">{scope.name}</span>}
       {main ? <>
         <span className="text-sm font-semibold text-[var(--at-text-strong)]">{styleName(main.style)}</span>
         <Tag color={LEVEL_COLOR[main.level]} className="!m-0">{m(`level_${main.level}` as Parameters<M>[0])}</Tag>
@@ -101,7 +101,7 @@ function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResu
 function ViewLabel({ source }: { source: ViewSource }) {
   const m = useMessages(MSG);
   const [name, tag] = source === 'folder' ? [m('folderView'), m('folderTag')] : source === 'components' ? [m('componentsView'), m('componentsTag')] : [m('modelView'), ''];
-  return <span className="whitespace-nowrap text-xs font-medium text-[var(--at-text)]">{name}{tag && <span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{tag}</span>}</span>;
+  return <span className="whitespace-nowrap text-xs font-medium text-[var(--at-text)]">{name}{tag && <span className="ml-1.5 font-mono at-caption text-[var(--at-muted)]">{tag}</span>}</span>;
 }
 
 /**
@@ -127,8 +127,8 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   return <section aria-label={m('whatIs')} className={`shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 ${minimal ? 'py-1.5' : 'py-2'}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {minimal ? <ViewLabel source={source} /> : <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
-        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
-        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono text-[11px] text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
+        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono at-caption text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
+        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono at-caption text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
         { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
       ]} />}
       <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>

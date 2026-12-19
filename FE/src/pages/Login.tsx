@@ -205,7 +205,7 @@ const AuthPage: React.FC = () => {
 
                   {isRegister && (
                     <div className="space-y-1.5">
-                      <label htmlFor="auth-name" className="text-[11px] text-[var(--at-muted)] uppercase tracking-widest block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.name')}</label>
+                      <label htmlFor="auth-name" className="at-label text-[var(--at-muted)] uppercase block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.name')}</label>
                       <div className="relative group">
                         <input
                           id="auth-name"
@@ -231,7 +231,7 @@ const AuthPage: React.FC = () => {
                   )}
 
                   <div className="space-y-1.5">
-                    <label htmlFor="auth-email" className="text-[11px] text-[var(--at-muted)] uppercase tracking-widest block" style={{ fontFamily: fontFamily.mono }}>{isRegister ? t('auth.field.email') : t('auth.field.login')}</label>
+                    <label htmlFor="auth-email" className="at-label text-[var(--at-muted)] uppercase block" style={{ fontFamily: fontFamily.mono }}>{isRegister ? t('auth.field.email') : t('auth.field.login')}</label>
                     <div className="relative group">
                       <input
                         id="auth-email"
@@ -258,7 +258,7 @@ const AuthPage: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="auth-password" className="text-[11px] text-[var(--at-muted)] uppercase tracking-widest block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.password')}</label>
+                      <label htmlFor="auth-password" className="at-label text-[var(--at-muted)] uppercase block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.password')}</label>
                     </div>
                     <div className="relative group">
                       <input
@@ -297,7 +297,7 @@ const AuthPage: React.FC = () => {
 
                   {isRegister && (
                     <div className="space-y-1.5">
-                      <label htmlFor="auth-confirm-password" className="text-[11px] text-[var(--at-muted)] uppercase tracking-widest block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.confirmPassword')}</label>
+                      <label htmlFor="auth-confirm-password" className="at-label text-[var(--at-muted)] uppercase block" style={{ fontFamily: fontFamily.mono }}>{t('auth.field.confirmPassword')}</label>
                       <div className="relative group">
                         <input
                           id="auth-confirm-password"
@@ -397,7 +397,7 @@ const AuthPage: React.FC = () => {
           </div>
 
           {/* Footer */}
-          <div className="flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--at-muted)] shrink-0 mt-auto pt-6" style={{ fontFamily: fontFamily.mono }}>
+          <div className="flex flex-col sm:flex-row items-center justify-between at-caption text-[var(--at-muted)] shrink-0 mt-auto pt-6" style={{ fontFamily: fontFamily.mono }}>
             <div className="flex items-center gap-2 mb-4 sm:mb-0">
               <Lock size={12} className="text-[var(--at-link)]" />
               <span>{t('auth.footer.grounded')}</span>
@@ -426,7 +426,7 @@ const AuthPage: React.FC = () => {
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--at-panel)]/80 border border-[var(--at-line)] backdrop-blur-sm mb-8">
               <div className="w-1.5 h-1.5 rounded-full bg-[var(--at-glow)]"></div>
-              <span className="text-[10px] text-[var(--at-link)] tracking-wider font-semibold" style={{ fontFamily: fontFamily.mono }}>ARCHTIME OBSERVATORY</span>
+              <span className="at-caption text-[var(--at-link)] tracking-wider font-semibold" style={{ fontFamily: fontFamily.mono }}>ARCHTIME OBSERVATORY</span>
             </div>
 
             <h2 className="text-4xl lg:text-5xl font-bold tracking-tight text-[var(--at-text-strong)] mb-4 leading-[1.1]">

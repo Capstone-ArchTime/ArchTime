@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowUp, Boxes, FileCode2, Loader2, Maximize2, Plus, Sparkles, Waypoints, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Boxes, FileCode2, Loader2, Maximize2, MessageCircleQuestionMark, Plus, Waypoints, X } from 'lucide-react';
 import AssistantMessage from '@/components/chat/AssistantMessage';
 import { askBody, askMentor, focusLabel, suggestedQuestions } from '@/features/ask-ai';
 import type { AskFocus } from '@/features/ask-ai';
@@ -122,9 +122,9 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
   return <aside aria-label={m('title')} aria-hidden={!open}
     className={`${open ? 'flex' : 'hidden'} h-full w-full shrink-0 flex-col border-l border-[var(--at-line)] bg-[var(--at-chrome)] sm:w-[380px]`}>
     <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--at-line)] px-3">
-      <Sparkles size={15} className="text-[var(--at-link)]" aria-hidden="true" />
+      <MessageCircleQuestionMark size={15} className="text-[var(--at-link)]" aria-hidden="true" />
       <h2 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('title')}</h2>
-      <kbd className="hidden rounded border border-[var(--at-line)] px-1 font-mono text-[10px] text-[var(--at-muted)] sm:inline">{m('shortcut')}</kbd>
+      <kbd className="hidden rounded border border-[var(--at-line)] px-1 font-mono at-caption text-[var(--at-muted)] sm:inline">{m('shortcut')}</kbd>
       <div className="ml-auto flex items-center gap-1">
         <button type="button" onClick={reset} disabled={!turns.length && !busy} title={m('newChat')} aria-label={m('newChat')}
           className="flex h-7 w-7 items-center justify-center rounded text-[var(--at-muted)] hover:bg-[var(--at-hover)] hover:text-[var(--at-text)] disabled:opacity-40"><Plus size={15} /></button>
@@ -151,19 +151,19 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
       </div>}
       {turns.map(t => t.role === 'user'
         ? <div key={t.id} className="flex flex-col items-end">
-          {t.about && <span className="mb-0.5 max-w-[90%] truncate px-1 text-[10px] text-[var(--at-muted)]">{m('askedAbout', { name: t.about })}</span>}
+          {t.about && <span className="mb-0.5 max-w-[90%] truncate px-1 at-caption text-[var(--at-muted)]">{m('askedAbout', { name: t.about })}</span>}
           <p className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm text-[var(--at-text)]">{t.content}</p>
         </div>
         : <div key={t.id} className="min-w-0">
           {t.error
             ? <p role="alert" className="flex gap-2 rounded-xl border border-[var(--at-danger)]/30 bg-[var(--at-danger)]/10 px-3 py-2 text-sm text-[var(--at-danger-text)]"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />{t.content}</p>
             : <div className="rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2"><AssistantMessage content={t.content} evidence={t.evidence} projectId={projectId} /></div>}
-          {labelCheckNote(t.labelCheck) && <p className="mt-1 px-1 text-[11px] text-[var(--at-muted)]">{labelCheckNote(t.labelCheck)}</p>}
-          {t.unsaved && <p role="status" className="px-1 text-[11px] text-[var(--at-warn)]">{m('unsaved')}</p>}
+          {labelCheckNote(t.labelCheck) && <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">{labelCheckNote(t.labelCheck)}</p>}
+          {t.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
         </div>)}
       {busy && <p role="status" className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Loader2 size={14} className="animate-spin text-[var(--at-link)]" aria-hidden="true" />{m('reading')}</p>}
       {showSuggestions && <section aria-label={m('suggestions')} className="space-y-1.5 pt-1">
-        <h3 className="text-[11px] font-medium uppercase tracking-wider text-[var(--at-muted)]">{m('suggestions')}</h3>
+        <h3 className="at-label uppercase text-[var(--at-muted)]">{m('suggestions')}</h3>
         <ul className="space-y-1.5">{suggestions.map(q => <li key={q}>
           <button type="button" onClick={() => void send(q)} className="w-full rounded-lg border border-[var(--at-line)] px-2.5 py-1.5 text-left text-xs text-[var(--at-text)] hover:border-[var(--at-accent)] hover:bg-[var(--at-hover)]">{q}</button>
         </li>)}</ul>

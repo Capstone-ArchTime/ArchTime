@@ -181,10 +181,10 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
           {glint > 0 && <span key={glint} className="at-brand-glint flex items-baseline" onAnimationEnd={() => setGlint(0)}>{brandWord}</span>}
         </span>
         {/* Only fades: keeping its height means the links below never jump up or down while the sidebar folds. */}
-        <span aria-hidden="true" className={`mt-2 block overflow-hidden whitespace-nowrap text-[10px] uppercase tracking-[0.18em] text-[var(--at-muted)] ${fade(collapsed)}`}>{t('layout.tagline')}</span>
+        <span aria-hidden="true" className={`mt-2 block overflow-hidden whitespace-nowrap at-label uppercase text-[var(--at-muted)] ${fade(collapsed)}`}>{t('layout.tagline')}</span>
       </button>
       <div className="px-3 py-4 flex-1 overflow-y-auto overflow-x-hidden">
-        <p className={`px-3 mb-3 text-[10px] uppercase tracking-widest text-[var(--at-muted)] ${fade(collapsed)}`}>{t.or(`navHeading:${user.role}`, navHeadingByRole[user.role])}</p>
+        <p className={`px-3 mb-3 at-label uppercase text-[var(--at-muted)] ${fade(collapsed)}`}>{t.or(`navHeading:${user.role}`, navHeadingByRole[user.role])}</p>
         {renderNav(collapsed)}
       </div>
       <div className={`border-t border-[var(--at-line)] py-4 transition-[padding] ${SIDEBAR_MOTION} ${collapsed ? 'px-[15px]' : 'px-4'}`}>
@@ -215,7 +215,7 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
           <NotificationBell userId={user.id} />
           <button type="button" onClick={() => setSearchOpen(true)} aria-label={t('layout.searchPages')} aria-keyshortcuts="Control+k Meta+k" className="flex items-center gap-3 rounded-full border border-[var(--at-line)] bg-[var(--at-panel)] h-11 pl-4 pr-2.5 text-[var(--at-muted)] hover:border-[var(--at-accent)]/50 hover:text-[var(--at-text)] transition-colors">
             <Search size={18} aria-hidden="true" /><span className="hidden sm:inline text-sm sm:min-w-32 text-left">{t('layout.findPage')}</span>
-            <kbd className="hidden md:inline-flex items-center rounded-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 py-0.5 font-sans text-[11px] text-[var(--at-muted)]">Ctrl K</kbd>
+            <kbd className="hidden md:inline-flex items-center rounded-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 py-0.5 font-sans at-caption text-[var(--at-muted)]">Ctrl K</kbd>
           </button>
           {/* The look and the language each have their own control, side by side as on the sign-in page. A phone has no
               room for the language here (the page name would vanish): it is in the navigation drawer there. */}

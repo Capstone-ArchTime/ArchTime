@@ -11,7 +11,7 @@ import { impactNote, commitsTouchingComponent, componentDelta, deltaText, eviden
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
 import { defineMessages, useMessages } from '@/i18n/define';
-import { Sparkles } from 'lucide-react';
+import { MessageCircleQuestionMark } from 'lucide-react';
 import { useAskAi } from '@/features/ask-ai-context';
 import { componentFocus, dependencyFocus, fileFocus } from '@/features/ask-ai';
 import type { AskFocus } from '@/features/ask-ai';
@@ -89,10 +89,10 @@ function AskButton({ focus, label }: { focus: AskFocus | null; label: string }) 
   if (!askAi || !focus) return null;
   return <button type="button" onClick={() => askAi.ask(focus)}
     className="flex h-8 w-full items-center justify-center gap-1.5 rounded border border-[var(--at-line)] text-xs text-[var(--at-link)] hover:border-[var(--at-accent)] hover:bg-[var(--at-hover)]">
-    <Sparkles size={13} aria-hidden="true" />{label}</button>;
+    <MessageCircleQuestionMark size={13} aria-hidden="true" />{label}</button>;
 }
 
-const heading = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)] mb-2';
+const heading = 'at-label uppercase text-[var(--at-muted)] mb-2';
 /** Recent commits shown for one component; the list asked from the server is longer. */
 const COMMITS_SHOWN = 5;
 const roleName = (role: keyof typeof ROLE_LABEL) => translateOr(`archRole.${role}`, ROLE_LABEL[role]);
@@ -234,7 +234,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
         <li>{m(folderView ? 'read1Folder' : 'read1')}</li><li>{m('read2')}</li>
       </ul>}</div>
     <details className="group text-xs">
-      <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
+      <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{m('howTo')}</summary>
       <ul className="mt-2 space-y-1 leading-relaxed text-[var(--at-muted)]">
         {(['how1', 'how2', 'how3', folderView ? 'how4Folder' : 'how4', folderView ? 'how5Folder' : 'how5'] as const).map(key => <Fragment key={key}><li>{m(key)}</li></Fragment>)}
       </ul>

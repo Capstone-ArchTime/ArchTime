@@ -11,7 +11,7 @@ import { ARCH } from './messages';
 type Option = { value: string; label: string; search?: string };
 
 function Tool({ label, shortcut, active, disabled, onClick, children }: { label: string; shortcut?: string; active?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) {
-  return <Tooltip title={shortcut ? <span>{label} <kbd className="ml-1 rounded bg-[var(--at-hover)] px-1 font-mono text-[11px]">{shortcut}</kbd></span> : label} placement="top">
+  return <Tooltip title={shortcut ? <span>{label} <kbd className="ml-1 rounded bg-[var(--at-hover)] px-1 font-mono at-caption">{shortcut}</kbd></span> : label} placement="top">
     <button type="button" aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick}
       className={`h-8 min-w-8 shrink-0 px-1.5 flex items-center justify-center rounded-md text-[var(--at-text)] transition-colors hover:bg-[var(--at-hover)] hover:text-[var(--at-text-strong)] disabled:opacity-35 disabled:hover:bg-transparent ${active ? 'bg-[var(--at-accent)]/15 text-[var(--at-link)]' : ''}`}>
       {children}
@@ -107,13 +107,13 @@ export default function FloatingToolbar({ searchRef, ...p }: {
         <Divider />
         <Dropdown trigger={['click']} placement="topRight" menu={{
           items: [
-            { key: 'weights', label: <span className="flex items-center">{mark(p.weights)}{m('counts')}  <kbd className="ml-auto pl-4 text-[11px] opacity-60">W</kbd></span> },
-            { key: 'theme', label: <span className="flex items-center">{mark(p.light)}{m('lightTheme')} <kbd className="ml-auto pl-4 text-[11px] opacity-60">T</kbd></span> },
-            { key: 'minimap', label: <span className="flex items-center">{mark(v.minimap)}{m('minimap')} <kbd className="ml-auto pl-4 text-[11px] opacity-60">M</kbd></span> },
+            { key: 'weights', label: <span className="flex items-center">{mark(p.weights)}{m('counts')}  <kbd className="ml-auto pl-4 at-caption opacity-60">W</kbd></span> },
+            { key: 'theme', label: <span className="flex items-center">{mark(p.light)}{m('lightTheme')} <kbd className="ml-auto pl-4 at-caption opacity-60">T</kbd></span> },
+            { key: 'minimap', label: <span className="flex items-center">{mark(v.minimap)}{m('minimap')} <kbd className="ml-auto pl-4 at-caption opacity-60">M</kbd></span> },
             { key: 'inspector', label: <span className="flex items-center">{mark(p.inspector)}{m('detailsPanel')}</span> },
             { type: 'divider' },
             { key: 'export', label: m('export'), disabled: p.exporting, children: exports },
-            { key: 'fullscreen', label: <span className="flex items-center">{p.focusMode ? m('exitFullScreen') : m('fullScreen')}<kbd className="ml-auto pl-4 text-[11px] opacity-60">Shift+F</kbd></span> },
+            { key: 'fullscreen', label: <span className="flex items-center">{p.focusMode ? m('exitFullScreen') : m('fullScreen')}<kbd className="ml-auto pl-4 at-caption opacity-60">Shift+F</kbd></span> },
             { key: 'help', label: m('keyboardKey') },
           ],
           onClick: ({ key, keyPath }) => {

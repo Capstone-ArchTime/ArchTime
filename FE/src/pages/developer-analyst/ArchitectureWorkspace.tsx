@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Sparkles, Workflow } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -114,7 +114,7 @@ const MSG = defineMessages({
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
-const sectionTitle = 'text-[11px] font-mono uppercase tracking-wider text-[var(--at-muted)]';
+const sectionTitle = 'at-label uppercase text-[var(--at-muted)]';
 
 /** A section that starts folded to its title: detail for whoever wants it, out of the way of the issues and the evolution. */
 function Folded({ title, children }: { title: string; children: ReactNode }) {
@@ -153,7 +153,7 @@ function EvolutionSummary({ evolution, followed, onFocus }: { evolution: Evoluti
     {items.length > 0 && <ul className="space-y-1">{listed.map((item, i) => {
       const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];
       return <li key={i} className="flex items-start gap-2">
-        <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono text-[11px] font-bold" style={mark ? { borderColor: mark.color, color: mark.color } : undefined}>{mark?.label ?? m('gone')}</span>
+        <span className="mt-0.5 shrink-0 rounded-full border px-1 font-mono at-caption font-bold" style={mark ? { borderColor: mark.color, color: mark.color } : undefined}>{mark?.label ?? m('gone')}</span>
         {item.componentIds.length
           ? <button type="button" className="text-left text-[var(--at-text)] hover:text-[var(--at-text-strong)] hover:underline" onClick={() => onFocus(item.componentIds[0])}>{item.text}</button>
           : <span className="text-[var(--at-muted)]">{item.text}</span>}
@@ -176,7 +176,7 @@ function TimelineChip({ timeline }: { timeline: ArchitectureOverview['timeline']
     : said.kind === 'unmined' ? [m('tlUnmined', params), m('tlUnminedHelp', params)]
     : [m('tlDate'), m('tlDateHelp')];
   return <Tooltip title={help}>
-    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-[var(--at-warn)]/60 text-[var(--at-warn)]'}`}>{label}</span>
+    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 at-caption md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-[var(--at-warn)]/60 text-[var(--at-warn)]'}`}>{label}</span>
   </Tooltip>;
 }
 
@@ -398,7 +398,7 @@ export default function ArchitectureWorkspace() {
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
           className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
-          {label}{level && <span className="rounded bg-[var(--at-fill)] px-1 font-mono text-[10px] text-[var(--at-muted)]">{level}</span>}
+          {label}{level && <span className="rounded bg-[var(--at-fill)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
     })}
@@ -424,7 +424,7 @@ export default function ArchitectureWorkspace() {
   /** `inMenu`: inside the Manage menu, where there is room for the model and the label at every width. */
   const aiControls = (inMenu = false) => {
     const llm = payload?.llm;
-    const button = <Button size="small" type="primary" icon={<Sparkles size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
+    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
       <span className={inMenu ? '' : 'hidden sm:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
     if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
@@ -477,7 +477,7 @@ export default function ArchitectureWorkspace() {
       <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
   </Folded> : sample ? <details className="text-xs text-[var(--at-muted)]">
-    <summary className="cursor-pointer select-none font-mono text-[11px] uppercase tracking-wider text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
+    <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   return (
@@ -502,11 +502,11 @@ export default function ArchitectureWorkspace() {
 
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
-          <span className="flex items-center gap-2"><Sparkles size={13} className="text-[var(--at-link)]" /> {arch.refining.stage}<Progress percent={arch.refining.progress} size="small" showInfo={false} className="!m-0 w-24" status="active" /></span>
+          <span className="flex items-center gap-2"><Combine size={13} className="text-[var(--at-link)]" /> {arch.refining.stage}<Progress percent={arch.refining.progress} size="small" showInfo={false} className="!m-0 w-24" status="active" /></span>
         </div>}
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
-          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<Sparkles size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
+          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
             <span className="hidden sm:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
