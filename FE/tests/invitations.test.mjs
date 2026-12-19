@@ -121,5 +121,5 @@ test('an address that cannot be the invited one is caught before accepting; anyt
 });
 
 test('after joining, the newcomer lands on that workspace, not on the list of all of them', () => {
-  assert.equal(joinedWorkspacePath('p 1'), '/project?projectId=p%201');
+  assert.equal(joinedWorkspacePath('p 1'), '/workspace/p%201?tab=start');
 });

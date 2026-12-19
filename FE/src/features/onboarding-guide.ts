@@ -41,6 +41,8 @@ const RANK: Record<HotspotLevel, number> = { stable: 0, active: 1, hot: 2 };
 export interface GuideRow {
   order: number;
   names: string[];
+  /** The components of the step, in the order of `names`. */
+  componentIds: string[];
   reason: GuideStep['reason'];
   files: number;
   usedBy: number;
@@ -63,6 +65,7 @@ export function guideRows(guide: OnboardingGuide): GuideRow[] {
     return {
       order: step.order,
       names: step.names,
+      componentIds: step.componentIds,
       reason: step.reason,
       files: step.componentIds.reduce((n, id) => n + (files.get(id) ?? 0), 0),
       usedBy: step.usedBy,

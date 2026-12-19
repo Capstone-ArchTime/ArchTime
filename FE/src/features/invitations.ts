@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../auth/session.ts';
 import { apiRequest, ApiError } from '../api/client.ts';
+import { startHref } from './workspace-start.ts';
 
 /** What happened to a workspace invitation (BE: POST /api/invitations/:token/accept | decline). */
 export type InvitationResult = { projectId: string; role: string };
@@ -67,8 +68,8 @@ export async function previewInvitation(token: string, signal?: AbortSignal): Pr
   };
 }
 
-/** Where a newcomer goes after joining: the workspace's own page, not the list of every workspace. */
-export const joinedWorkspacePath = (projectId: string) => `/project?projectId=${encodeURIComponent(projectId)}`;
+/** Where a newcomer goes after joining: the workspace's "Start here" page, not the list of every workspace. */
+export const joinedWorkspacePath = (projectId: string) => startHref(projectId);
 
 /** Accepting needs the session of the invited address (the server answers 401 signed out, 403 for another account). */
 export async function acceptInvitation(token: string, signal?: AbortSignal): Promise<InvitationResult> {

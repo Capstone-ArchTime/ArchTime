@@ -25,8 +25,8 @@ const guide = {
 
 test('a reading step shows its files, what it builds on and the hottest level among its components', () => {
   const rows = guideRows(guide);
-  assert.deepEqual(rows[0], { order: 1, names: ['Domain'], reason: 'foundation', files: 4, usedBy: 5, buildsOn: [], level: 'stable', commits: 0 });
-  assert.deepEqual(rows[1], { order: 2, names: ['API', 'Services'], reason: 'cycle', files: 5, usedBy: 0, buildsOn: ['Domain'], level: 'hot', commits: 7 });
+  assert.deepEqual(rows[0], { order: 1, names: ['Domain'], componentIds: ['dom'], reason: 'foundation', files: 4, usedBy: 5, buildsOn: [], level: 'stable', commits: 0 });
+  assert.deepEqual(rows[1], { order: 2, names: ['API', 'Services'], componentIds: ['api', 'svc'], reason: 'cycle', files: 5, usedBy: 0, buildsOn: ['Domain'], level: 'hot', commits: 7 });
 });
 
 test('without hotspots the steps have no level, and no busy files are listed', () => {
