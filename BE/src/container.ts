@@ -630,6 +630,7 @@ import {
   CancelProjectInvitationUseCase,
   AcceptProjectInvitationUseCase,
   DeclineProjectInvitationUseCase,
+  PreviewProjectInvitationUseCase,
 } from "./application/use-cases/pm/ProjectInvitationUseCases.js";
 import {
   GetProjectReportsUseCase,
@@ -684,6 +685,7 @@ export const projectMaintainerController = new ProjectMaintainerController({
   cancelInvitationUseCase: new CancelProjectInvitationUseCase(projectInvitations),
   acceptInvitationUseCase: new AcceptProjectInvitationUseCase(projectInvitations, memberRepository, userRepository, projectRepository, organizationRepository),
   declineInvitationUseCase: new DeclineProjectInvitationUseCase(projectInvitations),
+  previewInvitationUseCase: new PreviewProjectInvitationUseCase(projectInvitations, projectRepository, userRepository),
   getReportsUseCase: new GetProjectReportsUseCase(projectRepository, projectReports),
   generateReportUseCase: new GenerateProjectReportUseCase(projectRepository, workspaceRepository, projectReports, snapshots),
   getReportDetailUseCase: new GetProjectReportDetailUseCase(projectReports),

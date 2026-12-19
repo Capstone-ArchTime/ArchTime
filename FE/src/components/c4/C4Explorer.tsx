@@ -19,6 +19,7 @@ import { useThemeDefinition } from '@/features/ui-theme';
 import { readDiagramTheme, writeDiagramTheme } from '@/features/display-prefs';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { componentGraph, containerGraph, DEFAULT_KINDS, findPaths, pathOnView, reachFrom, readPathQuery, writePathQuery, type DrawnStep, type PathEdge, type PathGraph, type PathQuery, type PathScope } from '@/features/c4/paths';
+import { readerReason } from '@/features/c4/unavailable';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -54,6 +55,9 @@ const MSG = defineMessages({
   'reason_no-manifest': 'No package manifest (package.json) was found at this commit, so no application could be identified. Nothing is guessed.',
   'reason_no-application-container': 'No web application, API or worker was recognised at this commit. Libraries, tools and tests are not containers.',
   'reason_mining-in-progress': 'The repository is being scanned or mined; analyse again when that finishes.',
+  'reader_no-snapshot': 'No snapshot has been mined yet. A project manager of this workspace mines the repository; this view appears once they have.',
+  'reader_source-not-available': 'This view needs the repository\'s source on the server, which is not there for this snapshot. A project manager of this workspace can fetch it again with a scan. Meanwhile, Dependencies shows this snapshot.',
+  'reader_too-many-files': 'The graph is too large to group here. A project manager of this workspace can save a grouping first. Meanwhile, Dependencies shows this snapshot.',
   'reason_reanalyze-too-soon': 'This view was just analysed; wait a few seconds before analysing again.',
   reason_other: 'This view has no data ({reason}).',
   analyze: 'Analyze again', analyzeHelp: 'Read the source of this snapshot again and replace the stored result (owners and maintainers).', analyzed: 'Analysed again.',
@@ -102,6 +106,9 @@ const MSG = defineMessages({
   'reason_no-manifest': 'Không tìm thấy manifest gói (package.json) tại commit này nên không xác định được ứng dụng nào. Hệ thống không đoán.',
   'reason_no-application-container': 'Không nhận ra ứng dụng web, API hay tiến trình nền nào tại commit này. Thư viện, công cụ và test không phải là container.',
   'reason_mining-in-progress': 'Repository đang được quét hoặc mine; hãy phân tích lại khi xong.',
+  'reader_no-snapshot': 'Chưa có snapshot nào được mine. Quản lý dự án của không gian làm việc này sẽ mine repository; góc nhìn này hiện ra khi họ làm xong.',
+  'reader_source-not-available': 'Góc nhìn này cần mã nguồn của repository trên server, nhưng snapshot này chưa có. Quản lý dự án của không gian làm việc này có thể tải lại bằng một lần quét. Trong lúc chờ, mục Phụ thuộc vẫn hiển thị snapshot này.',
+  'reader_too-many-files': 'Đồ thị quá lớn để nhóm ở đây. Quản lý dự án của không gian làm việc này có thể lưu một cách nhóm trước. Trong lúc chờ, mục Phụ thuộc vẫn hiển thị snapshot này.',
   'reason_reanalyze-too-soon': 'Góc nhìn này vừa được phân tích; hãy chờ vài giây rồi phân tích lại.',
   reason_other: 'Góc nhìn này chưa có dữ liệu ({reason}).',
   analyze: 'Phân tích lại', analyzeHelp: 'Đọc lại mã nguồn của snapshot này và thay kết quả đã lưu (chủ dự án và người bảo trì).', analyzed: 'Đã phân tích lại.',
@@ -144,6 +151,8 @@ interface Props {
   snapshotId?: string;
   /** The person may analyse again (owners and maintainers; the server checks it too). */
   canAnalyze?: boolean;
+  /** Known to only read this workspace: why a view is empty names who can fix it, not a scan they cannot run. */
+  readOnly?: boolean;
 }
 
 type Loaded<T> = C4Result<T> | { status: 'loading' };
@@ -168,7 +177,7 @@ function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4
 
 const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
 
-export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze }: Props) {
+export default function C4Explorer({ source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
   const m = useMessages(MSG);
   const palettes = useThemeDefinition().diagram;
   const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
@@ -301,6 +310,8 @@ export default function C4Explorer({ source, projectId, projectName, place, onPl
   };
   const KNOWN_REASONS = ['not-built', 'no-dependency-graph', 'too-many-files', 'no-groups', 'container-not-found', 'component-not-found', 'no-demo-components', 'no-snapshot', 'snapshot-not-found', 'source-not-available', 'commit-not-in-clone', 'no-manifest', 'no-application-container', 'mining-in-progress', 'reanalyze-too-soon'] as const;
   function reasonText(reason: string) {
+    const reader = readerReason(reason, readOnly);
+    if (reader) return m(`reader_${reader}`);
     return (KNOWN_REASONS as readonly string[]).includes(reason) ? m(`reason_${reason as typeof KNOWN_REASONS[number]}`) : m('reason_other', { reason });
   }
 

@@ -15,14 +15,27 @@ export class InvitationError extends Error {
   }
 }
 
-/** Declining needs no session: the invited person may not have an account, and declining grants nothing. */
-async function post(token: string, action: 'decline', signal?: AbortSignal): Promise<unknown> {
+/** What the invitation link shows before the person answers (BE: GET /api/invitations/:token). */
+export type InvitationPreview = {
+  projectId: string;
+  projectName: string;
+  /** Null when the inviting account no longer exists. */
+  inviterName: string | null;
+  role: string;
+  expiresAt: string;
+  expired: boolean;
+  /** The invited address, mostly hidden ("n•••@example.com"). */
+  emailHint: string;
+};
+
+/** Reading and declining need no session: the invited person may not have an account, and neither grants anything. */
+async function anonymous(token: string, path: '' | '/decline', method: 'GET' | 'POST', signal?: AbortSignal): Promise<unknown> {
   if (!token.trim()) throw new InvitationError('This invitation link is incomplete. Open it again from your email.', 400);
   const timeout = AbortSignal.timeout(15_000);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/invitations/${encodeURIComponent(token)}/${action}`, {
-      method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    response = await fetch(`${API_BASE_URL}/invitations/${encodeURIComponent(token)}${path}`, {
+      method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -38,6 +51,24 @@ async function post(token: string, action: 'decline', signal?: AbortSignal): Pro
   }
   return body?.data;
 }
+
+/** The workspace and the person who invited, read without answering (opening the link must change nothing). */
+export async function previewInvitation(token: string, signal?: AbortSignal): Promise<InvitationPreview> {
+  const data = await anonymous(token, '', 'GET', signal) as Partial<InvitationPreview> | null | undefined;
+  if (!data || typeof data.projectId !== 'string' || typeof data.projectName !== 'string' || typeof data.role !== 'string') {
+    throw new Error('The server returned an invalid response. Please try again.');
+  }
+  return {
+    projectId: data.projectId, projectName: data.projectName, role: data.role,
+    inviterName: typeof data.inviterName === 'string' && data.inviterName.trim() ? data.inviterName : null,
+    expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+    expired: data.expired === true,
+    emailHint: typeof data.emailHint === 'string' ? data.emailHint : '',
+  };
+}
+
+/** Where a newcomer goes after joining: the workspace's own page, not the list of every workspace. */
+export const joinedWorkspacePath = (projectId: string) => `/project?projectId=${encodeURIComponent(projectId)}`;
 
 /** Accepting needs the session of the invited address (the server answers 401 signed out, 403 for another account). */
 export async function acceptInvitation(token: string, signal?: AbortSignal): Promise<InvitationResult> {
@@ -57,5 +88,16 @@ export async function acceptInvitation(token: string, signal?: AbortSignal): Pro
 }
 
 export async function declineInvitation(token: string, signal?: AbortSignal): Promise<void> {
-  await post(token, 'decline', signal);
+  await anonymous(token, '/decline', 'POST', signal);
+}
+
+/**
+ * False when the signed-in address cannot be the invited one: the hint keeps the first letter and the domain. True when
+ * it may be (or the hint says nothing), so the server still has the last word.
+ */
+export function mayBeInvitedAddress(email: string, hint: string): boolean {
+  const at = hint.lastIndexOf('@');
+  if (!hint || at <= 0 || !email) return true;
+  const address = email.trim().toLowerCase();
+  return address.startsWith(hint[0].toLowerCase()) && address.endsWith(hint.slice(at).toLowerCase());
 }

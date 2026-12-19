@@ -127,6 +127,34 @@ test("SM-03 pending -> accepted: the invitee joins with the invited role, and th
   assert.equal((await h.call(ws.ownerToken, "GET", `/projects/${ws.projectId}/invitations`)).body.data.invitations.length, 0);
 });
 
+test("SM-03 preview: the link shows the workspace and who invited, changes nothing, and hides the invited address", async (t) => {
+  if (unavailable) return t.skip(unavailable);
+  const ws = await team("sm03p");
+  const invitee = await h.user("sm03p-invitee");
+  const invitation = await invite(ws, invitee.email, ProjectMemberRole.MAINTAINER);
+
+  // Signed out (the person may have no account yet), as a mail scanner would open it: read only.
+  const res = await h.call(null, "GET", `/invitations/${invitation.token}`);
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(
+    { ...res.body.data, expiresAt: undefined },
+    { projectId: ws.projectId, projectName: "sm03p", inviterName: "sm03p-owner", role: ProjectMemberRole.MAINTAINER, expiresAt: undefined, expired: false, emailHint: "s•••@archtime.test" },
+  );
+  assert.doesNotMatch(res.text, new RegExp(invitee.email));
+  assert.equal(await statusOf(invitation._id), InvitationStatus.PENDING);
+
+  // Past its deadline it still previews (marked expired) and stays pending until someone answers.
+  await ProjectInvitationModel.updateOne({ _id: invitation._id }, { expiresAt: new Date(Date.now() - 1000) });
+  const late = await h.call(null, "GET", `/invitations/${invitation.token}`);
+  assert.equal(late.status, 200, late.text);
+  assert.equal(late.body.data.expired, true);
+  assert.equal(await statusOf(invitation._id), InvitationStatus.PENDING);
+
+  assert.equal((await h.call(null, "GET", "/invitations/not-a-real-token")).status, 404);
+  await h.call(null, "POST", `/invitations/${invitation.token}/decline`);
+  assert.equal((await h.call(null, "GET", `/invitations/${invitation.token}`)).status, 404);
+});
+
 test("SM-03 pending -> declined: no membership is created, and the declined invitation cannot be accepted", async (t) => {
   if (unavailable) return t.skip(unavailable);
   const ws = await team("sm03b");
