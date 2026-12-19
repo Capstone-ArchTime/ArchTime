@@ -18,10 +18,13 @@ export type HealthView = {
   }[];
 };
 
-export function healthBadge(h:HealthView, id:string) {
+export type HealthTone = 'error' | 'warning' | 'neutral';
+
+/** The label drawn on a component: open findings and the signals. The drawing colours it from the diagram theme. */
+export function healthBadge(h:HealthView, id:string): { text:string; tone:HealthTone } | undefined {
   const row = h.components.find(c=>c.id===id);
   if (!row) return;
   const text = [h.check==='current' ? String(row.errors+row.warnings) : '?',
     row.cycle>=0?'↻':'',row.change?.level==='hot'?'HOT':'',row.broad?'≋':''].filter(Boolean).join(' ');
-  return {text,color:row.errors?'#b91c1c':row.warnings || row.cycle>=0?'#92400e':'#475569'};
+  return {text,tone:row.errors?'error':row.warnings || row.cycle>=0?'warning':'neutral'};
 }

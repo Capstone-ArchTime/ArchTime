@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Select, Spin } from 'antd';
 import { apiC4Source as api } from '@/features/c4/source';
-import { bindTarget, catalog, tourQuestion, type Catalog } from '@/features/c4/tour';
+import { bindTarget, catalog, matchesTarget, tourQuestion, type Catalog } from '@/features/c4/tour';
 import type { TourTarget, WorkspaceRefs } from '@/features/onboarding-api';
 import type { DraftStep } from '@/features/onboarding-view';
 
@@ -15,8 +15,27 @@ export default function TourEditor(props:Props){
     <Select allowClear className="min-w-52" placeholder={vi?'ADR liên quan':'Related ADR'} value={step.adrId||undefined}
       onChange={v=>change({adrId:v??''})} options={refs?.decisions.map(d=>({value:d.id,label:'ADR-'+d.number+' · '+d.title}))}/>
     {props.error && <span role="alert">{props.error}</span>}
+    {step.tour && <TargetCheck project={props.project} target={step.tour} vi={vi}/>}
     {open && <Picker {...props} close={()=>set(false)}/>}
   </div>;
+}
+
+/** Tells the path owner when the step's target no longer matches on the current snapshot, which learners would
+ * otherwise be the first to find. Learners then see the target on the snapshot the step was written on. */
+function TargetCheck({project,target,vi}:{project:string;target:TourTarget;vi:boolean}){
+  const [result,set]=useState<{target:TourTarget;changed:boolean}>();
+  useEffect(()=>{
+    const a=new AbortController();
+    catalog(api,project,target.level,target.container,a.signal)
+      .then(c=>matchesTarget(c,target))
+      .then(match=>{if(!a.signal.aborted)set({target,changed:!match})})
+      .catch(()=>{});
+    return ()=>a.abort();
+  },[project,target]);
+  if(result?.target!==target || !result.changed) return null;
+  return <Alert className="basis-full" type="warning" showIcon title={vi
+    ?'Đích này đã thay đổi trên snapshot hiện tại. Người học sẽ thấy nó ở snapshot lúc soạn bước. Chọn lại góc nhìn để cập nhật.'
+    :'This target has changed on the current snapshot. Learners will see it on the snapshot the step was written on. Choose the view again to update it.'}/>;
 }
 
 function Picker({project,step,change,vi,close}:Props & {close:()=>void}){

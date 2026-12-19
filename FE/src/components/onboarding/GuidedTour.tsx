@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Button, Modal, Spin } from 'antd';
 import C4Explorer, { type C4Place } from '../c4/C4Explorer';
 import { apiC4Source } from '@/features/c4/source';
-import { catalog, matchesTarget, verifiedSource, type Catalog } from '@/features/c4/tour';
+import { resolveTour, verifiedSource, type Catalog } from '@/features/c4/tour';
 import type { LearnerPath, LearnerStep, TourTarget } from '@/features/onboarding-api';
 
 interface Props {
@@ -42,6 +42,7 @@ export default function GuidedTour({path,vi,start,close,details,action}:Props){
 
 function Stop({project,target,vi,show,present}:{project:string;target:TourTarget;vi:boolean;show:boolean;present:(v:boolean)=>void}){
   const [data,set]=useState<Catalog>();
+  const [changed,mark]=useState(false);
   const [problem,report]=useState<'stale'|'unavailable'>();
   const [retry,again]=useState(0);
   const [reset,resetView]=useState(0);
@@ -49,11 +50,10 @@ function Stop({project,target,vi,show,present}:{project:string;target:TourTarget
   const t=(a:string,b:string)=>vi?a:b;
   useEffect(()=>{
     const abort=new AbortController();
-    catalog(apiC4Source,project,target.level,target.container,abort.signal).then(async c=>{
-      const match=await matchesTarget(c,target);
-      if(!abort.signal.aborted){
-        if(match)set(c);else report('stale');
-      }
+    resolveTour(apiC4Source,project,target,abort.signal).then(r=>{
+      if(abort.signal.aborted)return;
+      if(r.status==='stale'){report('stale');return}
+      mark(r.status==='changed');set(r.catalog);
     }).catch(()=>{if(!abort.signal.aborted)report('unavailable')});
     return ()=>abort.abort();
   },[project,target,retry]);
@@ -67,9 +67,12 @@ function Stop({project,target,vi,show,present}:{project:string;target:TourTarget
   return <div className="flex h-full flex-col">
     <div className="flex items-center gap-2 px-2 text-xs">
       <span className="truncate">{target.label} · {data.root.provenance.snapshot.hash.slice(0,10)}</span>
-      {target.snapshotId!==data.root.analysis?.snapshotId && <span>{t('Đã đối chiếu ở snapshot hiện tại','Verified on the current snapshot')}</span>}
+      {!changed && target.snapshotId!==data.root.analysis?.snapshotId && <span>{t('Đã đối chiếu ở snapshot hiện tại','Verified on the current snapshot')}</span>}
       <Button size="small" type="link" onClick={()=>{go(undefined);present(false);resetView(n=>n+1)}}>{t('Về đích và xem bằng chứng','Return to target and inspect')}</Button>
     </div>
+    {changed && <Alert type="info" showIcon className="!mx-2 !mb-1" title={t(
+      'Đích này đã thay đổi từ khi bước được soạn (thêm hoặc bớt tệp, đổi tên hoặc đổi nhóm). Bạn đang xem kiến trúc ở snapshot lúc soạn bước; người phụ trách lộ trình cần chọn lại đích.',
+      'This target has changed since the step was written (files added or removed, a rename or a regrouping). You are seeing the architecture at the snapshot the step was written on; the path owner needs to choose the target again.')}/>}
     <div className="min-h-0 flex-1">
       <C4Explorer key={reset} source={source} projectId={project} projectName={data.root.system.name}
         snapshotId={data.root.analysis!.snapshotId} place={place??initial} onPlace={go}

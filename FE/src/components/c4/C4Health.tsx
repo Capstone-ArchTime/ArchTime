@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { HealthView } from '@/features/c4/health';
 import type { ComponentView } from '@/features/c4/types';
 import type { SourceLink } from './C4Inspector';
@@ -35,11 +36,11 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
   return <section className="mb-4 space-y-2 border-b border-[var(--at-line)] pb-3 text-xs leading-5 [overflow-wrap:anywhere]">
     <div className="flex justify-between"><strong>{t('Tình trạng kiến trúc','Architecture health')}</strong>
       {active && <button className={link} onClick={()=>choose()}>{t('Bỏ tập trung','Clear focus')}</button>}</div>
-    {view.mapping?.stale && <b className="text-amber-600">{t('Mapping đã cũ. Cần kiểm tra lại các nhóm tệp.','Stale mapping. Review file groups.')}</b>}
+    {view.mapping?.stale && <b className="text-[var(--at-warn)]">{t('Mapping đã cũ. Cần kiểm tra lại các nhóm tệp.','Stale mapping. Review file groups.')}</b>}
     <p>{h.check==='current'?t('Vi phạm chưa xử lý','Open findings')+' · '+h.findings.length:
       h.check==='stale'?t('Kết quả kiểm tra đã cũ','Outdated check'):t('Chưa kiểm tra tuân thủ','Conformance unchecked')}
       {!!h.skipped && ' · '+h.skipped+' '+t('ngoài phạm vi hoặc chưa gán được','outside scope or unassigned')}</p>
-    <p className="text-[var(--at-muted)]">{t('Số trên ô là số vi phạm mở. Đỏ có lỗi, nâu có cảnh báo hoặc vòng lặp.','Badges count open findings. Red indicates errors, brown warnings or cycles.')}
+    <p className="text-[var(--at-muted)]">{t('Số trên ô là số vi phạm mở. Đỏ có lỗi, vàng có cảnh báo hoặc vòng lặp.','Badges count open findings. Red means errors, amber warnings or cycles.')}
       {' ↻ '+t('vòng lặp','cycle')+' · HOT '+t('điểm nóng','hotspot')+' · ≋ '+t('phạm vi rộng (suy luận)','possible broad scope')}</p>
     <p>{sampled?days+' '+t('ngày','days')+' · '+sampled+' '+t('commit đã mine trên first-parent','mined first-parent commits')+(partial?t(' · một phần',' · partial'):''):t('Thiếu lịch sử first-parent','First-parent history unavailable')}</p>
     <details><summary className="cursor-pointer">{t('Cách đọc tín hiệu','How to read the signals')}</summary>
@@ -77,8 +78,8 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
           {names.get(c.id)} · {c.fanIn}/{c.fanOut} · {c.change?.commits??'—'} {c.change?.level==='hot'?'HOT':''} {c.broad?'≋':''}
         </button>)}
     </details>
-    {manage && <a className={link} href={'/project-maintainer/conformance?'+url}>{t('Mở kiểm tra tuân thủ','Open conformance')}</a>}
+    {manage && <Link className={link} to={'/project-maintainer/conformance?'+url}>{t('Mở kiểm tra tuân thủ','Open conformance')}</Link>}
     {!!h.tasks.length && <p>{t('Task của commit đang xem','Tasks on observed commit')} · {h.tasks.map(task=>
-      <a key={task} className={link+' mr-2'} href={'/tasks?'+new URLSearchParams({projectId:project,task})}>{task}</a>)}</p>}
+      <Link key={task} className={link+' mr-2'} to={'/tasks?'+new URLSearchParams({projectId:project,task})}>{task}</Link>)}</p>}
   </section>;
 }

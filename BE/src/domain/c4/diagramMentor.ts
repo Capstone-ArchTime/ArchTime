@@ -95,7 +95,12 @@ export function graphOf(view: Diagram, snapshotId: string, vi: boolean): Graph {
 // Resolve the displayed selection through both members of the exact Compare row. Keep each
 // citation on its original snapshot, even when the component ID or its edge endpoints changed.
 function changedCards(s: Scope, current: Graph, base: Graph, selected?: Card) {
-  const { rows, links } = compareC4(base.view!, current.view!);
+  // compare.ts mirrors the FE file line for line, so its plain errors become a client error here: the two views do not
+  // compare (another level or container), which is the request's doing, not a server failure.
+  let compared: ReturnType<typeof compareC4>;
+  try { compared = compareC4(base.view!, current.view!); }
+  catch (error) { throw new BadRequestError(error instanceof Error ? error.message : 'These C4 views cannot be compared'); }
+  const { rows, links } = compared;
   const side = s.selection?.side === 'base' ? 'before' : 'after';
   const hit = selected && rows.find(r => r.type === selected.type && r[side]?.id === selected.id);
   const related = new Set(links.filter(e => e.source === hit?.id || e.target === hit?.id).map(e => e.id));
@@ -243,13 +248,15 @@ export function compose(s: Scope, records: Card[], limitations: string[], model?
     diagramAction: citations.length ? { action, nodeIds:[...nodes], edgeIds:[...edges], snapshotId:s.snapshotId } : undefined };
 }
 
-/** Keep both citations for each matched row even when the model selects only one or the list is capped. */
+/** Keep both citations for each matched row even when the model selects only one or the list is capped. A pair that
+ * no longer fits is left out whole, and later single records still fill the room left. */
 export function completePairs(chosen: Card[], available: Card[], limit: number) {
   const result = new Set<Card>();
   for (const item of chosen) {
+    if (result.size >= limit) break;
     if (result.has(item)) continue;
     const pair = item.comparisonId ? available.filter(c=>c.comparisonId===item.comparisonId) : [item];
-    if (result.size + pair.length > limit) break;
+    if (result.size + pair.length > limit) continue;
     for (const c of pair) result.add(c);
   }
   return [...result];

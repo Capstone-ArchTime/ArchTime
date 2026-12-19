@@ -25,10 +25,10 @@ function ready<T>(r:C4Result<T>) {
   return r.data;
 }
 
-export async function catalog(api:ArchitectureC4DataSource,project:string,level:TourTarget['level'],container:string|undefined,signal:AbortSignal,existing?:ContainerView):Promise<Catalog> {
-  const root=existing??ready(await api.getContainers(project,undefined,signal));
+export async function catalog(api:ArchitectureC4DataSource,project:string,level:TourTarget['level'],container:string|undefined,signal:AbortSignal,existing?:ContainerView,snapshotId?:string):Promise<Catalog> {
+  const root=existing??ready(await api.getContainers(project,snapshotId,signal));
   const snapshot=root.analysis?.snapshotId;
-  if(!snapshot) throw Error('snapshot unavailable');
+  if(!snapshot || (snapshotId && snapshot!==snapshotId)) throw Error('snapshot unavailable');
   if(level==='containers') return {root,options:choices(root)};
   if(!container || !root.elements.some(e=>e.id===container && e.drillable)) return {root,options:[]};
   if(level==='flows'){
@@ -57,6 +57,30 @@ export async function matchesTarget(c:Catalog,target:TourTarget) {
   if(c.components?.mapping?.stale) return false;
   const matches=c.options.filter(o=>o.type===target.type && o.id===target.id);
   return matches.length===1 && (await bindTarget(c,matches[0])).signature===target.signature;
+}
+
+export type Resolved =
+  | { status:'current'; catalog:Catalog }
+  | { status:'changed'; catalog:Catalog }
+  | { status:'stale' };
+
+/**
+ * Where a learner can see a step's target. The current snapshot is used when the target there is still the one the
+ * step was written for. When it has changed (a file joined or left the component, a rename, a reused ID), the target is
+ * shown on the snapshot the step was written against, which the maintainer verified, and the step says so. Only when
+ * neither snapshot holds the target is there nothing to show. Never substitute another target.
+ */
+export async function resolveTour(api:ArchitectureC4DataSource,project:string,target:TourTarget,signal:AbortSignal):Promise<Resolved>{
+  const current=await catalog(api,project,target.level,target.container,signal);
+  if(await matchesTarget(current,target)) return {status:'current',catalog:current};
+  if(current.root.analysis?.snapshotId===target.snapshotId) return {status:'stale'};
+  try{
+    const pinned=await catalog(api,project,target.level,target.container,signal,undefined,target.snapshotId);
+    if(await matchesTarget(pinned,target)) return {status:'changed',catalog:pinned};
+  }catch(error){
+    if(signal.aborted) throw error;
+  }
+  return {status:'stale'};
 }
 
 // Reuse the exact data that passed identity checks when the explorer opens.

@@ -3,7 +3,7 @@
 // ranks records by index, so it cannot add a relation, a URL or an action. Static analysis: never a runtime claim.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compose, graphOf, parseScope, scopeCards, selectRecords } from "../src/domain/c4/diagramMentor.ts";
+import { completePairs, compose, graphOf, parseScope, scopeCards, selectRecords } from "../src/domain/c4/diagramMentor.ts";
 import { ProjectChatUseCase } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 import { AppError } from "../src/shared/errors/AppError.ts";
 
@@ -179,4 +179,13 @@ test('MENTOR-01/02/03: matched IDs, swapped files, and call-only changes preserv
     assert.ok(items[1].text.includes(right),items[1].text);
     assert.deepEqual(completePairs([items[1]],items,8),items);
   }
+});
+
+test("completePairs leaves out a pair that does not fit, and still fills the room with later records", () => {
+  const card = (id, comparisonId) => ({ type: "node", id, comparisonId, signature: id, name: id, text: id });
+  const a = card("a"), b1 = card("b1", "n1"), b2 = card("b2", "n1"), c = card("c");
+  const all = [a, b1, b2, c];
+  assert.deepEqual(completePairs([a, b1, c], all, 2).map(x => x.id), ["a", "c"]);
+  assert.deepEqual(completePairs([b1, a, c], all, 3).map(x => x.id), ["b1", "b2", "a"]);
+  assert.deepEqual(completePairs([a, c], all, 1).map(x => x.id), ["a"]);
 });

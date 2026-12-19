@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindTarget, tourQuestion, matchesTarget, choices, catalog, verifiedSource } from '../src/features/c4/tour.ts';
+import { bindTarget, tourQuestion, matchesTarget, choices, catalog, verifiedSource, resolveTour } from '../src/features/c4/tour.ts';
 import { draftFromPath, payloadFromDraft } from '../src/features/onboarding-view.ts';
 
 const root={system:{name:'Demo'},analysis:{snapshotId:'a'.repeat(24)},elements:[{id:'api',name:'API',drillable:true}],relationships:[]};
@@ -39,4 +39,25 @@ test('Flow follows the verified scoped endpoint, and a path edit preserves the t
   const draft=draftFromPath({title:'Test',description:'',status:'draft',steps:[{kind:'tour',tour,title:'Test',body:'',adrId:'a'}]},()=>1);
   assert.deepEqual(payloadFromDraft(draft).steps[0].tour,tour);
   assert.equal(payloadFromDraft(draft).steps[0].adrId,'a');
+});
+
+test('A changed target is shown on the snapshot the step was written on, and nothing else is substituted',async()=>{
+  const old='a'.repeat(24), now='b'.repeat(24);
+  const rootAt=id=>({...root,analysis:{snapshotId:id}});
+  const viewAt={[old]:make().components,[now]:make('Mining','added.ts').components};
+  const api=(views)=>({
+    getContainers:async(_p,s)=>({status:'ready',data:rootAt(s??now)}),
+    getComponents:async(_p,_c,s)=>({status:'ready',data:views[s]}),
+  });
+  const written={...make(),root:rootAt(old)};
+  const tour=await bindTarget(written,written.options[1]);
+  assert.equal(tour.snapshotId,old);
+  const signal=new AbortController().signal;
+  const changed=await resolveTour(api(viewAt),'p',tour,signal);
+  assert.equal(changed.status,'changed');
+  assert.equal(changed.catalog.root.analysis.snapshotId,old);
+  assert.equal((await resolveTour(api({[old]:viewAt[old],[now]:viewAt[old]}),'p',tour,signal)).status,'current');
+  assert.equal((await resolveTour(api({[old]:viewAt[now],[now]:viewAt[now]}),'p',tour,signal)).status,'stale');
+  const gone={...api(viewAt),getContainers:async(_p,s)=>s?({status:'unavailable'}):({status:'ready',data:rootAt(now)})};
+  assert.equal((await resolveTour(gone,'p',tour,signal)).status,'stale');
 });
