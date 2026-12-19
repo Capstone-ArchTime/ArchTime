@@ -17,7 +17,7 @@ const MSG = defineMessages({
   commits: '{count} commits in {days} days', commits_one: '1 commit in {days} days',
   busiest: 'Files changed most in the last {days} days', noHotspots: 'How often the code changes is not shown yet: this workspace\'s history was read before changed files were recorded, and the server no longer has its clone. Scanning the repository again records it.',
   gitFailed: 'How often the code changes could not be read from the Git history.', truncated: 'Only the latest commits of the window were counted.',
-  showAll: 'Show all {count} steps', showLess: 'Show fewer', failed: 'Could not load where to start.', retry: 'Retry',
+  showAll: 'Show all {count} steps', showLess: 'Show fewer', failed: 'Could not load where to start.', retry: 'Retry', openOnMap: 'Open {name} on the map',
 }, {
   intro: 'Tính từ mã nguồn và lịch sử Git, không dùng AI: đọc một thành phần sau những thành phần nó dùng, và cẩn trọng ở chỗ mã hay thay đổi.',
   basis: 'Snapshot {version} ({date}). Thành phần lấy từ {source}.', fromMapping: 'bản đồ kiến trúc', fromFolders: 'các thư mục (chưa có bản đồ kiến trúc)',
@@ -30,15 +30,18 @@ const MSG = defineMessages({
   commits: '{count} commit trong {days} ngày',
   busiest: 'Các tệp thay đổi nhiều nhất trong {days} ngày gần đây', noHotspots: 'Chưa hiển thị mức độ thay đổi: lịch sử của không gian làm việc này được đọc trước khi ArchTime lưu danh sách tệp thay đổi, và máy chủ không còn bản clone. Quét lại repository để lưu.',
   gitFailed: 'Không đọc được mức độ thay đổi từ lịch sử Git.', truncated: 'Chỉ đếm các commit mới nhất trong khoảng thời gian.',
-  showAll: 'Xem cả {count} bước', showLess: 'Thu gọn', failed: 'Không tải được phần bắt đầu từ đâu.', retry: 'Thử lại',
+  showAll: 'Xem cả {count} bước', showLess: 'Thu gọn', failed: 'Không tải được phần bắt đầu từ đâu.', retry: 'Thử lại', openOnMap: 'Mở {name} trên bản đồ',
 });
 
 // The themes give tags four tones (accent, green, red, gold): red, gold and green for how often the code changes.
 const LEVEL_COLOR: Record<HotspotLevel, string> = { hot: 'red', active: 'gold', stable: 'green' };
 const SHOWN = 8;
 
-/** Where a newcomer should start in a workspace: the reading order of its components and where the code changes often. */
-export default function WhereToStart({ projectId }: { projectId: string }) {
+/**
+ * Where a newcomer should start in a workspace: the reading order of its components and where the code changes often.
+ * With `onOpen`, a component's name opens it on the map (only when the guide's components are the map's, not folders).
+ */
+export default function WhereToStart({ projectId, onOpen }: { projectId: string; onOpen?: (componentId: string) => void }) {
   const m = useMessages(MSG);
   const [guide, setGuide] = useState<OnboardingGuide | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export default function WhereToStart({ projectId }: { projectId: string }) {
   const rows = guideRows(guide);
   const shown = all ? rows : rows.slice(0, SHOWN);
   const busy = busiestFiles(guide);
+  const opens = !!onOpen && guide.source === 'mapping';
   const reasonTag = (reason: (typeof rows)[number]['reason']) => reason === 'cycle'
     ? <Tooltip title={m('cycleTip')}><Tag color="blue">{m('cycle')}</Tag></Tooltip>
     : reason === 'foundation' ? <Tooltip title={m('foundationTip')}><Tag>{m('foundation')}</Tag></Tooltip> : null;
@@ -76,7 +80,9 @@ export default function WhereToStart({ projectId }: { projectId: string }) {
           <span className="font-mono text-sm text-[var(--at-muted)] w-6 shrink-0 text-right">{row.order}.</span>
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{row.names.join(' · ')}</span>
+              <span className="font-medium">{opens
+                ? row.names.map((name, i) => <span key={row.componentIds[i] ?? name}>{i > 0 && ' · '}<button type="button" className="text-left hover:text-[var(--at-link)] hover:underline" onClick={() => onOpen!(row.componentIds[i])} title={m('openOnMap', { name })}>{name}</button></span>)
+                : row.names.join(' · ')}</span>
               {reasonTag(row.reason)}
               {row.level && <Tooltip title={m(`${row.level}Tip` as 'hotTip', { days })}><Tag color={LEVEL_COLOR[row.level]}>{m(row.level)}</Tag></Tooltip>}
             </div>

@@ -37,6 +37,9 @@ import { useHash, useProjectArchitecture } from '@/features/architecture/useProj
 import { getProjects } from '@/features/project-data';
 import type { ProjectSummary } from '@/features/project-data';
 import { getWorkspace } from '@/features/workspace-summary';
+import { workspaceTab } from '@/features/workspace-start';
+import type { WorkspaceAccess } from '@/features/workspace-start';
+import WorkspaceStart from '@/components/onboarding/WorkspaceStart';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -65,7 +68,7 @@ const MSG = defineMessages({
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
   loadFailed: 'Could not load the architecture', retry: 'Retry', noComponents: 'No components for this snapshot yet', groupHint: 'Group its files into components to draw the architecture.',
   notGrouped: 'A project manager of this workspace has not grouped its files yet.', groupFiles: 'Group files into components', unknownSample: 'Unknown sample',
-  levels: 'Architecture views', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
+  levels: 'Architecture views', lvStart: 'Start here', lvStartHelp: 'What to read first, the decisions to know and who to ask', lvContainers: 'Containers', lvComponents: 'Components', lvDependencies: 'Dependencies', lvCompare: 'Compare',
   lvScreens: 'Screens', lvScreensHelp: 'Explore UI actions and follow their HTTP calls to the server.',
   lvFlows: 'Feature Flow', lvFlowsHelp: 'What an HTTP endpoint\'s code calls: handler, use cases, services, data and external systems (static analysis).',
   lvContainersHelp: 'C4 level 2: the applications, data stores and external systems of the software system.', lvComponentsHelp: 'C4 level 3: the components inside one container.',
@@ -95,7 +98,7 @@ const MSG = defineMessages({
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
   loadFailed: 'Không tải được kiến trúc', retry: 'Thử lại', noComponents: 'Phiên bản này chưa có thành phần nào', groupHint: 'Hãy nhóm các tệp thành thành phần để vẽ kiến trúc.',
   notGrouped: 'Quản lý dự án chưa nhóm các tệp của không gian làm việc này.', groupFiles: 'Nhóm tệp thành các thành phần', unknownSample: 'Không có bản mẫu này',
-  levels: 'Các góc nhìn kiến trúc', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
+  levels: 'Các góc nhìn kiến trúc', lvStart: 'Bắt đầu', lvStartHelp: 'Nên đọc gì trước, các quyết định cần biết và hỏi ai', lvContainers: 'Container', lvComponents: 'Thành phần', lvDependencies: 'Phụ thuộc', lvCompare: 'So sánh',
   lvScreens: 'Màn hình', lvScreensHelp: 'Khám phá từng thao tác và lần theo lời gọi HTTP tới backend.',
   lvFlows: 'Luồng chức năng', lvFlowsHelp: 'Mã của một endpoint HTTP gọi tới đâu: handler, use case, service, dữ liệu và hệ thống ngoài (phân tích tĩnh).',
   lvContainersHelp: 'C4 mức 2: các ứng dụng, kho dữ liệu và hệ thống ngoài của hệ thống phần mềm.', lvComponentsHelp: 'C4 mức 3: các thành phần bên trong một container.',
@@ -189,14 +192,17 @@ export default function ArchitectureWorkspace() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are project manager work; the server refuses them to members who only read. Hidden until known.
-  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string } | null>(null);
+  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string; role: string; failed?: boolean } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
-    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain, repoUrl: w.repoUrl })).catch(() => { /* stays read-only; the page reports its own load errors */ });
+    getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain, repoUrl: w.repoUrl, role: w.role }))
+      .catch(() => { if (!controller.signal.aborted) setMaintains({ projectId, yes: false, repoUrl: '', role: '', failed: true }); /* stays read-only; the page reports its own load errors */ });
     return () => controller.abort();
   }, [projectId]);
+  const known = maintains && maintains.projectId === projectId ? maintains : null;
+  const access: WorkspaceAccess = !known ? 'unknown' : known.failed ? 'failed' : known.yes ? 'maintainer' : 'reader';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -311,8 +317,12 @@ export default function ArchitectureWorkspace() {
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
     path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined,
   } : null;
+  // "Start here" or the map (design: docs newcomer review N1/N4): someone who only reads opens on "Start here"; a link that
+  // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so a reader is not sent back to "Start here".
+  const tab = workspaceTab({ c4: !!c4Place, tab: search.get('tab'), linked: !!(parsed.focus || parsed.snapshot || parsed.source || parsed.route || parsed.detail), access, sample: !projectId });
   const setC4Place = useCallback((next: C4Place | null) => {
     const params = new URLSearchParams();
+    if (!next && projectId && access !== 'maintainer') params.set('tab', 'map');
     if (next) {
       params.set('c4', next.level);
       if (next.mode) params.set('mode', next.mode);
@@ -327,7 +337,15 @@ export default function ArchitectureWorkspace() {
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
-  }, [navigate, hash]);
+  }, [navigate, hash, projectId, access]);
+  const openStart = () => navigate({ search: 'tab=start', hash });
+  const openMap = () => navigate({ search: 'tab=map', hash });
+  // A component named on "Start here" opens focused on the map. The fragment is written first (the viewer reads it from
+  // there, and the router does not report fragment changes), then the address moves to the map in the same history entry.
+  const openComponent = (id: string) => {
+    commit({ ...base, focus: id }, true);
+    navigate({ search: 'tab=map', hash: window.location.hash }, { replace: true });
+  };
   const [c4Source, setC4Source] = useState<{ key: string; source: ArchitectureC4DataSource } | null>(null);
   // Presentation mode of the C4 views: the page header and the tabs step aside for the drawing.
   const [c4PresentState, setC4Present] = useState(false);
@@ -339,15 +357,16 @@ export default function ArchitectureWorkspace() {
     void c4SourceFor({ sampleId: c4Demo ? C4_DEMO_ID : undefined }).then(source => { if (live) setC4Source({ key: c4Key, source }); });
     return () => { live = false; };
   }, [c4Key, c4Demo]);
-  const levelTab = c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
+  const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
   const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
     {([
+      ...(projectId ? [['start', w('lvStart'), '', w('lvStartHelp'), openStart]] as const : []),
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
       ['components', w('lvComponents'), 'C3', w('lvComponentsHelp'), () => setC4Place({ level: 'components', container: c4Place?.container })],
       // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
       ['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })],
       ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.mode ? undefined : c4Place?.container })],
-      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : () => setC4Place(null)],
+      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap],
     ] as const).map(([key, label, level, help, go]) => {
       const on = levelTab === key;
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
@@ -487,16 +506,19 @@ export default function ArchitectureWorkspace() {
       {!focusMode && !c4Present && levelTabs}
 
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
-      {!c4Place && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
+      {tab === 'map' && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
-      {!c4Place && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
+      {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <main className="relative min-h-0 flex-1">
         {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
           place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
           presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain}
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
-        {!c4Place && <>
+        {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
+        {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
+          overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent} />}
+        {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
           focusMode={focusMode} onFocusMode={fullScreen.set} issueContext={issueContext} onIssueAction={onIssueAction} exportInfo={exportInfo}

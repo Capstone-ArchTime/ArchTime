@@ -12,6 +12,7 @@ import ContinueLearning from './learning/ContinueLearning';
 import { dashboardView, firstToOpen, type DashboardView } from '@/features/dashboard-view';
 import { listMyInvitations, listOrganizations } from '@/features/organizations-api';
 import { projectRoleLabel } from '@/features/role-labels';
+import { startHref } from '@/features/workspace-start';
 import { defineMessages, useMessages } from '@/i18n/define';
 import { localizeStage, translate, translateOr, useT, type MessageKey } from '@/i18n';
 import { formatDate, formatDateTime, formatNumber } from '@/i18n/format';
@@ -25,9 +26,9 @@ const MSG = defineMessages({
   joinStep3: 'Follow your learning path', joinStep3Text: 'A mentor can give you one; it shows in Learning.',
   openOrg: 'Open {name}', orgs: 'Your organizations', ownWorkspace: 'Or set up a personal workspace of your own',
   memberSubtitle: 'The workspaces you belong to, and how to catch up on them.',
-  catchUp: 'Catching up', catchUp1: 'Open the architecture of {name} and start from its overview.',
+  catchUp: 'Catching up', catchUp1: 'Open {name} on its Start here page: the big picture, what to read first, the decisions to know and who to ask.',
   catchUp2: 'Follow the learning path a mentor gives you.', catchUp3: 'Ask the AI about anything you see; every answer cites its evidence.',
-  openArchitecture: 'Open the architecture', learning: 'Learning', askAi: 'Ask the AI', yourRole: 'Your role: {role}',
+  openArchitecture: 'Start here', learning: 'Learning', askAi: 'Ask the AI', yourRole: 'Your role: {role}',
 }, {
   joinedTitle: 'Bạn đã ở trong {names}', joinedTitleInvited: 'Bạn có một lời mời đang chờ',
   joinedBody: 'Bạn không cần thiết lập gì: chủ sở hữu hoặc quản lý dự án của tổ chức sẽ giao cho bạn vai trò trong một không gian làm việc, và nó sẽ hiện ở đây.',
@@ -37,9 +38,9 @@ const MSG = defineMessages({
   joinStep3: 'Theo lộ trình học', joinStep3Text: 'Mentor có thể giao cho bạn; nó hiện ở mục Học tập.',
   openOrg: 'Mở {name}', orgs: 'Tổ chức của bạn', ownWorkspace: 'Hoặc tự tạo một không gian làm việc cá nhân',
   memberSubtitle: 'Các không gian làm việc bạn tham gia, và cách bắt kịp chúng.',
-  catchUp: 'Bắt kịp dự án', catchUp1: 'Mở kiến trúc của {name} và bắt đầu từ phần tổng quan.',
+  catchUp: 'Bắt kịp dự án', catchUp1: 'Mở {name} ở trang Bắt đầu: bức tranh tổng thể, nên đọc gì trước, các quyết định cần biết và hỏi ai.',
   catchUp2: 'Theo lộ trình học mentor giao cho bạn.', catchUp3: 'Hỏi AI về bất cứ thứ gì bạn thấy; mọi câu trả lời đều trích dẫn bằng chứng.',
-  openArchitecture: 'Mở kiến trúc', learning: 'Học tập', askAi: 'Hỏi AI', yourRole: 'Vai trò của bạn: {role}',
+  openArchitecture: 'Bắt đầu', learning: 'Học tập', askAi: 'Hỏi AI', yourRole: 'Vai trò của bạn: {role}',
 });
 
 const JOIN_STEPS = [
@@ -257,7 +258,7 @@ const Dashboard: React.FC = () => {
                 <ol className={`${panel} divide-y divide-[var(--at-line)] text-sm`}>
                   <li className="flex items-start gap-3 px-5 py-4"><Boxes size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
                     <div className="min-w-0"><p className="text-[var(--at-text)] break-words">{m('catchUp1', { name: start?.name ?? '' })}</p>
-                      {start && <Link to={`/workspace/${encodeURIComponent(start.id)}`} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('openArchitecture')}</Link>}</div></li>
+                      {start && <Link to={startHref(start.id)} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('openArchitecture')}</Link>}</div></li>
                   <li className="flex items-start gap-3 px-5 py-4"><GraduationCap size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
                     <div><p className="text-[var(--at-text)]">{m('catchUp2')}</p><Link to="/learning" className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('learning')}</Link></div></li>
                   <li className="flex items-start gap-3 px-5 py-4"><Sparkles size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
