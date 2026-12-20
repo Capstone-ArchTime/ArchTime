@@ -7,7 +7,9 @@ import { formatDate } from '@/i18n/format';
 import { useMessages } from '@/i18n/define';
 import { ARCH_MSG } from './architecture-messages';
 import SuitabilityBadge from './SuitabilityBadge';
+import Term from '@/components/Term';
 import { isExperimental } from '@/features/architecture/overview';
+import { useSimple } from '@/features/view-mode';
 
 // The strip above the diagram that answers, before anything else, "what am I looking at, and what architecture is
 // this?" (council feedback CF-02/CF-03; design 07 §2 metadata header). Everything it says comes from the server's
@@ -122,6 +124,8 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   minimal?: boolean;
 }) {
   const m = useMessages(MSG);
+  // Simple pages keep the view switch and the snapshot: no FACT/INFERENCE tags, coverage, suitability or style lines.
+  const simple = useSimple();
   const [detail, setDetail] = useState(false);
   const { identification, snapshot } = overview;
   const scopes = identification.scopes;
@@ -130,22 +134,22 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   return <section aria-label={m('whatIs')} className={`shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 ${minimal ? 'py-1.5' : 'py-2'}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {minimal ? <ViewLabel source={source} /> : <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
-        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono at-caption opacity-70">{m('componentsTag')}</span></span></Tooltip> },
-        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono at-caption opacity-70">{m('folderTag')}</span></span></Tooltip> },
+        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}{!simple && <span className="ml-1.5 font-mono at-caption opacity-70">{m('componentsTag')}</span>}</span></Tooltip> },
+        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}{!simple && <span className="ml-1.5 font-mono at-caption opacity-70">{m('folderTag')}</span>}</span></Tooltip> },
         { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
       ]} />}
-      <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>
-      {!minimal && <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>}
-      {!minimal && overview.suitability && <SuitabilityBadge suitability={overview.suitability} />}
+      <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <Term key="h" id="snapshot"><code>{snapshot.hash}</code></Term>, date: formatDate(snapshot.date) })}</span>
+      {!minimal && !simple && <span className="text-xs text-[var(--at-muted)]">· {m('coverage', { pct: pct(identification.coverage.ratio) })}</span>}
+      {!minimal && !simple && overview.suitability && <SuitabilityBadge suitability={overview.suitability} />}
       {onGroup && !minimal && <Tooltip title={m('groupTip')}><Button size="small" loading={onGroup.busy} disabled={onGroup.busy} onClick={onGroup.run}>{m('group')}</Button></Tooltip>}
-      {!minimal && <Button size="small" type="text" className="ml-auto" aria-expanded={detail} icon={detail ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setDetail(v => !v)}>{detail ? m('explainHide') : m('explain')}</Button>}
+      {!minimal && !simple && <Button size="small" type="text" className="ml-auto" aria-expanded={detail} icon={detail ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setDetail(v => !v)}>{detail ? m('explainHide') : m('explain')}</Button>}
     </div>
-    {isExperimental(overview.suitability) && !minimal && <p className="mt-1.5 text-xs text-[var(--at-warn)]">{m('suitExperimental')}</p>}
-    <div className={`mt-1.5 flex flex-col empty:hidden ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
+    {isExperimental(overview.suitability) && !minimal && !simple && <p className="mt-1.5 text-xs text-[var(--at-warn)]">{m('suitExperimental')}</p>}
+    {!simple && <div className={`mt-1.5 flex flex-col empty:hidden ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
       {scopes.length
         ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} detail={shownDetail} />)
         : shownDetail && <p className="text-sm text-[var(--at-muted)]">{m('notDetectedWhy')}</p>}
-    </div>
+    </div>}
   </section>;
 }
 

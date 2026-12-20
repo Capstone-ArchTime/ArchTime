@@ -1,4 +1,4 @@
-import { normalizeLanguage, type UserLanguage, type UserRole, type UserStatus } from "../../domain/entities/User.js";
+import { normalizeLanguage, normalizeViewMode, type UserLanguage, type ViewMode, type UserRole, type UserStatus } from "../../domain/entities/User.js";
 import type { IUserRepository } from "../../domain/interfaces/IUserRepository.js";
 import { NotFoundError } from "../../shared/errors/AppError.js";
 import { signInMethodsOf, type SignInMethods } from "./SignInMethods.js";
@@ -10,6 +10,8 @@ export interface CurrentUserDto {
   email: string;
   username: string | null;
   language: UserLanguage;
+  /** Null until the person chooses: the page then picks by the role in the workspace. */
+  viewMode: ViewMode | null;
   role: UserRole;
   status: UserStatus;
   isVerified: boolean;
@@ -35,6 +37,7 @@ export class GetCurrentUserUseCase {
       email: user.email,
       username: user.username ?? null,
       language: normalizeLanguage(user.language),
+      viewMode: normalizeViewMode(user.viewMode),
       role: user.role,
       status: user.status,
       isVerified: user.isVerified,

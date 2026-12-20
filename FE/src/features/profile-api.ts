@@ -21,6 +21,11 @@ export async function saveAccountLanguage(language: 'en' | 'vi'): Promise<void> 
   await apiRequest('/auth/me', json('PATCH', { language }));
 }
 
+/** Saves how much of the architecture pages the account wants to see, on every device. */
+export async function saveViewMode(viewMode: 'simple' | 'expert'): Promise<void> {
+  await apiRequest('/auth/me', json('PATCH', { viewMode }));
+}
+
 /** Changes the password. The server ends every session of the account, this one included, and returns no new tokens. */
 export async function changePassword(input: { oldPassword: string; newPassword: string; confirmNewPassword: string }): Promise<void> {
   await apiRequest('/auth/change-password', json('POST', input));

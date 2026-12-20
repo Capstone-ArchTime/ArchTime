@@ -57,9 +57,9 @@ export class AuthController {
   updateProfile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!this.updateProfileUC) throw new Error("Profile updates are not configured.");
-      const { name, username, language } = req.body ?? {};
+      const { name, username, language, viewMode } = req.body ?? {};
       const userId = req.user!.userId;
-      await this.updateProfileUC.execute({ userId, name, username, language });
+      await this.updateProfileUC.execute({ userId, name, username, language, viewMode });
       // Answer with the same allow-listed shape as GET /auth/me, so the token version and other internals never go out.
       const user = await this.getMeUC.execute({ userId });
       sendSuccess(res, { user }, { message: "Profile updated." });

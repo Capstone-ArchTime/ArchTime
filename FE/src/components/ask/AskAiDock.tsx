@@ -8,12 +8,13 @@ import type { ChatEvidence } from '@/features/chat-answer';
 import { labelCheckNote, readLabelCheck } from '@/features/chat-history';
 import type { LabelCheck } from '@/features/chat-history';
 import { mentorHref } from '@/features/onboarding-context';
+import Term from '@/components/Term';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   title: 'Ask AI', shortcut: 'Ctrl+J', close: 'Close', newChat: 'New conversation', fullScreen: 'Open in AI Insights',
   workspace: 'Workspace', about: 'About', clearFocus: 'Ask about the whole workspace instead',
-  intro: 'Answers use only what was mined here, labelled FACT, INFERENCE or UNKNOWN.',
+  intro: 'Answers use only what was mined here, labelled {fact}, {inference} or {unknown}.',
   introFocus: 'Select a box or an arrow to ask about it.', quick: 'Quick explain', quickTip: 'A short answer about {name}',
   suggestions: 'Suggested questions', placeholder: 'Ask about this architecture…', placeholderFocus: 'Ask about {name}…', send: 'Send',
   reading: 'Reading the evidence…', failed: 'Something went wrong. Try again.', unsaved: 'This answer could not be saved to your history.',
@@ -21,7 +22,7 @@ const MSG = defineMessages({
 }, {
   title: 'Hỏi AI', shortcut: 'Ctrl+J', close: 'Đóng', newChat: 'Cuộc trò chuyện mới', fullScreen: 'Mở trong AI Insights',
   workspace: 'Không gian làm việc', about: 'Về', clearFocus: 'Hỏi về cả không gian làm việc',
-  intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn FACT, INFERENCE hoặc UNKNOWN.',
+  intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn {fact}, {inference} hoặc {unknown}.',
   introFocus: 'Chọn một ô hoặc một mũi tên để hỏi về nó.', quick: 'Giải thích nhanh', quickTip: 'Câu trả lời ngắn về {name}',
   suggestions: 'Câu hỏi gợi ý', placeholder: 'Hỏi về kiến trúc này…', placeholderFocus: 'Hỏi về {name}…', send: 'Gửi',
   reading: 'Đang đọc bằng chứng…', failed: 'Có lỗi xảy ra. Hãy thử lại.', unsaved: 'Không lưu được câu trả lời này vào lịch sử.',
@@ -155,7 +156,7 @@ export default function AskAiDock({ projectId, projectName, view = 'start', open
 
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-live="polite">
       {!turns.length && <div className="space-y-2 text-xs leading-relaxed text-[var(--at-muted)]">
-        <p>{m('intro')}</p>
+        <p>{m.rich('intro', { fact: <Term key="f" id="fact" />, inference: <Term key="i" id="inference" />, unknown: <Term key="u" id="unknown" /> })}</p>
         {!focus && <p>{m('introFocus')}</p>}
       </div>}
       {turns.map(t => t.role === 'user'

@@ -10,6 +10,7 @@ import C4FeatureFlow from './C4FeatureFlow';
 import { entryLocator } from '@/features/c4/flow';
 import type { Lit } from './C4Diagram';
 import { healthBadge } from '@/features/c4/health';
+import { useSimple } from '@/features/view-mode';
 import { C4Health } from './C4Health';
 import type { HealthView } from '@/features/c4/health';
 import type { EvidenceLoader, InspectorTarget, RelationRow, SourceLink } from './C4Inspector';
@@ -184,6 +185,8 @@ const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKN
 
 export default function C4Explorer({ tourFocus, source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
   const m = useMessages(MSG);
+  // Simple pages: Health stays (its flames say where the code moves); the analysis switches, paths and provenance go.
+  const simple = useSimple();
   const palettes = useThemeDefinition().diagram;
   const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
   const setDark = (on: boolean) => { setDarkState(on); writeDiagramTheme(on ? 'dark' : 'light'); };
@@ -702,13 +705,13 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           setHealthOn(enabled);
           if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
         }}/>{vi?'Tình trạng':'Health'}</label>}
-      {canDescribe && <Tooltip title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}>
+      {canDescribe && !simple && <Tooltip title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}>
         <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]"><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
           {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>
       </Tooltip>}
-      {place.level === 'components' && hasData(components) && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+      {place.level === 'components' && hasData(components) && !simple && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
-      {place.level === 'components' && focusId.startsWith('@path:') && <Tooltip title={m('pathContextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+      {place.level === 'components' && focusId.startsWith('@path:') && !simple && <Tooltip title={m('pathContextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label></Tooltip>}
       {!!lookup.length && <Select size="small" className="w-48" value={undefined} popupMatchSelectWidth={390}
         aria-label={vi?'Tìm theo trách nhiệm':'Search by responsibility'} placeholder={vi?'Tìm nghiệp vụ, API, model':'Find a task, API or model'}
@@ -717,20 +720,20 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
         onChange={(id:string)=>{setInspector(true);setSelected({type:'node',id});onPlace({level:'components',container:place.container,component:id,focus:id});}}/>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
         <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, ...(place.level==='components'?{component:undefined}:{}), focus: v })} aria-label={m('focus')} /></label>}
-      {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+      {provenance && !simple && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
         <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
       </span>}
       {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
         <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
       </Tooltip>}
-      {isAnalysis && provenance && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
+      {isAnalysis && provenance && !simple && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
         <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
       </Tooltip>}
       {canAnalyze && source?.analyze && hasData(containers) && <Tooltip title={analysis.note ?? m('analyzeHelp')}>
         <Button size="small" icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>
       </Tooltip>}
-      {drawn && place.level !== 'files' && source && <Tooltip title={m('pathsHelp')}>
+      {drawn && place.level !== 'files' && source && !simple && <Tooltip title={m('pathsHelp')}>
         <Button size="small" type={pathQuery ? 'primary' : 'default'} icon={<Route size={13} />} aria-pressed={!!pathQuery} onClick={() => {
           if (pathQuery) return setPath(null);
           setHealthOn(false);

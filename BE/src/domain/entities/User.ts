@@ -32,12 +32,23 @@ export function normalizeLanguage(value: unknown): UserLanguage {
   return value === "vi" ? "vi" : "en";
 }
 
+/** How much of the architecture pages the account wants: the essentials, or every analyst detail. */
+export const VIEW_MODES = ["simple", "expert"] as const;
+export type ViewMode = (typeof VIEW_MODES)[number];
+
+/** A saved view mode, or null when the account never chose one (the page then picks by the role in the workspace). */
+export function normalizeViewMode(value: unknown): ViewMode | null {
+  return value === "simple" || value === "expert" ? value : null;
+}
+
 export interface IUser {
   id: string;
   name: string;
   username?: string;
   /** The account's language for the interface, e-mails and reports. */
   language?: UserLanguage;
+  /** Simple or expert architecture pages; absent until the person chooses. */
+  viewMode?: ViewMode;
   email: string;
   passwordHash: string;
   githubId?: string;
