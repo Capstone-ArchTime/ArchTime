@@ -36,8 +36,8 @@ test('an unterminated backtick or an empty answer does not break the split', () 
 });
 
 test('the evidence link carries the project and the commit the evidence page matches on', () => {
-  assert.equal(evidenceHref('p1', 'a1b2c3d'), '/evidence?projectId=p1&commit=a1b2c3d');
-  assert.equal(evidenceHref('a b&c', 'x=y'), '/evidence?projectId=a%20b%26c&commit=x%3Dy');
+  assert.equal(evidenceHref('p1', 'a1b2c3d'), '/p/p1/evidence?commit=a1b2c3d');
+  assert.equal(evidenceHref('a b&c', 'x=y'), '/p/a%20b%26c/evidence?commit=x%3Dy');
 });
 
 test('shortCommit trims, lowercases and cuts to seven characters', () => {

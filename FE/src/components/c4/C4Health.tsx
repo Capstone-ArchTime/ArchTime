@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { projectHref } from '@/features/project-routes';
 import { Flame } from 'lucide-react';
 import { HEAT_COLOR } from '@/features/architecture/heat';
 import Term from '@/components/Term';
@@ -80,8 +81,8 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
           {names.get(c.id)} · {c.fanIn}/{c.fanOut} · {c.change?.commits??'—'} {flame(c.change?.level)} {c.broad?'≋':''}
         </button>)}
     </details>
-    {manage && <Link className={link} to={'/project-maintainer/conformance?'+url}>{t('Mở kiểm tra tuân thủ','Open conformance')}</Link>}
+    {manage && <Link className={link} to={projectHref(project,'/project-maintainer/conformance',url)}>{t('Mở kiểm tra tuân thủ','Open conformance')}</Link>}
     {!!h.tasks.length && <p>{t('Task của commit đang xem','Tasks on observed commit')} · {h.tasks.map(task=>
-      <Link key={task} className={link+' mr-2'} to={'/tasks?'+new URLSearchParams({projectId:project,task})}>{task}</Link>)}</p>}
+      <Link key={task} className={link+' mr-2'} to={projectHref(project,'/tasks',{task})}>{task}</Link>)}</p>}
   </section>;
 }

@@ -15,9 +15,11 @@ test('the open workspace comes from the route or the query', () => {
 
 test('switching keeps the kind of page and drops everything of the old workspace (MP-7)', () => {
   assert.equal(switchTarget('/workspace/p1', 'p2'), '/workspace/p2');
-  assert.equal(switchTarget('/compare', 'p2'), '/compare?projectId=p2', 'no from/to of the old workspace');
-  assert.equal(switchTarget('/evidence', 'a b'), '/evidence?projectId=a%20b');
-  assert.equal(switchTarget('/project-maintainer/component-diagram', 'p2'), '/project-maintainer/component-diagram?projectId=p2');
+  assert.equal(switchTarget('/compare', 'p2'), '/p/p2/compare', 'no from/to of the old workspace');
+  assert.equal(switchTarget('/p/p1/compare', 'p2'), '/p/p2/compare');
+  assert.equal(switchTarget('/evidence', 'a b'), '/p/a%20b/evidence');
+  assert.equal(switchTarget('/project-maintainer/component-diagram', 'p2'), '/p/p2/manage/component-diagram');
+  assert.equal(switchTarget('/project-maintainer/team', 'p2'), '/workspace/p2', 'team spans every managed workspace');
   assert.equal(switchTarget('/learning/p1/path', 'p2'), '/workspace/p2', 'a learning path belongs to its workspace');
   assert.equal(switchTarget('/organizations', 'p2'), '/workspace/p2');
   assert.equal(switchTarget('/architecture', 'p2'), '/workspace/p2');

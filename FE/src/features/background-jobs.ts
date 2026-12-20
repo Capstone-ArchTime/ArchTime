@@ -1,3 +1,4 @@
+import { projectHref } from './project-routes.ts';
 import { useSyncExternalStore } from 'react';
 import { apiRequest } from '../api/client.ts';
 import { localizeStage, translate, translateOr } from '../i18n/index.ts';
@@ -75,7 +76,7 @@ export function endedJobs(before: TrackedJob[], now: TrackedJob[], started: Read
 /** Where to look at the result of a job. */
 export function jobLink(job: Pick<TrackedJob, 'kind' | 'projectId'>): string {
   const project = encodeURIComponent(job.projectId);
-  if (job.kind === 'conformance') return `/project-maintainer/conformance?project=${project}`;
+  if (job.kind === 'conformance') return projectHref(job.projectId, '/project-maintainer/conformance');
   if (job.kind === 'abstract') return `/workspace/${project}`;
   return '/projects';
 }

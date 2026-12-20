@@ -58,7 +58,7 @@ test("an ADR step shows the components it concerns and its sources; only commits
   assert.equal(context.decision.alternatives, 'Direct calls.');
   assert.deepEqual(context.components, [{ id: 'billing', name: 'Billing' }, { id: 'gone', name: 'gone' }]);
   assert.deepEqual(context.sources.map(s => [s.label, s.href]), [
-    ['Commit a1b2c3d', '/evidence?projectId=proj%201&commit=a1b2c3d'],
+    ['Commit a1b2c3d', '/p/proj%201/evidence?commit=a1b2c3d'],
     ['Snapshot', null], ['Evidence', null], ['Approved request', null],
   ]);
   assert.equal(context.sources[0].date, '2026-09-01T00:00:00.000Z');
@@ -82,8 +82,9 @@ test('the mentor question is about the step, and a check question asks for help,
 
 test('the mentor link carries the workspace and the question, and Insights reads them back', () => {
   const href = mentorHref('proj&1', 'What does "Billing" do? 100% & more');
-  assert.ok(href.startsWith('/insights?'));
-  assert.deepEqual(readMentorParams(href.slice('/insights'.length)), { projectId: 'proj&1', question: 'What does "Billing" do? 100% & more' });
+  assert.ok(href.startsWith('/p/proj%261/insights?'), 'N10: the workspace is in the path');
+  assert.deepEqual(readMentorParams(href.slice(href.indexOf('?')), 'proj&1'), { projectId: 'proj&1', question: 'What does "Billing" do? 100% & more' });
+  assert.deepEqual(readMentorParams('?projectId=old&q=hi'), { projectId: 'old', question: 'hi' }, 'an old link still names its workspace');
   assert.deepEqual(readMentorParams(''), { projectId: null, question: '' });
   assert.deepEqual(readMentorParams('?projectId=&q='), { projectId: null, question: '' });
   assert.equal(readMentorParams(`?q=${'y'.repeat(5000)}`).question.length, MENTOR_QUESTION_MAX);

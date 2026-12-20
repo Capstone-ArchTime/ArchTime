@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
@@ -346,7 +347,7 @@ export default function ArchitectureWorkspace() {
   };
   const goBack = () => {
     if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
-    else navigate(projectId ? `/project?projectId=${encodeURIComponent(projectId)}` : '/architecture');
+    else navigate(projectId ? projectHref(projectId) : '/architecture');
   };
 
   // The C4 views (C2 containers, C3 components, a component's files) are chosen in the address (?c4=...), so a view can be
@@ -420,10 +421,10 @@ export default function ArchitectureWorkspace() {
       </Tooltip>;
     })}
     {projectId && c4Place && !simple && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
-      to={'/compare?' + new URLSearchParams({ projectId, view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' })}>
+      to={projectHref(projectId, '/compare', new URLSearchParams({ view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' }))}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
     <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
-      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
+      {projectId ? <Link to={projectHref(projectId, '/compare', new URLSearchParams(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}))} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
     </Tooltip>
   </nav> : null;
@@ -538,8 +539,8 @@ export default function ArchitectureWorkspace() {
           {canMaintain && payload && payload.status !== 'ready' && aiControls()}
           <Dropdown trigger={['click']} menu={{ items: [
             ...(projectId ? [
-              { key: 'detail', label: <Link to={`/project?projectId=${projectId}`}>{w('details')}</Link> },
-              { key: 'compare', label: <Link to={`/compare?projectId=${projectId}`}>{w('compare')}</Link> },
+              { key: 'detail', label: <Link to={projectHref(projectId)}>{w('details')}</Link> },
+              { key: 'compare', label: <Link to={projectHref(projectId, '/compare')}>{w('compare')}</Link> },
               { key: 'usage', label: <Link to="/ai-usage">{w('usage')}</Link> },
               { type: 'divider' as const },
             ] : []),

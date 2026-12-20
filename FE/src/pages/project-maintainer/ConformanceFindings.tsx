@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useProjectParam } from '@/features/useProjectParam';
+import { projectHref } from '@/features/project-routes';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Modal, Progress, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
 import { Mail, MessageCircleQuestionMark, ScanSearch } from 'lucide-react';
@@ -141,8 +143,9 @@ function Findings({ project }: { project: string }) {
   const { message } = App.useApp();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [query] = useSearchParams();
+  const linked = useProjectParam();
   const [snapshotId, setSnapshotId] = useState<string | undefined>(() =>
-    (query.get('projectId') || query.get('project')) === project ? query.get('snapshotId') || undefined : undefined);
+    linked === project ? query.get('snapshotId') || undefined : undefined);
   const [status, setStatus] = useState<Status>('open');
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -216,9 +219,9 @@ function Findings({ project }: { project: string }) {
   const anyStale = overview.checks.some(c => c.stale);
   return <div className="space-y-5">
     {!overview.confirmed && <Alert type="warning" showIcon title={m('notConfirmed')}
-      description={<>{m.rich('notConfirmedBody', { link: <Link key="l" to={`/project-maintainer/component-diagram?project=${project}`}>{m('openDiagram')}</Link> })}</>} />}
+      description={<>{m.rich('notConfirmedBody', { link: <Link key="l" to={projectHref(project, '/project-maintainer/component-diagram')}>{m('openDiagram')}</Link> })}</>} />}
     {overview.confirmed && overview.componentsWithoutPaths.length > 0 && <Alert type="info" showIcon title={m('noPaths', { list: overview.componentsWithoutPaths.join(', ') })}
-      description={<>{m.rich('noPathsBody', { link: <Link key="l" to={`/project-maintainer/component-diagram?project=${project}`}>{m('diagram')}</Link> })}</>} />}
+      description={<>{m.rich('noPathsBody', { link: <Link key="l" to={projectHref(project, '/project-maintainer/component-diagram')}>{m('diagram')}</Link> })}</>} />}
     {anyStale && <Alert type="info" showIcon title={m('stale')} />}
     {error && <Alert type="error" showIcon closable title={error} onClose={() => setError(null)} />}
     {checking && overview.job && <Alert type="info" showIcon title={overview.job.status === 'queued' ? m('waiting') : m('checkingStage', { stage: localizeStage(overview.job.stage) })}

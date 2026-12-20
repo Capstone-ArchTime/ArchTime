@@ -1,3 +1,4 @@
+import { projectHref } from './project-routes.ts';
 import { hx } from './helper-messages.ts';
 import type { DecisionSource, MyPath, StepKind, WorkspaceDecision, WorkspaceRefs } from './onboarding-api';
 import { evidenceHref } from './chat-answer.ts';
@@ -118,13 +119,13 @@ export function mentorQuestion(subject: MentorSubject): string {
 
 /** The AI Insights page for a workspace, with the question filled in but not sent. */
 export function mentorHref(projectId: string, question: string): string {
-  return `/insights?${new URLSearchParams({ projectId, q: question.slice(0, MENTOR_QUESTION_MAX) }).toString()}`;
+  return projectHref(projectId, '/insights', { q: question.slice(0, MENTOR_QUESTION_MAX) });
 }
 
-/** What /insights was opened with; the question is cut to what the chat box takes. */
-export function readMentorParams(search: string): { projectId: string | null; question: string } {
+/** What AI Insights was opened with (the workspace from /p/:projectId or an old ?projectId=); the question is cut to what the chat box takes. */
+export function readMentorParams(search: string, routeProjectId?: string | null): { projectId: string | null; question: string } {
   const params = new URLSearchParams(search);
-  return { projectId: params.get('projectId') || null, question: (params.get('q') ?? '').slice(0, MENTOR_QUESTION_MAX) };
+  return { projectId: routeProjectId || params.get('projectId') || null, question: (params.get('q') ?? '').slice(0, MENTOR_QUESTION_MAX) };
 }
 
 /**

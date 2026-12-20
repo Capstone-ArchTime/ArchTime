@@ -1,4 +1,6 @@
 import { apiRequest } from '@/api/client';
+import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
+import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
 import { getWorkspaces, mayHaveSnapshots, type Workspace } from '@/features/workspace-summary';
 import { Link as RouterLink } from 'react-router-dom';
 import React, { useState, useCallback, useEffect } from 'react';
@@ -215,9 +217,13 @@ function ChangedDependencies({ state }: { state: ImpactState }) {
 const Evidence: React.FC = () => {
   const m = useMessages(MSG);
   const location = useLocation();
+  // N10: the workspace comes from /p/:projectId (or an old ?projectId=); choosing another opens its own page.
+  const routeProject = useProjectParam();
+  const openProject = useOpenProject('/evidence');
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  useSettledProject('/evidence', selectedProjectId, projectsList !== null);
   // Bumped when a mining job ends, so the list shows the newly mined evidence.
   const [reloadKey, setReloadKey] = useState(0);
   const selectedWorkspace = projectsList?.find(p => p.id === selectedProjectId) ?? null;
@@ -255,11 +261,10 @@ const Evidence: React.FC = () => {
       // Evidence is written while commits are mined, so only workspaces with mined commits can have any.
       const pList = workspaces.filter(mayHaveSnapshots);
       setProjectsList(pList);
-      const pId = new URLSearchParams(location.search).get('projectId');
-      setSelectedProjectId(pList.find(p => p.id === pId)?.id ?? pList[0]?.id ?? '');
+      setSelectedProjectId(pList.find(p => p.id === routeProject)?.id ?? pList[0]?.id ?? '');
     }).catch(e => { if (!controller.signal.aborted) { setProjectsList([]); setLoadError(e instanceof Error ? e.message : tx('loadFailed')); } });
     return () => controller.abort();
-  }, [location.search]);
+  }, [routeProject]);
 
   useEffect(() => {
     if (!selectedProjectId) return;
@@ -331,13 +336,14 @@ const Evidence: React.FC = () => {
                 {m('intro')}
               </p>
 
+              <div className="mt-6"><MissingWorkspaceNotice /></div>
               <div className="mt-6 mb-2 flex items-center gap-4">
                 <div className="relative group flex items-center h-10 rounded-[10px] bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] transition-colors">
                   <FolderKanban size={16} className="text-[var(--at-muted)] ml-4" />
                   <span className="at-label text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
                   <select 
                     value={selectedProjectId} 
-                    onChange={(e) => setSelectedProjectId(e.target.value)}
+                    onChange={(e) => openProject(e.target.value)}
                     className="appearance-none bg-transparent border-none text-xs font-bold text-[var(--at-text)] pl-2 pr-10 h-full outline-none cursor-pointer w-48"
                   >
                     {projectsList?.length ? projectsList.map(p => (

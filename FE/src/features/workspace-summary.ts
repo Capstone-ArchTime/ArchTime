@@ -1,3 +1,4 @@
+import { projectHref } from './project-routes.ts';
 import { apiRequest } from '@/api/client';
 import { ACTIVE_STATUSES } from './mining-api';
 import { parseMiningJobs, type MiningJob } from './mining-jobs';
@@ -74,7 +75,7 @@ export type NextStep = { id: string; label: string; hint: string; to: string; ac
 export function nextStep(w: Pick<Workspace, 'id' | 'status' | 'totalCommits'> & { canMaintain?: boolean }): NextStep {
   const id = encodeURIComponent(w.id);
   // Steps that need the Mining dialog lead to the workspace's own page, which opens it; the list would make them search again.
-  const detail = `/project?projectId=${id}`;
+  const detail = projectHref(w.id);
   if (w.canMaintain === false) {
     if (hasMinedHistory(w)) return { id: 'viewer-open', action: 'open', label: 'Open the architecture', hint: 'Mined commits are ready. Open the architecture to explore its components.', to: `/workspace/${id}` };
     if (w.status === 'ANALYZING') return { id: 'viewer-mining', action: 'wait', label: 'Mining in progress', hint: 'A project manager is mining this workspace. Its history appears once the first batch is stored.', to: detail };

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { projectHref } from '@/features/project-routes';
 import { Alert, Button, Checkbox, Drawer, Input, Spin, Tag } from 'antd';
 import { MessageCircleQuestionMark, ArrowUpRight, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -62,7 +63,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
             <Button disabled={busy} onClick={()=>ask('impact')}>{vi?'Có thể chịu ảnh hưởng':'Potential impact'}</Button>
           </>}
           {baseId && <Button disabled={busy} onClick={()=>ask('changes')}>{vi?'Xem thay đổi':'Explain changes'}</Button>}
-          <Link className="text-[var(--at-link)]" to={'/compare?'+new URLSearchParams({projectId:project,view:'c4',target:snapshotId,...(container?{container}:{}),...(baseId?{base:baseId}:{})})}>
+          <Link className="text-[var(--at-link)]" to={projectHref(project,'/compare',new URLSearchParams({view:'c4',target:snapshotId,...(container?{container}:{}),...(baseId?{base:baseId}:{})}))}>
             {vi?'Mở so sánh':'Open Compare'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         </div>
         <Input value={question} maxLength={1024} onChange={e=>setQuestion(e.target.value)}

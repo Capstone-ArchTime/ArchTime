@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
+import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
+import { projectHref } from '@/features/project-routes';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Popconfirm, Progress as Bar, Segmented, Select, Spin, Switch, Table, Tag, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -109,7 +112,7 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
           {i?.edges.length
             ? i.edges.map(e => <Tag key={`${e.source}>${e.target}`} color="purple" className="!m-0">{edgeLabel(e)}</Tag>)
             : change && <Tag color="gold" className="!m-0">{tx('depsChange', { change })}</Tag>}
-          {i?.evidenceId && <Link to={`/evidence?projectId=${encodeURIComponent(project)}&commit=${encodeURIComponent(c.hash)}`}
+          {i?.evidenceId && <Link to={projectHref(project, '/evidence', { commit: c.hash })}
             aria-label={tx('openEvidence', { hash: c.hash })}
             className="inline-flex items-center gap-1 rounded-md border border-[var(--at-link)] px-2 py-0.5 text-xs font-semibold text-[var(--at-link)] hover:bg-[var(--at-link)] hover:text-[var(--at-page)] transition-colors">
             <FileSearch size={12} /> {tx('viewEvidence')}
@@ -262,11 +265,15 @@ function Board({ project, maintains, task }: { project: string; maintains: boole
 }
 
 export default function TasksSprints() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  // N10: the workspace comes from /p/:projectId (or an old ?projectId=); choosing another opens its own page.
+  const routeProject = useProjectParam();
+  const openProject = useOpenProject('/tasks');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [managed, setManaged] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const project = params.get('projectId') ?? projects?.[0]?.id ?? null;
+  const project = projects?.find(p => p.id === routeProject)?.id ?? projects?.[0]?.id ?? null;
+  useSettledProject('/tasks', project, projects !== null);
   const m = useMessages(MSG);
 
   useEffect(() => {
@@ -279,6 +286,7 @@ export default function TasksSprints() {
 
   return <DashboardLayout>
     <div className="max-w-[1400px] mx-auto space-y-6">
+      <MissingWorkspaceNotice />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-3xl font-bold tracking-tight">{m('title')}</h2>
@@ -286,7 +294,7 @@ export default function TasksSprints() {
         </div>
         {projects && projects.length > 0 && <div className="w-full sm:w-72">
           <label htmlFor="tasks-workspace" className="block text-xs text-[var(--at-muted)] mb-1">{m('workspace')}</label>
-          <Select id="tasks-workspace" className="w-full" value={project ?? undefined} onChange={id => setParams({ projectId: id })} options={projects.map(p => ({ value: p.id, label: p.name }))} />
+          <Select id="tasks-workspace" className="w-full" value={project ?? undefined} onChange={openProject} options={projects.map(p => ({ value: p.id, label: p.name }))} />
         </div>}
       </header>
       {error && <Alert type="error" showIcon title={error} />}

@@ -1,4 +1,6 @@
 import type { Workspace } from './workspace-summary.ts';
+import { PROJECT_PAGES, projectHref, projectPageOf } from './project-routes.ts';
+import type { ProjectPage } from './project-routes.ts';
 
 // CF-11 / design 07 §5: one control in the header to see which workspace is open, what the account is in it, and to
 // move to another one without carrying anything of the first along (MP-1, MP-7).
@@ -12,14 +14,15 @@ export function roleBadge(w: Pick<Workspace, 'role' | 'canMaintain'>): RoleBadge
 }
 
 /**
- * Pages that show one workspace and read it from `?projectId=` (project manager pages also accept `?project=`). The
- * architecture itself lives at /workspace/:id (its view state is in the hash), so /architecture is not one of them.
+ * Pages about one workspace (N10): `/p/:id/...` (features/project-routes.ts). Their old paths still open without a
+ * workspace, to choose one; with `?projectId=` they redirect to the new path. The architecture lives at /workspace/:id.
  */
-const QUERY_PAGES = ['/compare', '/evidence', '/tasks', '/insights', '/propose-change', '/project'];
-const isQueryPage = (pathname: string) => QUERY_PAGES.includes(pathname) || pathname.startsWith('/project-maintainer');
+const oldPageOf = (pathname: string): ProjectPage | undefined => PROJECT_PAGES.find(([page]) => page === pathname)?.[0];
 
-/** The workspace the page shows, from the route (`/workspace/:id`, `/learning/:id/…`) or the query; '' when none. */
+/** The workspace the page shows, from the route (`/p/:id`, `/workspace/:id`, `/learning/:id/…`) or the query; '' when none. */
 export function currentProjectId(pathname: string, search: string): string {
+  const page = projectPageOf(pathname);
+  if (page) return page.projectId;
   const route = /^\/workspace\/(?!sample\/)([^/]+)/.exec(pathname) ?? /^\/learning\/(?:manage\/)?([^/]+)\/[^/]+/.exec(pathname);
   if (route) return decodeURIComponent(route[1]);
   const query = new URLSearchParams(search);
@@ -33,9 +36,25 @@ export function currentProjectId(pathname: string, search: string): string {
  */
 export function switchTarget(pathname: string, projectId: string): string {
   const id = encodeURIComponent(projectId);
-  if (/^\/workspace\//.test(pathname) || /^\/learning\/[^/]+\/[^/]+/.test(pathname)) return `/workspace/${id}`;
-  if (isQueryPage(pathname)) return `${pathname}?projectId=${id}`;
+  const page = projectPageOf(pathname)?.page ?? oldPageOf(pathname);
+  if (page) return projectHref(projectId, page);
   return `/workspace/${id}`;
+}
+
+/**
+ * A page of the navigation, for the workspace open now: the same page of that workspace when it is about one
+ * (`/compare` -> `/p/:id/compare`, the Architecture Map -> `/workspace/:id`), the page itself otherwise.
+ */
+export function pageForWorkspace(path: string, projectId: string): string {
+  if (!projectId) return path;
+  if (path === '/architecture') return `/workspace/${encodeURIComponent(projectId)}`;
+  const page = oldPageOf(path);
+  return page ? projectHref(projectId, page) : path;
+}
+
+/** The pages a navigation link stands for: `/p/:id/compare` belongs to /compare, `/p/:id` to /project. */
+export function navPathOf(pathname: string): string {
+  return projectPageOf(pathname)?.page ?? pathname;
 }
 
 export type SwitcherGroup = { key: string; label: string; items: { id: string; name: string; badge: RoleBadge }[] };

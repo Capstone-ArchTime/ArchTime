@@ -71,16 +71,19 @@ test('Analyze is one sidebar link; its pages are tabs under the header', () => {
   const onDashboard = render('developer-analyst', '/dashboard');
   assert.match(onDashboard, /<a[^>]*href="\/architecture"[^>]*>.*?<span[^>]*>Analyze<\/span>/, 'the sidebar link opens the first page of the group');
   assert.ok(!links(onDashboard).includes('/compare'), 'no tabs outside the group');
-  const onCompare = render('developer-analyst', '/compare?projectId=p1&base=a');
+  const onCompare = render('developer-analyst', '/p/p1/compare?base=a');
   assert.match(onCompare, /<nav aria-label="Analyze pages"/);
-  for (const item of analyzeNavItems) assert.ok(links(onCompare).includes(`${item.path}?projectId=p1`), `${item.path} keeps the chosen workspace only`);
-  assert.match(onCompare, /<a(?=[^>]*href="\/compare\?projectId=p1")(?=[^>]*aria-current="page")/);
+  for (const item of analyzeNavItems) {
+    const expected = item.path === '/architecture' ? '/workspace/p1' : `/p/p1${item.path}`;
+    assert.ok(links(onCompare).includes(expected), `${item.path} keeps the open workspace only (N10)`);
+  }
+  assert.match(onCompare, /<a(?=[^>]*href="\/p\/p1\/compare")(?=[^>]*aria-current="page")/);
   assert.match(onCompare, /<a(?=[^>]*href="\/architecture")(?=[^>]*aria-current="true")[^>]*>.*?<span[^>]*>Analyze<\/span>/);
 });
 
 test('a page opened from a workspace tab offers a way back to it, also from the other tabs of its group', () => {
-  const html = render('developer-analyst', { pathname: '/compare', search: '?projectId=p1', state: backTo('/project?projectId=p1', 'Dự án nhỏ') });
-  assert.match(html, /<a[^>]*aria-label="Back to Dự án nhỏ"[^>]*href="\/project\?projectId=p1"/);
+  const html = render('developer-analyst', { pathname: '/p/p1/compare', search: '', state: backTo('/p/p1', 'Dự án nhỏ') });
+  assert.match(html, /<a[^>]*aria-label="Back to Dự án nhỏ"[^>]*href="\/p\/p1"/);
   assert.doesNotMatch(render('developer-analyst', '/compare'), /aria-label="Back to /, 'no way back without a starting point');
   assert.equal(readBack({ back: { to: '//evil.example/x', label: 'x' } }), null, 'only same-site paths');
   assert.equal(readBack({ back: { to: 'https://evil.example', label: 'x' } }), null);

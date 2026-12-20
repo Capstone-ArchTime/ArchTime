@@ -1,4 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react';
+import { currentProjectId, navPathOf, pageForWorkspace } from '@/features/project-switcher';
 import type { ElementType, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { App, Button, Drawer, Dropdown, Input, Modal, Tooltip } from 'antd';
@@ -33,15 +34,6 @@ const GLINT_UNFOLD_DELAY_MS = 180;
 const SIDEBAR_MOTION = 'at-sidebar-motion duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)]';
 /** The names shown beside the icons of the folded sidebar: light text on a dark surface, like the other floating panels. */
 const NAV_TIP = { color: 'var(--at-solid)', styles: { container: { color: 'var(--at-text)', border: '1px solid var(--at-overlay-edge)' } } } as const;
-
-/** The workspace chosen on one page of a group, kept when moving to another page of the same group. */
-function carriedWorkspace(search: string): string {
-  const current = new URLSearchParams(search);
-  const kept = new URLSearchParams();
-  for (const key of ['projectId', 'project']) { const value = current.get(key); if (value) kept.set(key, value); }
-  const query = kept.toString();
-  return query ? `?${query}` : '';
-}
 
 /** `title` names a page that has no item of its own in the navigation (one workspace, for example). */
 export default function DashboardLayout({ children, title }: { children: ReactNode; title?: string }) {
@@ -93,10 +85,13 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
   const tabsRef = useRef<HTMLElement>(null);
   const maintains = useMaintainsWorkspaces(user?.id, user?.role === 'developer-analyst');
   const unread = useUnreadFindings(!!maintains);
-  const groups = user ? navGroupsFor(user.role, { maintains, pathname }) : [];
+  // N10: /p/:id/compare is the Compare page of one workspace; the navigation knows it as /compare.
+  const navPath = navPathOf(pathname);
+  const openWorkspace = currentProjectId(pathname, search);
+  const groups = user ? navGroupsFor(user.role, { maintains, pathname: navPath }) : [];
   // Every page the account can jump to: the sidebar plus the account menu (for the page title and Ctrl+K search).
   const items = [...groups.flatMap(group => group.items), ...(user ? accountMenuItems[user.role] : [])];
-  const currentItem = matchNavItem(items, pathname);
+  const currentItem = matchNavItem(items, navPath);
   // A labelled group (Analyze, Maintain) is one sidebar link; its pages are tabs under the header.
   const currentGroup = groups.find(group => group.label && group.items.some(item => item.path === currentItem?.path));
   const currentPage = title ?? (currentItem ? navLabel(currentItem) : t('layout.workspaceDetail'));
@@ -238,7 +233,7 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
           {currentGroup.items.map(item => {
             const active = item.path === currentItem?.path;
             const count = unreadOf(item.path);
-            return <Link key={item.path} to={`${item.path}${carriedWorkspace(search)}`} state={back ? { back } : undefined} aria-current={active ? 'page' : undefined}
+            return <Link key={item.path} to={pageForWorkspace(item.path, openWorkspace)} state={back ? { back } : undefined} aria-current={active ? 'page' : undefined}
               title={item.path === CONFORMANCE_PATH ? unreadMessage(unread) ?? undefined : undefined}
               className={`relative flex items-center gap-2 whitespace-nowrap px-3 text-sm transition-colors ${active ? 'text-[var(--at-text-strong)] font-medium' : 'text-[var(--at-muted)] hover:text-[var(--at-text-strong)]'}`}>
               <span>{tabLabel(item)}</span>{badge(count, false)}

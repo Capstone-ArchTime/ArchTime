@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { projectHref } from '@/features/project-routes';
 import { Alert } from 'antd';
 import { unreadMessage, useUnreadFindings } from '@/features/unread-findings';
 import { useMessages } from '@/i18n/define';
@@ -14,7 +15,7 @@ export function UnreadFindingsNotice() {
   return <Alert type="warning" showIcon role="status" title={text}
     description={<ul className="flex flex-wrap gap-x-4 gap-y-1">
       {unread.projects.map(p => <li key={p.projectId}>
-        <Link to={`/project-maintainer/conformance?project=${encodeURIComponent(p.projectId)}`}>{m('newCount', { name: p.projectName, count: p.count })}</Link>
+        <Link to={projectHref(p.projectId, '/project-maintainer/conformance')}>{m('newCount', { name: p.projectName, count: p.count })}</Link>
       </li>)}
     </ul>} />;
 }

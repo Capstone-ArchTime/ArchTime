@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { projectHref } from '@/features/project-routes';
 import React, { useCallback, useEffect, useState } from 'react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { FolderGit2, ArrowRight, Loader2, Plus, ScanSearch, Pickaxe, Boxes, Eye, Building2, Mail, GraduationCap, MessagesSquare } from 'lucide-react';
@@ -238,7 +239,7 @@ const Dashboard: React.FC = () => {
                       return (
                         <li key={w.id} className="flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-3 px-5 py-4">
                           <div className="w-full sm:w-auto sm:flex-1 min-w-0">
-                            <Link to={`/project?projectId=${encodeURIComponent(w.id)}`} className="block truncate text-sm font-semibold text-[var(--at-text)] hover:text-[var(--at-link)]">{w.name}</Link>
+                            <Link to={projectHref(w.id)} className="block truncate text-sm font-semibold text-[var(--at-text)] hover:text-[var(--at-link)]">{w.name}</Link>
                             <p className="mt-0.5 text-xs text-[var(--at-muted)]">
                               <span title={m('yourRole', { role: projectRoleLabel(w.role) })}>{projectRoleLabel(w.role)}</span> · {translateOr(`status.${w.status}`, STATUS_LABELS[w.status])}{w.totalCommits !== null && ` · ${t('dash.commits', { count: w.totalCommits })}`}
                             </p>
@@ -263,7 +264,7 @@ const Dashboard: React.FC = () => {
                     <div><p className="text-[var(--at-text)]">{m('catchUp2')}</p><Link to="/learning" className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('learning')}</Link></div></li>
                   <li className="flex items-start gap-3 px-5 py-4"><MessagesSquare size={16} className="mt-0.5 shrink-0 text-[var(--at-link)]" aria-hidden="true" />
                     <div><p className="text-[var(--at-text)]">{m('catchUp3')}</p>
-                      <Link to={start ? `/insights?projectId=${encodeURIComponent(start.id)}` : '/insights'} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('askAi')}</Link></div></li>
+                      <Link to={start ? projectHref(start.id, '/insights') : '/insights'} className="mt-1 inline-block text-[var(--at-link)] hover:underline">{m('askAi')}</Link></div></li>
                 </ol>
               </section> : <section aria-labelledby="activity-title">
                 <h3 id="activity-title" className={`${sectionTitle} mb-3`}>{t('dash.activity')}</h3>
