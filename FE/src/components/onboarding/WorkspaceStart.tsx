@@ -85,8 +85,10 @@ function Decisions({ decisions }: { decisions: WorkspaceDecision[] }) {
  * order and where the code changes often, the decisions to know and what changed lately, and a question for the AI.
  * Each part loads on its own; one that cannot be read is left out rather than blocking the rest.
  */
-export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent }: {
+export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, names }: {
   projectId: string;
+  /** The names the map shows for its components, so the reading order says the same. */
+  names?: ReadonlyMap<string, string>;
   projectName: string;
   /** The account's role in the workspace; null until known. */
   role: string | null;
@@ -180,7 +182,7 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
       </Section>
 
       <Section n={2} icon={BookOpen} title={m('s2')} body={m('s2Body')}>
-        <WhereToStart projectId={projectId} onOpen={onComponent} />
+        <WhereToStart projectId={projectId} onOpen={onComponent} names={names} />
       </Section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

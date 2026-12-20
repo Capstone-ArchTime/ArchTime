@@ -1,7 +1,7 @@
 import { matchesSearch } from '@/features/architecture/navigation';
 import type { ReactNode, Ref } from 'react';
 import { Dropdown, Popover, Select, Tooltip } from 'antd';
-import { Check, ChevronDown, Download, Ellipsis, Expand, Hash, Keyboard, Map as MapIcon, Maximize, Minimize, Minus, Moon, PanelRight, Plus, Route, Scan, Shapes, Sun } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Expand, Maximize, Minimize, Minus, PanelRight, Plus, Route, Scan, Shapes } from 'lucide-react';
 import type { Viewport } from './ArchitectureDiagram';
 import type { ExportFormat } from './export';
 import type { ComponentRole } from '@/features/architecture/types';
@@ -18,7 +18,7 @@ function Tool({ label, shortcut, active, disabled, onClick, children }: { label:
     </button>
   </Tooltip>;
 }
-/** Below this artboard width the display and output tools fold into a "More" menu. */
+/** Below this artboard width the details panel and full screen buttons fold into the "More" menu too. */
 const ROOMY = 940;
 const mark = (on: boolean) => <span className="inline-flex w-4">{on && <Check size={13} />}</span>;
 
@@ -103,46 +103,36 @@ export default function FloatingToolbar({ searchRef, ...p }: {
       <Tool label={m('zoomSel')} shortcut="F" disabled={!p.hasSelection} onClick={v.frameSelection}><Scan size={16} /></Tool>
       </>}
 
-      {compact && <>
-        <Divider />
-        <Dropdown trigger={['click']} placement="topRight" menu={{
-          items: [
-            { key: 'weights', label: <span className="flex items-center">{mark(p.weights)}{m('counts')}  <kbd className="ml-auto pl-4 at-caption opacity-60">W</kbd></span> },
-            { key: 'theme', label: <span className="flex items-center">{mark(p.light)}{m('lightTheme')} <kbd className="ml-auto pl-4 at-caption opacity-60">T</kbd></span> },
-            { key: 'minimap', label: <span className="flex items-center">{mark(v.minimap)}{m('minimap')} <kbd className="ml-auto pl-4 at-caption opacity-60">M</kbd></span> },
-            { key: 'inspector', label: <span className="flex items-center">{mark(p.inspector)}{m('detailsPanel')}</span> },
-            { type: 'divider' },
-            { key: 'export', label: m('export'), disabled: p.exporting, children: exports },
-            { key: 'fullscreen', label: <span className="flex items-center">{p.focusMode ? m('exitFullScreen') : m('fullScreen')}<kbd className="ml-auto pl-4 at-caption opacity-60">Shift+F</kbd></span> },
-            { key: 'help', label: m('keyboardKey') },
-          ],
-          onClick: ({ key, keyPath }) => {
-            if (keyPath.length > 1) p.onExport(key as ExportFormat);
-            else if (key === 'weights') p.onWeights();
-            else if (key === 'theme') p.onTheme();
-            else if (key === 'minimap') v.toggleMinimap();
-            else if (key === 'inspector') p.onInspector();
-            else if (key === 'fullscreen') p.onFocusMode();
-            else if (key === 'help') p.onHelp();
-          },
-        }}>
-          <span><Tool label={m('more')}><Ellipsis size={16} /></Tool></span>
-        </Dropdown>
-      </>}
+      {/* P2: what is used often stays a button (the details panel and full screen, when there is room); the rest, used
+          now and then, is under "More", each with its shortcut. Every button names itself on hover. */}
+      <Divider />
       {!compact && <>
-      <Divider />
-      <Tool label={m('countsAll')} shortcut="W" active={p.weights} onClick={p.onWeights}><Hash size={16} /></Tool>
-      <Tool label={p.light ? m('darkTheme') : m('lightTheme')} shortcut="T" onClick={p.onTheme}>{p.light ? <Moon size={16} /> : <Sun size={16} />}</Tool>
-      <Tool label={m('minimap')} shortcut="M" active={v.minimap} onClick={v.toggleMinimap}><MapIcon size={16} /></Tool>
-      <Tool label={m('detailsPanel')} shortcut="Ctrl+\" active={p.inspector} onClick={p.onInspector}><PanelRight size={16} /></Tool>
-
-      <Divider />
-      <Dropdown trigger={['click']} placement="top" menu={{ items: exports, onClick: ({ key }) => p.onExport(key as ExportFormat) }}>
-        <span><Tool label={m('export')} disabled={p.exporting}><Download size={16} /></Tool></span>
-      </Dropdown>
-      <Tool label={p.focusMode ? m('exitFullScreen') : m('fullScreen')} shortcut="Shift+F" active={p.focusMode} onClick={p.onFocusMode}>{p.focusMode ? <Minimize size={16} /> : <Maximize size={16} />}</Tool>
-      <Tool label={m('keyboard')} shortcut="?" onClick={p.onHelp}><Keyboard size={16} /></Tool>
+        <Tool label={m('detailsPanel')} shortcut="Ctrl+\" active={p.inspector} onClick={p.onInspector}><PanelRight size={16} /></Tool>
+        <Tool label={p.focusMode ? m('exitFullScreen') : m('fullScreen')} shortcut="Shift+F" active={p.focusMode} onClick={p.onFocusMode}>{p.focusMode ? <Minimize size={16} /> : <Maximize size={16} />}</Tool>
       </>}
+      <Dropdown trigger={['click']} placement="topRight" menu={{
+        items: [
+          { key: 'weights', label: <span className="flex items-center">{mark(p.weights)}{m('counts')}  <kbd className="ml-auto pl-4 at-caption opacity-60">W</kbd></span> },
+          { key: 'theme', label: <span className="flex items-center">{mark(p.light)}{m('lightTheme')} <kbd className="ml-auto pl-4 at-caption opacity-60">T</kbd></span> },
+          { key: 'minimap', label: <span className="flex items-center">{mark(v.minimap)}{m('minimap')} <kbd className="ml-auto pl-4 at-caption opacity-60">M</kbd></span> },
+          ...(compact ? [{ key: 'inspector', label: <span className="flex items-center">{mark(p.inspector)}{m('detailsPanel')}</span> }] : []),
+          { type: 'divider' as const },
+          { key: 'export', label: m('export'), disabled: p.exporting, children: exports },
+          ...(compact ? [{ key: 'fullscreen', label: <span className="flex items-center">{p.focusMode ? m('exitFullScreen') : m('fullScreen')}<kbd className="ml-auto pl-4 at-caption opacity-60">Shift+F</kbd></span> }] : []),
+          { key: 'help', label: m('keyboardKey') },
+        ],
+        onClick: ({ key, keyPath }) => {
+          if (keyPath.length > 1) p.onExport(key as ExportFormat);
+          else if (key === 'weights') p.onWeights();
+          else if (key === 'theme') p.onTheme();
+          else if (key === 'minimap') v.toggleMinimap();
+          else if (key === 'inspector') p.onInspector();
+          else if (key === 'fullscreen') p.onFocusMode();
+          else if (key === 'help') p.onHelp();
+        },
+      }}>
+        <span><Tool label={m('more')}><Ellipsis size={16} /></Tool></span>
+      </Dropdown>
     </div>
   );
 }

@@ -58,7 +58,7 @@ export default function ProjectSwitcher({ userId }: { userId: string }) {
   if (workspaces && !workspaces.length) return null;
   return (
     <Select
-      className="hidden md:block w-56 xl:w-72"
+      className="hidden md:inline-flex w-48 lg:w-56 xl:w-72"
       size="large"
       showSearch
       optionFilterProp="title"

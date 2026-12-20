@@ -44,13 +44,15 @@ async function fetchConversations(projectId: string, signal: AbortSignal): Promi
   return res.data?.conversations ?? [];
 }
 
-interface ProjectOption { id: string; name: string }
+/** `userRole` and `isMaintainer` as the workspace list gives them; a workspace fetched alone may lack them. */
+interface ProjectOption { id: string; name: string; userRole?: string; isMaintainer?: boolean }
 
 const CHAT_TIMEOUT_MS = 120_000;
 
 const MSG = defineMessages({
   welcome: 'Hello! I\'m ArchTime AI, your evidence-grounded architecture assistant. Pick a workspace, then ask about its architectural changes, coupling patterns, or why specific decisions were made. I only answer from the snapshots and change evidence stored for that workspace, and I label each claim FACT, INFERENCE or UNKNOWN.',
   q1: 'What were the most important architectural changes?', q2: 'Which commits changed the most files?', q3: 'How did the dependencies change over time?', q4: 'Which modules look the most coupled?',
+  n1: 'Where should I start reading this codebase?', n2: 'What does each main component do, in one line each?', n3: 'Which parts change most often, and what usually changes there?', n4: 'Which design decisions should I know before my first change?',
   switched: 'Switched workspace. Ask me anything about its architecture.', openFailed: 'Could not open this chat.', deleteTitle: 'Delete the saved chat "{title}"?', cannotUndo: 'This cannot be undone.',
   deleteChat: 'Delete chat', deleted: 'Chat deleted. How can I help you understand your architecture?', deleteFailed: 'Could not delete this chat.', wentWrong: 'Something went wrong. Please try again.',
   title: 'AI Insights', intro: "Ask about a workspace's architecture; every answer cites its evidence.", workspace: 'Workspace', noWorkspaces: 'No workspaces', choose: 'Choose a workspace',
@@ -65,6 +67,7 @@ const MSG = defineMessages({
 }, {
   welcome: 'Xin chào! Tôi là ArchTime AI, trợ lý kiến trúc dựa trên bằng chứng. Hãy chọn một không gian làm việc, rồi hỏi về các thay đổi kiến trúc, kiểu gắn kết, hoặc lý do của các quyết định. Tôi chỉ trả lời từ các ảnh chụp và bằng chứng thay đổi đã lưu cho không gian làm việc đó, và gắn nhãn mỗi khẳng định là FACT, INFERENCE hoặc UNKNOWN.',
   q1: 'Những thay đổi kiến trúc quan trọng nhất là gì?', q2: 'Commit nào thay đổi nhiều tệp nhất?', q3: 'Các phụ thuộc đã thay đổi thế nào theo thời gian?', q4: 'Module nào có vẻ gắn kết chặt nhất?',
+  n1: 'Nên bắt đầu đọc mã nguồn này từ đâu?', n2: 'Mỗi thành phần chính làm gì, mỗi cái một dòng?', n3: 'Phần nào thay đổi nhiều nhất, và thường thay đổi gì?', n4: 'Cần biết quyết định thiết kế nào trước lần sửa đầu tiên?',
   switched: 'Đã đổi không gian làm việc. Hãy hỏi tôi bất cứ điều gì về kiến trúc của nó.', openFailed: 'Không mở được cuộc trò chuyện này.', deleteTitle: 'Xoá cuộc trò chuyện đã lưu "{title}"?', cannotUndo: 'Không thể hoàn tác.',
   deleteChat: 'Xoá cuộc trò chuyện', deleted: 'Đã xoá cuộc trò chuyện. Tôi có thể giúp bạn hiểu kiến trúc thế nào?', deleteFailed: 'Không xoá được cuộc trò chuyện này.', wentWrong: 'Đã có lỗi. Vui lòng thử lại.',
   title: 'Phân tích AI', intro: 'Hỏi về kiến trúc của một không gian làm việc; mọi câu trả lời đều dẫn bằng chứng.', workspace: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc', choose: 'Chọn không gian làm việc',
@@ -77,7 +80,10 @@ const MSG = defineMessages({
   chooseStart: 'Chọn một không gian làm việc để bắt đầu', send: 'Gửi', uses: 'Dùng các ảnh chụp và bằng chứng của không gian làm việc này.', modelExternal: ' Mô hình: {name} — dữ liệu không gian làm việc được gửi tới {host}.', modelHosted: ' Mô hình: {name} (chạy trên {host}).',
   providerNote: ' Dữ liệu không gian làm việc được gửi tới nhà cung cấp AI đã cấu hình.',
 });
-const SUGGESTED_QUESTIONS = ['q1', 'q2', 'q3', 'q4'] as const;
+/** P2: someone who manages the workspace asks about its evolution; a member or viewer first needs to find their way in. */
+const SUGGESTED_QUESTIONS = { manage: ['q1', 'q2', 'q3', 'q4'], learn: ['n1', 'n2', 'n3', 'n4'] } as const;
+const suggestionsFor = (p: ProjectOption | undefined) =>
+  p && (p.isMaintainer || p.userRole === 'owner' || p.userRole === 'project-maintainer') ? SUGGESTED_QUESTIONS.manage : SUGGESTED_QUESTIONS.learn;
 
 const Insights: React.FC = () => {
   const { modal } = App.useApp();
@@ -409,7 +415,7 @@ const Insights: React.FC = () => {
                   <h3 className="mt-4 text-xl font-semibold text-[var(--at-text)]">{m('whatKnow', { name: workspaceName ?? m('thisWorkspace') })}</h3>
                   <p className="mt-2 max-w-md text-sm text-[var(--at-muted)]">{m('answersFrom')}</p>
                   <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
-                    {SUGGESTED_QUESTIONS.map(question => (
+                    {suggestionsFor(projects.find(p => p.id === selectedProjectId)).map(question => (
                       <button key={question} type="button" onClick={() => void handleSend(m(question))} disabled={isTyping || opening}
                         className="rounded-xl border border-[var(--at-line)] px-4 py-3 text-left text-sm text-[var(--at-text)] transition-colors hover:border-[var(--at-link)]/40 hover:bg-[var(--at-panel-2)]">
                         {m(question)}

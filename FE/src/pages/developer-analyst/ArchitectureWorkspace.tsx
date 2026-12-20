@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { displayNames } from '@/features/architecture/display-names';
 import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
@@ -266,6 +267,8 @@ export default function ArchitectureWorkspace() {
 
   const payload = arch.payload;
   const hasComponents = payload?.status === 'ready' && !!payload.view;
+  // The names the map shows (a numbered cluster gets its central member), for the Start tab's reading order too.
+  const shownNames = useMemo(() => payload?.status === 'ready' && payload.view ? displayNames(payload.view) : undefined, [payload]);
   // The Folder view opens first when there are no components or too few dependencies to trust them (design 07 §4).
   const source: ViewSource = defaultSource({
     chosen: parsed.source, hasComponents,
@@ -567,7 +570,7 @@ export default function ArchitectureWorkspace() {
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
         {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
         {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
-          mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined}
+          mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined} names={shownNames}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent} />}
         {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}

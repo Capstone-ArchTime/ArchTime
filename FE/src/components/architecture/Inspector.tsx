@@ -6,7 +6,7 @@ import type { Scene } from '@/features/architecture/scene';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { Highlight } from '@/features/architecture/highlight';
-import SourcePath from './SourcePath';
+import SourcePath, { MiddleText } from './SourcePath';
 import { impactNote, commitsTouchingComponent, componentDelta, deltaText, evidenceLink, evidenceScopeText, shortDate, shortHash } from '@/features/evidence-bridge';
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
@@ -184,7 +184,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
       <div><h3 className={heading}>{m('evidence')}</h3>
         <ul className="space-y-1.5 max-h-80 overflow-auto pr-1">{edge.evidence.map((ev, i) => <li key={i} className="text-xs border border-[var(--at-line)] p-2">
           <div className="font-mono break-all">{evidenceName(view.unit, ev.fromClass)} → {evidenceName(view.unit, ev.toClass)}</div>
-          <div className="text-[var(--at-muted)] mt-0.5 break-all">{ev.kind} · <SourcePath path={ev.path} line={ev.line} link={sourceLink} title={m('openSource')} /></div></li>)}</ul>
+          <div className="text-[var(--at-muted)] mt-0.5 flex min-w-0 gap-1">{ev.kind} · <SourcePath path={ev.path} line={ev.line} link={sourceLink} title={m('openSource')} /></div></li>)}</ul>
           {edge.evidence.some(ev => !ev.line) && <p className="mt-2 text-xs text-[var(--at-muted)]">{m(fileUnit ? 'staticFile' : 'staticClass')}</p>}</div>
     </aside>;
   }
@@ -200,7 +200,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
         <div className="flex flex-wrap items-center gap-2 mt-1"><Tag>{folderView ? m('roleHint', { role: roleName(component.role) }) : roleName(component.role)}</Tag><Tag color={component.label === 'FACT' ? 'green' : component.label === 'INFERENCE' ? 'gold' : 'default'}>{component.label}</Tag></div>
         <p className="text-xs text-[var(--at-muted)] mt-1">{folderView ? m('helpFolder') : m(`help${component.label}`)}</p>
         {/* A folder's description is written here from its file count, so it reads in the chosen language. */}
-        <p className="text-sm mt-3 leading-relaxed">{folderView ? m('folderDescription', { count: component.memberIds.length, folder: component.name }) : component.description}</p>
+        <p className="text-sm mt-3 leading-relaxed [overflow-wrap:anywhere]">{folderView ? m('folderDescription', { count: component.memberIds.length, folder: component.name }) : component.description}</p>
       </div>
       <AskButton focus={componentFocus(view, component.id)} label={m('askComponent')} />
       <button type="button" onClick={() => onOpen(component.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m(fileUnit ? 'showFiles' : 'showClasses', { count: members.length })}</button>
@@ -216,7 +216,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
     const inn = scene.edges.filter(e => e.target === classNode.id);
     return <aside aria-label={m('details')} className="space-y-4">
       <div><h3 className={heading}>{classNode.kind === 'folder' ? m('folder') : classNode.kind === 'neighbour' ? m('outside') : fileUnit ? m('file') : m('class')}</h3><p className="text-base font-semibold">{classNode.title}</p>
-        {cls && <p className="text-xs text-[var(--at-muted)] mt-1 break-all"><SourcePath path={cls.path} link={sourceLink} title={m('openSource')} /></p>}</div>
+        {cls && <p className="text-xs text-[var(--at-muted)] mt-1 flex min-w-0"><SourcePath path={cls.path} link={sourceLink} title={m('openSource')} /></p>}</div>
       {cls && <AskButton focus={fileFocus(cls.path)} label={m('askFile')} />}
       {classNode.id.startsWith('folder:') && <button type="button" onClick={() => onOpen(classNode.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m('openFolder')}</button>}
       <List title={m('dependsOn', { n: out.length })} items={out.map(e => ({ id: e.target, label: nameOf(e.target), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
@@ -246,6 +246,6 @@ function List({ title, items, onNode, onEdge }: { title: string; items: { id: st
   const m = useMessages(MSG);
   if (!items.length) return <div><h3 className={heading}>{title}</h3><p className="text-xs text-[var(--at-muted)]">{m('none')}</p></div>;
   return <div><h3 className={heading}>{title}</h3><ul className="space-y-1">{items.map(i => <li key={i.edge} className="flex items-center justify-between gap-2 text-xs">
-    <button type="button" className="text-left hover:underline" onClick={() => onNode(i.id)}>{i.label}</button>
+    <button type="button" className="min-w-0 text-left hover:underline" onClick={() => onNode(i.id)}><MiddleText text={i.label} /></button>
     <button type="button" aria-label={m('showDeps', { n: i.weight, label: i.label })} className="font-mono text-[var(--at-muted)] border border-[var(--at-line)] px-1.5 hover:border-[var(--at-accent)]" onClick={() => onEdge(i.edge)}>{i.weight}</button></li>)}</ul></div>;
 }

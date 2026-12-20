@@ -106,7 +106,7 @@ test('a file-level dependency lists full relative paths, not the extension', () 
   const html = inspect(fileView, { selectedEdge: 'ui->api' });
   assert.match(html, /src\/ui\/a\.ts → src\/api\/b\.ts/);
   assert.doesNotMatch(html, />ts → ts</);
-  assert.match(html, /imports · src\/ui\/a\.ts/);
+  assert.match(html, /imports · <span[^>]*title="src\/ui\/a\.ts"><span class="truncate">src\/ui\/<\/span><span class="shrink-0">a\.ts<\/span>/, 'cut in the middle: the file name stays whole, the full path is the hover text');
 });
 
 test('without a line the panel says the analysis is static and file level', () => {

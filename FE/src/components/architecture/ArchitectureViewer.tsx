@@ -272,11 +272,15 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
     setHoverNode(undefined);
     setFolds({ view, rows: folding ? [...current, row] : current.filter(r => r !== row) });
   };
+  /** P2: choosing a component or a dependency shows what it is, also where the details are a drawer (narrow screens). */
+  const showDetails = () => { if (!right && !focusMode) setRight(true); };
   const focusNode = (id: string) => {
     if (id.startsWith(TIER_PREFIX)) { toggleTier(Number(id.slice(TIER_PREFIX.length))); return; }
-    if (state.focus === id && !state.route) clearSelection(); else go({ focus: id, ...(state.lens ? { lens: state.lens } : {}) });
+    if (state.focus === id && !state.route) { clearSelection(); return; }
+    go({ focus: id, ...(state.lens ? { lens: state.lens } : {}) });
+    showDetails();
   };
-  const selectEdge = (id: string) => go({ edge: id, ...(state.lens ? { lens: state.lens } : {}) });
+  const selectEdge = (id: string) => { go({ edge: id, ...(state.lens ? { lens: state.lens } : {}) }); showDetails(); };
   const openDetail = (id: string) => {
     if (id.startsWith(TIER_PREFIX)) return; // the click before the double click already opened it
     if (scene.mode === 'components') commit({ ...base, detail: id }, true);
@@ -501,7 +505,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         </Modal>
       </>} />
 
-    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
+    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-y-auto overflow-x-hidden border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
       {overlay && <div className="sticky top-0 z-10 flex justify-end border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-2 py-1">
         <Button size="small" type="text" onClick={() => setRight(false)}>{t('close')}</Button>
       </div>}

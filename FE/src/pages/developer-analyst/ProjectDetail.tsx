@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useProjectParam } from '@/features/useProjectParam';
 import { projectHref } from '@/features/project-routes';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/auth/auth-context';
+import { getProjectMembers } from '@/features/pm-api';
+import type { ProjectMember } from '@/features/pm-api';
+import { myRoleOf, peopleToAsk } from '@/features/people-to-ask';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { backTo } from '@/components/layout/back-link';
 import MiningPanel from '@/components/MiningPanel';
@@ -19,7 +23,10 @@ const MSG = defineMessages({
   latest: 'Latest mined revision', unknownAuthor: 'Unknown author', recorded: '{modules} modules and {dependencies} dependencies recorded at this commit.',
   compareEarlier: 'Compare with an earlier commit', noneMined: 'No commits have been mined yet. Once mining stores a commit, its modules and dependencies show here.',
   suitability: 'What ArchTime can show for this repository', suitabilityPending: 'Known after the first scan: the main language, tags and whether components can be trusted.',
-  recent: 'Recent structural changes', depsChange: '+{added} / −{removed} dependencies', noChanges: 'No structural changes found in the mined commits yet.', viewAll: 'View all changes',
+  recent: 'Recent structural changes', depsChange: '+{added} / −{removed} dependencies', noChanges: 'No structural changes found in the mined commits yet.', notMinedChanges: 'Structural changes show here once commits are mined.', noChangesNewest: 'No structural change in the newest {count} mined commits.', viewAll: 'View all changes',
+  people: 'People and your role', myRole: 'Your role', role_pm: 'Project manager: you can scan, mine, define the architecture and write learning paths.',
+  role_member: 'Member: you can read everything here and ask the AI; changes go through a project manager.', role_viewer: 'Viewer: you can read this workspace.',
+  askWho: 'Questions about this workspace', askHint: 'Project managers here also write the learning paths.', noOne: 'No other project manager has joined yet.', andMore: 'and {count} more',
 }, {
   loadFailed: 'Không tải được không gian làm việc này.', details: 'Chi tiết không gian làm việc', choose: 'Chọn không gian làm việc',
   chooseBody: 'Mở một không gian làm việc trong danh sách để xem repository, tiến độ mining và các thay đổi cấu trúc gần đây.', goWorkspaces: 'Tới danh sách',
@@ -30,7 +37,10 @@ const MSG = defineMessages({
   latest: 'Phiên bản mới nhất đã mining', unknownAuthor: 'Không rõ tác giả', recorded: 'Ghi nhận {modules} module và {dependencies} phụ thuộc tại commit này.',
   compareEarlier: 'So sánh với một commit trước đó', noneMined: 'Chưa có commit nào được mining. Khi mining lưu một commit, các module và phụ thuộc của nó sẽ hiện ở đây.',
   suitability: 'ArchTime hiển thị được gì cho repository này', suitabilityPending: 'Sẽ biết sau lần quét đầu: ngôn ngữ chính, số tag và có tin được thành phần đề xuất hay không.',
-  recent: 'Thay đổi cấu trúc gần đây', depsChange: '+{added} / −{removed} phụ thuộc', noChanges: 'Chưa thấy thay đổi cấu trúc nào trong các commit đã mining.', viewAll: 'Xem mọi thay đổi',
+  recent: 'Thay đổi cấu trúc gần đây', depsChange: '+{added} / −{removed} phụ thuộc', noChanges: 'Chưa thấy thay đổi cấu trúc nào trong các commit đã mining.', notMinedChanges: 'Thay đổi cấu trúc sẽ hiện ở đây khi các commit được mining.', noChangesNewest: 'Không có thay đổi cấu trúc trong {count} commit mới nhất đã mining.', viewAll: 'Xem mọi thay đổi',
+  people: 'Mọi người và vai trò của bạn', myRole: 'Vai trò của bạn', role_pm: 'Quản lý dự án: bạn quét, mining, định nghĩa kiến trúc và soạn lộ trình học được.',
+  role_member: 'Thành viên: bạn đọc được mọi thứ ở đây và hỏi AI; thay đổi đi qua quản lý dự án.', role_viewer: 'Người xem: bạn đọc được không gian làm việc này.',
+  askWho: 'Hỏi về không gian làm việc này', askHint: 'Quản lý dự án ở đây cũng là người soạn lộ trình học.', noOne: 'Chưa có quản lý dự án nào khác tham gia.', andMore: 'và {count} người khác',
 });
 import { Box, GitCommit, Clock, Layers, ArrowRight, SearchCode, Loader2, ExternalLink, FolderGit2 } from 'lucide-react';
 import { getMiningOverview, type MiningOverview } from '@/features/mining-api';
@@ -38,7 +48,7 @@ import SuitabilityBadge, { SuitabilityDetails } from '@/components/architecture/
 import { getSnapshotPage, getWorkspace, nextStep, STATUS_LABELS, structuralChanges, type SnapshotRow, type Workspace } from '@/features/workspace-summary';
 
 const mono = { fontFamily: 'var(--at-font-mono)' };
-type Loaded = { workspace: Workspace; mining: MiningOverview | null; recent: SnapshotRow[]; latest: SnapshotRow | null };
+type Loaded = { workspace: Workspace; mining: MiningOverview | null; recent: SnapshotRow[]; scanned: number; total: number; latest: SnapshotRow | null; members: ProjectMember[] | null };
 
 function Metric({ icon: Icon, value, label }: { icon: React.ElementType; value: React.ReactNode; label: string }) {
   return (
@@ -49,6 +59,30 @@ function Metric({ icon: Icon, value, label }: { icon: React.ElementType; value: 
         <div className="at-label text-[var(--at-muted)] uppercase mt-1" style={mono}>{label}</div>
       </div>
     </div>
+  );
+}
+
+/** Who to ask about the workspace (its project managers, who are also its mentors) and what the account may do here. */
+function PeopleAndRole({ workspace, members }: { workspace: Workspace; members: ProjectMember[] | null }) {
+  const m = useMessages(MSG);
+  const { user } = useAuth();
+  const role = myRoleOf(workspace);
+  const ask = members ? peopleToAsk(members, user?.id) : null;
+  return (
+    <section aria-label={m('people')} className="mt-4 grid gap-3 sm:grid-cols-2 max-w-3xl">
+      <div className="border border-[var(--at-line)] bg-[var(--at-panel)] p-3">
+        <div className="at-label text-[var(--at-muted)] uppercase" style={mono}>{m('myRole')}</div>
+        <p className="mt-1 text-sm text-[var(--at-text)]">{m(`role_${role}`)}</p>
+      </div>
+      {ask && <div className="border border-[var(--at-line)] bg-[var(--at-panel)] p-3">
+        <div className="at-label text-[var(--at-muted)] uppercase" style={mono}>{m('askWho')}</div>
+        {ask.people.length ? <p className="mt-1 text-sm text-[var(--at-text)]">
+          {ask.people.map((p, i) => <span key={p.userId}>{i > 0 && ', '}<a className="text-[var(--at-link)] hover:underline" href={`mailto:${p.email}`} title={p.email}>{p.name}</a></span>)}
+          {ask.more > 0 && <span className="text-[var(--at-muted)]"> {m('andMore', { count: ask.more })}</span>}
+        </p> : <p className="mt-1 text-sm text-[var(--at-muted)]">{m('noOne')}</p>}
+        <p className="mt-1 text-xs text-[var(--at-muted)]">{m('askHint')}</p>
+      </div>}
+    </section>
   );
 }
 
@@ -71,7 +105,8 @@ const ProjectDetail: React.FC = () => {
       getMiningOverview(id, signal).catch(() => null),
       getSnapshotPage(id, { limit: 100, summary: true }, signal).catch(() => null),
       getSnapshotPage(id, { limit: 1 }, signal).catch(() => null),
-    ]).then(([workspace, mining, page, latest]) => setLoaded({ id, workspace, mining, recent: page ? structuralChanges(page.rows) : [], latest: latest?.rows[0] ?? null }))
+      getProjectMembers(id, signal).then(r => r.data?.members ?? null).catch(() => null),
+    ]).then(([workspace, mining, page, latest, members]) => setLoaded({ id, workspace, mining, recent: page ? structuralChanges(page.rows) : [], scanned: page?.rows.length ?? 0, total: page?.total ?? 0, latest: latest?.rows[0] ?? null, members }))
       .catch(err => { if (!signal?.aborted) setFailure({ id, message: err instanceof Error ? err.message : message(MSG, 'loadFailed') }); });
   }, []);
   useEffect(() => {
@@ -128,6 +163,7 @@ const ProjectDetail: React.FC = () => {
                 <p className="text-[var(--at-muted)] text-sm max-w-xl leading-relaxed">
                   {w.description || m('noDescription')}
                 </p>
+                <PeopleAndRole workspace={w} members={data?.members ?? null} />
                 {w.repoUrl && (
                   <a href={w.repoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-xs font-mono text-[var(--at-link)] hover:underline break-all" style={mono}>
                     {w.repoUrl} <ExternalLink size={12} aria-hidden="true" />
@@ -136,7 +172,7 @@ const ProjectDetail: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mt-8">
               <Metric icon={Layers} value={translateOr(`status.${w.status}`, STATUS_LABELS[w.status])} label={m('status')} />
               <Metric icon={GitCommit} value={w.totalCommits ?? m('notScanned')} label={m('commitsFound')} />
               <Metric icon={Box} value={mined ? mined.count : '—'} label={m('commitsMined')} />
@@ -215,13 +251,14 @@ const ProjectDetail: React.FC = () => {
                       ))}
                     </ul>
                   ) : (
-                    <p className="p-5 text-sm text-[var(--at-muted)] flex-1">{m('noChanges')}</p>
+                    <p className="p-5 text-sm text-[var(--at-muted)] flex-1">{!data.latest ? m('notMinedChanges') : data.total > data.scanned ? m('noChangesNewest', { count: data.scanned }) : m('noChanges')}</p>
                   )}
-                  <div className="p-4 border-t border-[var(--at-line)] bg-[var(--at-page)]">
+                  {/* Nothing mined, nothing to list: the link would open an empty Evidence page. */}
+                  {data.latest && <div className="p-4 border-t border-[var(--at-line)] bg-[var(--at-page)]">
                     <Link to={projectHref(projectId, '/evidence')} className="inline-flex h-9 px-4 items-center justify-center gap-2 at-label text-[var(--at-muted)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] hover:text-[var(--at-text)] transition-colors uppercase w-full" style={mono}>
                       {m('viewAll')} <SearchCode size={14} aria-hidden="true" />
                     </Link>
-                  </div>
+                  </div>}
                 </section>
               </div>
             </div>
