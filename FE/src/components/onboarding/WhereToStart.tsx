@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Term from '@/components/Term';
 import { Alert, Button, Skeleton, Tag, Tooltip } from 'antd';
 import { busiestFiles, getOnboardingGuide, guideRows } from '@/features/onboarding-guide';
 import type { HotspotLevel, OnboardingGuide } from '@/features/onboarding-guide';
@@ -70,8 +71,8 @@ export default function WhereToStart({ projectId, onOpen }: { projectId: string;
 
   return <div className="space-y-3">
     <p className="text-sm text-[var(--at-muted)]">{m('intro')}</p>
-    <p className="text-xs text-[var(--at-muted)]">{m('basis', {
-      version: guide.snapshot.version, date: formatDate(guide.snapshot.date), source: guide.source === 'mapping' ? m('fromMapping') : m('fromFolders'),
+    <p className="text-xs text-[var(--at-muted)]">{m.rich('basis', {
+      version: <Term key="v" id="snapshot">{guide.snapshot.version}</Term>, date: formatDate(guide.snapshot.date), source: guide.source === 'mapping' ? m('fromMapping') : m('fromFolders'),
     })}</p>
     {!guide.hotspots && <Alert type="info" showIcon title={guide.hotspotsUnavailable === 'git-failed' ? m('gitFailed') : m('noHotspots')} />}
     <section aria-label={m('order')}>

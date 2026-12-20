@@ -35,6 +35,7 @@ function userRepo(initial) {
       if (!user) return null;
       if (patch.name !== undefined) user.name = patch.name;
       if (patch.language !== undefined) user.language = patch.language;
+      if (patch.viewMode !== undefined) user.viewMode = patch.viewMode;
       if (patch.username === null) delete user.username;
       else if (patch.username !== undefined) user.username = patch.username;
       return user;
@@ -132,6 +133,19 @@ test("UpdateProfile: the language is saved alone or with other fields, and only 
   }
 });
 
+test("UpdateProfile: the view mode is saved alone, only simple or expert, and GET /auth/me says null until chosen", async () => {
+  const repo = userRepo([{ id: "u1", name: "A", email: "a@x.io" }]);
+  const uc = new UpdateProfileUseCase(repo);
+  const me = new GetCurrentUserUseCase({ ...repo, async findCredentials() { return { passwordHash: "x", githubId: null }; } });
+  assert.equal((await me.execute({ userId: "u1" })).viewMode, null);
+  assert.equal((await uc.execute({ userId: "u1", viewMode: "simple" })).viewMode, "simple");
+  assert.equal((await me.execute({ userId: "u1" })).viewMode, "simple");
+  assert.equal((await uc.execute({ userId: "u1", viewMode: "expert", language: "vi" })).viewMode, "expert");
+  for (const bad of ["Simple", "advanced", "", 1, null]) {
+    await assert.rejects(uc.execute({ userId: "u1", viewMode: bad }), rejectsWith(400), String(bad));
+  }
+});
+
 test("UpdateProfile: a duplicate-key race on the unique index becomes 409", async () => {
   const repo = userRepo([{ id: "u1", name: "A", email: "a@x.io" }]);
   repo.updateProfile = async () => { throw Object.assign(new Error("E11000"), { code: 11000 }); };
@@ -187,7 +201,7 @@ const hasher = { hashPassword: async (p) => `hashed:${p}` };
 test("GetCurrentUser: returns only the listed fields, never the hash, the GitHub id or the token version", async () => {
   const user = await new GetCurrentUserUseCase(accounts()).execute({ userId: "pw" });
   assert.deepEqual(user, {
-    id: "pw", name: "Pat", email: "pat@x.io", username: "pat", language: "en", role: UserRole.USER, status: UserStatus.ACTIVE, isVerified: true,
+    id: "pw", name: "Pat", email: "pat@x.io", username: "pat", language: "en", viewMode: null, role: UserRole.USER, status: UserStatus.ACTIVE, isVerified: true,
     createdAt: created, updatedAt: created, signInMethods: { password: true, github: false },
   });
   for (const hidden of ["passwordHash", "githubId", "tokenVersion", "resetTokenHash"]) assert.equal(hidden in user, false, hidden);
@@ -285,7 +299,7 @@ test("HTTP: GET and PATCH /auth/me send the allow-listed user, and set-password 
     method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ newPassword: "NewPassword1!", confirmNewPassword: "NewPassword1!" }),
   });
 
-  const fields = ["createdAt", "email", "id", "isVerified", "language", "name", "role", "signInMethods", "status", "updatedAt", "username"];
+  const fields = ["createdAt", "email", "id", "isVerified", "language", "name", "role", "signInMethods", "status", "updatedAt", "username", "viewMode"];
   const me = await (await fetch(`${base}/me`, { headers: as("pw") })).json();
   assert.deepEqual(Object.keys(me.data.user).sort(), fields);
   assert.equal(me.data.user.createdAt, created.toISOString());

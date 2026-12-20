@@ -1,4 +1,4 @@
-import type { IUser, UserLanguage, UserRole, UserStatus } from "../entities/User.js";
+import type { IUser, UserLanguage, UserRole, UserStatus, ViewMode } from "../entities/User.js";
 import type { PaginatedResult } from "../../shared/utils/apiResponse.js";
 
 export interface UserFilter {
@@ -33,7 +33,7 @@ export interface IUserRepository {
   revokeSessions(userId: string): Promise<void>;
   existsByUsername(username: string, exceptUserId?: string): Promise<boolean>;
   /** `username: null` clears it. */
-  updateProfile(userId: string, patch: { name?: string; username?: string | null; language?: UserLanguage }): Promise<IUser | null>;
+  updateProfile(userId: string, patch: { name?: string; username?: string | null; language?: UserLanguage; viewMode?: ViewMode }): Promise<IUser | null>;
   countByRole(role: UserRole): Promise<number>;
   requestPasswordReset(userId: string, tokenHash: string, now: Date, expiresAt: Date): Promise<boolean>;
   resetPassword(email: string, tokenHash: string, passwordHash: string, now: Date): Promise<boolean>;

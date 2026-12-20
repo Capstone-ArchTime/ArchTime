@@ -1,4 +1,4 @@
-import { LEGACY_USER_ROLES, normalizeLanguage, normalizeUserRole, UserRole, UserStatus, type IUser, type UserLanguage } from "../../domain/entities/User.js";
+import { LEGACY_USER_ROLES, normalizeLanguage, normalizeUserRole, normalizeViewMode, UserRole, UserStatus, type IUser, type UserLanguage, type ViewMode } from "../../domain/entities/User.js";
 import type {
   IUserRepository,
   UserFilter,
@@ -8,6 +8,12 @@ import { randomBytes } from "node:crypto";
 import { GITHUB_ONLY_PASSWORD_PREFIX, INVITED_PASSWORD_PREFIX } from "../../application/use-cases/SignInMethods.js";
 import { UserModel } from "../database/models/UserModel.js";
 
+/** The saved view mode, left out when there is none. */
+const viewModeOf = (value: unknown): { viewMode?: ViewMode } => {
+  const mode = normalizeViewMode(value);
+  return mode ? { viewMode: mode } : {};
+};
+
 export class MongoUserRepository implements IUserRepository {
   private toEntity(doc: Record<string, unknown>): IUser {
     return {
@@ -15,6 +21,7 @@ export class MongoUserRepository implements IUserRepository {
       name: doc.name as string,
       username: doc.username as string | undefined,
       language: normalizeLanguage(doc.language),
+      ...viewModeOf(doc.viewMode),
       email: doc.email as string,
       passwordHash: (doc.passwordHash as string) ?? "",
       role: normalizeUserRole(doc.role),
@@ -158,11 +165,12 @@ export class MongoUserRepository implements IUserRepository {
     return !!(await UserModel.exists(query));
   }
 
-  async updateProfile(userId: string, patch: { name?: string; username?: string | null; language?: UserLanguage }): Promise<IUser | null> {
+  async updateProfile(userId: string, patch: { name?: string; username?: string | null; language?: UserLanguage; viewMode?: ViewMode }): Promise<IUser | null> {
     const $set: Record<string, unknown> = {};
     const $unset: Record<string, 1> = {};
     if (patch.name !== undefined) $set.name = patch.name;
     if (patch.language !== undefined) $set.language = patch.language;
+    if (patch.viewMode !== undefined) $set.viewMode = patch.viewMode;
     if (patch.username === null) $unset.username = 1;
     else if (patch.username !== undefined) $set.username = patch.username;
     const update: Record<string, unknown> = {};

@@ -8,6 +8,7 @@ import type { LegendKey, NodeMeta } from '@/features/c4/palette';
 import type { DiagramLayout } from '@/features/c4/layout';
 import type { C4Label } from '@/features/c4/types';
 import Flames from '@/components/architecture/Flames';
+import { useSimple } from '@/features/view-mode';
 
 export type C4Selection = { type: 'node' | 'edge'; id: string } | null;
 /** lucide's Zap (24×24, stroked), drawn in the drawing itself so the SVG and PNG exports keep it. */
@@ -48,6 +49,8 @@ interface ContentProps {
 /** The boxes, lines and labels of a view, in drawing coordinates. */
 export function DiagramContent({ layout, theme, nodes, edges, selected, lit, quietLabels, drillWords, idPrefix, interactive }: ContentProps) {
   const sans = theme.sans, mono = theme.mono;
+  // Simple pages show the evidence label as a dot (its word on hover); a detached export is outside them and keeps the word.
+  const simple = useSimple();
   const colors = { added: '#16a34a', removed: '#e34d59', modified: '#d99012' };
   const arrow = (on: boolean) => `url(#${idPrefix}-${on ? 'on' : lit ? 'dim' : 'arrow'})`;
   const marker = (id: string, color: string) => <marker id={`${idPrefix}-${id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill={color} /></marker>;
@@ -146,7 +149,8 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
             <text x={n.x+45} y={textTop+17.5} textAnchor="middle" fill={color} fontFamily={sans} fontSize={10} fontWeight={700}>{meta.health.text}</text>
           </g>;
         })()}
-        {badge && <g>
+        {badge && simple && !change && <circle cx={n.x + n.width - 14} cy={textTop + 14.5} r={4.5} fill={mix(theme.card, tone, 0.35)} stroke={tone} strokeWidth={1}><title>{badge}</title></circle>}
+        {badge && !(simple && !change) && <g>
           <rect x={n.x + n.width - bw - 8} y={textTop + 7} width={bw} height={15} rx={7.5} fill={mix(theme.card, tone, 0.2)} stroke={tone} strokeWidth={0.8} />
           <text x={n.x + n.width - bw / 2 - 8} y={textTop + 17.5} textAnchor="middle" fill={tone} fontFamily={sans} fontSize={8.5} fontWeight={700} letterSpacing={0.4}>{badge}</text>
         </g>}

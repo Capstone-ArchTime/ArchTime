@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Flame } from 'lucide-react';
 import { HEAT_COLOR } from '@/features/architecture/heat';
+import Term from '@/components/Term';
 import type { HealthView } from '@/features/c4/health';
 import type { ComponentView } from '@/features/c4/types';
 import type { SourceLink } from './C4Inspector';
@@ -46,7 +47,7 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
     <p>{h.check==='current'?t('Vi phạm chưa xử lý','Open findings')+' · '+h.findings.length:
       h.check==='stale'?t('Kết quả kiểm tra đã cũ','Outdated check'):t('Chưa kiểm tra tuân thủ','Conformance unchecked')}
       {!!h.skipped && ' · '+h.skipped+' '+t('ngoài phạm vi hoặc chưa gán được','outside scope or unassigned')}</p>
-    <p className="text-[var(--at-muted)]">{t('Số = vi phạm mở','Number = open findings')} · ↻ {t('vòng lặp','cycle')} · {flame('hot')} {t('hay thay đổi','changes often')} · ≋ {t('phạm vi rộng','broad scope')}
+    <p className="text-[var(--at-muted)]">{t('Số = vi phạm mở','Number = open findings')} · ↻ <Term id="cycle">{t('vòng lặp','cycle')}</Term> · {flame('hot')} <Term id="hotspot">{t('hay thay đổi','changes often')}</Term> · ≋ <Term id="broad">{t('phạm vi rộng','broad scope')}</Term>
       {' · '}{sampled?days+' '+t('ngày','days')+', '+sampled+' commit'+(partial?t(' (một phần)',' (partial)'):''):t('thiếu lịch sử','no history')}</p>
     {row && <div className="rounded border border-[var(--at-line)] p-2">
       <b>{names.get(row.id)}</b>
@@ -73,7 +74,7 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
       </div>)}
       {h.cycles.map((c,i)=><button key={i} className={button} aria-pressed={active==='cycle'+i} onClick={()=>choose('cycle'+i)}>↻ {c.nodes.map(id=>names.get(id)).join(' · ')}</button>)}
     </div>
-    <details><summary className="cursor-pointer">{t('Mọi thành phần · vào / ra · commit','All components · in / out · commits')}</summary>
+    <details><summary className="cursor-pointer">{t('Mọi thành phần · ','All components · ')}<Term id="fanInOut">{t('vào / ra','in / out')}</Term>{' · commit'}</summary>
       {h.components.slice().sort((a,b)=>(b.change?.commits??0)-(a.change?.commits??0)).map(c=>
         <button key={c.id} className={button} onClick={()=>choose('node:'+c.id)}>
           {names.get(c.id)} · {c.fanIn}/{c.fanOut} · {c.change?.commits??'—'} {flame(c.change?.level)} {c.broad?'≋':''}

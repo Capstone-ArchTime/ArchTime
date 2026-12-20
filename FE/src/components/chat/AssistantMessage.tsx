@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
+import { Tooltip } from 'antd';
+import { term } from '@/features/glossary';
+import { getLanguage } from '@/i18n';
 import { CheckCircle2, ExternalLink, FileCode, GitCommit, Network, X } from 'lucide-react';
 import {
   countedItems, depsLabel, evidenceHref, parseAnswer, toggleDetail,
@@ -192,7 +195,9 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
       return <strong key={index} className="font-semibold">{renderSegments(segment.children)}</strong>;
     }
     if (segment.kind === 'label') {
-      return <span key={index} className={`inline-block px-1.5 mr-1 border at-caption font-semibold tracking-wider align-middle ${LABEL_STYLES[segment.value]}`} style={mono}>{segment.value}</span>;
+      // Each label says on hover what it means (features/glossary.ts), so a newcomer can weigh the claim.
+      const meaning = term(segment.value === 'FACT' ? 'fact' : segment.value === 'INFERENCE' ? 'inference' : 'unknown', getLanguage() === 'vi' ? 'vi' : 'en').definition;
+      return <Tooltip key={index} title={meaning}><span tabIndex={0} className={`inline-block px-1.5 mr-1 border at-caption font-semibold tracking-wider align-middle cursor-help ${LABEL_STYLES[segment.value]}`} style={mono}>{segment.value}</span></Tooltip>;
     }
     if (segment.kind === 'code') {
       return <code key={index} className="px-1 bg-[var(--at-line)]/60 text-[var(--at-link)] text-[12px]" style={mono}>{segment.value}</code>;

@@ -1,5 +1,5 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
-import { LEGACY_USER_ROLES, USER_LANGUAGES, UserRole, UserStatus, type IUser } from "../../../domain/entities/User.js";
+import { LEGACY_USER_ROLES, USER_LANGUAGES, VIEW_MODES, UserRole, UserStatus, type IUser } from "../../../domain/entities/User.js";
 
 export interface IUserDocument extends Omit<IUser, "id">, Document {
   resetTokenHash?: string;
@@ -48,6 +48,8 @@ const UserSchema = new Schema<IUserDocument>(
     activationExpiresAt: { type: Date, select: false },
     isVerified: { type: Boolean, default: false },
     language: { type: String, enum: [...USER_LANGUAGES], default: "en" },
+    // No default: an account that never chose gets the mode that fits its role in each workspace.
+    viewMode: { type: String, enum: [...VIEW_MODES] },
   },
   {
     timestamps: true,

@@ -1,4 +1,5 @@
 import type { ArchClass, ArchComponent, ArchEdge, ArchitectureView, ComponentRole, Evidence, Provenance } from './types.ts';
+import { displayNames } from './display-names.ts';
 import { defineMessages, message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
 import { mainFolder } from './tiers.ts';
@@ -62,8 +63,9 @@ export function componentScene(view: ArchitectureView): Scene {
   const into = new Map<string, number>();
   for (const e of view.edges) { out.set(e.source, (out.get(e.source) ?? 0) + 1); into.set(e.target, (into.get(e.target) ?? 0) + 1); }
   const pathOf = new Map(view.classes.map(c => [c.id, c.path]));
+  const shown = displayNames(view);
   const nodes = view.components.map((c): SceneNode => ({
-    id: c.id, kind: 'component', title: c.name, subtitle: `${roleName(c.role)} · ${c.memberIds.length} ${unitWord(view, c.memberIds.length)}`, role: c.role, tag: c.label,
+    id: c.id, kind: 'component', title: shown.get(c.id) ?? c.name, subtitle: `${roleName(c.role)} · ${c.memberIds.length} ${unitWord(view, c.memberIds.length)}`, role: c.role, tag: c.label,
     width: 196, height: 84, layer: c.layer,
     hint: hintText(c.name, mainFolder(c.memberIds.map(id => pathOf.get(id)).filter((p): p is string => !!p))),
     aria: message(TEXT, 'aria', { name: c.name, role: roleName(c.role), count: c.memberIds.length, unit: unitWord(view, c.memberIds.length), label: c.label, out: out.get(c.id) ?? 0, into: into.get(c.id) ?? 0 }),

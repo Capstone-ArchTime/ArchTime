@@ -41,6 +41,7 @@ import SourcePath from './SourcePath';
 import { AskAiContext, useAskAi } from '@/features/ask-ai-context';
 import type { AskAiApi } from '@/features/ask-ai-context';
 import { componentFocus } from '@/features/ask-ai';
+import { useSimple } from '@/features/view-mode';
 import { EVOLUTION_MARK } from '@/features/architecture/evolution';
 import type { EvolutionMark, HistoryEntry } from '@/features/architecture/evolution';
 import { readDiagramTheme } from '@/features/display-prefs';
@@ -124,6 +125,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   };
   const setRight = (open: boolean) => applyPanels(setPanel(panelInput, open));
   // Asking from a drawer hands the room to the Ask-AI dock: left open, the drawer would cover the element asked about.
+  // Simple pages: no tier bands, loop groups, evidence tags or issues on the map (features/view-mode.ts).
+  const simple = useSimple();
   const outerAsk = useAskAi();
   const askHere: AskAiApi | null = outerAsk && { ...outerAsk, ask: (focus, question) => { if (overlay && right) setRight(false); outerAsk.ask(focus, question); } };
   const changeFocus = (on: boolean) => { setDrawers({}); onFocusMode(on); };
@@ -383,9 +386,9 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   return <AskAiContext.Provider value={askHere}><div ref={root} className="relative flex h-full min-h-0">
 
     <ArchitectureDiagram className="h-full min-w-0 flex-1" apiRef={viewport}
-      gridColor={theme.grid} scene={shown} layout={layout} theme={theme} title={caption.title} highlight={highlight} tiers={tiers} onTierToggle={toggleTier} onNodeHover={setHoverNode}
-      selectedNode={state.focus} selectedEdge={state.edge} hoverEdge={hoverEdge} showWeights={weights} marks={changesOn ? marks : undefined} heat={heatBadges} quietTag={quietTag}
-      dense={dense && !allEdges} minimapEdges={!dense} loops={loopBadges} suggested={activePin?.suggested}
+      gridColor={theme.grid} scene={shown} layout={layout} theme={theme} title={caption.title} highlight={highlight} tiers={simple ? undefined : tiers} onTierToggle={toggleTier} onNodeHover={setHoverNode}
+      selectedNode={state.focus} selectedEdge={state.edge} hoverEdge={hoverEdge} showWeights={weights} marks={changesOn ? marks : undefined} heat={heatBadges} quietTag={quietTag} hideTags={simple}
+      dense={dense && !allEdges} minimapEdges={!dense} loops={simple ? undefined : loopBadges} suggested={activePin?.suggested}
       onNodeClick={focusNode} onNodeOpen={openDetail} onEdgeClick={selectEdge} onEdgeHover={setHoverEdge}
       overlay={vp => <>
         {/* Room is kept for the button at the top right (Exit full screen, Issues / Details), so on a phone the group wraps instead of sliding under it. */}
@@ -406,7 +409,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
             <Button size="small" type="text" icon={<Plus size={12} />} aria-label={t('deeper')} title={t('deeper')} disabled={folderDepth.loading || folderDepth.depth >= FOLDER_DEPTH_MAX} onClick={() => folderDepth.onChange(folderDepth.depth + 1)} />
             {!folderDepth.auto && <Button size="small" type="text" disabled={folderDepth.loading} onClick={() => folderDepth.onChange(undefined)}>{t('depthBackToAuto')}</Button>}
           </div>}
-          <IssuesChip summary={summary} verified={verified} onClick={openIssues} />
+          {!simple && <IssuesChip summary={summary} verified={verified} onClick={openIssues} />}
           <div className={`${panel} text-xs`}>
             <button type="button" className="flex items-center gap-1.5 px-2.5 py-1.5 text-[var(--at-text)] hover:text-[var(--at-text-strong)]" aria-expanded={legend} onClick={() => setLegend(v => !v)}>
               {t('legend')} {legend ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -420,7 +423,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
                 {HEAT_LEVELS.map(level => <li key={level} className="flex items-center gap-2"><HeatIcon level={level} light={themeName === 'light'} />{levelName(level)}</li>)}
                 <li>{t('heatLegend', { days: heat.window.days })}</li>
               </>}
-              {quietTag && <li>{t('quietTag', { tag: quietTag })}</li>}
+              {quietTag && !simple && <li>{t('quietTag', { tag: quietTag })}</li>}
               {changesOn && markKinds.map(kind => <li key={kind} className="flex items-center gap-2"><span className="rounded-full border px-1 font-mono at-caption font-bold" style={{ borderColor: EVOLUTION_MARK[kind].color, color: EVOLUTION_MARK[kind].color }}>{EVOLUTION_MARK[kind].label}</span>{EVOLUTION_MARK[kind].help}</li>)}
             </ul>}
           </div>
@@ -455,7 +458,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         {rightButton && <div data-overlay className="absolute right-3 top-3 z-30 flex items-start gap-2">
           {/* With the details in a drawer, the selected component can still be asked about without opening it. */}
           {!focusMode && askHere && askFocus && <Button size="small" icon={<MessageCircleQuestionMark size={14} aria-hidden="true" />} onClick={() => askHere.ask(askFocus)}>{t('askAi')}</Button>}
-          {!focusMode && <Button size="small" icon={<PanelRight size={14} />} onClick={() => setRight(true)}>{hasSelection ? t('details') : summary.count ? t('issuesCount', { n: summary.count }) : t('overview')}</Button>}
+          {!focusMode && <Button size="small" icon={<PanelRight size={14} />} onClick={() => setRight(true)}>{hasSelection ? t('details') : summary.count && !simple ? t('issuesCount', { n: summary.count }) : t('overview')}</Button>}
           {focusMode && <Button size="small" type="primary" icon={<Minimize size={14} />} onClick={exitFocus}>{t('exitFullScreen')}</Button>}
         </div>}
 
@@ -504,12 +507,12 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
       </div>}
       <div className="space-y-4 p-3">
         {hasSelection && <button type="button" onClick={clearSelection} className="flex items-center gap-1.5 text-xs text-[var(--at-link)] hover:text-[var(--at-link-hover)]">
-          <ArrowLeft size={12} aria-hidden /> {summary.count ? t('overviewIssuesN', { n: summary.count }) : t('overviewIssues')}
+          <ArrowLeft size={12} aria-hidden /> {simple ? t('overview') : summary.count ? t('overviewIssuesN', { n: summary.count }) : t('overviewIssues')}
         </button>}
         {/* Nothing selected: first what the map shows and how to read it, then the issues, the changes and the provenance, folded (UX-20261216-01). */}
         <Inspector view={view} scene={scene} drawn={shown} theme={theme} selectedNode={state.focus} selectedEdge={state.edge} highlight={selectionLight} onSelectNode={focusNode} onSelectEdge={selectEdge} onOpen={openDetail} sourceLink={sourceLink}
           commits={projectId && snapshotId ? { projectId, state: commitImpacts, onRetry: commitImpacts.retry } : undefined} />
-        {!hasSelection && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} view={view} sourceLink={sourceLink}
+        {!hasSelection && !simple && <IssuesPanel issues={issues} summary={summary} verified={verified} activeId={activePin?.id} inner={scene.mode !== 'components'} onShow={showIssue} onAction={onIssueAction} view={view} sourceLink={sourceLink}
           open={issuesOpen || !!activePin} onToggle={setIssuesOpen} />}
         {!hasSelection && lead}
         {selectedHeat && heat && <section aria-label={t('heatSection')}>

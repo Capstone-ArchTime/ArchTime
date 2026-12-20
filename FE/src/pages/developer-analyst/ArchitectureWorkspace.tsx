@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
 import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
@@ -12,6 +12,10 @@ import SnapshotList from '@/components/architecture/SnapshotList';
 import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
+import ViewModeSwitch from '@/components/ViewModeSwitch';
+import { ViewModeContext, resolveViewMode } from '@/features/view-mode';
+import type { ViewMode } from '@/features/view-mode';
+import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
 import C4Explorer from '@/components/c4/C4Explorer';
 import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
@@ -68,6 +72,7 @@ const MSG = defineMessages({
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
   backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
+  viewModeFailed: 'Could not save how much to show. Try again.',
   readOnlyTip: 'Only project managers of this workspace can collect its repository data or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan the repository's history and collect its data", mine: 'Collect data',
   regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', manage: 'Manage', manageTip: 'Collect the repository data, group the files again or refine with AI', manageData: 'Repository data', manageGrouping: 'Components', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
   dashboard: 'Dashboard', workspaces: 'Workspaces', allArch: 'All architectures', more: 'More', snapshots: 'Snapshots', loading: 'Loading architecture…',
@@ -99,6 +104,7 @@ const MSG = defineMessages({
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
   backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
+  viewModeFailed: 'Không lưu được mức chi tiết. Hãy thử lại.',
   readOnlyTip: 'Chỉ quản lý dự án mới thu thập dữ liệu hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét lịch sử repository và thu thập dữ liệu mã nguồn', mine: 'Thu thập dữ liệu',
   regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', manage: 'Quản lý', manageTip: 'Thu thập dữ liệu, nhóm lại các tệp hoặc tinh chỉnh bằng AI', manageData: 'Dữ liệu repository', manageGrouping: 'Thành phần', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
   dashboard: 'Tổng quan', workspaces: 'Không gian làm việc', allArch: 'Mọi kiến trúc', more: 'Thêm', snapshots: 'Phiên bản', loading: 'Đang tải kiến trúc…',
@@ -325,8 +331,19 @@ export default function ArchitectureWorkspace() {
   const exportInfo = useMemo<ExportMeta>(() => (sample ? { workspace: title, sample: true } : { workspace: title, hash: snapshot?.hash, date: snapshot?.date, commitTitle: snapshot?.title }), [sample, title, snapshot]);
 
   // Back to where the person came from; a link opened directly goes to the workspace's details (or all architectures).
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
+  const { message } = App.useApp();
   const home = user ? roleHome[user.role] : '/dashboard';
+  // Simple or expert pages: the account's choice, else by the role here (features/view-mode.ts).
+  // The choice made on this page holds here at once: a session check that answers while the save is still on its way
+  // (AuthProvider re-reads /auth/me on focus) would otherwise put the old mode back.
+  const [chosenMode, setChosenMode] = useState<ViewMode | null>(null);
+  const viewMode = chosenMode ?? resolveViewMode(user?.viewMode, access);
+  const simple = viewMode === 'simple';
+  const chooseViewMode = (mode: ViewMode) => {
+    setChosenMode(mode);
+    saveViewMode(mode).then(() => updateUser({ viewMode: mode }), () => { setChosenMode(null); message.error(w('viewModeFailed')); });
+  };
   const goBack = () => {
     if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
     else navigate(projectId ? `/project?projectId=${encodeURIComponent(projectId)}` : '/architecture');
@@ -390,7 +407,7 @@ export default function ArchitectureWorkspace() {
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
       ['components', w('lvComponents'), 'C3', w('lvComponentsHelp'), () => setC4Place({ level: 'components', container: c4Place?.container })],
       // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
-      ['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })],
+      ...(simple ? [] : [['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })]] as const),
       ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.mode ? undefined : c4Place?.container })],
       ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap],
     ] as const).map(([key, label, level, help, go]) => {
@@ -402,7 +419,7 @@ export default function ArchitectureWorkspace() {
         </button>
       </Tooltip>;
     })}
-    {projectId && c4Place && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
+    {projectId && c4Place && !simple && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
       to={'/compare?' + new URLSearchParams({ projectId, view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' })}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
     <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
@@ -481,6 +498,7 @@ export default function ArchitectureWorkspace() {
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   return (
+    <ViewModeContext.Provider value={viewMode}>
     <AskAiContext.Provider value={askAi}>
     <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
@@ -506,6 +524,7 @@ export default function ArchitectureWorkspace() {
         </div>}
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
+          <ViewModeSwitch value={viewMode} onChange={chooseViewMode} />
           {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
             <span className="hidden sm:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
@@ -590,5 +609,6 @@ export default function ArchitectureWorkspace() {
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
     </AskAiContext.Provider>
+    </ViewModeContext.Provider>
   );
 }

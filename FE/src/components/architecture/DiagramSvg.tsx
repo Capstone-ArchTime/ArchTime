@@ -37,6 +37,8 @@ export interface DiagramSvgProps {
   onNodeHover?: (id: string | undefined) => void;
   /** Evolution marks per component id (NEW, SPLIT, ...), drawn at the card's top right; components without one are unmarked. */
   marks?: Record<string, { label: string; color: string; from: string[] }>;
+  /** No evidence tag on any card (the simple pages): FACT, INFERENCE and UNKNOWN are said in the details instead. */
+  hideTags?: boolean;
   /** How often each component changed (features/architecture/heat.ts): flames around hot and active cards, `title` read out. */
   heat?: Record<string, HeatData>;
   /** The evidence tag most cards share, said once in the legend: not repeated on those cards (exports keep every tag). */
@@ -61,7 +63,7 @@ const STATIC_DENSE_EDGE = 0.3;
 const LABELS_WHEN_LIT_MAX = 8;
 const edgeWidth = (weight: number) => 1.25 + Math.min(weight, 12) * 0.25;
 
-export default function DiagramSvg({ scene, layout, theme, title, caption, highlight, selectedNode, selectedEdge, hoverEdge, showWeights, interactive = true, idPrefix = 'arch', svgRef, onNodeClick, onNodeOpen, onEdgeClick, onEdgeHover, marks, heat, quietTag, dense = false, loops, suggested, tiers, onTierToggle, onNodeHover }: DiagramSvgProps) {
+export default function DiagramSvg({ scene, layout, theme, title, caption, highlight, selectedNode, selectedEdge, hoverEdge, showWeights, interactive = true, idPrefix = 'arch', svgRef, onNodeClick, onNodeOpen, onEdgeClick, onEdgeHover, marks, heat, quietTag, hideTags = false, dense = false, loops, suggested, tiers, onTierToggle, onNodeHover }: DiagramSvgProps) {
   const nodeById = new Map(scene.nodes.map(n => [n.id, n]));
   const sceneEdge = new Map(scene.edges.map(e => [e.id, e]));
   const dimNode = (id: string) => !!highlight?.nodes && !highlight.nodes.has(id);
@@ -179,7 +181,7 @@ export default function DiagramSvg({ scene, layout, theme, title, caption, highl
                 onMouseEnter: () => onNodeHover?.(p.id), onMouseLeave: () => onNodeHover?.(undefined),
               } : {})}>
               {interactive && <title>{hot ? `${node.hint ?? node.title}\n${hot.title}` : node.hint ?? node.title}</title>}
-              <NodeCard node={node} width={p.width} height={p.height} theme={theme} selected={selected} hideTag={interactive && !!node.tag && node.tag === quietTag} />
+              <NodeCard node={node} width={p.width} height={p.height} theme={theme} selected={selected} hideTag={hideTags || (interactive && !!node.tag && node.tag === quietTag)} />
               {loop && <LoopBadge loop={loop} theme={theme} />}
               {mark && <MarkBadge mark={mark} width={p.width} theme={theme} />}
             </g>

@@ -8,7 +8,9 @@ export type Role = typeof roles[number];
 export type SignInMethods = { password: boolean; github: boolean };
 /** The account's language, as GET /auth/me reports it (older servers leave it out). */
 export type AccountLanguage = 'en' | 'vi';
-export type AuthUser = { id: string; name: string; email: string; role: Role; username?: string | null; createdAt?: string; signInMethods?: SignInMethods; language?: AccountLanguage };
+/** Simple or expert architecture pages, as GET /auth/me reports it; null until the person chooses (older servers leave it out). */
+export type AccountViewMode = 'simple' | 'expert' | null;
+export type AuthUser = { id: string; name: string; email: string; role: Role; username?: string | null; createdAt?: string; signInMethods?: SignInMethods; language?: AccountLanguage; viewMode?: AccountViewMode };
 
 export const roleHome: Record<Role, string> = {
   'developer-analyst': '/dashboard',
