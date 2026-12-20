@@ -30,7 +30,7 @@ const routes: Record<Role, readonly string[]> = {
 
 /** Paths with an id after them (the workspace of one project or sample). */
 const prefixes: Record<Role, readonly string[]> = {
-  'developer-analyst': ['/workspace/', '/learning/', '/organizations/'],
+  'developer-analyst': ['/workspace/', '/learning/', '/organizations/', '/p/'],
   'system-administrator': [],
 };
 

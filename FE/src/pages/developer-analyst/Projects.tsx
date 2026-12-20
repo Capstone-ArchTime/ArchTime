@@ -1,4 +1,5 @@
 import { apiRequest } from '@/api/client';
+import { projectHref } from '@/features/project-routes';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { activeJobsKey, useBackgroundJobs } from '@/features/background-jobs';
 import { App } from 'antd';
@@ -258,7 +259,7 @@ const Projects: React.FC = () => {
                     <div className="p-6 flex-1 flex flex-col">
                       <div className="flex items-start justify-between mb-2 gap-2">
                         <h3 className="text-[var(--at-text)] font-bold text-lg tracking-tight break-words">
-                          <Link to={`/project?projectId=${encodeURIComponent(project.id)}`} title={t('ws.details')} className="hover:text-[var(--at-link)] transition-colors">{project.name}</Link>
+                          <Link to={projectHref(project.id)} title={t('ws.details')} className="hover:text-[var(--at-link)] transition-colors">{project.name}</Link>
                         </h3>
                         {project.role === 'owner' && project.personalPublic && (
                           <button
@@ -302,7 +303,7 @@ const Projects: React.FC = () => {
                       <div className="mt-auto flex gap-2">
                         {/* Opens the workspace's overview; the full-screen map is one click further (its Architecture tab). */}
                         <Link
-                          to={`/project?projectId=${encodeURIComponent(project.id)}`}
+                          to={projectHref(project.id)}
                           aria-label={t('ws.openOf', { name: project.name })}
                           className="flex-1 h-10 bg-[var(--at-fill)] hover:bg-[var(--at-fill-hover)] text-[var(--at-on-fill)] font-semibold text-sm flex items-center justify-center gap-2"
                         >

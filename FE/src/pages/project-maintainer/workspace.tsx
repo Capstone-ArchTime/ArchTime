@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 import { Alert, App, Button, Select } from 'antd';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/PageHeader';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useMissingWorkspace, useProjectParam, useSettledProject } from '@/features/useProjectParam';
+import { navPathOf, switchTarget } from '@/features/project-switcher';
+import type { ProjectPage } from '@/features/project-routes';
 import type { ProjectSummary } from '@/features/project-data';
 import { ManagedWorkspaces } from './managed';
 import { pickWorkspace } from './managed-access';
@@ -33,19 +36,23 @@ function WorkspaceView({
   children: (project: string, onDirtyChange: (dirty: boolean) => void) => ReactNode;
   projects: ProjectSummary[];
 }) {
-  const [params, setParams] = useSearchParams();
-  const requested = params.get('project') || params.get('projectId');
-  const [project, setProject] = useState(() => pickWorkspace(projects, requested));
+  // N10: the workspace comes from /p/:projectId/manage/... (or an old link). Choosing another opens that workspace's
+  // page, which starts afresh; unsaved work here is confirmed first.
+  const requested = useProjectParam();
+  const project = pickWorkspace(projects, requested);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  useSettledProject(navPathOf(pathname) as ProjectPage, project, true);
+  const missing = useMissingWorkspace();
   const [dirty, setDirty] = useState(false);
   const { modal } = App.useApp();
   const m = useMessages(MAINT);
-  const notMaintained = !!requested && !projects.some(p => p.id === requested);
+  const notMaintained = !!missing || (!!requested && !projects.some(p => p.id === requested));
 
   function changeProject(next: string) {
     const proceed = () => {
       setDirty(false);
-      setProject(next);
-      setParams({ project: next });
+      navigate(switchTarget(pathname, next));
     };
     if (!dirty) {
       proceed();
@@ -80,7 +87,7 @@ function WorkspaceView({
             />
           </div>
         } />
-        {notMaintained && project !== requested && (
+        {notMaintained && (project !== requested || !!missing) && (
           <Alert type="warning" showIcon title={m('notMaintained')} />
         )}
         <div key={project}>{children(project, setDirty)}</div>

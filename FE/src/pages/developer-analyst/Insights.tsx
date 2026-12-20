@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
+import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
 import { Link, useLocation } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { App, Select } from 'antd';
@@ -87,10 +89,13 @@ const Insights: React.FC = () => {
     { id: 'welcome', role: 'assistant', content: translate(MSG, 'welcome'), timestamp: new Date() }
   ]);
   const location = useLocation();
-  // A learning step can open this page with ?projectId=&q=: that workspace is chosen and the question filled in, not sent.
-  const [opened] = useState(() => readMentorParams(location.search));
+  // A learning step opens /p/:projectId/insights?q=: that workspace is chosen and the question filled in, not sent.
+  const routeProject = useProjectParam();
+  const openProject = useOpenProject('/insights');
+  const [opened] = useState(() => readMentorParams(location.search, routeProject));
   const [inputValue, setInputValue] = useState(opened.question);
   const [openNote, setOpenNote] = useState('');
+  useSettledProject('/insights', selectedProjectId, !projectsLoading);
   const [isTyping, setIsTyping] = useState(false);
   const [modelNote, setModelNote] = useState<ChatModelNote | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -180,12 +185,10 @@ const Insights: React.FC = () => {
     setMessages([{ id: 'welcome', role: 'assistant', content: text, timestamp: new Date() }]);
   };
 
+  // N10: another workspace is another page (/p/:id/insights), which starts with nothing of this one.
   const handleProjectChange = (projectId: string) => {
-    setSelectedProjectId(projectId);
-    setOpenNote('');
-    setConversations([]);
-    setHistoryStatus('loading');
-    resetConversation(m('switched'));
+    activeRequest.current?.abort();
+    openProject(projectId);
   };
 
   /** Puts a saved chat back on screen; asking again continues it. */
@@ -331,6 +334,7 @@ const Insights: React.FC = () => {
             </button>
           </div>
         </header>
+        <MissingWorkspaceNotice />
         {openNote && <p role="status" className="-mt-2 text-xs text-[var(--at-warn)]">{openNote}</p>}
 
         <div className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)]">

@@ -37,7 +37,7 @@ const section = (state, id = 'api') => render(createElement(ChangedInCommits, { 
 test('a selected component lists its recent commits: hash chip linking to the evidence, title, date and the INFERENCE note', () => {
   const html = section(done([touching(4, ['api'], [{ id: 'ui->api', kind: 'cross', source: 'ui', target: 'api', added: 2, removed: 1 }]), touching(3, ['ui'])]));
   assert.match(html, /aria-label="Changed in commits"/);
-  assert.match(html, /href="\/evidence\?projectId=p1&amp;commit=abc1234"/);
+  assert.match(html, /href="\/p\/p1\/evidence\?commit=abc1234"/);
   assert.match(html, />abc1234</);
   assert.match(html, /change 4/);
   assert.match(html, /2024-01-04 · \+2 \/ -1 dependencies/);

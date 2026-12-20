@@ -1,4 +1,6 @@
 import { apiRequest } from '@/api/client';
+import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
+import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
 import { getWorkspaces, mayHaveSnapshots, type Workspace } from '@/features/workspace-summary';
 import { Link, useLocation } from 'react-router-dom';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -113,11 +115,15 @@ const Compare: React.FC = () => {
   const m = useMessages(MSG);
   const location = useLocation();
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  // N10: the workspace comes from /p/:projectId (or an old ?projectId=); choosing another opens its own page.
+  const routeProject = useProjectParam();
+  const openProject = useOpenProject('/compare');
   const [timeline, setTimeline] = useState(params.get('view') === 'timeline');
   const [c4, setC4] = useState(['timeline','c4'].includes(params.get('view') ?? ''));
   const [c4Refresh, refreshC4] = useState(0);
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  useSettledProject('/compare', selectedProjectId, projectsList !== null);
   const [snapshotsFor, setSnapshotsFor] = useState('');
   const snapshotsLoaded = snapshotsFor === selectedProjectId;
   // Bumped when a mining job ends, so the revision pickers list the newly mined commits.
@@ -143,12 +149,11 @@ const Compare: React.FC = () => {
     getWorkspaces(controller.signal).then(({ workspaces }) => {
       const pList = workspaces.filter(mayHaveSnapshots);
       setProjectsList(pList);
-      const pId = new URLSearchParams(location.search).get('projectId');
-      setSelectedProjectId(pList.find(p => p.id === pId)?.id ?? pList[0]?.id ?? '');
+      setSelectedProjectId(pList.find(p => p.id === routeProject)?.id ?? pList[0]?.id ?? '');
     }).catch(e => { if (!controller.signal.aborted) { setProjectsList([]); message.error(e instanceof Error ? e.message : m('loadFailed')); } });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the message function changes with the language; reloading then is not needed
-  }, [location.search, message]);
+  }, [routeProject, message]);
 
   useEffect(() => {
     if (!selectedProjectId) return;
@@ -168,7 +173,7 @@ const Compare: React.FC = () => {
           setRawSnapshots(raw);
           setVersions(marked);
           const sList = withMilestones(raw, marked, milestoneLabel);
-          const requested = params.get('projectId') === selectedProjectId && params.get('view') === 'c4' ? params.get('target') : null;
+          const requested = routeProject === selectedProjectId && params.get('view') === 'c4' ? params.get('target') : null;
           const pinned = requested ? sList.find(s => s.id === requested) : undefined;
           const opening = pinned ? 'commit' : compareModeFor(sList);
           setMode(opening);
@@ -191,7 +196,7 @@ const Compare: React.FC = () => {
     };
     fetchSnapshots();
     return () => { live = false; };
-  }, [selectedProjectId, reloadKey, params]);
+  }, [selectedProjectId, reloadKey, params, routeProject]);
 
   const handleCompare = async () => {
     if (!selectedProjectId || !baseId || !targetId) {
@@ -376,13 +381,14 @@ const Compare: React.FC = () => {
             {m('intro')}
           </p>
 
+          <div className="mt-6"><MissingWorkspaceNotice /></div>
           <div className="mt-6 mb-2 flex items-center gap-4">
             <div className="relative group flex items-center h-10 rounded-[10px] bg-[var(--at-panel-2)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] transition-colors">
               <FolderKanban size={16} className="text-[var(--at-muted)] ml-4" />
               <span className="at-label text-[var(--at-muted)] uppercase pl-2" style={{ fontFamily: 'var(--at-font-mono)' }}>{m('workspace')}</span>
               <select 
                 value={selectedProjectId} 
-                onChange={(e) => { setSelectedProjectId(e.target.value); setCompareData(null); setMatch(null); }}
+                onChange={(e) => openProject(e.target.value)}
                 className="appearance-none bg-transparent border-none text-xs font-bold text-[var(--at-text)] pl-2 pr-10 h-full outline-none cursor-pointer w-48"
               >
                 {projectsList?.length ? projectsList.map(p => (
@@ -434,8 +440,8 @@ const Compare: React.FC = () => {
         {timeline ? snapshotsLoaded && <React.Suspense fallback={<p>Loading C4…</p>}>
           <C4Timeline key={selectedProjectId + ':' + reloadKey} project={selectedProjectId} projectName={selectedWorkspace?.name ?? ''}
             snapshots={rawSnapshots} versions={versions} vi={m.language === 'vi'}
-            initial={params.get('projectId') === selectedProjectId ? params.get('target') ?? targetId : targetId}
-            initialContainer={params.get('projectId') === selectedProjectId ? params.get('container') ?? undefined : undefined} />
+            initial={routeProject === selectedProjectId ? params.get('target') ?? targetId : targetId}
+            initialContainer={routeProject === selectedProjectId ? params.get('container') ?? undefined : undefined} />
         </React.Suspense> : <>
         {snapshotsLoaded && (versions.length > 0 || canManage) && snapshots.length >= 2 && <section aria-label={m('versionsTitle')} className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -537,7 +543,7 @@ const Compare: React.FC = () => {
           <C4Compare key={[selectedProjectId, baseId, targetId, reloadKey, c4Refresh].join(':')}
             extractorChanged={(baseSnapshot.extractor ?? 'v1') !== (targetSnapshot.extractor ?? 'v1')}
             project={selectedProjectId} projectName={selectedWorkspace?.name ?? ''} ids={[baseId, targetId]} vi={m.language === 'vi'}
-            initialContainer={params.get('projectId') === selectedProjectId ? params.get('container') ?? undefined : undefined} />
+            initialContainer={routeProject === selectedProjectId ? params.get('container') ?? undefined : undefined} />
           <Button onClick={() => refreshC4(k => k + 1)}>{m.language === 'vi' ? 'Tải lại C4' : 'Reload C4'}</Button>
         </React.Suspense> : <>
         {/* 1. ARCHITECTURE, 2. COMPONENTS (CF-07): what changed in the architecture comes first. */}

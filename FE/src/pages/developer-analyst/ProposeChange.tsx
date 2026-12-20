@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
+import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
+import { projectHref } from '@/features/project-routes';
+import { Link } from 'react-router-dom';
 import { Alert, App, Button, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Tag } from 'antd';
 import { GitPullRequest, Plus } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -58,15 +61,18 @@ export default function ProposeChange() {
 
 function ProposeView({ projects, managed }: { projects: ProjectSummary[]; managed: ReadonlySet<string> }) {
   const m = useMessages(MSG);
-  const [params, setParams] = useSearchParams();
-  const [project, setProject] = useState(() => pickWorkspace(projects, params.get('project') || params.get('projectId')));
+  // N10: the workspace comes from /p/:projectId (or an old link); choosing another opens its own page.
+  const project = pickWorkspace(projects, useProjectParam());
+  useSettledProject('/propose-change', project, true);
+  const openProject = useOpenProject('/propose-change');
   return <DashboardLayout><div className="max-w-[1400px] mx-auto space-y-6">
     <PageHeader title={m('title')} summary={m('intro')} details={m('details')} actions={<div className="w-full lg:w-64">
       <label htmlFor="propose-project" className="block text-xs text-[var(--at-muted)] mb-2">{m('workspace')}</label>
-      <Select id="propose-project" className="w-full" value={project} onChange={next => { setProject(next); setParams({ project: next }); }} options={projects.map(p => ({ value: p.id, label: p.name }))} />
+      <Select id="propose-project" className="w-full" value={project} onChange={openProject} options={projects.map(p => ({ value: p.id, label: p.name }))} />
     </div>} />
+    <MissingWorkspaceNotice />
     {managed.has(project)
-      ? <Alert type="info" showIcon title={m('maintainer')} action={<Link to={`/project-maintainer/component-diagram?project=${project}`}><Button size="small">{m('openDiagram')}</Button></Link>} />
+      ? <Alert type="info" showIcon title={m('maintainer')} action={<Link to={projectHref(project, '/project-maintainer/component-diagram')}><Button size="small">{m('openDiagram')}</Button></Link>} />
       : <ProposalEditor key={project} projectId={project} />}
   </div></DashboardLayout>;
 }

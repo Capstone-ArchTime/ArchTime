@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
@@ -190,7 +191,7 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         </Section>
 
         <Section n={4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
-          aside={<Link to={`/compare?projectId=${encodeURIComponent(projectId)}`} className="text-sm text-[var(--at-link)] hover:underline">{m('compare')}</Link>}>
+          aside={<Link to={projectHref(projectId, '/compare')} className="text-sm text-[var(--at-link)] hover:underline">{m('compare')}</Link>}>
           {changes.length === 0 ? <p className="text-sm text-[var(--at-muted)]">{evolution ? m('s4None') : m('s4Unknown')}</p> : <>
             <ul className="space-y-1.5">{shownChanges.map((item, i) => {
               const mark = item.kind === 'kept' || item.kind === 'removed' ? null : EVOLUTION_MARK[item.kind];

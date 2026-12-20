@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useProjectParam } from '@/features/useProjectParam';
+import { projectHref } from '@/features/project-routes';
+import { Link } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { backTo } from '@/components/layout/back-link';
 import MiningPanel from '@/components/MiningPanel';
@@ -52,8 +54,8 @@ function Metric({ icon: Icon, value, label }: { icon: React.ElementType; value: 
 
 const ProjectDetail: React.FC = () => {
   const m = useMessages(MSG);
-  const [searchParams] = useSearchParams();
-  const projectId = searchParams.get('projectId');
+  // N10: /p/:projectId (an old /project?projectId= link redirects here).
+  const projectId = useProjectParam();
   // Results are kept with the workspace they belong to, so switching workspaces never shows the previous one.
   const [loaded, setLoaded] = useState<(Loaded & { id: string }) | null>(null);
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
@@ -93,13 +95,12 @@ const ProjectDetail: React.FC = () => {
   }
 
   const w = data?.workspace;
-  const q = `projectId=${encodeURIComponent(projectId)}`;
   const step = w ? nextStep(w) : null;
   const mined = data?.mining?.mined;
   const tabs = [
     { label: m('architecture'), to: `/workspace/${encodeURIComponent(projectId)}` },
-    { label: m('compare'), to: `/compare?${q}` },
-    { label: m('evidence'), to: `/evidence?${q}` },
+    { label: m('compare'), to: projectHref(projectId, '/compare') },
+    { label: m('evidence'), to: projectHref(projectId, '/evidence') },
     { label: m('reports'), to: '/reports' },
   ];
 
@@ -145,7 +146,7 @@ const ProjectDetail: React.FC = () => {
             <nav aria-label={m('views')} className="mt-8 border-b border-[var(--at-line)] flex gap-8 overflow-x-auto custom-scrollbar">
               <span aria-current="page" className="pb-3 border-b-2 border-[var(--at-accent)] text-[var(--at-link)] font-bold text-xs tracking-wider uppercase whitespace-nowrap">{m('overview')}</span>
               {tabs.map(t => (
-                <Link key={t.label} to={t.to} state={backTo(`/project?${q}`, w.name)} className="pb-3 border-b-2 border-transparent hover:border-[var(--at-line-strong)] text-[var(--at-muted)] hover:text-[var(--at-text)] font-bold text-xs tracking-wider uppercase whitespace-nowrap transition-colors">{t.label}</Link>
+                <Link key={t.label} to={t.to} state={backTo(projectHref(projectId), w.name)} className="pb-3 border-b-2 border-transparent hover:border-[var(--at-line-strong)] text-[var(--at-muted)] hover:text-[var(--at-text)] font-bold text-xs tracking-wider uppercase whitespace-nowrap transition-colors">{t.label}</Link>
               ))}
             </nav>
 
@@ -185,7 +186,7 @@ const ProjectDetail: React.FC = () => {
                       <p className="text-sm font-bold text-[var(--at-text)]">{data.latest.title}</p>
                       <p className="text-xs text-[var(--at-muted)]">{data.latest.author || m('unknownAuthor')} · {formatDate(data.latest.date)}</p>
                       <p className="text-xs text-[var(--at-muted)]">{m('recorded', { modules: data.latest.modules, dependencies: data.latest.dependencies })}</p>
-                      <Link to={`/compare?${q}`} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--at-link)] hover:underline">{m('compareEarlier')} <ArrowRight size={12} aria-hidden="true" /></Link>
+                      <Link to={projectHref(projectId, '/compare')} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--at-link)] hover:underline">{m('compareEarlier')} <ArrowRight size={12} aria-hidden="true" /></Link>
                     </div>
                   ) : (
                     <p className="p-5 text-sm text-[var(--at-muted)]">{m('noneMined')}</p>
@@ -202,7 +203,7 @@ const ProjectDetail: React.FC = () => {
                     <ul className="divide-y divide-[var(--at-line)] flex-1">
                       {data.recent.map(c => (
                         <li key={c.id}>
-                          <Link to={`/evidence?${q}&commit=${encodeURIComponent(c.hash)}`} className="block p-4 hover:bg-[var(--at-line)]/30 transition-colors group">
+                          <Link to={projectHref(projectId, '/evidence', { commit: c.hash })} className="block p-4 hover:bg-[var(--at-line)]/30 transition-colors group">
                             <div className="flex items-center gap-2 mb-1.5 at-caption font-mono text-[var(--at-muted)]" style={mono}>
                               <span className="text-[var(--at-warn)]">{c.hash}</span>
                               <span>{formatDate(c.date)}</span>
@@ -217,7 +218,7 @@ const ProjectDetail: React.FC = () => {
                     <p className="p-5 text-sm text-[var(--at-muted)] flex-1">{m('noChanges')}</p>
                   )}
                   <div className="p-4 border-t border-[var(--at-line)] bg-[var(--at-page)]">
-                    <Link to={`/evidence?${q}`} className="inline-flex h-9 px-4 items-center justify-center gap-2 at-label text-[var(--at-muted)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] hover:text-[var(--at-text)] transition-colors uppercase w-full" style={mono}>
+                    <Link to={projectHref(projectId, '/evidence')} className="inline-flex h-9 px-4 items-center justify-center gap-2 at-label text-[var(--at-muted)] border border-[var(--at-line)] hover:border-[var(--at-line-strong)] hover:text-[var(--at-text)] transition-colors uppercase w-full" style={mono}>
                       {m('viewAll')} <SearchCode size={14} aria-hidden="true" />
                     </Link>
                   </div>

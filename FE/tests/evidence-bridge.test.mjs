@@ -259,8 +259,8 @@ test('shortDate is a UTC calendar date, or nothing', () => {
 });
 
 test('evidenceLink opens the Evidence page of the workspace on that commit', () => {
-  assert.equal(evidenceLink('p1', 'abc1234'), '/evidence?projectId=p1&commit=abc1234');
-  assert.equal(evidenceLink('p 1', 'a&b'), '/evidence?projectId=p%201&commit=a%26b');
+  assert.equal(evidenceLink('p1', 'abc1234'), '/p/p1/evidence?commit=abc1234');
+  assert.equal(evidenceLink('p 1', 'a&b'), '/p/p%201/evidence?commit=a%26b');
 });
 
 test('linkedEvidence finds the evidence a ?commit= link names, until its drawer is closed', () => {

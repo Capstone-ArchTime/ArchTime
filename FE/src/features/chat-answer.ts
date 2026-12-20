@@ -1,3 +1,4 @@
+import { projectHref } from './project-routes.ts';
 import { defineMessages, message } from '../i18n/define.ts';
 
 /** One commit the answer cited, as sent by the server. `evidence` items make up the totals; `snapshot` items are not counted. */
@@ -168,7 +169,7 @@ export function parseAnswer(text: string, citedCommits: readonly string[] = []):
 
 /** The Changes & Evidence page opens its detail drawer for this commit. */
 export function evidenceHref(projectId: string, commit: string): string {
-  return `/evidence?projectId=${encodeURIComponent(projectId)}&commit=${encodeURIComponent(commit)}`;
+  return projectHref(projectId, '/evidence', { commit });
 }
 
 /** The items that add up to the "files" and "deps" totals. */

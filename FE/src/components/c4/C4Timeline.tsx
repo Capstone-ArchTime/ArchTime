@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { projectHref } from '@/features/project-routes';
 import { Alert, Button, Select, Slider, Spin, Tag } from 'antd';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Pause, Play, ArrowUpRight } from 'lucide-react';
@@ -34,7 +35,6 @@ function Details({ vi, step, frame, project }: { vi: boolean; step: Step; frame:
   const ctx = frame.context;
   const base = step.baseline;
   const resolved = base && step.resolvedAdded != null && step.resolvedRemoved != null;
-  const params = new URLSearchParams({ projectId: project });
   return <div className="rounded-lg border border-[var(--at-line)] bg-[var(--at-panel)] p-3 text-xs">
     <div className="flex flex-wrap items-center gap-2">
       <Tag color="blue">{ctx.branch} · first-parent</Tag>
@@ -57,10 +57,10 @@ function Details({ vi, step, frame, project }: { vi: boolean; step: Step; frame:
       <div className="mt-2 space-y-1 break-all">
         <p>Snapshot · {step.id} · {step.fullHash}</p>
         {step.baseHash && <p>Base · {step.baseline?.id} · {step.baseHash}</p>}
-        {ctx.tasks.map(t => <Link key={t.taskKey} to={'/tasks?' + params + '&task=' + encodeURIComponent(t.taskKey)} className="block text-[var(--at-link)]">
+        {ctx.tasks.map(t => <Link key={t.taskKey} to={projectHref(project, '/tasks', { task: t.taskKey })} className="block text-[var(--at-link)]">
           {t.taskKey} · {step.hash} · {t.source}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>)}
         {ctx.decisions.map(d => <details key={d.id}><summary className="cursor-pointer">ADR-{d.number} · {d.title} · {d.status}</summary><p className="whitespace-pre-wrap break-words">{d.decision}</p></details>)}
-        {ctx.evidence.map(e => <Link key={e.id} className="block text-[var(--at-link)]" to={'/evidence?' + params + '&evidenceId=' + encodeURIComponent(e.id)}>Evidence · {e.commit}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>)}
+        {ctx.evidence.map(e => <Link key={e.id} className="block text-[var(--at-link)]" to={projectHref(project, '/evidence', { evidenceId: e.id })}>Evidence · {e.commit}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>)}
         <p>{ctx.fileScope === 'baseline' ? (vi ? 'Tệp theo phạm vi baseline' : 'Files in baseline diff')
           : (vi ? 'Tệp ghi nhận riêng tại commit đích' : 'Files recorded for target commit only')}{ctx.truncated && ' · …'}</p>
         <ul className="max-h-40 overflow-auto font-mono">{ctx.files.map((file, i) => <li key={i}>{file}</li>)}</ul>

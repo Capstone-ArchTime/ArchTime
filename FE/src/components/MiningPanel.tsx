@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { projectHref } from '@/features/project-routes';
 import { Alert, App, Button, DatePicker, Modal, Select, Spin, Tag, Tooltip } from 'antd';
 import {
   ACTIVE_STATUSES, cancelMiningJob, getMiningEstimate, getMiningOverview, startMining, startScan,
@@ -283,7 +284,7 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
           </div>
           <div className="flex flex-wrap gap-2">
             <Button icon={<Mail size={14} />} loading={mailing} disabled={!!active} onClick={mail}>{m('mailNew')}</Button>
-            <Link to={`/project-maintainer/conformance?project=${encodeURIComponent(project.id)}`} onClick={onClose}><Button>{m('openFindings')}</Button></Link>
+            <Link to={projectHref(project.id, '/project-maintainer/conformance')} onClick={onClose}><Button>{m('openFindings')}</Button></Link>
           </div>
         </section>}
       </>}

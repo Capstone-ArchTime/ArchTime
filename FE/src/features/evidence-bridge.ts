@@ -1,3 +1,4 @@
+import { projectHref } from './project-routes.ts';
 import { apiRequest } from '@/api/client';
 import { defineMessages, message } from '../i18n/define.ts';
 import type { Params } from '../i18n/index.ts';
@@ -295,7 +296,7 @@ export function shortDate(value: unknown): string {
 
 /** Where one commit's evidence opens: the Evidence page of the workspace, with that commit's drawer. */
 export function evidenceLink(projectId: string, commit: string): string {
-  return `/evidence?projectId=${encodeURIComponent(projectId)}&commit=${encodeURIComponent(commit)}`;
+  return projectHref(projectId, '/evidence', { commit });
 }
 
 /** The evidence a `?commit=` link points at, or null when there is no such link, nothing matches, or its drawer was already closed. */

@@ -1,10 +1,10 @@
-﻿import { lazy, Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
+﻿import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import { App as AntApp, ConfigProvider } from 'antd';
 import { useLanguage } from '@/i18n';
 import { antdLocaleFor } from '@/i18n/antd-locale';
 import { StyleProvider } from '@ant-design/cssinjs';
 import { MotionConfig } from 'motion/react';
-import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider, Outlet, Navigate, useLocation } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider, Outlet, Navigate, useLocation, useParams } from 'react-router-dom';
 import AuthProvider from '@/auth/AuthProvider';
 import { useAuth } from '@/auth/auth-context';
 import { setUiTheme, themeFor, useThemeChoice, useThemeDefinition } from '@/features/ui-theme';
@@ -12,6 +12,8 @@ import { antdThemeFor } from '@/theme/antd';
 import RouteGuard from '@/auth/RouteGuard';
 import PageLoading from '@/components/PageLoading';
 import PageErrorBoundary from '@/components/PageErrorBoundary';
+import { legacyProjectRedirect } from '@/features/project-routes';
+import type { ReactNode } from 'react';
 
 const AuthPage = lazy(() => import("@/pages/Login"));
 const ApprovalQueue = lazy(() => import("@/pages/project-maintainer/ApprovalQueue"));
@@ -68,6 +70,22 @@ function KeepQuery({ to }: { to: string }) {
   return <Navigate to={`${to}${search}${hash}`} replace />;
 }
 
+/**
+ * N10: an old link with ?projectId= (or ?project=) moves to /p/:projectId/..., keeping the rest of its query and its
+ * hash; without one the page opens as before, to choose a workspace.
+ */
+function OldProjectLink({ children }: { children: ReactNode }) {
+  const { pathname, search, hash } = useLocation();
+  const to = legacyProjectRedirect(pathname, search, hash);
+  return to ? <Navigate to={to} replace /> : children;
+}
+
+/** A page under /p/:projectId starts afresh for each workspace, so nothing of the previous one is kept (MP-1). */
+function PerProject({ children }: { children: ReactNode }) {
+  const { projectId } = useParams();
+  return <Fragment key={projectId}>{children}</Fragment>;
+}
+
 /** Puts on the chosen look (before paint, so pages never flash in the other theme). */
 function RoleTheme() {
   const { user, loading } = useAuth();
@@ -105,11 +123,23 @@ const router = createBrowserRouter(createRoutesFromElements(
       {/* Architecture History was folded into Compare; old links (with their ?projectId=) still land there. */}
       <Route path="/history" element={<KeepQuery to="/compare" />} />
       <Route path="/architecture" element={<ArchitectureMap />} />
-      <Route path="/compare" element={<Compare />} />
-      <Route path="/evidence" element={<Evidence />} />
-      <Route path="/tasks" element={<TasksSprints />} />
-      <Route path="/insights" element={<Insights />} />
-      <Route path="/propose-change" element={<ProposeChange />} />
+      <Route path="/compare" element={<OldProjectLink><Compare /></OldProjectLink>} />
+      <Route path="/evidence" element={<OldProjectLink><Evidence /></OldProjectLink>} />
+      <Route path="/tasks" element={<OldProjectLink><TasksSprints /></OldProjectLink>} />
+      <Route path="/insights" element={<OldProjectLink><Insights /></OldProjectLink>} />
+      <Route path="/propose-change" element={<OldProjectLink><ProposeChange /></OldProjectLink>} />
+      {/* N10: the pages about one workspace, with the workspace in the path (features/project-routes.ts). */}
+      <Route path="/p/:projectId" element={<PerProject><ProjectDetail /></PerProject>} />
+      <Route path="/p/:projectId/compare" element={<PerProject><Compare /></PerProject>} />
+      <Route path="/p/:projectId/evidence" element={<PerProject><Evidence /></PerProject>} />
+      <Route path="/p/:projectId/tasks" element={<PerProject><TasksSprints /></PerProject>} />
+      <Route path="/p/:projectId/insights" element={<PerProject><Insights /></PerProject>} />
+      <Route path="/p/:projectId/propose-change" element={<PerProject><ProposeChange /></PerProject>} />
+      <Route path="/p/:projectId/manage/component-diagram" element={<PerProject><ComponentDiagram /></PerProject>} />
+      <Route path="/p/:projectId/manage/architecture-rules" element={<PerProject><ArchitectureRules /></PerProject>} />
+      <Route path="/p/:projectId/manage/conformance" element={<PerProject><ConformanceFindings /></PerProject>} />
+      <Route path="/p/:projectId/manage/agent-access" element={<PerProject><AgentAccess /></PerProject>} />
+      <Route path="/p/:projectId/manage/design-decisions" element={<PerProject><DesignDecisions /></PerProject>} />
       <Route path="/reports" element={<ProjectMaintainerReports />} />
       <Route path="/ai-usage" element={<AiUsage />} />
             <Route path="/billing" element={<Billing />} />
@@ -124,16 +154,16 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/learning/:projectId/:pathId" element={<LearningPath />} />
       <Route path="/workspace/sample/:sampleId" element={<ArchitectureWorkspace />} />
       <Route path="/workspace/:projectId" element={<ArchitectureWorkspace />} />
-      <Route path="/project" element={<ProjectDetail />} />
+      <Route path="/project" element={<OldProjectLink><ProjectDetail /></OldProjectLink>} />
       <Route path="/project-maintainer" element={<ProjectMaintainerDashboard />} />
       <Route path="/project-maintainer/approvals" element={<ApprovalQueue />} />
       <Route path="/project-maintainer/team" element={<Team />} />
       <Route path="/project-maintainer/reports" element={<Navigate to="/reports" replace />} />
-      <Route path="/project-maintainer/component-diagram" element={<ComponentDiagram />} />
-      <Route path="/project-maintainer/architecture-rules" element={<ArchitectureRules />} />
-      <Route path="/project-maintainer/conformance" element={<ConformanceFindings />} />
-      <Route path="/project-maintainer/agent-access" element={<AgentAccess />} />
-      <Route path="/project-maintainer/design-decisions" element={<DesignDecisions />} />
+      <Route path="/project-maintainer/component-diagram" element={<OldProjectLink><ComponentDiagram /></OldProjectLink>} />
+      <Route path="/project-maintainer/architecture-rules" element={<OldProjectLink><ArchitectureRules /></OldProjectLink>} />
+      <Route path="/project-maintainer/conformance" element={<OldProjectLink><ConformanceFindings /></OldProjectLink>} />
+      <Route path="/project-maintainer/agent-access" element={<OldProjectLink><AgentAccess /></OldProjectLink>} />
+      <Route path="/project-maintainer/design-decisions" element={<OldProjectLink><DesignDecisions /></OldProjectLink>} />
       <Route path="/system-administrator" element={<SystemAdministratorDashboard />} />
       <Route path="/system-administrator/users" element={<UserManagement />} />
       <Route path="/system-administrator/organizations" element={<AdminOrganizations />} />
