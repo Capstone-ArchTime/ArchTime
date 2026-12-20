@@ -42,6 +42,10 @@ Mật khẩu chung: **`Test@12345`**
 | owner-private (test) | Cá nhân của owner, private, không có token (mở được, không mine được) | koajs/koa |
 | member-own (test) | Cá nhân của orgmember, public · newcomer là member | koajs/koa |
 
+Ngoài ra seed còn tạo:
+- **Gói Team 10 chỗ cho Acme**, có hạn một năm. Acme có 4 thành viên, nhiều hơn 3 chỗ của gói Free, nên nếu không có gói này thì mọi lời mời vào Acme đều bị từ chối (402).
+- **Một lộ trình học đã công bố** cho acme-api: *Welcome to acme-api (test seed)*, gồm 2 câu hỏi kiểm tra, không cần dữ liệu đã mine. Dùng nó để thử mời vào tổ chức kèm workspace và lộ trình (Members → Add a member → chọn workspace → chọn lộ trình), rồi đăng nhập người được mời, bấm **Accept** và mở *Learning*.
+
 ## 2. Từng chức năng
 
 Mỗi bước ghi **Làm gì** và **Kết quả đúng**. Bước nào không ra như kết quả đúng thì ghi lại (tài khoản, trang, ảnh chụp).

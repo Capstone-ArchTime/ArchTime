@@ -15,6 +15,9 @@ import { OrganizationModel } from "../src/infrastructure/database/models/Organiz
 import { OrganizationMemberModel } from "../src/infrastructure/database/models/OrganizationMemberModel.js";
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.js";
 import { ProjectMemberModel } from "../src/infrastructure/database/models/ProjectMemberModel.js";
+import { OnboardingPathModel } from "../src/infrastructure/database/models/OnboardingPathModel.js";
+import { SpaceAccountModel } from "../src/infrastructure/database/models/BillingModels.js";
+import { spaceKeyOf } from "../src/domain/billing/billing.js";
 import { UserRole, UserStatus } from "../src/domain/entities/User.js";
 import { OrganizationRole } from "../src/domain/entities/Organization.js";
 import { MemberStatus, ProjectMemberRole } from "../src/domain/entities/ProjectMember.js";
@@ -48,14 +51,15 @@ const RENAMED_PROJECTS: Record<string, string> = {
 };
 
 const ORGS = [
-  { key: "acme", name: "Acme (test)", owner: "orgowner", members: ["mentor", "newcomer", "orgmember"] },
+  // Acme has four members, one more than the Free plan holds: it gets a Team plan, so inviting someone works.
+  { key: "acme", name: "Acme (test)", owner: "orgowner", members: ["mentor", "newcomer", "orgmember"], teamSeats: 10 },
   { key: "beta", name: "Beta (test)", owner: "betaowner", members: [] },
 ] as const;
 
 /** Public repositories, so they can be scanned and mined without a token. */
 const PROJECTS = [
   { name: "acme-api (test)", repoUrl: "https://github.com/axios/axios.git", owner: "orgowner", org: "acme", visibility: RepoVisibility.PUBLIC,
-    members: [["mentor", ProjectMemberRole.MAINTAINER], ["newcomer", ProjectMemberRole.MEMBER]] },
+    members: [["mentor", ProjectMemberRole.MAINTAINER], ["newcomer", ProjectMemberRole.MEMBER]], path: { by: "mentor" } },
   { name: "acme-web (test)", repoUrl: "https://github.com/koajs/koa.git", owner: "orgowner", org: "acme", visibility: RepoVisibility.PUBLIC,
     members: [["orgmember", ProjectMemberRole.MAINTAINER]] },
   { name: "beta-core (test)", repoUrl: "https://github.com/expressjs/express.git", owner: "betaowner", org: "beta", visibility: RepoVisibility.PUBLIC, members: [] },
@@ -136,11 +140,43 @@ async function seed() {
         { upsert: true },
       );
     }
+    if ("path" in p && p.path) await seedPath(String(project._id), ids[p.path.by]);
+  }
+
+  for (const o of ORGS) {
+    if (!("teamSeats" in o)) continue;
+    await SpaceAccountModel.updateOne(
+      { spaceKey: spaceKeyOf({ kind: "organization", organizationId: orgIds[o.key] }) },
+      { $set: { plan: "team", seats: o.teamSeats, validUntil: new Date(Date.now() + 365 * 86_400_000), period: "year" }, $setOnInsert: { topupCredits: 0 } },
+      { upsert: true },
+    );
   }
 
   console.log(`Ready. Password for every account: ${PASSWORD}`);
   console.table(USERS.map(u => ({ email: email(u.key), name: u.name, system_role: "role" in u ? u.role : UserRole.USER, status: "status" in u ? u.status : UserStatus.ACTIVE })));
   console.table(PROJECTS.map(p => ({ workspace: p.name, owner: email(p.owner), organization: "org" in p ? ORGS.find(o => o.key === p.org)!.name : "(personal)", visibility: p.visibility, repo: p.repoUrl })));
+}
+
+/**
+ * A short published learning path, so an invitation can give one and a newcomer has something to follow before a
+ * mentor writes their own. Only check questions: they need no mined data. Put back as it was on every run.
+ */
+const WELCOME_PATH = "Welcome to acme-api (test seed)";
+async function seedPath(projectId: string, by: string) {
+  const revision = { commit: null, snapshotId: null, workspaceRevision: null, pinnedAt: new Date() };
+  const steps = [
+    { id: "seed-q1", kind: "question", title: "Where do you start?", body: "Open the workspace and go to the Start here tab.",
+      question: { prompt: "Which tab lists the components in the order to read them?", options: ["Start here", "Compare", "Reports"], correctIndex: 0,
+        explanation: "Start here has the reading order, the containers and who to ask." }, revision },
+    { id: "seed-q2", kind: "question", title: "Asking the AI", body: "Every diagram has an Ask AI button.",
+      question: { prompt: "What does an AI answer cite?", options: ["Nothing", "The workspace's own evidence (commits, files)", "Web pages"], correctIndex: 1,
+        explanation: "Answers come from the mined snapshots and evidence; each claim is labelled FACT, INFERENCE or UNKNOWN." }, revision },
+  ];
+  await OnboardingPathModel.updateOne(
+    { projectId, title: WELCOME_PATH },
+    { $set: { description: SEED_NOTE, status: "published", steps, updatedBy: by }, $setOnInsert: { createdBy: by, revision: 1 } },
+    { upsert: true },
+  );
 }
 
 async function remove() {
@@ -158,6 +194,7 @@ async function remove() {
     if (projectIds.length) related += (await db.collection(name).deleteMany({ projectId: { $in: projectIds } })).deletedCount;
     if (orgIds.length) related += (await db.collection(name).deleteMany({ organizationId: { $in: orgIds } })).deletedCount;
   }
+  await SpaceAccountModel.deleteMany({ spaceKey: { $in: orgIds.map(organizationId => spaceKeyOf({ kind: "organization", organizationId })) } });
   await ProjectModel.deleteMany({ _id: { $in: projectIds } });
   await OrganizationModel.deleteMany({ _id: { $in: orgIds } });
   await UserModel.deleteMany({ _id: { $in: userIds } });
