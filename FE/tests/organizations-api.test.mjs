@@ -130,11 +130,47 @@ test('an invited owner does not count as the organization owner, and invitations
     return Response.json({ success: true, data: {} });
   });
   const [inv] = await listMyInvitations();
-  assert.deepEqual(inv, { organizationId: 'o1', organizationName: 'Acme', role: 'member', invitedBy: 'Olivia', invitedAt: '2026-11-14T00:00:00Z' });
+  assert.deepEqual(inv, { organizationId: 'o1', organizationName: 'Acme', role: 'member', invitedBy: 'Olivia', invitedAt: '2026-11-14T00:00:00Z', workspaces: [] });
   await answerInvitation('o1', true);
   await answerInvitation('o1', false);
   assert.ok(calls.some(c => c.startsWith('POST') && c.endsWith('/organizations/o1/invitation/accept')));
   assert.ok(calls.some(c => c.startsWith('POST') && c.endsWith('/organizations/o1/invitation/decline')));
+});
+
+// ── N5: one invitation for the organization and its workspaces ───────────────
+import { invitableWorkspaces } from '../src/features/organizations-api.ts';
+
+test('N5: an invitation lists the workspaces it opens, and accepting says which were joined', async (t) => {
+  signedIn(t);
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (options.body) sent.push(JSON.parse(options.body));
+    if (String(url).endsWith('/organizations/invitations')) {
+      return Response.json({ success: true, data: { invitations: [{ organizationId: 'o1', organizationName: 'Acme', role: 'member', invitedBy: 'Olivia', invitedAt: null,
+        workspaces: [{ projectId: 'api', name: 'acme-api', role: 'project-maintainer', pathTitle: 'First week' }, { projectId: 'cli', name: 'acme-cli', role: 'odd', pathTitle: '' }, { name: 'no id' }] }] } });
+    }
+    if (String(url).endsWith('/invitation/accept')) return Response.json({ success: true, data: { organization: {}, workspaceIds: ['api', 7, ''] } });
+    if (String(url).endsWith('/members')) return Response.json({ success: true, data: { member: { id: 'm', userId: 'u', status: 'invited', workspaces: [{ projectId: 'api', role: 'developer-analyst' }] } } });
+    return Response.json({ success: true, data: {} });
+  });
+  const [inv] = await listMyInvitations();
+  assert.deepEqual(inv.workspaces, [
+    { projectId: 'api', name: 'acme-api', role: 'project-maintainer', pathTitle: 'First week' },
+    { projectId: 'cli', name: 'acme-cli', role: 'developer-analyst', pathTitle: null },
+  ]);
+  assert.deepEqual(await answerInvitation('o1', true), { workspaceIds: ['api'] });
+  assert.deepEqual(await answerInvitation('o1', false), { workspaceIds: [] });
+  const added = await addMember('o1', { email: 'n@x.io', role: 'member', workspaces: [{ projectId: 'api', role: 'developer-analyst', pathId: 'p1' }] });
+  assert.deepEqual(added.workspaceIds, ['api']);
+  assert.deepEqual(sent.at(-1).workspaces, [{ projectId: 'api', role: 'developer-analyst', pathId: 'p1' }]);
+});
+
+test('N5: an owner may open every workspace; anyone else only those they own or manage', () => {
+  const p = (id, owner, managers = []) => ({ id, name: id, status: 'ready', createdAt: null, owner: { userId: owner, name: owner }, managers: managers.map(userId => ({ userId, name: userId })) });
+  const projects = [p('zeta', 'o'), p('beta', 'o', ['adam']), p('alpha', 'adam')];
+  assert.deepEqual(invitableWorkspaces(projects, { userId: 'olivia', role: 'owner' }).map(x => x.id), ['alpha', 'beta', 'zeta']);
+  assert.deepEqual(invitableWorkspaces(projects, { userId: 'adam', role: 'admin' }).map(x => x.id), ['alpha', 'beta']);
+  assert.deepEqual(invitableWorkspaces(projects, { userId: 'nina', role: 'member' }), []);
 });
 
 // ── RF-14: a suspended organization, as its members see it ───────────────────

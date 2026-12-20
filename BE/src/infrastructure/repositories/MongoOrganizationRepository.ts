@@ -5,6 +5,7 @@ import {
   type IOrganization,
   type IOrganizationMember,
   type OrganizationSuspension,
+  type InvitedWorkspace,
 } from "../../domain/entities/Organization.js";
 import type { IOrganizationRepository } from "../../domain/interfaces/IOrganizationRepository.js";
 import { OrganizationModel } from "../database/models/OrganizationModel.js";
@@ -50,6 +51,7 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
       role: doc.role as OrganizationRole,
       status: statusOf(doc.status),
       addedBy: doc.addedBy ? String(doc.addedBy) : undefined,
+      ...(Array.isArray(doc.workspaces) && doc.workspaces.length ? { workspaces: (doc.workspaces as InvitedWorkspace[]).map(w => ({ projectId: String(w.projectId), role: String(w.role), ...(w.pathId ? { pathId: String(w.pathId) } : {}) })) } : {}),
       createdAt: doc.createdAt as Date,
       updatedAt: doc.updatedAt as Date,
     };
@@ -79,8 +81,9 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
     return doc ? this.toOrganization(doc as Record<string, unknown>) : null;
   }
 
-  async addMember(data: { organizationId: string; userId: string; role: OrganizationRole; addedBy?: string; status?: OrganizationMemberStatus }): Promise<IOrganizationMember> {
-    const doc = await OrganizationMemberModel.create(data);
+  async addMember(data: { organizationId: string; userId: string; role: OrganizationRole; addedBy?: string; status?: OrganizationMemberStatus; workspaces?: InvitedWorkspace[] }): Promise<IOrganizationMember> {
+    const { workspaces, ...rest } = data;
+    const doc = await OrganizationMemberModel.create(workspaces?.length ? { ...rest, workspaces } : rest);
     return this.toMember(doc.toObject() as unknown as Record<string, unknown>);
   }
 

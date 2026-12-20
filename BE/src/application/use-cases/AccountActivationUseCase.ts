@@ -37,7 +37,8 @@ export class AccountActivationUseCase {
     private readonly ttlMs: number = 7 * 86_400_000,
     /** Runs after activation, for example to accept the organization invitations waiting for the account. */
     /** Returns how many organization invitations were really accepted, and how many failed (review C-09). */
-    private readonly onActivated?: (userId: string) => Promise<{ accepted: number; failed: number }>,
+    /** workspaceIds: the workspaces those invitations opened (N5), so the first sign-in can land in the first one. */
+    private readonly onActivated?: (userId: string) => Promise<{ accepted: number; failed: number; workspaceIds?: string[] }>,
   ) {}
 
   /**
@@ -72,7 +73,7 @@ export class AccountActivationUseCase {
   }
 
   /** Activates the account: 400 for a wrong link, 410 ACTIVATION_EXPIRED for one older than 7 days. */
-  async activate(input: { email?: unknown; token?: unknown; password?: unknown; confirmPassword?: unknown }): Promise<{ message: string; email: string; acceptedInvitations: number; invitationsPending: boolean }> {
+  async activate(input: { email?: unknown; token?: unknown; password?: unknown; confirmPassword?: unknown }): Promise<{ message: string; email: string; acceptedInvitations: number; invitationsPending: boolean; workspaceId: string | null }> {
     const email = normalizeEmail(input.email);
     if (typeof input.token !== "string" || !TOKEN_PATTERN.test(input.token)) throw new BadRequestError(INVALID, "TOKEN_INVALID");
     if (typeof input.password !== "string") throw new BadRequestError("Field required: password.", "VALIDATION_ERROR");
@@ -90,11 +91,13 @@ export class AccountActivationUseCase {
     }
     let acceptedInvitations = 0;
     let invitationsPending = false;
+    let workspaceId: string | null = null;
     if (this.onActivated) {
       try {
         const result = await this.onActivated(user.id);
         acceptedInvitations = result.accepted;
         invitationsPending = result.failed > 0;
+        workspaceId = result.workspaceIds?.[0] ?? null;
       } catch (error) {
         // The account is active either way; the person can still accept from the Organizations page.
         invitationsPending = true;
@@ -108,6 +111,7 @@ export class AccountActivationUseCase {
       email: user.email,
       acceptedInvitations,
       invitationsPending,
+      workspaceId,
     };
   }
 }

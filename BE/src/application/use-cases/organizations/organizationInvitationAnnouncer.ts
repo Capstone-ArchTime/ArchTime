@@ -24,7 +24,7 @@ export function organizationInvitationAnnouncer(deps: {
         userId: notice.inviteeUserId,
         kind: "organization.invitation",
         link: ORGANIZATION_INVITATIONS_PATH,
-        params: { organizationId: notice.organizationId, organizationName: notice.organizationName, invitedByName: notice.invitedByName, role: notice.role },
+        params: { organizationId: notice.organizationId, organizationName: notice.organizationName, invitedByName: notice.invitedByName, role: notice.role, ...(notice.workspaceNames?.length ? { workspaceNames: notice.workspaceNames.join(", ") } : {}) },
       }]),
       deps.email?.sendOrganizationInvitation
         ? deps.email.sendOrganizationInvitation(notice.inviteeEmail, {
@@ -35,6 +35,7 @@ export function organizationInvitationAnnouncer(deps: {
             ? `${deps.appUrl.replace(/\/+$/, "")}${ACCOUNT_ACTIVATION_PATH}?email=${encodeURIComponent(notice.inviteeEmail)}&token=${notice.activationToken}`
             : `${deps.appUrl.replace(/\/+$/, "")}${ORGANIZATION_INVITATIONS_PATH}`,
           expiresInDays: notice.expiresInDays,
+          ...(notice.workspaceNames?.length ? { workspaceNames: notice.workspaceNames } : {}),
         }, notice.inviteeLanguage)
         : Promise.resolve(),
     ]);

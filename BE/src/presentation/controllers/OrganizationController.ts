@@ -113,9 +113,11 @@ export class OrganizationController {
 
   acceptInvitation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const organization = await this.organizations.respondToInvitation({ organizationId: req.params.orgId, userId: req.user!.userId, accept: true });
-      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ADD, "organization", req.params.orgId, { memberUserId: req.user!.userId, accepted: true });
-      sendSuccess(res, { organization }, { message: "You joined the organization." });
+      const answered = await this.organizations.respondToInvitation({ organizationId: req.params.orgId, userId: req.user!.userId, accept: true });
+      const { joinedWorkspaceIds = [], ...organization } = answered ?? {};
+      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ADD, "organization", req.params.orgId, { memberUserId: req.user!.userId, accepted: true, workspaceIds: joinedWorkspaceIds });
+      // N5: the workspaces the invitation opened; the page goes on to the first one's "Start here".
+      sendSuccess(res, { organization, workspaceIds: joinedWorkspaceIds }, { message: "You joined the organization." });
     } catch (err) { next(err); }
   };
 
@@ -135,9 +137,9 @@ export class OrganizationController {
 
   addMember = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, role } = req.body ?? {};
-      const member = await this.organizations.addMember({ organizationId: req.params.orgId, userId: req.user!.userId, email, role });
-      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ADD, "organization", req.params.orgId, { memberUserId: member.userId, role: member.role });
+      const { email, role, workspaces } = req.body ?? {};
+      const member = await this.organizations.addMember({ organizationId: req.params.orgId, userId: req.user!.userId, email, role, workspaces });
+      await this.audit(req, AuditAction.ORGANIZATION_MEMBER_ADD, "organization", req.params.orgId, { memberUserId: member.userId, role: member.role, workspaceIds: member.workspaces?.map(w => w.projectId) ?? [] });
       sendSuccess(res, { member }, { statusCode: 201, message: "Invitation sent. The person becomes a member after accepting it." });
     } catch (err) { next(err); }
   };

@@ -4,6 +4,7 @@ import {
   isSuspended,
   type IOrganization,
   type IOrganizationMember,
+  type InvitedWorkspace,
 } from "../../../domain/entities/Organization.js";
 import type { IOrganizationRepository } from "../../../domain/interfaces/IOrganizationRepository.js";
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
@@ -65,6 +66,19 @@ export interface OrganizationInvitationView {
   role: OrganizationRole;
   invitedBy: string | null;
   invitedAt: Date;
+  /** The workspaces accepting also joins (N5), with the role there and the learning path given, if any. */
+  workspaces: { projectId: string; name: string; role: string; pathTitle: string | null }[];
+}
+
+/** N5: the most workspaces one organization invitation may open. */
+const MAX_INVITED_WORKSPACES = 20;
+
+/** Learning paths for invitations that open workspaces (N5); without them, a path cannot be chosen. */
+export interface WorkspaceJoinHooks {
+  /** The path of the project, or null when there is none with this id. */
+  findPath(projectId: string, pathId: string): Promise<{ title: string; status: string } | null>;
+  /** Gives the path to someone who has just joined the workspace (and tells them, as any assignment does). */
+  assignPath(projectId: string, pathId: string, userId: string, assignedBy: string): Promise<void>;
 }
 
 /** Active, including memberships written before statuses existed (no status at all). */
@@ -103,6 +117,8 @@ export interface OrganizationInvitationNotice {
   inviteeLanguage?: "en" | "vi";
   invitedByName: string;
   role: OrganizationRole;
+  /** The names of the workspaces accepting also joins (N5); left out when the invitation opens none. */
+  workspaceNames?: string[];
   /** How long the invitation can be accepted (and holds its seat). */
   expiresInDays: number;
   /**
@@ -165,6 +181,8 @@ export class OrganizationUseCases {
     private readonly lockInvitee: <T>(email: string, work: () => Promise<T>) => Promise<T> = (_email, work) => work(),
     /** BR-ORG-07: a person leaving the organization leaves its departments and teams (OrgUnitUseCases.memberLeft). */
     private readonly leaveUnits?: (organizationId: string, userId: string) => Promise<number>,
+    /** N5: learning paths given with an invitation that opens workspaces. */
+    private readonly workspaceJoins?: WorkspaceJoinHooks,
   ) {
     this.access = new OrganizationAccessPolicy(organizations);
   }
@@ -256,7 +274,7 @@ export class OrganizationUseCases {
    * BR-ACC-10: an Admin's invitation is always for a Member; asking for any other role is refused (403), so personnel
    * work can never hand out a privileged role. Only an Owner invites an Admin or another Owner.
    */
-  async addMember(input: { organizationId: string; userId: string; email: unknown; role?: unknown }): Promise<OrganizationMemberView> {
+  async addMember(input: { organizationId: string; userId: string; email: unknown; role?: unknown; workspaces?: unknown }): Promise<OrganizationMemberView> {
     const caller = await this.requireAction(input.organizationId, input.userId, "org:members");
     if (typeof input.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
       throw new BadRequestError("A valid email address is required.", "VALIDATION_ERROR");
@@ -268,6 +286,8 @@ export class OrganizationUseCases {
     if (role === OrganizationRole.OWNER && !organizationActionsOf(caller.role).has("org:owner")) {
       throw new ForbiddenError("Only organization owners can invite another owner.");
     }
+    // N5: checked before anything is stored, so an invitation never promises a workspace the caller cannot open.
+    const workspaces = await this.parseWorkspaces(input.organizationId, input.userId, input.workspaces);
     const email = input.email.trim().toLowerCase();
     const found = await this.users.findByEmail(email);
     if (!found && !this.invitedAccounts) throw new NotFoundError("No account uses this email. Ask the person to register first.");
@@ -297,6 +317,7 @@ export class OrganizationUseCases {
       try {
         stored = await this.organizations.addMember({
           organizationId: input.organizationId, userId: account.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
+          ...(workspaces.length ? { workspaces } : {}),
         });
       } catch (error) {
         // No account without an invitation: the one just created for it is taken back.
@@ -324,7 +345,7 @@ export class OrganizationUseCases {
     const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insertForEmail) : await insertForEmail();
     const person = invitee as Invitee | null; // set before the insert, or by it
     if (!person) throw new NotFoundError("No account uses this email. Ask the person to register first.");
-    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken);
+    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken, workspaces);
     return { ...member, name: person.name, email: person.email, ...this.invitationExpiry(member) };
   }
 
@@ -345,12 +366,16 @@ export class OrganizationUseCases {
   }
 
   /** Builds the notice of a new invitation and hands it to announceInvitation; failures are logged, never thrown. */
-  private async announce(organizationId: string, inviterId: string, invitee: { id: string; email: string; language?: "en" | "vi" }, role: OrganizationRole, activationToken?: string): Promise<void> {
+  private async announce(organizationId: string, inviterId: string, invitee: { id: string; email: string; language?: "en" | "vi" }, role: OrganizationRole, activationToken?: string, workspaces: InvitedWorkspace[] = []): Promise<void> {
     try {
-      const [organization, inviter] = await Promise.all([this.organizations.findById(organizationId), this.users.findById(inviterId)]);
+      const [organization, inviter, projects] = await Promise.all([
+        this.organizations.findById(organizationId), this.users.findById(inviterId),
+        Promise.all(workspaces.map(w => this.projects.findById(w.projectId))),
+      ]);
       await this.announceInvitation!({
         organizationId, organizationName: organization?.name ?? "", inviteeUserId: invitee.id, inviteeEmail: invitee.email,
         inviteeLanguage: invitee.language, invitedByName: inviter?.name ?? "", role,
+        ...(workspaces.length ? { workspaceNames: projects.flatMap(p => (p ? [p.name] : [])) } : {}),
         expiresInDays: Math.round(this.invitationTtlMs / 86_400_000),
         ...(activationToken ? { activationToken } : {}),
       });
@@ -664,9 +689,10 @@ export class OrganizationUseCases {
    * Accepts every organization invitation still waiting for a newly activated account (CF-05). Each is checked again:
    * only one still `invited` and not expired (so still holding its seat) becomes a membership; expired ones are removed.
    */
-  async acceptPendingInvitations(userId: string): Promise<{ accepted: number; failed: number }> {
+  async acceptPendingInvitations(userId: string): Promise<{ accepted: number; failed: number; workspaceIds: string[] }> {
     let accepted = 0;
     let failed = 0;
+    const workspaceIds: string[] = [];
     // Each invitation on its own (review C-09): one that fails does not hide those already accepted.
     for (const invitation of await this.organizations.listInvitationsOfUser(userId)) {
       try {
@@ -674,13 +700,16 @@ export class OrganizationUseCases {
           await this.organizations.removeMember(invitation.id);
           continue;
         }
-        if (await this.organizations.activateMember(invitation.id, this.invitedAfter())) accepted++;
+        if (await this.organizations.activateMember(invitation.id, this.invitedAfter())) {
+          accepted++;
+          workspaceIds.push(...await this.joinWorkspaces(invitation));
+        }
       } catch (error) {
         failed++;
         console.warn(`[organizations] invitation ${invitation.id} not accepted on activation:`, error instanceof Error ? error.message : error);
       }
     }
-    return { accepted, failed };
+    return { accepted, failed, workspaceIds };
   }
 
   /** Invitations waiting for the caller's answer. */
@@ -692,13 +721,20 @@ export class OrganizationUseCases {
       const org = organizations.get(i.organizationId);
       if (!org) continue;
       const by = i.addedBy ? await this.users.findById(i.addedBy) : null;
-      views.push({ organizationId: org.id, organizationName: org.name, role: i.role, invitedBy: by?.name ?? null, invitedAt: i.createdAt });
+      const workspaces: OrganizationInvitationView["workspaces"] = [];
+      for (const w of i.workspaces ?? []) {
+        const project = await this.projects.findById(w.projectId);
+        if (!project || project.organizationId !== org.id) continue; // deleted or moved meanwhile: accepting will skip it too
+        const path = w.pathId && this.workspaceJoins ? await this.workspaceJoins.findPath(project.id, w.pathId).catch(() => null) : null;
+        workspaces.push({ projectId: project.id, name: project.name, role: w.role, pathTitle: path?.title ?? null });
+      }
+      views.push({ organizationId: org.id, organizationName: org.name, role: i.role, invitedBy: by?.name ?? null, invitedAt: i.createdAt, workspaces });
     }
     return views;
   }
 
   /** Accepting makes the membership active; declining deletes the invitation. Only the invited person may answer. */
-  async respondToInvitation(input: { organizationId: string; userId: string; accept: boolean }): Promise<OrganizationSummary | null> {
+  async respondToInvitation(input: { organizationId: string; userId: string; accept: boolean }): Promise<(OrganizationSummary & { joinedWorkspaceIds: string[] }) | null> {
     const invitation = await this.organizations.findMemberOrInvitation(input.organizationId, input.userId);
     if (!invitation || invitation.status !== OrganizationMemberStatus.INVITED) throw new NotFoundError("Invitation not found.");
     if (this.isExpired(invitation)) {
@@ -710,6 +746,89 @@ export class OrganizationUseCases {
       return null;
     }
     if (!(await this.organizations.activateMember(invitation.id, this.invitedAfter()))) throw new NotFoundError("This invitation has expired or was withdrawn. Ask an owner to invite you again.");
-    return this.get(input.organizationId, input.userId);
+    const joinedWorkspaceIds = await this.joinWorkspaces(invitation);
+    return { ...(await this.get(input.organizationId, input.userId)), joinedWorkspaceIds };
+  }
+
+  /**
+   * N5: the workspaces an invitation is to open, checked as the inviter sends it. Each must belong to the organization
+   * (404 otherwise, as for any workspace the caller cannot see) and be one the inviter manages: an Org Owner manages
+   * every workspace, anyone else only those where they are project manager (403). A learning path must be published.
+   */
+  private async parseWorkspaces(organizationId: string, inviterId: string, raw: unknown): Promise<InvitedWorkspace[]> {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw)) throw new BadRequestError("workspaces must be a list.", "VALIDATION_ERROR");
+    if (raw.length > MAX_INVITED_WORKSPACES) throw new BadRequestError(`An invitation can open at most ${MAX_INVITED_WORKSPACES} workspaces.`, "VALIDATION_ERROR");
+    const roles = Object.values(ProjectMemberRole) as string[];
+    const out: InvitedWorkspace[] = [];
+    for (const entry of raw as unknown[]) {
+      const item = (entry ?? {}) as { projectId?: unknown; role?: unknown; pathId?: unknown };
+      const projectId = typeof item.projectId === "string" ? item.projectId.trim() : "";
+      if (!projectId) throw new BadRequestError("Each workspace needs a projectId.", "VALIDATION_ERROR");
+      if (out.some(w => w.projectId === projectId)) throw new BadRequestError("A workspace is listed twice.", "VALIDATION_ERROR");
+      const role = item.role === undefined || item.role === null || item.role === "" ? ProjectMemberRole.MEMBER : item.role;
+      if (typeof role !== "string" || !roles.includes(role)) throw new BadRequestError(`Workspace role must be one of: ${roles.join(", ")}.`, "VALIDATION_ERROR");
+      const project = await this.projects.findById(projectId);
+      if (!project || project.organizationId !== organizationId) throw new NotFoundError("Workspace not found.");
+      if (!(await this.managesWorkspace(organizationId, project.id, inviterId))) {
+        throw new ForbiddenError(`You can add people only to workspaces you manage; ask a project manager of ${project.name}.`);
+      }
+      let pathId: string | undefined;
+      if (item.pathId !== undefined && item.pathId !== null && item.pathId !== "") {
+        if (typeof item.pathId !== "string") throw new BadRequestError("pathId must be a string.", "VALIDATION_ERROR");
+        const path = this.workspaceJoins ? await this.workspaceJoins.findPath(project.id, item.pathId) : null;
+        if (!path) throw new NotFoundError("Learning path not found.");
+        if (path.status !== "published") throw new BadRequestError("Publish the learning path before giving it with an invitation.", "VALIDATION_ERROR");
+        pathId = item.pathId;
+      }
+      out.push({ projectId: project.id, role, ...(pathId ? { pathId } : {}) });
+    }
+    return out;
+  }
+
+  /** An Org Owner, or a project manager of the workspace: who may add people to it. */
+  private async managesWorkspace(organizationId: string, projectId: string, userId: string): Promise<boolean> {
+    const member = await this.organizations.findMember(organizationId, userId);
+    if (!member) return false;
+    if (member.role === OrganizationRole.OWNER) return true;
+    const membership = await this.projectMembers.findByProjectAndUserId(projectId, userId);
+    return !!membership && membership.status === MemberStatus.ACTIVE && membership.role === ProjectMemberRole.MAINTAINER;
+  }
+
+  /**
+   * N5: once an invitation is accepted, the person joins the workspaces it opens. Each is checked again: one deleted,
+   * moved out of the organization, or no longer managed by the inviter is skipped (what the inviter could grant when
+   * sending is not enough). A workspace failing never undoes the organization membership or the other workspaces.
+   * Returns the workspaces the person is now a member of, in the invitation's order.
+   */
+  private async joinWorkspaces(invitation: IOrganizationMember): Promise<string[]> {
+    const joined: string[] = [];
+    if (!invitation.workspaces?.length || !invitation.addedBy) return joined;
+    const user = await this.users.findById(invitation.userId);
+    if (!user) return joined;
+    for (const w of invitation.workspaces) {
+      try {
+        const project = await this.projects.findById(w.projectId);
+        if (!project || project.organizationId !== invitation.organizationId) continue;
+        if (!(await this.managesWorkspace(invitation.organizationId, project.id, invitation.addedBy))) continue;
+        const existing = await this.projectMembers.findByProjectAndUserId(project.id, user.id);
+        if (!existing || existing.status !== MemberStatus.ACTIVE) {
+          if (existing) await this.projectMembers.delete(existing.id); // a pending workspace invitation is replaced
+          await this.projectMembers.addMember({
+            projectId: project.id, userId: user.id, email: user.email, name: user.name,
+            role: w.role as ProjectMemberRole, status: MemberStatus.ACTIVE, invitedBy: invitation.addedBy,
+          });
+        }
+        joined.push(project.id);
+        if (w.pathId && this.workspaceJoins) {
+          await this.workspaceJoins.assignPath(project.id, w.pathId, user.id, invitation.addedBy).catch(error => {
+            console.warn(`[organizations] learning path ${w.pathId} not given on joining ${project.id}:`, error instanceof Error ? error.message : error);
+          });
+        }
+      } catch (error) {
+        console.warn(`[organizations] workspace ${w.projectId} not joined on accepting an invitation:`, error instanceof Error ? error.message : error);
+      }
+    }
+    return joined;
   }
 }

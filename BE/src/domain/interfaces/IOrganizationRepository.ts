@@ -6,6 +6,7 @@ import type {
   OrganizationMemberStatus,
   OrganizationRole,
   OrganizationSuspension,
+  InvitedWorkspace,
 } from "../entities/Organization.js";
 
 export interface IOrganizationRepository {
@@ -14,7 +15,7 @@ export interface IOrganizationRepository {
   findByIds(ids: string[]): Promise<IOrganization[]>;
   update(id: string, patch: { name?: string; description?: string }): Promise<IOrganization | null>;
 
-  addMember(data: { organizationId: string; userId: string; role: OrganizationRole; addedBy?: string; status?: OrganizationMemberStatus }): Promise<IOrganizationMember>;
+  addMember(data: { organizationId: string; userId: string; role: OrganizationRole; addedBy?: string; status?: OrganizationMemberStatus; workspaces?: InvitedWorkspace[] }): Promise<IOrganizationMember>;
   /**
    * Active members only: an invitation or a suspension gives no access. The same holds for listMembers,
    * listMembershipsOfUser, countOwners.
