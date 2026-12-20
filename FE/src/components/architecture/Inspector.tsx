@@ -11,6 +11,10 @@ import { impactNote, commitsTouchingComponent, componentDelta, deltaText, eviden
 import type { CommitImpactsState } from '@/features/useCommitImpacts';
 import { translateOr } from '@/i18n';
 import { defineMessages, useMessages } from '@/i18n/define';
+import { MessageCircleQuestionMark } from 'lucide-react';
+import { useAskAi } from '@/features/ask-ai-context';
+import { componentFocus, dependencyFocus, fileFocus } from '@/features/ask-ai';
+import type { AskFocus } from '@/features/ask-ai';
 
 // The label tells how a component's ROLE was decided, never how well the component is proven: ArchTime's own grouping is always computed.
 const MSG = defineMessages({
@@ -44,6 +48,7 @@ const MSG = defineMessages({
   how4Folder: 'In the folder view every box is a folder of the repository (FACT). The role on a box is only a hint from folder and file names.',
   how5Folder: 'The boxes are not computed: they are the repository\'s own folders. The arrows are counted from the file-level imports between them.',
   none: 'None', showDeps: 'Show {n} dependencies to {label}',
+  askComponent: 'Ask AI about this component', askFile: 'Ask AI about this file', askDependency: 'Ask AI about this dependency',
 }, {
   helpFACT: 'Được đặt thủ công, như trong các bản mẫu. ArchTime không gắn nhãn này cho thành phần do nó tự tính.',
   helpINFERENCE: 'Vai trò được suy ra từ tên thư mục khớp một mẫu đã biết, hoặc do mô hình AI đọc đường dẫn tệp. Đây là phỏng đoán tốt nhất, không đọc từ mã.',
@@ -75,7 +80,17 @@ const MSG = defineMessages({
   how4Folder: 'Ở chế độ theo thư mục, mỗi hộp là một thư mục của repository (FACT). Vai trò ghi trên hộp chỉ là gợi ý từ tên thư mục và tên tệp.',
   how5Folder: 'Các hộp không do ArchTime tính ra: đó chính là các thư mục của repository. Mũi tên được đếm từ các import mức tệp giữa chúng.',
   none: 'Không có', showDeps: 'Xem {n} phụ thuộc tới {label}',
+  askComponent: 'Hỏi AI về thành phần này', askFile: 'Hỏi AI về tệp này', askDependency: 'Hỏi AI về phụ thuộc này',
 });
+
+/** Opens the workspace's Ask-AI dock on this element; nothing outside a workspace (samples), where there is no dock. */
+function AskButton({ focus, label }: { focus: AskFocus | null; label: string }) {
+  const askAi = useAskAi();
+  if (!askAi || !focus) return null;
+  return <button type="button" onClick={() => askAi.ask(focus)}
+    className="flex h-8 w-full items-center justify-center gap-1.5 rounded border border-[var(--at-line)] text-xs text-[var(--at-link)] hover:border-[var(--at-accent)] hover:bg-[var(--at-hover)]">
+    <MessageCircleQuestionMark size={13} aria-hidden="true" />{label}</button>;
+}
 
 const heading = 'at-label uppercase text-[var(--at-muted)] mb-2';
 /** Recent commits shown for one component; the list asked from the server is longer. */
@@ -164,6 +179,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
       <div><h3 className={heading}>{m('dependency')}</h3>
         <p className="text-sm font-semibold">{nameOf(edge.source)} <span className="text-[var(--at-muted)]">→</span> {nameOf(edge.target)}</p>
         <p className="text-xs text-[var(--at-muted)] mt-1">{m(fileUnit ? 'backFile' : 'backClass', { count: edge.weight })}</p></div>
+      {scene.mode === 'components' && <AskButton focus={dependencyFocus(view, edge.source, edge.target)} label={m('askDependency')} />}
       <div className="flex flex-wrap gap-1">{Object.entries(edge.kinds).map(([k, n]) => <Tag key={k}>{k} × {n}</Tag>)}</div>
       <div><h3 className={heading}>{m('evidence')}</h3>
         <ul className="space-y-1.5 max-h-80 overflow-auto pr-1">{edge.evidence.map((ev, i) => <li key={i} className="text-xs border border-[var(--at-line)] p-2">
@@ -186,6 +202,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
         {/* A folder's description is written here from its file count, so it reads in the chosen language. */}
         <p className="text-sm mt-3 leading-relaxed">{folderView ? m('folderDescription', { count: component.memberIds.length, folder: component.name }) : component.description}</p>
       </div>
+      <AskButton focus={componentFocus(view, component.id)} label={m('askComponent')} />
       <button type="button" onClick={() => onOpen(component.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m(fileUnit ? 'showFiles' : 'showClasses', { count: members.length })}</button>
       <List title={m('dependsOn', { n: outgoing.length })} items={outgoing.map(e => ({ id: e.target, label: nameOf(e.target), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
       <List title={m('usedBy', { n: incoming.length })} items={incoming.map(e => ({ id: e.source, label: nameOf(e.source), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
@@ -200,6 +217,7 @@ export default function Inspector({ view, scene, drawn = scene, theme, selectedN
     return <aside aria-label={m('details')} className="space-y-4">
       <div><h3 className={heading}>{classNode.kind === 'folder' ? m('folder') : classNode.kind === 'neighbour' ? m('outside') : fileUnit ? m('file') : m('class')}</h3><p className="text-base font-semibold">{classNode.title}</p>
         {cls && <p className="text-xs text-[var(--at-muted)] mt-1 break-all"><SourcePath path={cls.path} link={sourceLink} title={m('openSource')} /></p>}</div>
+      {cls && <AskButton focus={fileFocus(cls.path)} label={m('askFile')} />}
       {classNode.id.startsWith('folder:') && <button type="button" onClick={() => onOpen(classNode.id)} className="w-full h-9 border border-[var(--at-accent)]/50 text-[var(--at-link)] text-xs font-bold hover:bg-[var(--at-accent)]/10">{m('openFolder')}</button>}
       <List title={m('dependsOn', { n: out.length })} items={out.map(e => ({ id: e.target, label: nameOf(e.target), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />
       <List title={m('usedBy', { n: inn.length })} items={inn.map(e => ({ id: e.source, label: nameOf(e.source), edge: e.id, weight: e.weight }))} onNode={onSelectNode} onEdge={onSelectEdge} />

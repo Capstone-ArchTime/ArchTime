@@ -16,6 +16,7 @@ import { EVOLUTION_MARK } from '@/features/architecture/evolution';
 import { projectRoleLabel } from '@/features/role-labels';
 import { ARCH_MSG } from '@/components/architecture/architecture-messages';
 import { defineMessages, useMessages } from '@/i18n/define';
+import { useAskAi } from '@/features/ask-ai-context';
 
 const MSG = defineMessages({
   title: 'Start here', intro: 'Everything a newcomer needs to find their way in {name}, from what is already recorded. Nothing here is written by an AI.',
@@ -45,6 +46,7 @@ const MSG = defineMessages({
   question: 'Hãy giải thích kiến trúc của {name} cho người mới vào dự án: các phần chính, chúng phụ thuộc nhau thế nào, và nên đọc phần nào trước.',
 });
 
+const askClass = 'flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--at-line)] px-5 text-sm text-[var(--at-link)] hover:bg-[var(--at-panel-2)]';
 const card = 'rounded-2xl border border-[var(--at-line)] bg-[var(--at-panel)] p-5 sm:p-6';
 const CHANGES_SHOWN = 4;
 
@@ -82,6 +84,7 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
 }) {
   const m = useMessages(MSG);
   const a = useMessages(ARCH_MSG);
+  const askAi = useAskAi();
   const [people, setPeople] = useState<ProjectMember[] | null>(null);
   const [path, setPath] = useState<MyPath | null | undefined>(undefined);
   const [decisions, setDecisions] = useState<WorkspaceDecision[] | null>(null);
@@ -182,9 +185,10 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
           <h3 id="start-ai" className="font-semibold text-[var(--at-text)]">{m('askAi')}</h3>
           <p className="text-sm text-[var(--at-muted)]">{m('askAiBody')}</p>
         </div>
-        <Link to={mentorHref(projectId, m('question', { name }))} className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--at-line)] px-5 text-sm text-[var(--at-link)] hover:bg-[var(--at-panel-2)]">
-          <MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}
-        </Link>
+        {/* In a workspace the question opens in the dock beside the page, ready to send; elsewhere on AI Insights. */}
+        {askAi
+          ? <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</button>
+          : <Link to={mentorHref(projectId, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</Link>}
       </section>
     </div>
   </div>;
