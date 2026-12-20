@@ -19,6 +19,8 @@ export interface PathStore {
   /** Writes the content only if the stored revision is still `expectedRevision`, and raises it by one. Null: it was not, or the path is gone. */
   replace(projectId: string, pathId: string, expectedRevision: number, content: PathContent): Promise<IOnboardingPath | null>;
   remove(projectId: string, pathId: string): Promise<boolean>;
+  /** Records which steps' writers were told they need attention; neither the revision nor the edit time changes. */
+  markAlerted(projectId: string, pathId: string, stepIds: string[]): Promise<void>;
 }
 
 /** Where the paths given to people, and their progress on them, are kept. */

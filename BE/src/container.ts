@@ -79,6 +79,7 @@ import { OrganizationController } from "./presentation/controllers/OrganizationC
 import { MongoPathStore, MongoAssignmentStore } from "./infrastructure/repositories/MongoOnboardingStores.js";
 import { createOnboardingDeps } from "./infrastructure/services/OnboardingDeps.js";
 import { OnboardingPathUseCases } from "./application/use-cases/onboarding/OnboardingPathUseCases.js";
+import { onboardingAnnouncer, outdatedStepsWatcher } from "./application/use-cases/onboarding/onboardingAnnouncer.js";
 import { OnboardingLearningUseCases } from "./application/use-cases/onboarding/OnboardingLearningUseCases.js";
 import { OnboardingController } from "./presentation/controllers/OnboardingController.js";
 // ── C4 views ──
@@ -161,10 +162,15 @@ export const organizationController = new OrganizationController(organizationUse
 const onboardingPaths = new MongoPathStore();
 const onboardingAssignments = new MongoAssignmentStore();
 const onboardingDeps = createOnboardingDeps(memberRepository, organizationRepository);
-const onboardingPathUseCases = new OnboardingPathUseCases(onboardingPaths, onboardingAssignments, onboardingDeps);
+// The bell is built further down; these closures reach it when a notice is sent, not now.
+const notifyBell = (items: Parameters<NotificationUseCases["notify"]>[0]) => notificationUseCases.notify(items);
+const onboardingEvents = onboardingAnnouncer({ notify: notifyBell, directory: onboardingDeps });
+/** After the history, the map or the decisions changed: tells path writers about steps that newly need them. */
+const watchOutdatedSteps = outdatedStepsWatcher({ paths: onboardingPaths, onboarding: onboardingDeps, notify: notifyBell });
+const onboardingPathUseCases = new OnboardingPathUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents);
 export const onboardingController = new OnboardingController(
   onboardingPathUseCases,
-  new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps),
+  new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents),
 );
 
 // ── C4 views (static analysis of the snapshot's source, cached in architecture_container_analyses) ──
@@ -372,6 +378,7 @@ const saveProjectWorkspaceUseCase = new SaveProjectWorkspaceUseCase(
   projectRepository,
   userRepository,
   latestMinedCommit,
+  watchOutdatedSteps,
 );
 
 export const workspaceController = new WorkspaceController(
@@ -549,7 +556,12 @@ export const notificationController = new NotificationController(notificationUse
 /** New findings ring the bell of everyone who answers for the workspace (the same people the e-mail goes to). */
 const alertFindings = findingAlerts(mongoConformanceDirectory, notificationUseCases);
 
-MiningService.onHistoryChanged = conformanceAfterMining(checkConformanceUseCase, findingNotifier, alertFindings);
+const conformanceAfterHistory = conformanceAfterMining(checkConformanceUseCase, findingNotifier, alertFindings);
+MiningService.onHistoryChanged = async projectId => {
+  // Learning-path steps pinned to commits that a rewrite dropped: their writers hear about it whatever the check does.
+  await watchOutdatedSteps(projectId).catch(error => console.error(`[notifications] could not check learning paths of project ${projectId}:`, error));
+  await conformanceAfterHistory(projectId);
+};
 // "Run check" runs as a background job: the page answers at once, progress shows on the page and in the header.
 MiningService.conformanceRunner = async (projectId, options) => {
   const summary = await checkConformanceUseCase.execute(projectId, options);

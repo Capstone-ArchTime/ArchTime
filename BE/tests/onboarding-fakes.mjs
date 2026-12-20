@@ -28,6 +28,7 @@ export function memoryStores() {
       return copy(p);
     },
     remove: async (projectId, pathId) => { const p = paths.get(pathId); if (!p || p.projectId !== projectId) return false; paths.delete(pathId); return true; },
+    markAlerted: async (projectId, pathId, stepIds) => { const p = paths.get(pathId); if (p && p.projectId === projectId) p.alertedSteps = [...stepIds]; },
   };
 
   const assignmentStore = {

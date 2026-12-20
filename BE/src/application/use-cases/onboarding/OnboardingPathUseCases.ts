@@ -5,6 +5,7 @@ import { stepProgressList, summarizeProgress } from "../../../domain/onboarding/
 import { referenceFingerprint } from "../../../domain/onboarding/stepReference.js";
 import type { AssignmentStore, OnboardingDeps, PathStore } from "./OnboardingPorts.js";
 import { parsePathInput, parseUserIds, type StepInput } from "./pathInput.js";
+import type { OnboardingEvents } from "./onboardingAnnouncer.js";
 
 export const MAX_PATHS_PER_PROJECT = 100;
 
@@ -28,6 +29,8 @@ export class OnboardingPathUseCases {
     private readonly paths: PathStore,
     private readonly assignments: AssignmentStore,
     private readonly deps: OnboardingDeps,
+    /** Tells learners when a path is given to them. */
+    private readonly events?: Pick<OnboardingEvents, "assigned">,
   ) {}
 
   private async requirePath(projectId: string, pathId: string): Promise<IOnboardingPath> {
@@ -192,7 +195,16 @@ export class OnboardingPathUseCases {
     if (outsiders.length) {
       throw new ValidationError("Some of these people are not members of this workspace.", { userIds: `Not members: ${outsiders.join(", ")}` });
     }
-    for (const id of ids) await this.assignments.assign(projectId, pathId, id, assignedBy);
+    const fresh: string[] = [];
+    for (const id of ids) {
+      if (!(await this.assignments.find(pathId, id))) fresh.push(id);
+      await this.assignments.assign(projectId, pathId, id, assignedBy);
+    }
+    // Only the people who did not have it hear about it; a notice that fails is logged, the path is still given.
+    if (fresh.length && this.events) {
+      try { await this.events.assigned({ path, userIds: fresh, assignedBy }); }
+      catch (error) { console.warn("[onboarding] assigned-path notice not sent:", error instanceof Error ? error.message : error); }
+    }
     return { assigned: ids };
   }
 

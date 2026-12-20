@@ -2,8 +2,14 @@ import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.
 import type { IOnboardingAssignment, IOnboardingPath } from "../../../domain/entities/OnboardingPath.js";
 import { isCorrectAnswer, nextStep, stepForLearner, summarizeProgress } from "../../../domain/onboarding/path.js";
 import type { AssignmentStore, OnboardingDeps, PathStore } from "./OnboardingPorts.js";
+import type { OnboardingEvents } from "./onboardingAnnouncer.js";
 
 const MAX_MY_PATHS = 100;
+
+/** Tells the bell; a notice that cannot be stored is logged and never fails what the person did. */
+async function announce(what: string, send: () => Promise<void>): Promise<void> {
+  try { await send(); } catch (error) { console.warn(`[onboarding] ${what} notice not sent:`, error instanceof Error ? error.message : error); }
+}
 
 /**
  * What a person does with the paths they were given: see them, read a step, mark it done, answer its question. Everything
@@ -14,7 +20,18 @@ export class OnboardingLearningUseCases {
     private readonly paths: PathStore,
     private readonly assignments: AssignmentStore,
     private readonly deps: OnboardingDeps,
+    /** Tells the mentor who gave a path when it is done. */
+    private readonly events?: Pick<OnboardingEvents, "finished">,
   ) {}
+
+  /** The mentor who gave the path hears once, on the step that finished it (not on later steps done again). */
+  private async announceFinished(path: IOnboardingPath, before: IOnboardingAssignment, after: IOnboardingAssignment) {
+    if (!this.events) return;
+    const was = summarizeProgress(path, before.progress), now = summarizeProgress(path, after.progress);
+    if (now.total === 0 || now.done !== now.total || was.done === was.total) return;
+    const events = this.events;
+    await announce("finished-path", () => events.finished({ path, userId: after.userId, assignedBy: after.assignedBy }));
+  }
 
   /** The assignment and its published path, or 404: a path that is not yours, or not published, is simply not there. */
   private async mine(projectId: string, pathId: string, userId: string): Promise<{ path: IOnboardingPath; assignment: IOnboardingAssignment }> {
@@ -62,12 +79,13 @@ export class OnboardingLearningUseCases {
 
   /** Marks a step done: for steps that are read or looked at. A question is done by answering it. */
   async complete(projectId: string, pathId: string, stepId: string, userId: string) {
-    const { path } = await this.mine(projectId, pathId, userId);
+    const { path, assignment } = await this.mine(projectId, pathId, userId);
     const step = path.steps.find(s => s.id === stepId);
     if (!step) throw new NotFoundError("This path has no such step.");
     if (step.kind === "question") throw new BadRequestError("Answer the question to finish this step.");
     const updated = await this.assignments.complete(pathId, userId, stepId, this.deps.now());
     if (!updated) throw new NotFoundError("You have not been given this learning path.");
+    await this.announceFinished(path, assignment, updated);
     return { progress: summarizeProgress(path, updated.progress) };
   }
 
@@ -85,7 +103,7 @@ export class OnboardingLearningUseCases {
 
   /** Checks an answer. The step is done when it is right; the explanation is shown then, and not before. */
   async answer(projectId: string, pathId: string, stepId: string, userId: string, choice: unknown) {
-    const { path } = await this.mine(projectId, pathId, userId);
+    const { path, assignment } = await this.mine(projectId, pathId, userId);
     const step = path.steps.find(s => s.id === stepId);
     if (!step) throw new NotFoundError("This path has no such step.");
     const question = step.question;
@@ -96,6 +114,7 @@ export class OnboardingLearningUseCases {
     const correct = isCorrectAnswer(question, choice as number);
     const updated = await this.assignments.recordAnswer(pathId, userId, stepId, choice as number, correct, this.deps.now());
     if (!updated) throw new NotFoundError("You have not been given this learning path.");
+    await this.announceFinished(path, assignment, updated);
     return {
       correct,
       attempts: updated.progress[stepId]?.attempts ?? 1,
