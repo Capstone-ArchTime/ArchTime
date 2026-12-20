@@ -41,8 +41,9 @@ const SHOWN = 8;
 /**
  * Where a newcomer should start in a workspace: the reading order of its components and where the code changes often.
  * With `onOpen`, a component's name opens it on the map (only when the guide's components are the map's, not folders).
+ * `names` are the names the map shows (a numbered cluster gets its central member), so both say the same.
  */
-export default function WhereToStart({ projectId, onOpen }: { projectId: string; onOpen?: (componentId: string) => void }) {
+export default function WhereToStart({ projectId, onOpen, names: shownNames }: { projectId: string; onOpen?: (componentId: string) => void; names?: ReadonlyMap<string, string> }) {
   const m = useMessages(MSG);
   const [guide, setGuide] = useState<OnboardingGuide | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,9 +82,9 @@ export default function WhereToStart({ projectId, onOpen }: { projectId: string;
           <span className="font-mono text-sm text-[var(--at-muted)] w-6 shrink-0 text-right">{row.order}.</span>
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{opens
-                ? row.names.map((name, i) => <span key={row.componentIds[i] ?? name}>{i > 0 && ' · '}<button type="button" className="text-left hover:text-[var(--at-link)] hover:underline" onClick={() => onOpen!(row.componentIds[i])} title={m('openOnMap', { name })}>{name}</button></span>)
-                : row.names.join(' · ')}</span>
+              <span className="font-medium" title={row.names.some((n, i) => shownNames?.get(row.componentIds[i] ?? '') && shownNames.get(row.componentIds[i]) !== n) ? row.names.join(' · ') : undefined}>{opens
+                ? row.names.map((n, i) => shownNames?.get(row.componentIds[i] ?? '') ?? n).map((name, i) => <span key={row.componentIds[i] ?? name}>{i > 0 && ' · '}<button type="button" className="text-left hover:text-[var(--at-link)] hover:underline" onClick={() => onOpen!(row.componentIds[i])} title={m('openOnMap', { name })}>{name}</button></span>)
+                : row.names.map((n, i) => shownNames?.get(row.componentIds[i] ?? '') ?? n).join(' · ')}</span>
               {reasonTag(row.reason)}
               {row.level && <Tooltip title={m(`${row.level}Tip` as 'hotTip', { days })}><Tag color={LEVEL_COLOR[row.level]}>{m(row.level)}</Tag></Tooltip>}
             </div>

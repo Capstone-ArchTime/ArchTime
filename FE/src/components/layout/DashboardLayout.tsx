@@ -204,18 +204,20 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
             <p className="text-lg font-semibold leading-tight text-[var(--at-text)] truncate mt-0.5">{currentPage}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+        <div className="flex items-center gap-2 xl:gap-4 shrink-0">
           {user.role === 'developer-analyst' && <ProjectSwitcher userId={user.id} />}
           <BackgroundJobs userId={user.id} />
           <NotificationBell userId={user.id} />
-          <button type="button" onClick={() => setSearchOpen(true)} aria-label={t('layout.searchPages')} aria-keyshortcuts="Control+k Meta+k" className="flex items-center gap-3 rounded-full border border-[var(--at-line)] bg-[var(--at-panel)] h-11 pl-4 pr-2.5 text-[var(--at-muted)] hover:border-[var(--at-accent)]/50 hover:text-[var(--at-text)] transition-colors">
-            <Search size={18} aria-hidden="true" /><span className="hidden sm:inline text-sm sm:min-w-32 text-left">{t('layout.findPage')}</span>
-            <kbd className="hidden md:inline-flex items-center rounded-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 py-0.5 font-sans at-caption text-[var(--at-muted)]">Ctrl K</kbd>
+          <button type="button" onClick={() => setSearchOpen(true)} aria-label={t('layout.searchPages')} aria-keyshortcuts="Control+k Meta+k" className="flex items-center gap-3 justify-center rounded-full border border-[var(--at-line)] bg-[var(--at-panel)] h-11 w-11 2xl:w-auto 2xl:justify-start 2xl:pl-4 2xl:pr-2.5 text-[var(--at-muted)] hover:border-[var(--at-accent)]/50 hover:text-[var(--at-text)] transition-colors">
+            <Search size={18} aria-hidden="true" /><span className="hidden 2xl:inline text-sm min-w-32 text-left">{t('layout.findPage')}</span>
+            <kbd className="hidden 2xl:inline-flex items-center rounded-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 py-0.5 font-sans at-caption text-[var(--at-muted)]">Ctrl K</kbd>
           </button>
           {/* The look and the language each have their own control, side by side as on the sign-in page. A phone has no
               room for the language here (the page name would vanish): it is in the navigation drawer there. */}
           <ThemeSwitch size="lg" />
-          <div className="hidden sm:flex"><LanguageSwitch size="lg" /></div>
+          {/* At laptop widths (1024px) the header is short of room: the small language control, the search as an icon. */}
+          <div className="hidden xl:flex"><LanguageSwitch size="lg" /></div>
+          <div className="hidden sm:flex xl:hidden"><LanguageSwitch /></div>
           <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
             { key: 'who', disabled: true, label: <span className="block max-w-56 py-0.5"><span className="block truncate text-sm font-medium text-[var(--at-text)]">{user.name}</span><span className="block truncate text-xs text-[var(--at-muted)]">{user.email}</span></span> },
             { type: 'divider' as const },
