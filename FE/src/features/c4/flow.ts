@@ -180,6 +180,7 @@ const WHAT_VI: [RegExp, string][] = [
   [/^a function passed in \(parameter or field\)(?:; (\d+) bound value\(s\) outside the project's code)?$/, 'hàm được truyền vào (tham số hoặc thuộc tính)'],
 ];
 export function flowNoteText(note: string, language: 'vi' | 'en'): string {
+  if(note==='service-target-unverified')return language==='vi'?'Đích suy luận từ mã, chưa xác minh kết nối.':'Destination inferred from source, connection unverified.';
   if (language !== 'vi') return note;
   for (const [re, vi] of NOTES_VI) {
     const m = re.exec(note);

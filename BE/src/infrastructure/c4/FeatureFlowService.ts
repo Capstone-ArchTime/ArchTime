@@ -211,15 +211,24 @@ export class FeatureFlowService implements IFeatureFlows {
   async entrypoints(projectId: string, containerId: string, snapshotId?: string): Promise<C4Result<{ snapshotId: string; fullHash: string; entries: FlowEntryPoint[] }>> {
     const source = await this.analysis.flowSource(projectId, containerId, snapshotId);
     if ("status" in source) return source;
-    const entries = source.routes.map(r => entryOf(source, containerId, r))
+    const entries = [...source.routes,...(source.serviceEntries??[])].map(r => entryOf(source, containerId, r))
       .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method) || a.file.localeCompare(b.file) || a.line - b.line);
     return { status: "ready", data: { snapshotId: source.snapshotId, fullHash: source.fullHash, entries } };
   }
 
   async flow(projectId: string, containerId: string, entryId: string, snapshotId?: string): Promise<C4Result<FeatureFlow>> {
+    return this.follow(projectId,containerId,entryId,snapshotId,
+      {remaining:6, nodes:150, edges:400, deadline:Date.now()+15000},new Set());
+  }
+
+  // Reuse single-container traces only. Cross-service composition is bounded per
+  // request and pins all receivers to the caller's exact snapshot.
+  private async follow(projectId:string, containerId:string, entryId:string, snapshotId:string|undefined,
+    budget:{remaining:number;nodes:number;edges:number;deadline:number}, parents:Set<string>):Promise<C4Result<FeatureFlow>> {
+
     const source = await this.analysis.flowSource(projectId, containerId, snapshotId);
     if ("status" in source) return source;
-    const route = source.routes.find(r => entryIdOf(r) === entryId);
+    const route = [...source.routes,...(source.serviceEntries??[])].find(r => entryIdOf(r) === entryId);
     if (!route) return { status: "unavailable", reason: "entry-point-not-found" };
     const key = [projectId, source.fullHash, containerId, entryId, C4_ANALYSIS_VERSION, C4_FLOW_VERSION].join(":");
     let traced = this.traces.get(key);
@@ -227,7 +236,7 @@ export class FeatureFlowService implements IFeatureFlows {
     if (!traced) {
       const started = Date.now();
       const reply = await this.submit([projectId, source.fullHash, containerId].join(":"), "trace:" + key, source,
-        { kind: "trace", input: { route, containerId, neighbours: source.neighbours } });
+        { kind: "trace", input: { route, containerId, neighbours: source.neighbours, outbound:source.outbound } });
       if ("status" in reply) return reply;
       if (!("nodes" in reply.result)) throw Error("Unexpected analysis result");
       traced = { ...reply, result: reply.result, ms: Date.now() - started, generatedAt: new Date().toISOString() };
@@ -239,17 +248,63 @@ export class FeatureFlowService implements IFeatureFlows {
       return c ? { ...n, componentId: c.id, componentName: c.name } : n;
     });
     const m = source.mapping;
+    const edges=[...traced.result.edges];
+    const limitations=[...traced.result.limitations];
+    let truncated=traced.result.truncated;
+    budget.nodes-=nodes.length;
+    budget.edges-=edges.length;
+    const chain=new Set(parents).add(containerId+":"+entryId);
+    const stats=fromCache ? {durationMs:0,programMs:0,programCached:true,files:traced.files}
+      : {durationMs:traced.ms,programMs:traced.programMs,programCached:traced.programMs===0,files:traced.files};
+    const hops=new Map(source.outbound?.map(h=>["rpc:"+h.id,h]));
+    for(const node of [...nodes]){
+      const hop=hops.get(node.id);
+      if(!hop)continue;
+      const next=entryIdOf(hop.route);
+      const stop=(why:string)=>{
+        truncated=true;
+        limitations.push("service-stop ("+hop.container+", "+why+")");
+        nodes[nodes.indexOf(node)]={...node,truncated:true};
+      };
+      if(chain.has(hop.container+":"+next)){stop("cycle");continue;}
+      if(chain.size>3 || budget.remaining<=0 || budget.nodes<=0 || budget.edges<=0 || Date.now()>=budget.deadline){
+        stop("limit");continue;
+      }
+      budget.remaining--;
+      const child=await this.follow(projectId,hop.container,next,source.snapshotId,budget,chain);
+      if(child.status!=="ready" || child.data.fullHash!==source.fullHash || child.data.snapshotId!==source.snapshotId){
+        stop("receiver unavailable");continue;
+      }
+      const branch=child.data;
+      const root=branch.nodes.find(n=>n.kind==="endpoint");
+      if(!root || !branch.nodes.some(n=>n.kind==="handler" && n.basis==="FACT")){
+        stop("handler unresolved");continue;
+      }
+      if(nodes.length+branch.nodes.length-1>150 || edges.length+branch.edges.length>400){stop("graph limit");continue;}
+      const prefix=node.id+"/";
+      const scoped=(id:string)=>id===root.id?node.id:prefix+id;
+      for(const n of branch.nodes)if(n!==root)nodes.push({...n,id:scoped(n.id),containerId:n.containerId??hop.container});
+      for(const e of branch.edges)edges.push({...e,id:prefix+e.id,source:scoped(e.source),target:scoped(e.target),
+        ...(e.source===root.id?{basis:"INFERENCE" as const,via:hop.route.method+" · "+hop.container,
+          timing:hop.route.method==="EMIT"?"deferred" as const:"callback" as const}:{})});
+      truncated ||= branch.coverage.truncated;
+      limitations.push("service-target-unverified ("+hop.container+" · "+hop.route.path+")",
+        ...branch.limitations.filter(l=>!l.startsWith("static-analysis")).map(l=>hop.container+" · "+l));
+      stats.durationMs+=branch.stats.durationMs;
+      stats.programMs+=branch.stats.programMs;
+      stats.programCached &&= branch.stats.programCached;
+    }
     const flow: FeatureFlow = {
       id: entryId, projectId, snapshotId: source.snapshotId, fullHash: source.fullHash,
       analysisVersion: C4_ANALYSIS_VERSION, flowVersion: C4_FLOW_VERSION,
       entry: entryOf(source, containerId, route),
-      nodes, edges: traced.result.edges,
+      nodes, edges,
       limitations: [
         "static-analysis (read from the code at the snapshot's commit: what the code can call, not a run observed in production)",
-        ...traced.result.limitations,
+        ...limitations,
       ],
-      coverage: flowCoverage(nodes, traced.result.edges, traced.result.truncated, traced.result.limitations),
-      stats: fromCache ? { durationMs: 0, programMs: 0, programCached: true, files: traced.files } : { durationMs: traced.ms, programMs: traced.programMs, programCached: traced.programMs === 0, files: traced.files },
+      coverage: flowCoverage(nodes, edges, truncated, limitations),
+      stats,
       ...(m ? { mapping: { source: m.source, algorithmVersion: m.algorithmVersion, ...(m.updatedAt ? { updatedAt: m.updatedAt } : {}), stale: m.stale, confirmed: !!m.confirmed } } : {}),
       generatedAt: traced.generatedAt,
     };

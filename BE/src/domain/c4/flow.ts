@@ -6,7 +6,7 @@
 import type { ComponentRole } from "../architecture/types.js";
 
 /** Bumped whenever what a flow says changes: flows cached under another version are never served. */
-export const C4_FLOW_VERSION = "flow-v0.3";
+export const C4_FLOW_VERSION = "flow-v0.4";
 
 export type FlowBasis = "FACT" | "INFERENCE" | "AMBIGUOUS" | "UNKNOWN";
 

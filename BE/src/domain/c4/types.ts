@@ -79,6 +79,8 @@ export type ConfidenceReasonCode =
 export type EvidenceStatus = "unique" | "specific" | "order" | "ambiguous" | "weak" | "conflict" | "external" | "unmatched" | "unresolved" | "observed";
 
 export interface RelationshipEvidence {
+  callerRoute?: {method:string;path:string;file:string;line:number};
+  contract?: SourceRef;
   id: string;
   kind: "http-call" | "import" | "sdk" | "driver" | "wiring" | "config";
   source: SourceRef;
@@ -298,6 +300,7 @@ export interface FileSignals {
 }
 
 export interface RepositoryFacts {
+  protos?: Map<string,string>;
   /** Every path of the commit's tree the analysis considered (after excluded folders and secret-looking files). */
   files: string[];
   manifests: ManifestFact[];

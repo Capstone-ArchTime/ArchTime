@@ -643,3 +643,27 @@ router.post("/x", async () => { await svc.add(); });`,
   assert.ok(r.edges.some((e) => e.via === "Mongoose: deleteOne()"), "an optional field called with ! is the same field");
   assert.deepEqual(r.nodes.filter((n) => n.basis === "UNKNOWN").map((n) => n.name), [], "a callback the project's own code runs is not UNKNOWN");
 });
+
+test("CQRS uses the command declaration and follows Redis, with no choice between duplicate handlers",()=>{
+ const file="src/worker.ts";
+ const code=[
+  'import { CommandBus, CommandHandler } from "@nestjs/cqrs";',
+  'import type { RedisClientType } from "redis";',
+  'class Lookup {}',
+  'class Controller { @GrpcMethod("Catalog","Get") get(){ return this.bus.execute(new Lookup()); } constructor(private bus:CommandBus){} }',
+  '@CommandHandler(Lookup) class Find { constructor(private client:RedisClientType){} execute(){return this.client.get("key")} }',
+ ].join("\n");
+ const route={method:"GRPC",file,line:4,offset:code.indexOf("GrpcMethod"),handler:"get",path:"shop.Catalog.Get"};
+ const read=more=>trace(files({[file]:code+more}),route);
+ const result=read("");
+ assert.ok(edge(result,"Controller.get","Find.execute")?.basis==="INFERENCE");
+ assert.ok(edge(result,"Find.execute","Redis")?.kind==="DATABASE_READ");
+ const multi=read("\n@CommandHandler(Lookup) class Other { execute(){} }");
+ assert.ok(multi.nodes.some(n=>n.basis==="AMBIGUOUS"));
+ assert.ok(!multi.nodes.some(n=>n.name==="Redis"));
+});
+test("ClientProxy without a unique binding is not a complete flow",()=>{
+ const r=trace(files({"src/msg.ts":'import {ClientProxy} from "@nestjs/microservices"; class A {constructor(private c:ClientProxy){} @Get() go(){return this.c.send(dynamicKey,1)} }'}),
+ {method:"GET",path:"/",file:"src/msg.ts",line:1});
+ assert.ok(r.nodes.some(n=>n.kind==="unresolved"&&n.name==="ClientProxy.send"));
+});

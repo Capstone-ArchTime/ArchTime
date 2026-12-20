@@ -20,8 +20,9 @@ import type {
  * the component view (C3) is projected without reading the clone again; containers are drillable.
  * v5: the evidence of a matched call names the route's method and full path (a declaration line can make several
  * routes); the record keeps call statistics counted before the evidence is shortened (C3 interfaces).
+ * v8: NestJS service contract candidates and source locations.
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v7";
+export const C4_ANALYSIS_VERSION = "c4-static-v9";
 
 export interface HttpReading {
   /** The container making the calls. */

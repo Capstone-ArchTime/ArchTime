@@ -333,11 +333,12 @@ export default function ArchitectureWorkspace() {
   };
 
   // The C4 views (C2 containers, C3 components, a component's files) are chosen in the address (?c4=...), so a view can be
-  // linked and Back returns to the previous one. Real workspaces open on Dependencies; the C4 demo has only C4 views.
+  // linked and Back returns to the previous one. Bare workspaces open on C2, existing hash deep links stay on Dependencies; the C4 demo has only C4 views.
   const [search] = useSearchParams();
-  const levelParam = search.get('c4');
+  const levelParam = search.get('c4') ?? (projectId && !hash && !search.size ? 'containers' : null);
   const c4Level: C4Level | null = levelParam === 'containers' || levelParam === 'components' || levelParam === 'files' || (levelParam === 'flows' && !c4Demo) ? levelParam : c4Demo ? 'containers' : null;
   const c4Place: C4Place | null = c4Level && (c4Demo || projectId) ? {
+    via: search.get('via')??undefined, proof: search.get('proof')??undefined,
     mode: c4Level === 'flows' && search.get('mode') === 'screens' ? 'screens' : undefined,
     screen: search.get('screen') ?? undefined, action: search.get('action') ?? undefined,
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
@@ -351,6 +352,8 @@ export default function ArchitectureWorkspace() {
     if (!next && projectId && access !== 'maintainer') params.set('tab', 'map');
     if (next) {
       params.set('c4', next.level);
+      if(next.via) params.set('via',next.via);
+      if(next.proof) params.set('proof',next.proof);
       if (next.mode) params.set('mode', next.mode);
       if (next.screen) params.set('screen', next.screen);
       if (next.action) params.set('action', next.action);
@@ -361,6 +364,7 @@ export default function ArchitectureWorkspace() {
       if (next.path) params.set('path', next.path);
       if (next.entry) params.set('entry', next.entry);
     }
+    if (!next) params.set('c4','dependencies');
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
   }, [navigate, hash, projectId, access]);
@@ -384,7 +388,7 @@ export default function ArchitectureWorkspace() {
     return () => { live = false; };
   }, [c4Key, c4Demo]);
   const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
-  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex min-h-9 shrink-0 flex-wrap items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
     {([
       ...(projectId ? [['start', w('lvStart'), '', w('lvStartHelp'), openStart]] as const : []),
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
@@ -397,7 +401,7 @@ export default function ArchitectureWorkspace() {
       const on = levelTab === key;
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
-          className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
+          className={`-mb-px flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
           {label}{level && <span className="rounded bg-[var(--at-panel-2)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
@@ -406,7 +410,7 @@ export default function ArchitectureWorkspace() {
       to={'/compare?' + new URLSearchParams({ projectId, view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' })}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
     <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
-      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
+      {projectId ? <Link to={'/compare?' + new URLSearchParams({ projectId, ...(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}) })} className="-mb-px flex h-8 items-center whitespace-nowrap border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
     </Tooltip>
   </nav> : null;

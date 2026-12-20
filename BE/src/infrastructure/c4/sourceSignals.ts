@@ -159,7 +159,7 @@ const SERVER_APPS: { module: string; call?: string[]; construct?: string[]; memb
   { module: "fastify", call: ["default", "*", "fastify"] },
   { module: "koa", construct: ["default", "*"] },
   { module: "hono", construct: ["Hono"] },
-  { module: "@nestjs/core", member: [["NestFactory", "create"]] },
+  { module: "@nestjs/core", member: [["NestFactory", "create"], ["NestFactory","createMicroservice"]] },
   { module: "@hapi/hapi", member: [["*", "server"], ["default", "server"]] },
   { module: "restify", member: [["*", "createServer"], ["default", "createServer"]] },
 ];

@@ -67,7 +67,7 @@ const metric = (r: { metrics: { key: string; value: number }[]; evidenceCount?: 
 /** C2: the containers, stores and external systems, with the relationships between them. Expects the view as served (not translated). */
 export function containerGraph(view: ContainerView): PathGraph {
   const nodes = new Map<string, PathNode>(view.elements.map(e => [e.id, { key: e.id, id: e.id, name: e.name, kind: e.kind }]));
-  const edges: PathEdge[] = view.relationships.filter(r => nodes.has(r.source) && nodes.has(r.target) && r.source !== r.target).map(r => {
+  const edges: PathEdge[] = view.relationships.filter(r => r.type !== "service-candidate" && nodes.has(r.source) && nodes.has(r.target) && r.source !== r.target).map(r => {
     const kind = kindOf(r.type, nodes.get(r.target));
     return { id: r.id, source: r.source, target: r.target, kind, relId: r.id, label: r.label, count: kind === 'http' ? metric(r, 'uniqueMatches') + metric(r, 'resolvedByRules') : r.evidenceCount ?? 0 };
   });
@@ -92,6 +92,7 @@ export function componentGraph(views: ComponentView[], c2: ContainerView): PathG
     const elementOf = (id: string) => c2.elements.some(e => e.id === id) ? id : id.startsWith('ctx-') && c2.elements.some(e => e.id === id.slice(4)) ? id.slice(4) : undefined;
     const keyOf = (id: string) => own.has(id) ? componentKey(container, id) : elementOf(id);
     for (const r of v.relationships) {
+      if (r.type === "service-candidate") continue;
       const source = keyOf(r.source), target = keyOf(r.target);
       if (!source || !target || source === target) continue;
       const kind = kindOf(r.type, nodes.get(target));

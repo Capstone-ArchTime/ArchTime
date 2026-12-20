@@ -49,7 +49,7 @@ test("Feature Flow service: traced at the snapshot's commit with the tsconfig's 
   const names = one.data.nodes.map((n) => n.name);
   assert.ok(names.includes("list") && names.includes("Item") && names.includes("MongoDB"), "the committed list() reads Item, through the @svc alias");
   assert.equal(one.data.coverage.data, "reached");
-  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0.3"]);
+  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0.4"]);
   assert.equal(one.data.stats.programCached, false);
   assert.ok(one.data.limitations[0].startsWith("static-analysis"));
   assert.equal(one.data.nodes.find((n) => n.name === "list").componentName, "Items");
@@ -157,4 +157,36 @@ test("responsibilities attach reads to the calling file and re-project a changed
     assert.ok(profiles.filter(p=>p.id!==id).every(p=>!p.totals.read));
     assert.equal(profiles.find(p=>p.id==="schema").basis,"UNKNOWN");
   }
+});
+
+test("a caller follows only its own ClientProxy invocation to the receiver, with isolated mapping and snapshot",async t=>{
+  const {dir}=repo(t);
+  const caller='class Front { @Post() start(){ this.proxy.send("find", 1); } }';
+  const receiver='class Back { @MessagePattern("find") find(){ this.lookup(); } lookup(){} }';
+  fs.writeFileSync(path.join(dir,"front.ts"),caller);
+  fs.writeFileSync(path.join(dir,"back.ts"),receiver);
+  git(dir,"add","front.ts","back.ts");git(dir,"commit","-qm","links");
+  const hash=git(dir,"rev-parse","HEAD");
+  const front={method:"POST",path:"/go",file:"front.ts",line:1,handler:"Front.start"};
+  const back={method:"SEND",path:"find",file:"back.ts",line:1,handler:"find",offset:receiver.indexOf("MessagePattern")};
+  const site={id:"msg",container:"back",route:back,file:"front.ts",offset:caller.indexOf("this.proxy")};
+  let mismatch=false;
+  const service=new FeatureFlowService({flowSource:async (project,c,snapshot)=>{
+    if(c==="front")return sourceOf(dir,hash,{files:["front.ts"],routes:[front],outbound:[site]});
+    assert.equal(snapshot,"s1");
+    return sourceOf(dir,hash,{snapshotId:mismatch?"s2":"s1",files:["back.ts"],routes:[],serviceEntries:[back],
+      componentOf:new Map([["back.ts",{id:"store",name:"Store"}]])});
+  }});
+  const run=()=>service.flow("p","front",entryIdOf(front));
+  const {data}=await run();
+  const lookup=data.nodes.find(n=>n.name==="Back.lookup");
+  assert.equal(lookup?.containerId,"back");
+  assert.equal(lookup.componentName,"Store");
+  assert.ok(data.edges.some(e=>e.source==="rpc:msg"&&e.basis==="INFERENCE"));
+  mismatch=true;
+  const limited=(await run()).data;
+  assert.equal(limited.coverage.truncated,true);
+  assert.ok(!limited.nodes.some(n=>n.containerId==="back"));
+  mismatch=false;
+  assert.equal((await run()).data.coverage.truncated,false);
 });

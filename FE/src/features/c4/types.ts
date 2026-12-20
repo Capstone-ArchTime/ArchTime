@@ -84,6 +84,8 @@ export interface TargetCheck {
 
 /** One piece of evidence behind a relationship. */
 export interface RelationshipEvidence {
+  callerRoute?: {method:string;path:string;file:string;line:number};
+  contract?: SourceRef;
   id: string;
   /** "http-call" (client call matched to routes), "import", "sdk", "driver", "wiring" (dependency injection), "config". */
   kind: 'http-call' | 'import' | 'sdk' | 'driver' | 'wiring' | 'config';

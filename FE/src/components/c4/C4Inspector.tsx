@@ -208,6 +208,7 @@ function EvidenceItem({ e, link, m }: { e: RelationshipEvidence; link?: SourceLi
       {e.endpoint && <span className="min-w-0 truncate font-mono at-caption text-[var(--at-text-strong)]">{e.endpoint}</span>}
       <Tag color={STATUS_TONE[e.status]} className="!m-0 !at-caption">{m(`st_${e.status}`)}</Tag>
     </div>
+    {e.contract && <SourceLine at={e.contract} link={link} m={m} compact />}
     <SourceLine at={e.source} link={link} m={m} compact />
     {e.target && <div className="flex gap-1 text-[var(--at-muted)]"><span aria-hidden>→</span><div className="min-w-0 flex-1">
       <SourceLine at={e.target} link={link} m={m} compact />

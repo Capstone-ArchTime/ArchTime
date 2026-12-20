@@ -89,7 +89,12 @@ export function unpackCalls(stored: StoredCalls, view: Pick<ContainerView, "rela
 const MAX_GROUPED_FILES = 20_000;
 
 /** The inputs of Feature Flow for one container of a snapshot (see ContainerAnalysisService.flowSource). */
+export interface ServiceHop {
+  id:string; file:string; offset:number; container:string; route:StoredRoute;
+}
 export interface FlowSource {
+  serviceEntries?:StoredRoute[];
+  outbound?:ServiceHop[];
   context?: { links: { source: string; target: string }[]; signals: import("../../domain/c4/responsibility.js").ResponsibilitySignal[]; partial: boolean };
   browser?: import("../../domain/c4/screens.js").BrowserEvidence;
   snapshotId: string; fullHash: string; dir: string;
@@ -237,6 +242,22 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     }
     const names = new Map(projected.projection.view.components.map(c => [c.id, c.name]));
     const view = projected.input.view;
+    // Only service evidence produced by this snapshot can supply a receiver entry.
+    const serviceEntries = new Map<string,StoredRoute>();
+    const outbound: ServiceHop[] = [];
+    const byRelation = new Map(stored.evidence);
+    for (const r of view.relationships) {
+      if (r.type !== "service-candidate" || (r.source!==containerId && r.target!==containerId)) continue;
+      for(const item of byRelation.get(r.id)??[]){
+        const target=item.target;
+        if(item.status!=="unique" || !target?.line || !target.handler || target.offset===undefined ||
+           !item.endpoint || !item.method || item.source.offset===undefined)continue;
+        const route={method:item.method.toUpperCase(),path:item.endpoint,file:target.file,line:target.line,
+          offset:target.offset,handler:target.handler};
+        if(r.target===containerId)serviceEntries.set(JSON.stringify(route),route);
+        if(r.source===containerId)outbound.push({id:item.id,file:item.source.file,offset:item.source.offset,container:r.target,route});
+      }
+    }
     const neighbours = view.relationships.filter(r => r.source === containerId).flatMap(r => {
       const e = view.elements.find(x => x.id === r.target);
       return e && (e.kind === "datastore" || e.kind === "external") ? [{ id: e.id, name: e.name, kind: e.kind }] : [];
@@ -257,6 +278,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
         }),
         truncated: !!stored.evidenceTruncated?.length,
       } } : {}),
+      serviceEntries:[...serviceEntries.values()],outbound,
       routes: projected.input.routes?.get(containerId) ?? [],
       componentOf: new Map([...projected.projection.componentOf].map(([f, id]) => [f, { id, name: names.get(id) ?? id }])),
       neighbours: [...new Map(neighbours.map(n => [n.id, n])).values()],

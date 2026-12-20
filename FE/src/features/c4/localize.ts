@@ -37,6 +37,8 @@ const PHRASES: Words = {
   'store-deployment-unknown': { en: 'Where this data store runs and who owns it cannot be read from the code.', vi: 'Kho dữ liệu chạy ở đâu và do ai quản lý không đọc được từ mã.' },
   'integration-enabled-unknown': { en: 'Whether this integration is enabled in a deployment depends on configuration the analysis never reads.', vi: 'Tích hợp này có được bật khi triển khai hay không phụ thuộc vào cấu hình mà phân tích không đọc.' },
   // Relationship types and how they were found.
+  'service-candidate': {en:'Service candidate',vi:'Liên kết dịch vụ dự kiến'},
+  'unverified-service-target': {en:'Matched by contract or pattern. Destination unverified.',vi:'Khớp hợp đồng hoặc mẫu tin. Đích chưa xác minh.'},
   'http-request': { en: 'HTTP request', vi: 'Yêu cầu HTTP' },
   'Database driver': { en: 'Database driver', vi: 'Driver cơ sở dữ liệu' },
   'Cache / key-value client': { en: 'Cache / key-value client', vi: 'Client cache / key-value' },
@@ -88,6 +90,7 @@ const say = (words: Words, code: string, lang: Lang) => words[code]?.[lang];
 
 /** "web-app-fe: entry-reachability-low (12/40 files ...)" → the translated sentence, with the subject and details kept. */
 export function limitationText(text: string, lang: Lang): string {
+  if(lang==='vi' && text.startsWith('service-unresolved'))return text.replace('service-unresolved','Không thể nối dịch vụ').replace('ambiguous','mơ hồ').replace('missing contract or handler','thiếu hợp đồng hoặc nơi nhận').replace('dynamic','giá trị động');
   const m = /^(?:([^\s:]+): )?([a-z][a-z-]+)(?::? ?(.*))?$/.exec(text);
   if (!m) return text;
   const [, subject, code, detail] = m;
@@ -169,6 +172,7 @@ export function localizeEvidence(items: RelationshipEvidence[], lang: Lang): Rel
   if (lang === 'en') return items;
   return items.map(item => {
     let e = item;
+    if(e.detection==='unverified-service-target')return {...e,detection:PHRASES['unverified-service-target'].vi};
     if (e.detection.startsWith('Static import between member files')) return { ...e, detection: 'Import tĩnh giữa hai tệp thành viên. Phân tích mã nguồn chưa xác nhận lời gọi lúc chạy.' };
     if (e.detection.startsWith('Type-only import between member files')) return { ...e, source: { ...e.source, note: 'chỉ import kiểu' }, detection: 'Import kiểu giữa hai tệp thành viên, được loại bỏ khi biên dịch.' };
     if (e.source.note?.startsWith('via ')) e = { ...e, source: { ...e.source, note: `qua ${e.source.note.slice(4)}` } };

@@ -1,5 +1,6 @@
 // One C4 container analysis of facts read at a commit: containers, HTTP calls of every container matched to the routes
 // of the servers, then the view.
+import { appendServiceLinks } from "./serviceLinks.js";
 import path from "node:path";
 import { assembleContainerView, type AssembleInput, type AssembleResult, type HttpReading } from "../../domain/c4/assemble.js";
 import { detectContainers } from "../../domain/c4/containers.js";
@@ -58,6 +59,7 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
   }
 
   const result = assembleContainerView({ ...meta, facts, detection, http });
+  appendServiceLinks(index,detection,facts.protos??new Map(),result, servers.flatMap(s=>s.routes));
   // What the component view (C3) needs later without the clone: the lines and resolved imports of every file a
   // container owns or runs (re-exports and dynamic imports included; type-only ones marked).
   const kept = new Set<string>();

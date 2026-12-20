@@ -111,6 +111,7 @@ function scriptKindOf(p: string): ts.ScriptKind {
 }
 
 export interface TraceInput {
+  outbound?: import("./ContainerAnalysisService.js").ServiceHop[];
   route: StoredRoute;
   containerId: string;
   /** The C3 component of a file of the container, if any. */
@@ -848,12 +849,84 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   };
   const cond = (call: ts.Node, boundary: ts.Node) => { const c = conditionOf(call, boundary); return c ? { condition: c } : {}; };
 
+  // A CQRS handler must reference the identical project declaration, not just a matching class name.
+  const nestImport=(n:ts.Node)=>{
+    const spec=fp.checker.getSymbolAtLocation(n)?.declarations?.find(ts.isImportSpecifier);
+    const imp=spec?.parent.parent.parent;
+    if(spec && imp && ts.isImportDeclaration(imp) && ts.isStringLiteral(imp.moduleSpecifier)
+      && imp.moduleSpecifier.text==="@nestjs/cqrs")return (spec.propertyName??spec.name).text;
+  };
+  const dispatch=(receiver:ts.Expression,call:ts.CallExpression,boundary:Fn,from:FlowNode,depth:number)=>{
+    const field=declOf(symbolOf(receiver));
+    if(!field||!(ts.isParameter(field)||ts.isPropertyDeclaration(field))||!field.type||!ts.isTypeReferenceNode(field.type))return false;
+    const bus=nestImport(field.type.typeName);
+    if(bus!=="CommandBus"&&bus!=="QueryBus")return false;
+    const dec=bus==="CommandBus"?"CommandHandler":"QueryHandler";
+    const arg=call.arguments[0];
+    const command=arg && ts.isNewExpression(arg)?declOf(symbolOf(arg.expression)):undefined;
+    const matches:{fn:Fn}[]=[];
+    if(command && ts.isClassDeclaration(command) && inProject(command)){
+      for(const file of fp.program.getSourceFiles()){
+        if(!inProject(file)||!file.text.includes("@nestjs/cqrs"))continue;
+        for(const st of file.statements){
+          if(!ts.isClassDeclaration(st))continue;
+          if(!ts.getDecorators(st)?.some(d=>{
+            const x=d.expression;
+            return ts.isCallExpression(x)&&nestImport(x.expression)===dec&&x.arguments[0]&&declOf(symbolOf(x.arguments[0]))===command;
+          }))continue;
+          for(const method of st.members)if(ts.isMethodDeclaration(method)&&method.name.getText()==="execute"&&method.body)matches.push({fn:method});
+        }
+      }
+    }
+    const label=bus+".execute";
+    if(matches.length===1)follow(matches[0],from,call,boundary,depth,"METHOD_CALL","INFERENCE",label+" → @"+dec);
+    else undecided(label,call,matches,call,boundary,from,"METHOD_CALL",dec);
+    return true;
+  };
+  const serviceSites = new Map(input.outbound?.map(h=>[h.file+"#"+h.offset,h]));
   const step = (call: ts.CallExpression, boundary: Fn, from: FlowNode, depth: number) => {
+    const hop=serviceSites.size && serviceSites.get(rel(call.getSourceFile())+"#"+call.getStart());
+    if(hop){
+      const event=hop.route.method==="EMIT";
+      const node=addNode({id:"rpc:"+hop.id,kind:"boundary",name:hop.route.method+" · "+hop.route.path,
+        file:hop.file,startLine:lineOf(call),containerId:input.containerId,basis:"INFERENCE",note:"service-target-unverified"});
+      if(node)addEdge({source:from.id,target:node.id,kind:event?"EVENT_EMIT":"METHOD_CALL",basis:"INFERENCE",
+        at:refOf(call),timing:event?"fire-and-forget":timingOf(call,boundary),...cond(call,boundary),via:hop.route.method});
+      return;
+    }
     // `this.run!(...)`, `(fn)(...)`: the same function as `this.run(...)`.
     let callee: ts.Expression = call.expression;
     while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
     const member = ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
     const receiver = ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
+    // A dynamic ClientProxy pattern (or multiple potential receivers) has no unique
+    // service hop. Keep the branch open instead of claiming a complete trace.
+    if(receiver && (member==="send"||member==="emit")){
+      const prop=declOf(symbolOf(receiver));
+      if(prop&&(ts.isParameter(prop)||ts.isPropertyDeclaration(prop))&&prop.type&&ts.isTypeReferenceNode(prop.type)){
+        const spec=checker.getSymbolAtLocation(prop.type.typeName)?.declarations?.find(ts.isImportSpecifier);
+        const imp=spec?.parent.parent.parent;
+        if(spec&&imp&&ts.isImportDeclaration(imp)&&ts.isStringLiteral(imp.moduleSpecifier)&&
+          imp.moduleSpecifier.text==="@nestjs/microservices"&&(spec.propertyName??spec.name).text==="ClientProxy")
+          return undecided("ClientProxy."+member,call,[],call,boundary,from,"METHOD_CALL","receiver not resolved");
+      }
+    }
+    if(receiver && member && ["get","set","del","hGet","hSet","mGet","mSet","exists"].includes(member)){
+      const property=declOf(symbolOf(receiver));
+      if(property && (ts.isParameter(property)||ts.isPropertyDeclaration(property)) && property.type && ts.isTypeReferenceNode(property.type)){
+        const spec=checker.getSymbolAtLocation(property.type.typeName)?.declarations?.find(ts.isImportSpecifier);
+        const imp=spec?.parent.parent.parent;
+        if(spec && imp && ts.isImportDeclaration(imp) && ts.isStringLiteral(imp.moduleSpecifier)
+           && imp.moduleSpecifier.text==="redis" && (spec.propertyName??spec.name).text==="RedisClientType"){
+          const kind=["get","hGet","mGet","exists"].includes(member)?"DATABASE_READ":"DATABASE_WRITE";
+          const store=neighbour("datastore",id=>id.includes("redis"));
+          const target=addNode({id:"store:redis",name:store.length===1?store[0].name:"Redis",kind:"datastore",basis:"INFERENCE"});
+          if(target)addEdge({source:from.id,target:target.id,kind,basis:"INFERENCE",timing:timingOf(call,boundary),at:refOf(call),via:"RedisClientType."+member,...cond(call,boundary)});
+          return;
+        }
+      }
+    }
+    if(receiver && member==="execute" && dispatch(receiver,call,boundary,from,depth))return;
     const root = rootOf(callee);
     const rootName = ts.isIdentifier(root) ? root.text : undefined;
     if (ts.isIdentifier(callee) && (DEFERRERS.has(callee.text) || callee.text === "require")) return;
@@ -1070,14 +1143,21 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
   const at = (n: ts.Node) => lineOf(n) === route.line;
   const regs: ts.CallExpression[] = [];
   const nests: ts.MethodDeclaration[] = [];
+  const serviceEntry=["GRPC","SEND","EMIT"].includes(route.method);
   const sameMethod = (m: string) => m === route.method.toLowerCase() || m === "all" || (m === "del" && route.method === "DELETE");
   const find = (n: ts.Node) => {
+    if(serviceEntry){
+      if(ts.isMethodDeclaration(n) && n.name.getText()===route.handler &&
+        ts.getDecorators(n)?.some(d=>ts.isCallExpression(d.expression) && d.expression.getStart()===route.offset && at(d.expression)))nests.push(n);
+      ts.forEachChild(n,find);
+      return;
+    }
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && (at(n.expression.name) || n.expression.name.getStart() === route.offset) && sameMethod(n.expression.name.text)) regs.push(n);
     else if (ts.isMethodDeclaration(n) && (at(n) || at(n.name)) && (ts.getDecorators(n) ?? []).some(d => ts.isCallExpression(d.expression) && NEST_METHODS.has(text(d.expression.expression)))) nests.push(n);
     ts.forEachChild(n, find);
   };
   find(sf);
-  if (!regs.length && !nests.length) {
+  if (!serviceEntry && !regs.length && !nests.length) {
     // A registration whose method name sits on another line than the route's (a long chain): a route call starting there.
     const loose = (n: ts.Node) => { if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && at(n) && sameMethod(n.expression.name.text)) regs.push(n); ts.forEachChild(n, loose); };
     loose(sf);

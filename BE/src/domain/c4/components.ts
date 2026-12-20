@@ -253,11 +253,11 @@ export function projectComponents(input: ProjectionInput): Projection | null {
     neighbors.set(nid, { ...other, id: nid, drillable: false });
     for (const [c, items] of [...byComponent].sort((a, b) => a[0].localeCompare(b[0]))) {
       const [source, target] = direction === "out" ? [c, nid] : [nid, c];
-      const id = `c3:${containerId}:ctx:${source}:${target}`;
+      const id = `c3:${containerId}:ctx:${source}:${target}${r.type==="service-candidate"?":"+r.protocol:""}`;
       evidence.set(id, stamp(id, items.map(({ id: _id, snapshot: _s, analysisVersion: _v, ...rest }) => rest)));
       const files = new Set(items.map(e => (direction === "out" ? e.source.file : e.target!.file)));
       relationships.push({
-        id, source, target, label: r.label, type: r.type, ...(r.protocol ? { protocol: r.protocol } : {}),
+        id, source, target, label: r.type==="service-candidate" ? r.protocol+" ?" : r.label, type: r.type, ...(r.protocol ? { protocol: r.protocol } : {}),
         detection: `${r.detection}; ${direction === "out" ? "attributed-by-calling-file" : "attributed-by-route-file"}`,
         basis: "INFERENCE",
         metrics: http

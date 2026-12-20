@@ -22,10 +22,13 @@ const isPrisma = (f: string) => f.endsWith(".prisma");
 export function selectFiles(entries: TreeEntry[]): { read: string[]; limitations: string[] } {
   const limitations: string[] = [];
   const read: string[] = [];
+  let protos=0, skippedProto=0;
   let bytes = 0, sources = 0, tooLarge = 0, overCount = 0, manifests = 0;
   for (const e of entries) {
     const source = isSource(e.path);
-    if (!source && !isManifest(e.path) && !isConfig(e.path) && !isCompose(e.path) && !isHtml(e.path) && !isPrisma(e.path)) continue;
+    const proto=e.path.endsWith(".proto");
+    if(proto && (++protos>100 || e.size>200000 || bytes+e.size>LIMITS.totalBytes)){skippedProto++;continue;}
+    if (!proto && !source && !isManifest(e.path) && !isConfig(e.path) && !isCompose(e.path) && !isHtml(e.path) && !isPrisma(e.path)) continue;
     if (e.size > LIMITS.fileBytes) { tooLarge++; continue; }
     if (isManifest(e.path) && ++manifests > LIMITS.manifests) continue;
     if (source && (sources >= LIMITS.sourceFiles || bytes + e.size > LIMITS.totalBytes)) { overCount++; continue; }
@@ -33,6 +36,7 @@ export function selectFiles(entries: TreeEntry[]): { read: string[]; limitations
     bytes += e.size;
     read.push(e.path);
   }
+  if(skippedProto)limitations.push("proto-limit ("+skippedProto+" contracts omitted)");
   if (tooLarge) limitations.push(`files-too-large (${tooLarge} over ${LIMITS.fileBytes} bytes not read)`);
   if (overCount) limitations.push(`source-limit (${overCount} source files over the limit of ${LIMITS.sourceFiles} files / ${LIMITS.totalBytes} bytes not read)`);
   if (manifests > LIMITS.manifests) limitations.push(`manifest-limit (${manifests - LIMITS.manifests} manifests not read)`);
@@ -128,7 +132,7 @@ export function factsFromTexts(paths: string[], texts: Map<string, string>, limi
   for (const mod of index.mods.values()) signals.set(mod.file, fileSignals(index, mod));
   const dockerfiles = paths.filter(f => /(^|\/)Dockerfile[^/]*$/.test(f)).map(f => (p.dirname(f) === "." ? "" : p.dirname(f)));
   return {
-    facts: { files: [...paths].sort(), manifests: manifests.sort((a, b) => a.dir.localeCompare(b.dir)), compose, dockerfiles, htmlEntries, signals, prismaProviders, limitations: notes },
+    facts: { protos:new Map([...texts].filter(([f])=>f.endsWith(".proto"))), files: [...paths].sort(), manifests: manifests.sort((a, b) => a.dir.localeCompare(b.dir)), compose, dockerfiles, htmlEntries, signals, prismaProviders, limitations: notes },
     index,
   };
 }

@@ -4,6 +4,8 @@ import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, Ref
 import { OfflineExport } from './OfflineExport';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
+import { connections, firstStep, matchedSteps } from '@/features/c4/journey';
+import { Journey } from './Journey';
 import C4Inspector from './C4Inspector';
 import C4PathExplorer, { type PathOutcome } from './C4PathExplorer';
 import C4FeatureFlow from './C4FeatureFlow';
@@ -133,7 +135,7 @@ const MSG = defineMessages({
 export type C4Level = 'containers' | 'components' | 'files' | 'flows';
 /** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. `entry`: the Feature Flow's
  * endpoint (its id, or a route's locator from the C3 Interface). */
-export interface C4Place { mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string }
+export interface C4Place { via?: string; proof?: string; mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string }
 /** The most other containers whose components a C3 path search loads (the others are named as not searched). */
 const ACROSS_LIMIT = 8;
 /** The longest path the Path Explorer lists. */
@@ -180,11 +182,13 @@ function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<C4
   return key && state?.key === key ? state.value : key ? { status: 'loading' } : undefined;
 }
 
-const dashedRel = (r: C4Relationship) => r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
+const dashedRel = (r: C4Relationship) => r.id.startsWith('service:') || r.id.includes(':ctx:') && /:(gRPC|ClientProxy\.\w+)$/.test(r.id) || r.basis === 'DEMO' || r.basis === 'UNKNOWN' || r.basis === 'AMBIGUOUS' || r.metrics.some(x => x.key === 'runtimeImports' && x.value === 0);
 
-export default function C4Explorer({ tourFocus, source, projectId, projectName, place, onPlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
+export default function C4Explorer({ tourFocus, source, projectId, projectName, place, onPlace:changePlace, onDependencies, exportBase, presenting, onPresent, snapshotId, canAnalyze, readOnly = false }: Props) {
   const m = useMessages(MSG);
   const palettes = useThemeDefinition().diagram;
+  const onPlace=useCallback((next:C4Place)=>changePlace(place.via && place.level!=='containers' && !next.via
+    ? {...next,via:place.via,proof:place.proof}:next),[changePlace,place.level,place.via,place.proof]);
   const [dark, setDarkState] = useState(() => readDiagramTheme() === 'dark');
   const setDark = (on: boolean) => { setDarkState(on); writeDiagramTheme(on ? 'dark' : 'light'); };
   const theme = palettes[dark ? 'dark' : 'light'];
@@ -218,8 +222,9 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   const [selected, setSelected] = useState<C4Selection>(null);
   const placeKey = `${place.level}|${place.container ?? ''}|${place.component ?? ''}|${place.focus ?? '@default'}`;
   useEffect(() => {
-    setSelected(tourFocus ?? (place.level === 'components' && place.component ? { type:'node', id:place.component } : null));
-  }, [placeKey, place.level, place.component,tourFocus]);
+    setSelected(tourFocus ?? (place.level==='containers' && place.via ? {type:'edge',id:place.via}:place.level==='files' && place.focus && !place.focus.startsWith('@') ? {type:'node',id:place.focus}:place.level === 'components' && place.component ? { type:'node', id:place.component } : null));
+  }, [placeKey, place.level, place.component,tourFocus,place.via,place.focus]);
+  useEffect(()=>{if(place.via&&place.level==='containers')setInspectorState(true)},[place.via,place.level]);
 
   // Every request names the project and the snapshot, so an answer for another one is never shown (stale responses).
   const srcKey = source ? `${source.kind}:${projectId}:${snapshotId ?? 'default'}` : null;
@@ -453,9 +458,35 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
 
   // Evidence of the selected relationship, asked for when it is selected.
   const relKey = selected?.type === 'edge' && place.level !== 'files' && pinnedKey ? `${pinnedKey}:ev:${selected.id}` : null;
-  const loadedEvidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, analysedSnapshot, s), reloads);
+  const loadedEvidence = useLoad<RelationshipEvidence[]>(relKey, s => source!.getRelationshipEvidence(projectId, selected!.id, analysedSnapshot, s,place.level==='containers'?{limit:2000}:undefined), reloads);
   const evidence = useMemo((): Loaded<RelationshipEvidence[]> | undefined => hasData(loadedEvidence)
     ? { ...loadedEvidence, data: localizeEvidence(loadedEvidence.data, m.language) } : loadedEvidence, [loadedEvidence, m.language]);
+
+
+  const root=hasData(loadedContainers)?loadedContainers.data:undefined;
+  const choices=useMemo(()=>root?connections(root):[],[root]);
+  const journeyEnabled=!tourFocus&&!presenting&&!pathQuery&&!checking;
+  const connection=journeyEnabled && inspector && place.level==='containers' && selected?.type==='edge'
+    ? root?.relationships.find(r=>r.id===selected.id):undefined;
+  // Keep the connection available when moving between its two component views.
+  const trail = place.level==='containers' ? connection : root?.relationships.find(r=>r.id===place.via);
+  const trailPage=useLoad<RelationshipEvidence[]>(trail && place.level!=='containers' && pinnedKey ? pinnedKey+':trail:'+trail.id:null,
+    signal=>source!.getRelationshipEvidence(projectId,trail!.id,analysedSnapshot,signal,{limit:2000}),reloads);
+  const steps=hasData(trailPage)?matchedSteps(trailPage.data):[];
+  const step=place.proof?steps.find(x=>x.id===place.proof):firstStep(steps);
+  const componentKeyFor=(id?:string)=>id&&root?.elements.some(x=>x.id===id&&x.drillable)?pinnedKey+':journey:'+id:null;
+  const from=useLoad<ComponentView>(componentKeyFor(trail?.source),s=>source!.getComponents(projectId,trail!.source,analysedSnapshot,s),reloads);
+  const to=useLoad<ComponentView>(componentKeyFor(trail?.target),s=>source!.getComponents(projectId,trail!.target,analysedSnapshot,s),reloads);
+  const proof=place.via===connection?.id ? place.proof : undefined;
+  const [returnFlow,setReturnFlow]=useState<{key:string|null;place:C4Place}>();
+  const previousFlow=returnFlow && returnFlow.key===pinnedKey && returnFlow.place.via===place.via && returnFlow.place.proof===place.proof && (place.level==='components'||place.level==='files') ? returnFlow.place:undefined;
+  const activeJourney=place.via && choices.find(x=>x.value===place.via);
+  const chooseConnection=(id:string)=>{
+    setReturnFlow(undefined);
+    setInspector(true);
+    setSelected({type:'edge',id});
+    onPlace({level:'containers',via:id});
+  };
 
   // The Components tab opened without a container: show the first container that has components.
   useEffect(() => {
@@ -584,8 +615,15 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const statics = isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
     body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
+      guided={!!place.via}
+      serviceLinks={root?.relationships.filter(r=>r.type==='service-candidate')}
+      onService={(via,proof)=>{setInspector(true);onPlace({level:'containers',via,proof})}}
       containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action }} onPlace={flowPlace}
-      onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
+      onComponent={(container, component) => {
+        setReturnFlow({key:pinnedKey,place});
+        setInspector(true);
+        onPlace({level:'components',container,component,focus:component});
+      }}
       theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} inspector={inspector}
       exportBase={exportBase} sourceLink={sourceLink}
       badge={presenting ? <><span className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1 text-sm font-semibold text-[var(--at-text-strong)] shadow">{projectName} · {m('flows')}</span>{statics}
@@ -645,7 +683,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
             ...files.data.files.map(f=>({local:f.path,target:f.path,type:'node' as const})),
             ...files.data.edges.map((e,i)=>({local:'f'+i,type:'edge' as const,target:JSON.stringify([e.from,e.to,e.line,e.typeOnly])})),
           ] : undefined,
-        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open} highlight={healthLit ?? pathLit}
+        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={s=>{if(s?.type==='edge'&&journeyEnabled&&place.level==='containers'){chooseConnection(s.id);return;}if(s&&!presenting)setInspector(true);setSelected(s)}} onOpen={open} highlight={healthLit ?? pathLit}
           quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
@@ -681,7 +719,15 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
             : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
               <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}
         </div>}
-        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
+        {connection && root && hasData(loadedEvidence) && <Journey key={connection.id} vi={vi} view={root} rel={connection}
+          items={loadedEvidence.data} selected={proof} select={id=>{onPlace({level:'containers',via:connection.id,proof:id})}}
+          from={hasData(from)?from.data:undefined} to={hasData(to)?to.data:undefined}
+          loading={from?.status==='loading'||to?.status==='loading'} link={sourceLink} flow={!!source?.getFlow}
+          go={next=>onPlace({...next,via:connection.id,proof})}/>}
+        <details key={connection?.id??'default'} open={!connection || !hasData(loadedEvidence) || !matchedSteps(loadedEvidence.data).length}>
+        <summary className={connection?'my-3 cursor-pointer border-t border-[var(--at-line)] pt-3 text-xs font-semibold':'hidden'}>{vi?'Chi tiết kỹ thuật và bằng chứng':'Technical details and evidence'}</summary>
+        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} sourceLink={sourceLink} onSelectEdge={id => place.level==='containers' && journeyEnabled ? chooseConnection(id):setSelected({ type:'edge',id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
+        </details>
       </aside>}
     </div>;
   }
@@ -742,6 +788,32 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
       {(drawn || place.level === 'flows') && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
         <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
       </Tooltip>}
+    </div>}
+    {journeyEnabled && choices.length>0 && place.level==='containers' && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2 text-xs">
+      <strong>{vi?'Khám phá hệ thống':'Explore the system'}</strong>
+      <Select className="min-w-48 max-w-lg flex-1" showSearch={{optionFilterProp:'label'}} aria-label={vi?'Chọn kết nối':'Choose connection'}
+        placeholder={vi?'Chọn đường trên sơ đồ hoặc tìm kết nối…':'Select a line on the map or find a connection…'}
+        value={connection?.id} options={choices} onChange={chooseConnection}/>
+      {!connection && <Button type="primary" size="small" onClick={()=>chooseConnection(choices[0].value)}>{vi?'Bắt đầu →':'Start →'}</Button>}
+      <span className="text-[var(--at-muted)]">{vi?'Ứng dụng → Thành phần → Mã nguồn':'Application → Component → Source'}</span>
+    </div>}
+    {!presenting && (activeJourney || previousFlow) && place.level!=='containers' && <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[var(--at-line)] px-3 py-1 text-xs">
+      {previousFlow && <Button type="primary" size="small" onClick={()=>onPlace(previousFlow)}>{vi?'← Trở về luồng':'← Back to flow'}</Button>}
+      <Button size="small" onClick={()=>{setReturnFlow(undefined);onPlace({level:'containers',via:place.via,proof:place.proof})}}>{vi?'← Trở về kết nối':'← Back to connection'}</Button>
+      <span className="truncate">{activeJourney && activeJourney.label}</span>
+      {step && trail && ([{ref:step.source,side:from,container:trail.source,caption:vi?'Nơi gọi':'Caller'},
+        {ref:step.target,side:to,container:trail.target,caption:vi?'Nơi nhận':'Receiver'}]).map(({ref,side,container,caption})=>{
+          if(!ref||ref.note==='shared code'||!hasData(side))return null;
+          const group=side.data.components.find(c=>c.members.some(m=>m.path===ref.file));
+          if(!group)return null;
+          const here=container===place.container && group.id===place.component;
+          const files=here&&place.level==='components';
+          return <Button key={container} size="small" title={ref.file} type={files?'primary':'default'}
+            onClick={()=>onPlace({level:files?'files':'components',container,component:group.id,focus:files?ref.file:group.id})}>
+            {caption} · {files?(vi?'Xem tệp':'Show file'):group.name}
+          </Button>;
+        })}
+    
     </div>}
     <div className="min-h-0 flex-1"><OfflineExport key={JSON.stringify([pinnedKey,reloads])} vi={vi}>{body}</OfflineExport></div>
   </div>;

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
 import { Boxes, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import {FlowReading} from './FlowReading';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import type { SourceLink } from './C4Inspector';
@@ -164,6 +165,9 @@ interface Props {
   snapshotHash?: string;
   /** The application containers of the snapshot (C2), to choose from. */
   containers: C4Element[];
+  guided?:boolean;
+  serviceLinks?: {id:string;source:string;target:string;protocol?:string}[];
+  onService?: (via:string,proof:string)=>void;
   place: FlowPlace;
   onPlace: (next: FlowPlace) => void;
   /** Opens a component in the C3 view (back from the flow). */
@@ -224,6 +228,7 @@ export default function C4FeatureFlow(props: Props) {
   const [query, setQuery] = useState('');
   useEffect(() => { setQuery(''); setHttpOnly(false); }, [place.mode, containerId]);
   const [middleware, setMiddleware] = useState(true);
+  const [diagram,setDiagram]=useState(false);
   const [helpers, setHelpers] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState<string | undefined>();
@@ -260,12 +265,12 @@ export default function C4FeatureFlow(props: Props) {
     if (!shown || !data) return null;
     const items: StepItem[] = shown.nodes.map(n => {
       const fold = shown.folded.get(n.id);
-      const meta = [kindWord(n), n.componentName].filter(Boolean).join(' · ');
+      const meta = [kindWord(n), n.containerId && n.containerId!==backend ? containers.find(c=>c.id===n.containerId)?.name:undefined, n.componentName].filter(Boolean).join(' · ');
       return {
         id: n.id, kind: drawnKind(n),
         title: n.kind === 'endpoint' ? `${data.entry.method} ${data.entry.path}` : n.name,
         kindLine: `[${meta}]${fold ? ` ${m('folded', { n: fold })}` : ''}`,
-        body: n.kind === 'model' || n.kind === 'datastore' || n.kind === 'external' || n.kind === 'boundary' ? (n.note ? flowNoteText(n.note, m.language) : undefined) : where(n),
+        body: n.kind === 'model' || n.kind === 'datastore' || n.kind === 'external' || n.kind === 'boundary' ? (n.note==='service-target-unverified'?(vi?'Đích suy luận từ mã':'Inferred destination'):n.note ? flowNoteText(n.note, m.language) : undefined) : where(n),
       };
     });
     const layout = layoutSteps(items, shown.edges.map(e => ({ id: e.id, source: e.source, target: e.target, text: edgeText(e), ...(isAsyncBoundary(e) ? { icon: 'async' as const } : {}) })));
@@ -293,7 +298,8 @@ export default function C4FeatureFlow(props: Props) {
   };
 
   // ---- the list of endpoints ----
-  const list = !presenting && <aside aria-label={m('entries', { n: ready(entries) ? entries.data.entries.length : 0 })} className="flex w-[17rem] shrink-0 flex-col border-r border-[var(--at-line)] bg-[var(--at-chrome)] 2xl:w-[20rem]">
+  const reading=!!data && !diagram && !presenting && !web && (!!props.guided || data.nodes.some(n=>n.id.startsWith('rpc:')));
+  const list = !reading && !presenting && <aside aria-label={m('entries', { n: ready(entries) ? entries.data.entries.length : 0 })} className="flex w-[17rem] shrink-0 flex-col border-r border-[var(--at-line)] bg-[var(--at-chrome)] 2xl:w-[20rem]">
     <div className="space-y-2 border-b border-[var(--at-line)] p-2.5">
       {apps.length > 1 && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('container')}
         <Select size="small" className="min-w-0 flex-1" value={containerId} options={apps.map(c => ({ value: c.id, label: c.name }))} onChange={(v: string) => onPlace({ container: v })} aria-label={m('container')} /></label>}
@@ -324,6 +330,13 @@ export default function C4FeatureFlow(props: Props) {
 
   // ---- the drawing ----
   const selNode = selected?.type === 'node' && data ? data.nodes.find(n => n.id === selected.id) : undefined;
+  // Only offer service evidence reached by the tracer at this exact AST offset.
+  const onward=(data?.nodes??[]).flatMap(n=>{
+    if(n.kind!=='boundary'||!n.id.startsWith('rpc:'))return [];
+    const proof=n.id.split('/').at(-1)!.slice(4);
+    const r=props.serviceLinks?.find(x=>proof.startsWith(x.id+':'));
+    return r?[{via:r.id,proof,label:n.name+' → '+(containers.find(c=>c.id===r.target)?.name??r.target),line:n.startLine}]:[];
+  });
   const toolbar = data && shown && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5 text-xs text-[var(--at-muted)]">
     <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[var(--at-text-strong)]"><Workflow size={14} aria-hidden /><span className="font-mono">{data.entry.method}</span><span className="truncate font-mono" title={data.entry.path}>{data.entry.path}</span></span>
     <Tooltip title={m('middlewareHelp')}><label className="flex items-center gap-1.5"><Switch size="small" checked={middleware} onChange={setMiddleware} aria-label={m('middlewareHelp')} />{m('middleware')}</label></Tooltip>
@@ -403,6 +416,10 @@ export default function C4FeatureFlow(props: Props) {
       <h2 className="mt-4 text-lg font-semibold text-[var(--at-text)]">{place.entry && ready(entries) ? reasonText('entry-point-not-found') : m('pick')}</h2>
       <p className="mt-2 text-sm leading-relaxed text-[var(--at-muted)]">{m('pickHelp')}</p></section></div>;
   else if (!ready(flow)) center = state(flow ?? { status: 'loading' }, m('loading'), m('loadingHelp'));
+  else if (reading && data) center=<FlowReading key={flowKey} flow={data} vi={vi} link={sourceLink}
+    nameOf={id=>containers.find(x=>x.id===id)?.name??id}
+    diagram={()=>setDiagram(true)} select={n=>setSelected({type:'node',id:n.id})}
+    component={n=>onComponent(n.containerId??data.entry.containerId,n.componentId!)}/>;
   else if (drawn && data) center = <div className="flex h-full min-h-0 flex-col">
     {!presenting && screen && <div className="flex flex-wrap items-center gap-2 border-b border-[var(--at-line)] px-3 py-2 text-xs">
       <Button size="small" onClick={()=>onPlace({...place,entry:undefined})}>← {screen.path} · {action?.name}</Button>
@@ -413,7 +430,14 @@ export default function C4FeatureFlow(props: Props) {
         onChange={id=>onPlace({...place,entry:id})}/>}
 
     </div>}
+    {!presenting && diagram && !web && <Button size="small" onClick={()=>setDiagram(false)}>{vi?'← Xem từng bước':'← Step by step'}</Button>}
     {!presenting && toolbar}
+    {!presenting && props.onService && onward.length>0 && <div className="flex flex-wrap items-center gap-2 border-b border-[var(--at-line)] px-3 py-1 text-xs">
+      <span>{vi?'Đích dự kiến tại dòng gọi':'Candidate at call site'}</span>
+      <Select className="min-w-56 flex-1" size="small" value={undefined} placeholder={vi?'Xem bằng chứng nối dịch vụ':'View service link evidence'}
+        options={onward.map(x=>({value:x.proof,label:x.label+' · L'+x.line}))}
+        onChange={id=>{const hit=onward.find(x=>x.proof===id);if(hit)props.onService?.(hit.via,hit.proof)}}/>
+    </div>}
     <div className="relative min-h-0 flex-1">
       <C4Canvas offline={{
         hash:snapshotHash??data.fullHash,title:data.entry.handler||data.entry.method,version:data.analysisVersion+' · '+data.flowVersion,
@@ -527,6 +551,7 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
       {c.truncated && <Alert type="warning" showIcon className="mt-1.5 text-xs" title={m('truncatedNote')} />}</section>
     <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4">{flow.limitations.map(l => {
       const { code, detail } = limitationParts(l);
+      if(code==='service-target-unverified'||code==='service-stop')return <li key={l}>{code==='service-stop'?(m.language==='vi'?'Dừng tại dịch vụ':'Trace stopped at service'):(m.language==='vi'?'Đích dịch vụ chưa xác minh':'Unverified service target')} · {detail}</li>;
       const known = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
       return <li key={l}>{(known as readonly string[]).includes(code) ? m(`lim_${code as typeof known[number]}`, { detail: detail ?? '' }) : l}</li>;
     })}</ul></section>
