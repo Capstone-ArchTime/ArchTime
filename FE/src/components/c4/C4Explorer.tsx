@@ -569,7 +569,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const reason = current.reason;
     body = <div className="flex h-full items-center justify-center p-6">
       <section aria-labelledby="c4-unavailable" className="w-full max-w-lg rounded-2xl border border-[var(--at-line)] bg-[var(--at-solid)] p-8 text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-link)]"><Boxes size={22} aria-hidden /></span>
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Boxes size={22} aria-hidden /></span>
         <h2 id="c4-unavailable" className="mt-4 text-lg font-semibold text-[var(--at-text)]">{current.status === 'empty' ? m('emptyTitle') : m('unavailableTitle')}</h2>
         <p className="mt-3 text-sm leading-relaxed text-[var(--at-muted)]">{reasonText(reason)}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
@@ -619,7 +619,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
         ...(provenance ? [m('factSnapshot', { hash: `${provenance.snapshot.hash}${provenance.snapshot.branch ? ` (${provenance.snapshot.branch})` : ''}` }), m('factVersion', { version: provenance.analysisVersion })] : []),
         isDemo ? m('factDemo') : current.status === 'degraded' ? m('factDegraded') : m('factAnalysis'),
         ...(mappingLabel ? [mappingLabel, [method, mapping?.algorithmVersion].filter(Boolean).join(' · ')] : []),
-        ...(health ? [(vi?'Vi phạm mở · ↻ vòng lặp · HOT điểm nóng':'Open findings · ↻ cycle · HOT hotspot')+' · '+health.check] : []),
+        ...(health ? [(vi?'Số = vi phạm mở · ↻ vòng lặp · lửa = hay thay đổi':'Number = open findings · ↻ cycle · flames = changes often')+' · '+health.check] : []),
         ...(report ? [report.version + (vi?' · Trách nhiệm suy luận':' · Inferred responsibilities')] : []),
         m('factExported', { date: new Date().toISOString().slice(0, 10) }),
       ],
@@ -650,7 +650,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
       {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
-        {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId}
+        {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId} light={!dark}
           manage={canAnalyze} source={sourceLink} active={issue} node={selected?.type==='node'?selected.id:undefined}
           choose={key=>{chooseIssue(key);setSelected(key?.startsWith('node:')?{type:'node',id:key.slice(5)}:null);}}/>
           : check?.status==='loading'||check?.status==='analyzing'?<Spin/>:<p>{vi?'Không đọc được dữ liệu tương ứng. Tải lại C3.':'Matching health data unavailable. Reload C3.'}</p>)}
@@ -719,7 +719,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
         <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, ...(place.level==='components'?{component:undefined}:{}), focus: v })} aria-label={m('focus')} /></label>}
       {provenance && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
         {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
-        <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-fill)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
+        <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
       </span>}
       {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
         <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>

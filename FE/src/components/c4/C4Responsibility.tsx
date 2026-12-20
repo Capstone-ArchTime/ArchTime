@@ -31,7 +31,7 @@ export default function C4Responsibility({ profile:p, vi, link, nameOf, open }: 
         {describe(p,vi).map(row=><li key={row} className="break-words">{row}</li>)}
       </ul>
       {!!p.topics.length && <div className="mt-2 flex flex-wrap gap-1">{p.topics.map(word=>
-        <button className="rounded-md bg-[var(--at-fill)] px-2 py-1 text-[var(--at-link)]" onClick={()=>setQuery(word===query?'':word)} key={word}>{word}</button>)}</div>}
+        <button className="rounded-md bg-[var(--at-panel-2)] hover:bg-[var(--at-hover)] px-2 py-1 text-[var(--at-link)]" onClick={()=>setQuery(word===query?'':word)} key={word}>{word}</button>)}</div>}
       <p className="mt-2 leading-relaxed text-[var(--at-muted)]">{why[p.support]} {p.mixed && (vi?'Có nhiều chủ đề riêng. Nên kiểm tra lại ranh giới nhóm.':'Multiple topics detected. Review the grouping.')}</p>
     </section>
     {(!!p.usedBy.length || !!p.dependsOn.length) && <section className="space-y-1 leading-relaxed">
@@ -48,7 +48,7 @@ export default function C4Responsibility({ profile:p, vi, link, nameOf, open }: 
         <ul className="mt-2 space-y-2">
           {rows.map((s,i)=>{
             const href=link?.(s.file,s.line);
-            return <li key={i} className="rounded-lg bg-[var(--at-fill)] p-2">
+            return <li key={i} className="rounded-lg border border-[var(--at-line)] bg-[var(--at-panel-2)] p-2">
               <div className="break-words font-medium text-[var(--at-text-strong)]">{s.name}</div>
               {s.detail && <p className="mt-1 break-words">{s.detail}</p>}
               <p className="my-1 break-all font-mono at-caption text-[var(--at-muted)]">

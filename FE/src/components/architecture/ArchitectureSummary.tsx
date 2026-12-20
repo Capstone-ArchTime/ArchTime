@@ -78,6 +78,9 @@ function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResu
   const main = confirmed[0] ?? possible[0] ?? null;
   const others = (confirmed.length ? confirmed : possible).slice(1);
   const styleName = (s: Style) => m(`s_${s}` as Parameters<M>[0]);
+  const low = coverageShare(scope.coverage) < threshold;
+  // No style found says nothing worth a line of its own: it waits for "Details", unless coverage is too low to trust.
+  if (!main && !detail && !low) return null;
   return <div className="min-w-0 space-y-1.5">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {multiple && <span className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 font-mono at-caption text-[var(--at-muted)]">{scope.name}</span>}
@@ -87,7 +90,7 @@ function ScopeSummary({ scope, multiple, threshold, detail }: { scope: ScopeResu
         <Button size="small" type="link" icon={<CircleHelp size={13} />} className="!px-0" onClick={() => setWhy(main)}>{m('why')}</Button>
       </> : <span className="text-sm font-semibold text-[var(--at-text-strong)]">{m('notDetected')}</span>}
     </div>
-    {coverageShare(scope.coverage) < threshold && <p className="text-xs text-[var(--at-warn)]">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
+    {low && <p className="text-xs text-[var(--at-warn)]">{m('coverageLow', { pct: pct(scope.coverage.ratio) })}</p>}
     {detail && <>
       <p className="max-w-3xl text-xs leading-relaxed text-[var(--at-muted)]">{main ? m(`d_${main.style}` as Parameters<M>[0]) : m('notDetectedWhy')}</p>
       {others.length > 0 && <p className="text-xs text-[var(--at-muted)]">{m.rich('also', { list: <span key="l">{others.map((s, i) => <span key={s.style}>{i ? ', ' : ''}<button type="button" className="text-[var(--at-link)] hover:underline" onClick={() => setWhy(s)}>{styleName(s.style)}</button> ({m(`level_${s.level}` as Parameters<M>[0])})</span>)}</span> })}</p>}
@@ -127,8 +130,8 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
   return <section aria-label={m('whatIs')} className={`shrink-0 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-4 ${minimal ? 'py-1.5' : 'py-2'}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {minimal ? <ViewLabel source={source} /> : <Segmented size="small" className="[&_.ant-segmented-item-label]:!px-3" value={source} onChange={value => onSource(value as ViewSource)} options={[
-        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono at-caption text-[var(--at-muted)]">{m('componentsTag')}</span></span></Tooltip> },
-        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono at-caption text-[var(--at-muted)]">{m('folderTag')}</span></span></Tooltip> },
+        { value: 'components', disabled: !hasComponents, label: <Tooltip title={hasComponents ? m('componentsHint') : m('noComponents')}><span className="whitespace-nowrap text-xs font-medium">{m('componentsView')}<span className="ml-1.5 font-mono at-caption opacity-70">{m('componentsTag')}</span></span></Tooltip> },
+        { value: 'folder', label: <Tooltip title={m('folderHint')}><span className="whitespace-nowrap text-xs font-medium">{m('folderView')}<span className="ml-1.5 font-mono at-caption opacity-70">{m('folderTag')}</span></span></Tooltip> },
         { value: 'model', label: <Tooltip title={m('modelHint')}><span className="whitespace-nowrap text-xs font-medium">{m('modelView')}</span></Tooltip> },
       ]} />}
       <span className="text-xs text-[var(--at-muted)]">{m.rich('source', { hash: <code key="h">{snapshot.hash}</code>, date: formatDate(snapshot.date) })}</span>
@@ -138,10 +141,10 @@ export default function ArchitectureSummary({ overview, source, onSource, hasCom
       {!minimal && <Button size="small" type="text" className="ml-auto" aria-expanded={detail} icon={detail ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setDetail(v => !v)}>{detail ? m('explainHide') : m('explain')}</Button>}
     </div>
     {isExperimental(overview.suitability) && !minimal && <p className="mt-1.5 text-xs text-[var(--at-warn)]">{m('suitExperimental')}</p>}
-    <div className={`mt-1.5 flex flex-col ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
+    <div className={`mt-1.5 flex flex-col empty:hidden ${shownDetail ? 'gap-4 lg:flex-row' : 'gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap'}`}>
       {scopes.length
         ? scopes.map(scope => <ScopeSummary key={scope.scope || 'root'} scope={scope} multiple={scopes.length > 1} threshold={threshold} detail={shownDetail} />)
-        : <p className="text-sm text-[var(--at-muted)]">{m('notDetectedWhy')}</p>}
+        : shownDetail && <p className="text-sm text-[var(--at-muted)]">{m('notDetectedWhy')}</p>}
     </div>
   </section>;
 }

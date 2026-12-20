@@ -7,6 +7,7 @@ import { EXPORT_FOOT, EXPORT_HEAD, boundaryStroke, swatch, swatchOf, tagColor } 
 import type { LegendKey, NodeMeta } from '@/features/c4/palette';
 import type { DiagramLayout } from '@/features/c4/layout';
 import type { C4Label } from '@/features/c4/types';
+import Flames from '@/components/architecture/Flames';
 
 export type C4Selection = { type: 'node' | 'edge'; id: string } | null;
 /** lucide's Zap (24×24, stroked), drawn in the drawing itself so the SVG and PNG exports keep it. */
@@ -91,6 +92,13 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
       </g>;
     })}
 
+    {/* Flames under every box, as on the component map: a component that changes often, with Health on. */}
+    <g aria-hidden="true" pointerEvents="none">{layout.nodes.map(n => {
+      const heat = nodes.get(n.id)?.health?.heat;
+      if (!heat) return null;
+      const headH = n.kind === 'person' ? 26 : 0;
+      return <Flames key={n.id} id={n.id} level={heat} x={n.x} y={n.y + headH} width={n.width} height={n.height - headH} dim={!!lit && !lit.nodes.has(n.id)} prefix={idPrefix} />;
+    })}</g>
     {layout.nodes.map(n => {
       const meta = nodes.get(n.id);
       const on = !lit || lit.nodes.has(n.id);

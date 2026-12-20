@@ -399,7 +399,7 @@ export default function C4FeatureFlow(props: Props) {
   else if (!containerId) center = <div className="flex h-full items-center justify-center p-6"><Empty description={m('noEntries')} /></div>;
   else if (web && ready(flow) && !data) center = <Empty description={m('unavailable')} />;
   else if (!place.entry || (ready(entries) && !entry)) center = <div className="flex h-full items-center justify-center p-6">
-    <section className="max-w-md text-center"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-link)]"><Workflow size={22} aria-hidden /></span>
+    <section className="max-w-md text-center"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Workflow size={22} aria-hidden /></span>
       <h2 className="mt-4 text-lg font-semibold text-[var(--at-text)]">{place.entry && ready(entries) ? reasonText('entry-point-not-found') : m('pick')}</h2>
       <p className="mt-2 text-sm leading-relaxed text-[var(--at-muted)]">{m('pickHelp')}</p></section></div>;
   else if (!ready(flow)) center = state(flow ?? { status: 'loading' }, m('loading'), m('loadingHelp'));

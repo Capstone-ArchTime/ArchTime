@@ -57,3 +57,14 @@ test('Ctrl+J or Cmd+J toggles the dock; other keys do not', () => {
   assert.equal(isDockShortcut(key('j', { ctrlKey: true, shiftKey: true })), false);
   assert.equal(isDockShortcut(key('k', { ctrlKey: true })), false);
 });
+
+test('"Quick explain" asks briefly about the element in focus, or else the tab being looked at', async () => {
+  const { quickExplain, quickExplainLabel } = await import('../src/features/ask-ai.ts');
+  const focus = { kind: 'component', id: 'api', name: 'Backend API' };
+  assert.match(quickExplain('components', focus, 'en'), /^Quickly explain Backend API: .* at most 4 short bullet points/);
+  assert.match(quickExplain('flows', null, 'vi'), /^Giải thích nhanh góc nhìn Luồng chức năng: .*tối đa 4 gạch đầu dòng/);
+  assert.equal(quickExplainLabel('containers', null, 'en'), 'the Containers (C2) view');
+  assert.equal(quickExplainLabel('containers', focus, 'en'), 'Backend API');
+  const arrow = { kind: 'dependency', id: 'a', name: 'A', to: { id: 'b', name: 'B' } };
+  assert.match(quickExplain('dependencies', arrow, 'en'), /why A → B exists/);
+});
