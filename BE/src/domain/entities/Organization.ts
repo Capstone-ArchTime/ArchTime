@@ -45,6 +45,17 @@ export enum OrganizationMemberStatus {
   SUSPENDED = "suspended",
 }
 
+/**
+ * A workspace the invitation also opens (N5): accepting the organization invitation makes the person a member of it,
+ * with this role, and gives them the learning path when one was chosen. One invitation, one e-mail, one answer.
+ */
+export interface InvitedWorkspace {
+  projectId: string;
+  /** A ProjectMemberRole: "project-maintainer" or "developer-analyst". */
+  role: string;
+  pathId?: string;
+}
+
 export interface IOrganizationMember {
   id: string;
   organizationId: string;
@@ -53,6 +64,8 @@ export interface IOrganizationMember {
   /** Missing on memberships created before invitations existed: those are active. */
   status: OrganizationMemberStatus;
   addedBy?: string;
+  /** Invitations only: the workspaces accepting it also joins (N5). */
+  workspaces?: InvitedWorkspace[];
   createdAt: Date;
   updatedAt: Date;
 }

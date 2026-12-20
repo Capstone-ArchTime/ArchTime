@@ -142,7 +142,12 @@ const organizationUseCases: OrganizationUseCases = new OrganizationUseCases(orga
   // A5: invitations to one email are serialized across organizations; the lock key holds a hash, never the address.
   (email, work) => withOrganizationLock(createHash("sha256").update(email).digest("hex"), "invitee", work),
   // BR-ORG-07: leaving the organization ends its department and team memberships (orgUnitUseCases is created below).
-  (organizationId, userId) => orgUnitUseCases.memberLeft(organizationId, userId));
+  (organizationId, userId) => orgUnitUseCases.memberLeft(organizationId, userId),
+  // N5: an invitation that opens workspaces may give a learning path in each (onboardingPaths is created below).
+  {
+    findPath: async (projectId, pathId) => { const path = await onboardingPaths.find(projectId, pathId); return path ? { title: path.title, status: path.status } : null; },
+    assignPath: async (projectId, pathId, userId, assignedBy) => { await onboardingPathUseCases.assign(projectId, pathId, assignedBy, [userId]); },
+  });
 // A4: departments and teams. Grouping only: no project access comes from a unit (Q-13).
 const orgUnitUseCases: OrgUnitUseCases = new OrgUnitUseCases(new MongoOrgUnitRepository(),
   (organizationId, userId, action) => organizationUseCases.requireAction(organizationId, userId, action),
@@ -151,7 +156,7 @@ const orgUnitUseCases: OrgUnitUseCases = new OrgUnitUseCases(new MongoOrgUnitRep
 export const orgUnitController = new OrgUnitController(orgUnitUseCases);
 // Activating an invited account accepts the organization invitations still waiting for it (and holding their seats).
 const accountActivationUseCase: AccountActivationUseCase = new AccountActivationUseCase(userRepository, bcryptHasher, invitationTtlMs(),
-  (userId): Promise<{ accepted: number; failed: number }> => organizationUseCases.acceptPendingInvitations(userId));
+  (userId): Promise<{ accepted: number; failed: number; workspaceIds: string[] }> => organizationUseCases.acceptPendingInvitations(userId));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
   const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();

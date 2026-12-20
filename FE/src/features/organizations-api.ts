@@ -41,8 +41,18 @@ export type MemberStatus = 'invited' | 'active' | 'suspended';
 export type OrganizationMember = {
   id: string; userId: string; name: string; email: string; role: OrganizationRole; status: MemberStatus; createdAt: string | null;
   expiresAt: string | null; expired: boolean;
+  /** Invitations only: the workspaces accepting also joins (N5). */
+  workspaceIds: string[];
 };
-export type OrganizationInvitation = { organizationId: string; organizationName: string; role: OrganizationRole; invitedBy: string | null; invitedAt: string | null };
+/** A workspace role: project manager, or member. */
+export type WorkspaceRole = 'project-maintainer' | 'developer-analyst';
+/** N5: a workspace an organization invitation also opens, with the role there and, optionally, a published learning path. */
+export type InvitedWorkspace = { projectId: string; role: WorkspaceRole; pathId?: string };
+export type OrganizationInvitation = {
+  organizationId: string; organizationName: string; role: OrganizationRole; invitedBy: string | null; invitedAt: string | null;
+  /** The workspaces accepting also joins, by name, with the role and the learning path given there. */
+  workspaces: { projectId: string; name: string; role: WorkspaceRole; pathTitle: string | null }[];
+};
 export type Credential = {
   id: string; name: string; provider: CredentialProvider; last4: string; usedBy: number;
   rotatedAt: string | null; lastUsedAt: string | null; createdAt: string | null;
@@ -92,7 +102,9 @@ const toMember = (m: any): OrganizationMember => ({
   id: str(m.id), userId: str(m.userId), name: str(m.name), email: str(m.email), role: roleOf(m.role),
   status: m.status === 'invited' || m.status === 'suspended' ? m.status : 'active', createdAt: date(m.createdAt),
   expiresAt: m.status === 'invited' ? date(m.expiresAt) : null, expired: m.status === 'invited' && m.expired === true,
+  workspaceIds: Array.isArray(m.workspaces) ? m.workspaces.map((w: any) => str(w?.projectId)).filter(Boolean) : [],
 });
+const workspaceRoleOf = (v: unknown): WorkspaceRole => (v === 'project-maintainer' ? 'project-maintainer' : 'developer-analyst');
 const toCredential = (c: any): Credential => ({
   id: str(c.id), name: str(c.name), provider: (PROVIDERS.some(p => p.value === c.provider) ? c.provider : 'other') as CredentialProvider,
   last4: str(c.last4), usedBy: Number(c.usedBy) || 0, rotatedAt: date(c.rotatedAt), lastUsedAt: date(c.lastUsedAt), createdAt: date(c.createdAt),
@@ -128,7 +140,7 @@ export async function listMembers(orgId: string, signal?: AbortSignal): Promise<
 }
 
 /** Invites by email; the person becomes a member after accepting. Someone without an account gets an activation link (CF-05). */
-export async function addMember(orgId: string, input: { email: string; role: OrganizationRole }): Promise<OrganizationMember> {
+export async function addMember(orgId: string, input: { email: string; role: OrganizationRole; workspaces?: InvitedWorkspace[] }): Promise<OrganizationMember> {
   return toMember(pick(await apiRequest(`${base(orgId)}/members`, json('POST', input)), 'member', 'member'));
 }
 
@@ -223,11 +235,27 @@ export async function listMyInvitations(signal?: AbortSignal): Promise<Organizat
   return (Array.isArray(list) ? list : []).map((i: any) => ({
     organizationId: str(i.organizationId), organizationName: str(i.organizationName), role: roleOf(i.role),
     invitedBy: typeof i.invitedBy === 'string' && i.invitedBy ? i.invitedBy : null, invitedAt: date(i.invitedAt),
+    workspaces: (Array.isArray(i.workspaces) ? i.workspaces : []).map((w: any) => ({
+      projectId: str(w?.projectId), name: str(w?.name), role: workspaceRoleOf(w?.role), pathTitle: typeof w?.pathTitle === 'string' && w.pathTitle ? w.pathTitle : null,
+    })).filter((w: { projectId: string }) => !!w.projectId),
   }));
 }
 
-export async function answerInvitation(orgId: string, accept: boolean): Promise<void> {
-  await apiRequest(`${base(orgId)}/invitation/${accept ? 'accept' : 'decline'}`, json('POST'));
+/** Accepting answers with the workspaces the invitation opened (N5), in its order: the page goes on to the first one. */
+export async function answerInvitation(orgId: string, accept: boolean): Promise<{ workspaceIds: string[] }> {
+  const body = await apiRequest<Envelope<{ workspaceIds?: unknown[] }>>(`${base(orgId)}/invitation/${accept ? 'accept' : 'decline'}`, json('POST'));
+  const ids = body?.data?.workspaceIds;
+  return { workspaceIds: Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && !!id) : [] };
+}
+
+/**
+ * N5: the workspaces an invitation from this person may open: every workspace for an Owner, otherwise those they
+ * manage (the server checks again). Sorted by name.
+ */
+export function invitableWorkspaces(projects: OrganizationProject[], me: { userId: string; role: OrganizationRole }): OrganizationProject[] {
+  return projects
+    .filter(p => me.role === 'owner' || p.owner.userId === me.userId || p.managers.some(x => x.userId === me.userId))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ── Credentials (owners only) ──

@@ -5,7 +5,7 @@ import { getLanguage, localizeServerMessage, translate } from '../i18n/index.ts'
 
 export { AuthRequestError } from './rate-limit.ts';
 
-export type AuthResponse = { /** activate: organization invitations accepted with it */ acceptedInvitations?: number; accessToken?: string; refreshToken?: string; message?: string; /** register and resend-otp: when the emailed code expires (ISO time) */ expiresAt?: string };
+export type AuthResponse = { /** activate: organization invitations accepted with it */ acceptedInvitations?: number; /** activate: the first workspace those invitations opened (N5) */ workspaceId?: string | null; accessToken?: string; refreshToken?: string; message?: string; /** register and resend-otp: when the emailed code expires (ISO time) */ expiresAt?: string };
 
 export async function authRequest(endpoint: 'login' | 'register' | 'verify-email' | 'resend-otp' | 'forgot-password' | 'reset-password' | 'activate', body: Record<string, string>, signal?: AbortSignal): Promise<AuthResponse> {
   const timeout = AbortSignal.timeout(15_000);

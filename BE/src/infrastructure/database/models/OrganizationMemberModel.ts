@@ -10,6 +10,8 @@ const OrganizationMemberSchema = new Schema<IOrganizationMemberDocument>(
     role: { type: String, enum: Object.values(OrganizationRole), default: OrganizationRole.MEMBER },
     status: { type: String, enum: Object.values(OrganizationMemberStatus), default: OrganizationMemberStatus.ACTIVE, index: true },
     addedBy: { type: String, ref: "User" },
+    // N5: the workspaces an invitation also opens; joined when it is accepted.
+    workspaces: { type: [{ _id: false, projectId: { type: String, required: true }, role: { type: String, required: true }, pathId: String }], default: undefined },
   },
   {
     timestamps: true,

@@ -42,7 +42,7 @@ export class NodemailerEmailService implements IEmailService {
 
   async sendOrganizationInvitation(
     to: string,
-    invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number },
+    invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number; workspaceNames?: string[] },
     language: UserLanguage = "en",
   ): Promise<void> {
     const mail = organizationInvitationMail(invitation, language);

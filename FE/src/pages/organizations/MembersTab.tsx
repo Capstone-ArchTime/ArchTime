@@ -3,8 +3,9 @@ import { Alert, App, Button, Empty, Form, Input, Popconfirm, Select, Skeleton, T
 import { UserPlus } from 'lucide-react';
 import { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
-import { addMember, can as canDo, checkEmail, listMembers, memberActions, reactivateMember, removeMember, suspendMember, suspensionAction, updateMemberRole } from '@/features/organizations-api';
-import type { Organization, OrganizationMember, OrganizationRole } from '@/features/organizations-api';
+import { addMember, can as canDo, checkEmail, invitableWorkspaces, listMembers, listOrganizationProjects, memberActions, reactivateMember, removeMember, suspendMember, suspensionAction, updateMemberRole } from '@/features/organizations-api';
+import type { InvitedWorkspace, Organization, OrganizationMember, OrganizationProject, OrganizationRole } from '@/features/organizations-api';
+import InviteWorkspaces from './InviteWorkspaces';
 import { Details } from '@/components/PageHeader';
 import { formatDate } from '@/i18n/format';
 import { message as translate, useMessages } from '@/i18n/define';
@@ -27,7 +28,9 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [form] = Form.useForm<{ email: string; role: OrganizationRole }>();
+  const [form] = Form.useForm<{ email: string; role: OrganizationRole; workspaces?: InvitedWorkspace[] }>();
+  // N5: the organization's workspaces, to open some of them with the invitation (and to name them on invited rows).
+  const [projects, setProjects] = useState<OrganizationProject[]>([]);
   const m = useMessages(ORG);
   const ROLE_OPTIONS = [{ value: 'member', label: m('member') }, { value: 'admin', label: m('admin') }, { value: 'owner', label: m('owner') }];
   // RF-14: while suspended the server refuses every change except leaving (myActions is then org:read only).
@@ -36,22 +39,25 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
   // BR-ACC-10: an Admin's invitation is always for a Member; only Owners invite Admins and Owners.
   const inviteRoles = canDo(organization, 'org:roles') ? ROLE_OPTIONS : ROLE_OPTIONS.slice(0, 1);
   const me = { userId, role: suspended ? 'member' as const : organization.myRole };
+  const invitable = suspended ? [] : invitableWorkspaces(projects, me);
 
   useEffect(() => {
     const controller = new AbortController();
     listMembers(organization.id, controller.signal)
       .then(list => setMembers([...list].sort((a, b) => Number(b.role === 'owner') - Number(a.role === 'owner') || Number(a.status === 'suspended') - Number(b.status === 'suspended') || a.name.localeCompare(b.name))))
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : translate(ORG, 'membersFailed')); });
+    if (manages) listOrganizationProjects(organization.id, controller.signal).then(setProjects).catch(() => { /* inviting still works without workspaces */ });
     return () => controller.abort();
-  }, [organization.id, attempt]);
+  }, [organization.id, attempt, manages]);
 
   // Only active people count as members; Owners and Admins also see invitations waiting for an answer and suspended members.
   const update = (next: OrganizationMember[]) => { setMembers(next); onCountChange(next.filter(x => x.status === 'active').length); };
 
-  async function add(values: { email: string; role: OrganizationRole }) {
+  async function add(values: { email: string; role: OrganizationRole; workspaces?: InvitedWorkspace[] }) {
     setAdding(true);
     try {
-      const added = await addMember(organization.id, { email: values.email.trim().toLowerCase(), role: values.role });
+      const workspaces = values.workspaces?.length ? values.workspaces : undefined;
+      const added = await addMember(organization.id, { email: values.email.trim().toLowerCase(), role: values.role, ...(workspaces ? { workspaces } : {}) });
       update([...(members ?? []), added]);
       form.resetFields();
       message.success(m(added.role === 'owner' ? 'invitedAsOwner' : 'invitedAsMember', { name: added.name }));
@@ -142,6 +148,7 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
             </Form.Item>
             <Form.Item name="role"><Select options={inviteRoles} aria-label={m('role')} className="w-32" disabled={inviteRoles.length === 1} /></Form.Item>
             <Form.Item><Button type="primary" htmlType="submit" loading={adding}>{m('add')}</Button></Form.Item>
+            {invitable.length > 0 && <Form.Item name="workspaces" className="!me-0 basis-full"><InviteWorkspaces workspaces={invitable} /></Form.Item>}
           </Form>
           <p className="mt-2 text-xs text-[var(--at-muted)]">{m('inviteHint')}</p>
           <Details className="mt-1" bodyClassName="text-xs"><p>{m('membersDetails')}</p></Details>
@@ -163,6 +170,8 @@ export default function MembersTab({ organization, userId, onCountChange, onLeft
                       : <Tag className="ml-2" color="gold">{member.expiresAt ? m('invitedUntil', { date: formatDate(member.expiresAt) }) : m('invited')}</Tag>)}
                     {member.status === 'suspended' && <Tag className="ml-2" color="red">{m('suspendedMember')}</Tag>}</p>
                   <p className="text-xs text-[var(--at-muted)] break-all">{member.email}</p>
+                  {member.status === 'invited' && member.workspaceIds.length > 0 && <p className="text-xs text-[var(--at-muted)]">
+                    {m('opensWorkspaces')} {member.workspaceIds.map(id => projects.find(p => p.id === id)?.name ?? '…').join(', ')}</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {can.changeRole ? (

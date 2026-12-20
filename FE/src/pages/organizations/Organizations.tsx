@@ -6,6 +6,7 @@ import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { DESCRIPTION_MAX, NAME_MAX, answerInvitation, checkDescription, checkOrganizationName, createOrganization, listMyInvitations, listOrganizations } from '@/features/organizations-api';
 import type { Organization, OrganizationInvitation } from '@/features/organizations-api';
 import { message as translate, useMessages } from '@/i18n/define';
+import { startHref } from '@/features/workspace-start';
 import { ORG } from './messages';
 
 /** The organizations the signed-in account belongs to, and a way to start one. */
@@ -34,7 +35,15 @@ export default function Organizations() {
   async function answer(invitation: OrganizationInvitation, accept: boolean) {
     setAnswering(invitation.organizationId);
     try {
-      await answerInvitation(invitation.organizationId, accept);
+      const { workspaceIds } = await answerInvitation(invitation.organizationId, accept);
+      // N5: one answer, and the person lands where to start in the first workspace the invitation opened.
+      const first = accept ? workspaceIds[0] : undefined;
+      if (first) {
+        const workspace = invitation.workspaces.find(w => w.projectId === first)?.name ?? '';
+        message.success(m('joinedWorkspace', { name: invitation.organizationName, workspace }));
+        navigate(startHref(first));
+        return;
+      }
       message.success(m(accept ? 'joined' : 'declined', { name: invitation.organizationName }));
       setInvitations(list => list.filter(i => i.organizationId !== invitation.organizationId));
       if (accept) setAttempt(a => a + 1);
@@ -77,6 +86,9 @@ export default function Organizations() {
               <div className="min-w-0">
                 <p className="font-medium break-words">{m('invitationTo', { name: i.organizationName })}</p>
                 <p className="text-xs text-[var(--at-muted)]">{m(i.role === 'owner' ? 'asOwner' : i.role === 'admin' ? 'asAdmin' : 'asMember')}{i.invitedBy ? m('from', { name: i.invitedBy }) : ''}{m('acceptNote')}</p>
+                {i.workspaces.length > 0 && <p className="mt-1 text-xs text-[var(--at-text)]">{m('opensWorkspaces')}{' '}
+                  {i.workspaces.map((w, n) => <span key={w.projectId}>{n > 0 && ', '}<strong>{w.name}</strong> ({m(w.role === 'project-maintainer' ? 'wsAsManager' : 'wsAsMember')}{w.pathTitle ? `, ${m('wsPath', { title: w.pathTitle })}` : ''})</span>)}
+                </p>}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button type="primary" size="small" loading={answering === i.organizationId} onClick={() => answer(i, true)}>{m('accept')}</Button>

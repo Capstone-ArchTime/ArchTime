@@ -54,7 +54,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *     security: [{ BearerAuth: [] }]
    *     responses:
    *       200:
-   *         description: "{ invitations: [{ organizationId, organizationName, role, invitedBy, invitedAt }] }"
+   *         description: "{ invitations: [{ organizationId, organizationName, role, invitedBy, invitedAt, workspaces: [{ projectId, name, role, pathTitle }] }] }"
    * /api/organizations/{orgId}/invitation/accept:
    *   post:
    *     tags: [Organizations]
@@ -64,7 +64,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *       - { in: path, name: orgId, required: true, schema: { type: string } }
    *     responses:
    *       200:
-   *         description: "{ organization }"
+   *         description: "{ organization, workspaceIds }: workspaceIds là các workspace lời mời đã mở (N5), theo thứ tự"
    *       404:
    *         $ref: '#/components/responses/NotFound'
    * /api/organizations/{orgId}/invitation/decline:
@@ -149,6 +149,17 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *             properties:
    *               email: { type: string, format: email }
    *               role: { type: string, enum: [owner, admin, member], default: member, description: "Admin chỉ mời được member; role khác từ Admin → 403 (BR-ACC-10)" }
+   *               workspaces:
+   *                 type: array
+   *                 maxItems: 20
+   *                 description: "N5: các workspace mà chấp nhận lời mời sẽ vào luôn. Người mời phải là Owner hoặc PM của workspace đó (403), workspace phải thuộc tổ chức (404), lộ trình phải đã công bố (400)."
+   *                 items:
+   *                   type: object
+   *                   required: [projectId]
+   *                   properties:
+   *                     projectId: { type: string }
+   *                     role: { type: string, enum: [developer-analyst, project-maintainer], default: developer-analyst }
+   *                     pathId: { type: string, description: "Lộ trình (đã công bố) giao cho người mới khi vào workspace" }
    *     responses:
    *       201:
    *         description: "{ member }"

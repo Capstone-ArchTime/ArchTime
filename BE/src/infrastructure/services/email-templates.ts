@@ -44,6 +44,7 @@ export const EMAIL_TEXT = {
     orgInvitedText: (inviter: string, org: string, role: string) => `${inviter} invited you to join the organization ${org} as ${article(role)} ${role}.`,
     orgOpen: "Open your invitations to accept or decline",
     orgExpires: (days: number) => `The invitation holds a seat for you for ${days} days; after that it expires.`,
+    orgWorkspaces: (names: string, count: number) => `Accepting also opens the workspace${count > 1 ? "s" : ""} ${names}, where your \"Start here\" page is waiting.`,
   },
   vi: {
     resetSubject: "ArchTime - Đặt lại mật khẩu",
@@ -66,6 +67,7 @@ export const EMAIL_TEXT = {
     orgInvitedText: (inviter: string, org: string, role: string) => `${inviter} mời bạn tham gia tổ chức ${org} với vai trò ${role}.`,
     orgOpen: "Mở danh sách lời mời để chấp nhận hoặc từ chối",
     orgExpires: (days: number) => `Lời mời giữ một chỗ cho bạn trong ${days} ngày; sau đó lời mời hết hạn.`,
+    orgWorkspaces: (names: string, _count: number) => `Chấp nhận là bạn vào luôn workspace ${names}, nơi trang \"Bắt đầu\" đang chờ bạn.`,
   },
 } as const;
 
@@ -147,17 +149,20 @@ export function otpEmailHtml(otp: string, language: UserLanguage): string {
 
 /** The organization invitation e-mail (UC-28): subject, HTML and plain text, with every user-written value escaped. */
 export function organizationInvitationMail(
-  invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number },
+  invitation: { organizationName: string; invitedByName: string; role: string; url: string; expiresInDays: number; workspaceNames?: string[] },
   language: UserLanguage,
 ): { subject: string; html: string; text: string } {
   const t = EMAIL_TEXT[language];
   const role = roleName(invitation.role, language);
+  // N5: the workspaces the invitation opens, named so the person knows where they will land.
+  const workspaces = invitation.workspaceNames ?? [];
   return {
     subject: t.orgSubject(invitation.organizationName),
     html: `<p>${t.orgInvited(escapeHtml(invitation.invitedByName), escapeHtml(invitation.organizationName), escapeHtml(role))}</p>
+             ${workspaces.length ? `<p>${t.orgWorkspaces(workspaces.map(name => `<strong>${escapeHtml(name)}</strong>`).join(", "), workspaces.length)}</p>` : ""}
              <p><a href="${escapeHtml(invitation.url)}">${t.orgOpen}</a></p>
              <p>${t.orgExpires(invitation.expiresInDays)}</p>`,
-    text: `${t.orgInvitedText(invitation.invitedByName, invitation.organizationName, role)}\n\n${t.orgOpen}: ${invitation.url}\n\n${t.orgExpires(invitation.expiresInDays)}`,
+    text: `${t.orgInvitedText(invitation.invitedByName, invitation.organizationName, role)}${workspaces.length ? `\n\n${t.orgWorkspaces(workspaces.join(", "), workspaces.length)}` : ""}\n\n${t.orgOpen}: ${invitation.url}\n\n${t.orgExpires(invitation.expiresInDays)}`,
   };
 }
 
