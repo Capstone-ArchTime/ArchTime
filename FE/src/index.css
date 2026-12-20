@@ -220,60 +220,58 @@ html[data-theme] .at-home video { mix-blend-mode: var(--at-film-blend); filter: 
   .at-film-veil { background: linear-gradient(to bottom, color-mix(in srgb, var(--veil) 55%, transparent), color-mix(in srgb, var(--veil) 65%, transparent) 70%, var(--at-floor-color)); }
 }
 
-/* The 404 page (pages/NotFound.tsx): DESIGN.md glass and pearl pills over the background picture; the portal glow
-   breathes, the lantern flickers, stars twinkle and the mist drifts. With prefers-reduced-motion everything stands still.
-   It always wears frost (.at-frost-scope is one of the frost theme's scopes, src/theme/themes/frost.ts). */
-.at-frost-scope { color: var(--at-text); font-family: "Montserrat", system-ui, sans-serif; letter-spacing: 0.005em; }
-.at-404-oops { font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -0.02em; color: var(--at-text-strong); text-shadow: 0 0 28px rgb(220 232 255 / 0.35); }
-.at-404-headline { font-size: clamp(2rem, 4.2vw, 3.25rem); line-height: 1.15; letter-spacing: -0.01em; color: #c3cdd9; text-shadow: 0 0 22px rgb(220 232 255 / 0.18); }
-.at-404-gradient { background: linear-gradient(90deg, #ffffff, #c7d3ff 45%, #8fa3e8); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.at-404-pearl { background: var(--at-fill); color: var(--at-on-fill); box-shadow: 0 0 22px rgb(214 228 255 / 0.4), inset 0 -1px 0 rgb(24 33 44 / 0.12); transition: background-color 150ms; }
-.at-404-pearl:hover { background: var(--at-fill-hover); color: var(--at-on-fill); }
-.at-404-pearl:active { background: #cdd8ea; }
-.at-404-glass { background: rgb(214 225 240 / 0.07); color: var(--at-text); border: 1px solid rgb(225 234 248 / 0.26); transition: background-color 150ms, border-color 150ms; }
-a.at-404-glass:hover { background: rgb(214 225 240 / 0.12); border-color: var(--at-link); color: var(--at-text-strong); }
-.at-404-avatar { background: var(--at-fill); color: var(--at-on-fill); box-shadow: 0 0 16px rgb(214 228 255 / 0.32); }
-.at-404-nav { position: relative; padding-bottom: 6px; transition: color 150ms; }
-.at-404-nav.active { color: var(--at-text-strong); }
-.at-404-nav.active::after { content: ""; position: absolute; left: -10px; right: -10px; bottom: -4px; height: 2px; border-radius: 2px; background: var(--at-fill); box-shadow: 0 0 10px rgb(214 228 255 / 0.5); }
-:is(.at-404-pearl, .at-404-glass, .at-404-nav, .at-404-avatar):focus-visible { outline: 2px solid var(--at-accent); outline-offset: 3px; }
-
-.at-404-mist { position: absolute; pointer-events: none; border-radius: 50%; filter: blur(40px); opacity: 0.55; z-index: 0; }
-.at-404-mist-1 { width: 70vw; height: 30vh; left: -20vw; bottom: -10vh; background: radial-gradient(closest-side, rgb(150 165 185 / 0.55), transparent); animation: at404-drift 38s ease-in-out infinite alternate; }
-.at-404-mist-2 { width: 60vw; height: 26vh; right: -15vw; bottom: -6vh; background: radial-gradient(closest-side, rgb(170 182 200 / 0.45), transparent); animation: at404-drift 46s ease-in-out infinite alternate-reverse; }
-.at-404-mist-3 { width: 45vw; height: 22vh; left: 30vw; bottom: 2vh; background: radial-gradient(closest-side, rgb(140 155 175 / 0.35), transparent); animation: at404-drift 30s ease-in-out infinite alternate; }
-
-
-@keyframes at404-drift { from { transform: translateX(-6vw); } to { transform: translateX(8vw); } }
-@keyframes at404-breathe { 0%, 100% { opacity: 0.75; transform: scale(0.97); } 50% { opacity: 1; transform: scale(1.04); } }
-@keyframes at404-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes at404-flicker { 0%, 100% { opacity: 0.85; transform: scale(1); } 30% { opacity: 1; transform: scale(1.06); } 60% { opacity: 0.75; transform: scale(0.96); } }
-
-/* Background picture of the 404 page. .at-404-art keeps the picture's 1024:572 proportions and always covers the screen,
-   anchored right, so the light layers (positioned in % of the picture) stay on the portal and the lantern. */
-.at-404-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.at-404-art {
-  position: absolute; right: 0; top: 50%; aspect-ratio: 1024 / 572; width: max(100vw, calc(100vh * 1024 / 572));
-  transform: translateY(-50%); background: url("/not-found-bg.webp") center / 100% 100% no-repeat;
-  animation: at404-zoom 40s ease-in-out infinite alternate; transform-origin: 75% 45%;
+/* 404: local colours also work when a guest visits an unknown route. */
+.at-404 {
+  --at-text: #eef3fc; --at-muted: #c3cdd9; --dial: #869fcf; --fog: #111820;
+  background: radial-gradient(ellipse at 78% 55%, #2e3d60, transparent 49%), var(--fog);
+  color: var(--at-text); color-scheme: dark; font-family: Montserrat, system-ui, sans-serif;
 }
-.at-404-portal-glow { position: absolute; left: 75.5%; top: 41%; width: 22%; height: 52%; translate: -50% -50%; border-radius: 40%;
-  background: radial-gradient(closest-side, rgb(200 210 255 / 0.5), rgb(150 160 240 / 0.15) 55%, transparent); mix-blend-mode: screen; animation: at404-breathe 6s ease-in-out infinite; }
-.at-404-lantern-glow { position: absolute; left: 69.2%; top: 65.5%; width: 7%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(255 236 200 / 0.75), rgb(240 194 126 / 0.25) 50%, transparent); mix-blend-mode: screen; animation: at404-flicker 2.4s ease-in-out infinite; }
-.at-404-star { position: absolute; translate: -50% -50%; width: 4px; height: 4px; border-radius: 50%; background: #ffffff; box-shadow: 0 0 8px var(--at-glow); animation: at404-twinkle 3.2s ease-in-out infinite; }
-/* Darker on the left, where the text is, and over the whole picture on narrow screens. */
-.at-404-veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(14 18 23 / 0.9) 0%, rgb(14 18 23 / 0.7) 30%, rgb(14 18 23 / 0.15) 55%, transparent 70%); }
-/* Narrow screens: the whole picture below the text, at full width, fading into the page above it. */
-@media (max-width: 1023px) {
-  .at-404-art { top: auto; bottom: 0; width: 100%; transform: none; animation: none; }
-  .at-404-veil { background: linear-gradient(180deg, #151b21 0%, #151b21 calc(100% - 64vw), rgb(21 27 33 / 0) calc(100% - 46vw)); }
+.at-404[data-day=true] {
+  --at-text: #13223e; --at-muted: #415576; --dial: #7791c4; --fog: #fff;
+  background: radial-gradient(ellipse at 78% 55%, #e0ebff, transparent 50%), white;
+  color-scheme: light;
 }
-@keyframes at404-zoom { from { transform: translateY(-50%) scale(1); } to { transform: translateY(-50%) scale(1.06); } }
-
-@media (prefers-reduced-motion: reduce) {
-  :is(.at-404-mist, .at-404-art, .at-404-portal-glow, .at-404-lantern-glow, .at-404-star) { animation: none; }
+.at-404-oops { font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -.03em; }
+.at-404-headline { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.15; letter-spacing: -.025em; color: var(--at-muted); }
+.at-404-gradient { color: #b4caff; }
+.at-404[data-day=true] .at-404-gradient { color: #395eae; }
+.at-404-pearl, .at-404-avatar { background: var(--at-text); color: var(--fog); box-shadow: 0 6px 22px #617cb535; }
+.at-404-glass { background: #97aacf14; color: var(--at-text); border: 1px solid #8096bc80; }
+.at-404 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.at-404 a:focus-visible { outline: 3px solid var(--at-muted); outline-offset: 4px; }
+.tg { width: 119%; margin-left: -8%; color: var(--dial); pointer-events: none; overflow: visible; }
+@media (max-width:1023px) {
+  .at-404 main { grid-template-columns: minmax(0,1fr); }
+  .tg { width: min(110%, 640px); justify-self: center; margin: 0; }
 }
+@media (max-width:520px) {
+  .at-404 header { padding-block: 14px; }
+  .at-404 main { padding-top: 8px; gap: 10px; }
+  .at-404 h1 { margin-top: 18px; }
+  .at-404-headline { font-size: clamp(1.65rem,7.5vw,2rem); }
+  .at-404 section > div { gap: 10px; margin-top: 18px; }
+  .at-404 section a { font-size: 14px; padding: 12px 15px; }
+}
+/* Each pivot is the origin of its enclosing SVG joint. */
+@media (prefers-reduced-motion: no-preference) {
+  .tg-clock { animation: gate-turn 78s linear infinite; }
+  .tg-vortex { animation: gate-turn 23s linear infinite reverse; }
+  .tg-head { animation: gate-look 8s ease-in-out infinite; }
+  .tg-eyes { transform-origin: 40px -37px; animation: gate-blink 5s infinite; }
+  .tg-arm { animation: gate-lift 5s ease-in-out infinite; }
+  .tg-elbow { animation: gate-reach 5s -.32s ease-in-out infinite; }
+  .tg-lamp { animation: gate-sway 2.5s -.34s ease-in-out infinite; }
+  .tg-flame { animation: gate-fire 1.7s ease-in-out infinite; }
+  .tg-dust { animation: gate-rise 6s ease-in-out infinite; }
+}
+@keyframes gate-turn { to { transform: rotate(360deg); } }
+@keyframes gate-look { 0%,100% { transform: rotate(3deg); } 35%,58% { transform: rotate(-12deg); } 77% { transform: rotate(-3deg); } }
+@keyframes gate-blink { 0%,48%,52%,100% { transform:scaleY(1); } 50% { transform:scaleY(.06); } }
+@keyframes gate-lift { 0%,100% { transform:rotate(-3deg); } 50% { transform:rotate(-16deg); } }
+@keyframes gate-reach { 0%,100% { transform:rotate(4deg); } 50% { transform:rotate(11deg); } }
+@keyframes gate-sway { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(13deg); } }
+@keyframes gate-fire { 0%,100% {opacity:.8} 40% {opacity:1} 65% {opacity:.62} }
+@keyframes gate-rise { from { transform:translateY(20px); opacity:0; } 46% {opacity:1} to { transform:translate(14px,-53px); opacity:0; } }
 
 /* The sidebar's ArchTime name (DashboardLayout): clicked, two streaks of light chase across it before the sidebar folds.
    A white, glowing copy of the word sits over it and a moving mask shows it only where the streaks are: a faint one leads,
