@@ -54,7 +54,7 @@ export type Load = { key: string; status: 'loading' } | { key: string; status: '
 export function useProjectArchitecture(projectId: string | undefined, snapshotParam: string | undefined) {
   const { message, modal } = App.useApp();
   const m = useMessages(MSG);
-  const [snapshots, setSnapshots] = useState<{ projectId: string; rows: SnapshotSummary[] } | null>(null);
+  const [snapshots, setSnapshots] = useState<{ projectId: string; rows: SnapshotSummary[]; failed?: boolean } | null>(null);
   const [load, setLoad] = useState<Load | null>(null);
   const [reloads, setReloads] = useState(0);
   const [generating, setGenerating] = useState(false);
@@ -67,7 +67,7 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
-    getSnapshotSummaries(projectId, controller.signal).then(rows => setSnapshots({ projectId, rows })).catch(() => { if (!controller.signal.aborted) setSnapshots({ projectId, rows: [] }); });
+    getSnapshotSummaries(projectId, controller.signal).then(rows => setSnapshots({ projectId, rows })).catch(() => { if (!controller.signal.aborted) setSnapshots({ projectId, rows: [], failed: true }); });
     return () => controller.abort();
   }, [projectId, reloads]);
 
@@ -156,6 +156,8 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     /** How many times the data was reloaded (after mining or a refinement); what depends on the snapshot reloads with it. */
     reloads,
     snapshots: snapshots && snapshots.projectId === projectId ? snapshots.rows : [],
+    /** Whether the workspace has a mined snapshot; null while the list loads or when it could not be read. */
+    mined: snapshots && snapshots.projectId === projectId && !snapshots.failed ? snapshots.rows.length > 0 : null,
     models, modelChoice, setModelChoice, target,
     refining, refine, generating, generate,
   };

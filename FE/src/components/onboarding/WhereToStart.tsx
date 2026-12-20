@@ -8,7 +8,7 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 const MSG = defineMessages({
   intro: 'Computed from the code and its Git history, not by an AI: read a component after the ones it uses, and take care where the code changes often.',
   basis: 'Snapshot {version} ({date}). Components from {source}.', fromMapping: 'the architecture map', fromFolders: 'the folders (no architecture map yet)',
-  order: 'Reading order', foundation: 'Start here', buildsOnTag: 'Builds on earlier steps', cycle: 'Read together',
+  order: 'Reading order', foundation: 'Uses nothing else', buildsOnTag: 'Builds on earlier steps', cycle: 'Read together',
   cycleTip: 'These components import each other, so neither can be read first.', foundationTip: 'It uses no other component.',
   buildsOn: 'Builds on: {list}', files: '{count} files', files_one: '1 file', usedBy: 'used {count} times by others', usedBy_one: 'used once by others',
   hot: 'Changes often', active: 'Changing', stable: 'Stable',
@@ -21,7 +21,7 @@ const MSG = defineMessages({
 }, {
   intro: 'Tính từ mã nguồn và lịch sử Git, không dùng AI: đọc một thành phần sau những thành phần nó dùng, và cẩn trọng ở chỗ mã hay thay đổi.',
   basis: 'Snapshot {version} ({date}). Thành phần lấy từ {source}.', fromMapping: 'bản đồ kiến trúc', fromFolders: 'các thư mục (chưa có bản đồ kiến trúc)',
-  order: 'Thứ tự đọc', foundation: 'Bắt đầu ở đây', buildsOnTag: 'Dựa trên các bước trước', cycle: 'Đọc cùng nhau',
+  order: 'Thứ tự đọc', foundation: 'Không dùng gì khác', buildsOnTag: 'Dựa trên các bước trước', cycle: 'Đọc cùng nhau',
   cycleTip: 'Các thành phần này import lẫn nhau nên không thể đọc riêng cái nào trước.', foundationTip: 'Nó không dùng thành phần nào khác.',
   buildsOn: 'Dựa trên: {list}', files: '{count} tệp', usedBy: 'được nơi khác dùng {count} lần',
   hot: 'Hay thay đổi', active: 'Đang thay đổi', stable: 'Ổn định',

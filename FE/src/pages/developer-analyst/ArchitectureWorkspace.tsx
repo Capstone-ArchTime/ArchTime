@@ -547,6 +547,7 @@ export default function ArchitectureWorkspace() {
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
         {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
         {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
+          mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent} />}
         {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
