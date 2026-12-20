@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
-import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
@@ -21,7 +21,7 @@ import { useAskAi } from '@/features/ask-ai-context';
 const MSG = defineMessages({
   title: 'Start here', intro: 'Everything a newcomer needs to find their way in {name}, from what is already recorded. Nothing here is written by an AI.',
   youAre: 'Your role here: {role}.', ask: 'Ask', askTip: 'People who look after this workspace',
-  path: 'Your learning path', continue: 'Continue', review: 'Review', noPath: 'No learning path has been given to you here yet. The reading order below is a good place to start meanwhile.',
+  path: 'Your learning path', continue: 'Continue', review: 'Review', noPath: 'No learning path has been given to you here yet. The reading order below is a good place to start meanwhile.', noPathYet: 'No learning path has been given to you here yet.', or: ' or ',
   s1: 'What the system looks like', s1Style: 'It reads as {style} ({level}).', s1NoStyle: 'No familiar architecture style was recognised: the drawings show its main parts and how they depend on each other.',
   s1Body: 'Start from the big picture (the applications, data stores and external systems), then open the components.',
   containers: 'Big picture (C2)', map: 'Component map',
@@ -31,10 +31,13 @@ const MSG = defineMessages({
   allChanges: 'All changes', compare: 'Compare versions',
   askAi: 'Ask the AI to explain this architecture', askAiBody: 'The answer only uses what was mined for this workspace and cites it.',
   question: 'Explain the architecture of {name} to someone new to the project: its main parts, how they depend on each other, and what to read first.',
+  unmined: 'Not mined yet', unminedBody: 'The repository of {name} has not been read yet, so there is no map, reading order or history to show. Once it is mined, this page fills in.',
+  unminedAsk: 'Ask {names} to mine it. Meanwhile, your learning path and the people to ask are where to start.', unminedAskAnyone: 'A project manager of this workspace can mine it. Meanwhile, your learning path is where to start.',
+  mine: 'Collect data',
 }, {
   title: 'Bắt đầu', intro: 'Những gì người mới cần để định hướng trong {name}, lấy từ dữ liệu đã ghi nhận. Không phần nào ở đây do AI viết.',
   youAre: 'Vai trò của bạn ở đây: {role}.', ask: 'Hỏi', askTip: 'Những người phụ trách không gian làm việc này',
-  path: 'Lộ trình học của bạn', continue: 'Học tiếp', review: 'Xem lại', noPath: 'Bạn chưa được giao lộ trình học nào ở đây. Trong lúc chờ, thứ tự đọc bên dưới là chỗ tốt để bắt đầu.',
+  path: 'Lộ trình học của bạn', continue: 'Học tiếp', review: 'Xem lại', noPath: 'Bạn chưa được giao lộ trình học nào ở đây. Trong lúc chờ, thứ tự đọc bên dưới là chỗ tốt để bắt đầu.', noPathYet: 'Bạn chưa được giao lộ trình học nào ở đây.', or: ' hoặc ',
   s1: 'Hệ thống trông thế nào', s1Style: 'Hệ thống có dạng {style} ({level}).', s1NoStyle: 'Chưa nhận ra kiểu kiến trúc quen thuộc nào: các sơ đồ cho thấy những phần chính và cách chúng phụ thuộc nhau.',
   s1Body: 'Bắt đầu từ bức tranh tổng thể (các ứng dụng, kho dữ liệu và hệ thống ngoài), rồi mở các thành phần.',
   containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần',
@@ -44,6 +47,9 @@ const MSG = defineMessages({
   allChanges: 'Mọi thay đổi', compare: 'So sánh phiên bản',
   askAi: 'Nhờ AI giải thích kiến trúc này', askAiBody: 'Câu trả lời chỉ dùng dữ liệu đã mine của không gian làm việc này và có trích dẫn.',
   question: 'Hãy giải thích kiến trúc của {name} cho người mới vào dự án: các phần chính, chúng phụ thuộc nhau thế nào, và nên đọc phần nào trước.',
+  unmined: 'Chưa được mine', unminedBody: 'Repository của {name} chưa được đọc, nên chưa có bản đồ, thứ tự đọc hay lịch sử để hiển thị. Khi được mine, trang này sẽ có đủ.',
+  unminedAsk: 'Hãy nhờ {names} mine repository. Trong lúc chờ, lộ trình học và những người có thể hỏi là chỗ để bắt đầu.', unminedAskAnyone: 'Quản lý dự án của không gian làm việc này có thể mine repository. Trong lúc chờ, lộ trình học là chỗ để bắt đầu.',
+  mine: 'Thu thập dữ liệu',
 });
 
 const askClass = 'flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--at-line)] px-5 text-sm text-[var(--at-link)] hover:bg-[var(--at-panel-2)]';
@@ -66,16 +72,27 @@ function Section({ n, icon: Icon, title, body, children, aside }: { n: number; i
   </section>;
 }
 
+function Decisions({ decisions }: { decisions: WorkspaceDecision[] }) {
+  return <ul className="space-y-3">{decisions.map(d => <li key={d.id} className="text-sm">
+    <p className="font-medium text-[var(--at-text)] break-words"><span className="mr-1 font-mono text-xs text-[var(--at-muted)]">ADR-{d.number}</span>{d.title}</p>
+    {d.decision.trim() && <p className="mt-0.5 line-clamp-2 text-xs text-[var(--at-muted)]">{d.decision}</p>}
+  </li>)}</ul>;
+}
+
 /**
  * The "Start here" tab of a workspace: who you are in it and who to ask, your learning path, the big picture, the reading
  * order and where the code changes often, the decisions to know and what changed lately, and a question for the AI.
  * Each part loads on its own; one that cannot be read is left out rather than blocking the rest.
  */
-export default function WorkspaceStart({ projectId, projectName, role, overview, evolution, onContainers, onMap, onComponent }: {
+export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent }: {
   projectId: string;
   projectName: string;
   /** The account's role in the workspace; null until known. */
   role: string | null;
+  /** Whether the workspace has a mined snapshot; null while unknown. Unmined, one card stands for the parts that need one. */
+  mined: boolean | null;
+  /** Opens mining, for someone who may mine the workspace. */
+  onMine?: () => void;
   overview: ArchitectureOverview | null;
   evolution: Evolution | null;
   onContainers: () => void;
@@ -131,13 +148,26 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
               <span className="text-xs text-[var(--at-muted)]">{progressText(path)}</span>
             </div>
             {path.nextStep && <p className="truncate text-sm text-[var(--at-muted)]">{path.nextStep.index + 1}. {path.nextStep.title}</p>}
-          </> : <p className="text-sm text-[var(--at-muted)]">{m('noPath')}</p>}
+          </> : <p className="text-sm text-[var(--at-muted)]">{m(mined === false ? 'noPathYet' : 'noPath')}</p>}
         </div>
         {path && <Link to={learningHref(projectId, path.pathId, path.nextStep?.id)} className="flex h-10 shrink-0 items-center justify-center gap-2 bg-[var(--at-fill)] px-5 text-xs font-bold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">
           {path.nextStep ? m('continue') : m('review')} <ArrowRight size={14} aria-hidden="true" />
         </Link>}
       </section>}
 
+      {mined === false ? <>
+        <section aria-labelledby="start-unmined" className={`${card} flex flex-col gap-4 sm:flex-row sm:items-center`}>
+          <Pickaxe size={24} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <h3 id="start-unmined" className="font-semibold text-[var(--at-text)]">{m('unmined')}</h3>
+            <p className="text-sm text-[var(--at-muted)]">{m('unminedBody', { name })}</p>
+            {!onMine && <p className="text-sm text-[var(--at-muted)]">{people?.length ? m('unminedAsk', { names: people.slice(0, 2).map(p => p.name).join(m('or')) }) : m('unminedAskAnyone')}</p>}
+          </div>
+          {onMine && <Button type="primary" icon={<Pickaxe size={14} aria-hidden="true" />} onClick={onMine}>{m('mine')}</Button>}
+        </section>
+        {/* Decisions are written by hand, so they can exist before any mining; an empty section would only add noise. */}
+        {!!decisions?.length && <Section n={1} icon={BookOpen} title={m('s3')} body={m('s3Body')}><Decisions decisions={decisions} /></Section>}
+      </> : <>
       <Section n={1} icon={Boxes} title={m('s1')} body={m('s1Body')}>
         <p className="mb-4 text-sm text-[var(--at-text)]">{style
           ? m('s1Style', { style: a(`s_${style.style}` as Parameters<typeof a>[0]), level: a(`level_${style.level}` as Parameters<typeof a>[0]).toLowerCase() })
@@ -156,10 +186,7 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
         <Section n={3} icon={BookOpen} title={m('s3')} body={m('s3Body')}>
           {!decisions?.length
             ? <p className="text-sm text-[var(--at-muted)]">{m('s3None')}</p>
-            : <ul className="space-y-3">{decisions.map(d => <li key={d.id} className="text-sm">
-              <p className="font-medium text-[var(--at-text)] break-words"><span className="mr-1 font-mono text-xs text-[var(--at-muted)]">ADR-{d.number}</span>{d.title}</p>
-              {d.decision.trim() && <p className="mt-0.5 line-clamp-2 text-xs text-[var(--at-muted)]">{d.decision}</p>}
-            </li>)}</ul>}
+            : <Decisions decisions={decisions} />}
         </Section>
 
         <Section n={4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
@@ -190,6 +217,7 @@ export default function WorkspaceStart({ projectId, projectName, role, overview,
           ? <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</button>
           : <Link to={mentorHref(projectId, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</Link>}
       </section>
+      </>}
     </div>
   </div>;
 }

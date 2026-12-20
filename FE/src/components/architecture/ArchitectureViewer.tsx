@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Modal } from 'antd';
-import { ArrowLeft, ChevronDown, ChevronUp, Eye, Flame, Minimize, Minus, PanelRight, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Eye, Flame, MessageCircleQuestionMark, Minimize, Minus, PanelRight, Plus } from 'lucide-react';
 import ArchitectureDiagram from './ArchitectureDiagram';
 import type { Viewport } from './ArchitectureDiagram';
 import FloatingToolbar from './FloatingToolbar';
@@ -38,6 +38,9 @@ import { HEAT_COLOR, HEAT_LEVELS, componentHeat } from '@/features/architecture/
 import type { HotspotLevel } from '@/features/architecture/hotspots';
 import type { HeatData } from './DiagramSvg';
 import SourcePath from './SourcePath';
+import { AskAiContext, useAskAi } from '@/features/ask-ai-context';
+import type { AskAiApi } from '@/features/ask-ai-context';
+import { componentFocus } from '@/features/ask-ai';
 import { EVOLUTION_MARK } from '@/features/architecture/evolution';
 import type { EvolutionMark, HistoryEntry } from '@/features/architecture/evolution';
 import { readDiagramTheme } from '@/features/display-prefs';
@@ -120,6 +123,9 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
     setDrawers(next.drawers);
   };
   const setRight = (open: boolean) => applyPanels(setPanel(panelInput, open));
+  // Asking from a drawer hands the room to the Ask-AI dock: left open, the drawer would cover the element asked about.
+  const outerAsk = useAskAi();
+  const askHere: AskAiApi | null = outerAsk && { ...outerAsk, ask: (focus, question) => { if (overlay && right) setRight(false); outerAsk.ask(focus, question); } };
   const changeFocus = (on: boolean) => { setDrawers({}); onFocusMode(on); };
   /** The exit button disappears with the mode, so a keyboard user would land on <body>; hand focus to the toolbar's own full screen button (or "More" when it is folded). */
   const exitFocus = () => {
@@ -372,7 +378,9 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const rightButton = focusMode || (overlay && !right);
   const drawer = overlay ? `absolute z-20 shadow-[0_0_40px_rgba(0,0,0,0.6)] ${focusMode ? 'top-12 bottom-0' : 'inset-y-0'}` : '';
   const rightWidth = overlay || panelLayout === 'roomy' ? 'w-72' : 'w-64';
-  return <div ref={root} className="relative flex h-full min-h-0">
+  const askFocus = askHere && state.focus ? componentFocus(view, state.focus) : null;
+
+  return <AskAiContext.Provider value={askHere}><div ref={root} className="relative flex h-full min-h-0">
 
     <ArchitectureDiagram className="h-full min-w-0 flex-1" apiRef={viewport}
       gridColor={theme.grid} scene={shown} layout={layout} theme={theme} title={caption.title} highlight={highlight} tiers={tiers} onTierToggle={toggleTier} onNodeHover={setHoverNode}
@@ -445,6 +453,8 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         </div>
 
         {rightButton && <div data-overlay className="absolute right-3 top-3 z-30 flex items-start gap-2">
+          {/* With the details in a drawer, the selected component can still be asked about without opening it. */}
+          {!focusMode && askHere && askFocus && <Button size="small" icon={<MessageCircleQuestionMark size={14} aria-hidden="true" />} onClick={() => askHere.ask(askFocus)}>{t('askAi')}</Button>}
           {!focusMode && <Button size="small" icon={<PanelRight size={14} />} onClick={() => setRight(true)}>{hasSelection ? t('details') : summary.count ? t('issuesCount', { n: summary.count }) : t('overview')}</Button>}
           {focusMode && <Button size="small" type="primary" icon={<Minimize size={14} />} onClick={exitFocus}>{t('exitFullScreen')}</Button>}
         </div>}
@@ -534,7 +544,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         {!hasSelection && overview}
       </div>
     </aside>}
-  </div>;
+  </div></AskAiContext.Provider>;
 }
 
 /** The level of a component in the legend and the details: a flame as on the map, a plain dot for a stable one. */

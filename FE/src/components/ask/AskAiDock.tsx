@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowUp, Boxes, FileCode2, Loader2, Maximize2, MessageCircleQuestionMark, Plus, Waypoints, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Boxes, FileCode2, Loader2, Maximize2, MessageCircleQuestionMark, Plus, Waypoints, X, Zap } from 'lucide-react';
 import AssistantMessage from '@/components/chat/AssistantMessage';
-import { askBody, askMentor, focusLabel, suggestedQuestions } from '@/features/ask-ai';
-import type { AskFocus } from '@/features/ask-ai';
+import { askBody, askMentor, focusLabel, quickExplain, quickExplainLabel, suggestedQuestions } from '@/features/ask-ai';
+import type { AskFocus, AskView } from '@/features/ask-ai';
 import type { ChatEvidence } from '@/features/chat-answer';
 import { labelCheckNote, readLabelCheck } from '@/features/chat-history';
 import type { LabelCheck } from '@/features/chat-history';
@@ -13,16 +13,16 @@ import { defineMessages, useMessages } from '@/i18n/define';
 const MSG = defineMessages({
   title: 'Ask AI', shortcut: 'Ctrl+J', close: 'Close', newChat: 'New conversation', fullScreen: 'Open in AI Insights',
   workspace: 'Workspace', about: 'About', clearFocus: 'Ask about the whole workspace instead',
-  intro: 'Ask about {name}. Answers come only from what was mined for this workspace, with each claim labelled FACT, INFERENCE or UNKNOWN.',
-  introFocus: 'Select a component, a file or an arrow on the map, then ask about it here.',
+  intro: 'Answers use only what was mined here, labelled FACT, INFERENCE or UNKNOWN.',
+  introFocus: 'Select a box or an arrow to ask about it.', quick: 'Quick explain', quickTip: 'A short answer about {name}',
   suggestions: 'Suggested questions', placeholder: 'Ask about this architecture…', placeholderFocus: 'Ask about {name}…', send: 'Send',
   reading: 'Reading the evidence…', failed: 'Something went wrong. Try again.', unsaved: 'This answer could not be saved to your history.',
   askedAbout: 'about {name}',
 }, {
   title: 'Hỏi AI', shortcut: 'Ctrl+J', close: 'Đóng', newChat: 'Cuộc trò chuyện mới', fullScreen: 'Mở trong AI Insights',
   workspace: 'Không gian làm việc', about: 'Về', clearFocus: 'Hỏi về cả không gian làm việc',
-  intro: 'Hỏi về {name}. Câu trả lời chỉ dựa trên dữ liệu đã mine của không gian làm việc này, mỗi ý được gắn nhãn FACT, INFERENCE hoặc UNKNOWN.',
-  introFocus: 'Chọn một thành phần, một file hoặc một mũi tên trên bản đồ rồi hỏi về nó ở đây.',
+  intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn FACT, INFERENCE hoặc UNKNOWN.',
+  introFocus: 'Chọn một ô hoặc một mũi tên để hỏi về nó.', quick: 'Giải thích nhanh', quickTip: 'Câu trả lời ngắn về {name}',
   suggestions: 'Câu hỏi gợi ý', placeholder: 'Hỏi về kiến trúc này…', placeholderFocus: 'Hỏi về {name}…', send: 'Gửi',
   reading: 'Đang đọc bằng chứng…', failed: 'Có lỗi xảy ra. Hãy thử lại.', unsaved: 'Không lưu được câu trả lời này vào lịch sử.',
   askedAbout: 'về {name}',
@@ -32,6 +32,8 @@ interface Turn {
   id: number;
   role: 'user' | 'assistant';
   content: string;
+  /** Shown in place of the question sent (a quick explanation sends its brevity rule too). */
+  shown?: string;
   /** The element the question was asked about, shown above it. */
   about?: string;
   evidence?: ChatEvidence | null;
@@ -46,9 +48,11 @@ const KIND_ICON = { component: Boxes, file: FileCode2, dependency: Waypoints } a
  * The Ask-AI dock of a workspace: a panel beside the drawing (which narrows, never covered) for questions about the
  * workspace or the element in focus. The conversation is saved like the ones on AI Insights and continues there.
  */
-export default function AskAiDock({ projectId, projectName, open, focus, draft, onClearFocus, onClose }: {
+export default function AskAiDock({ projectId, projectName, view = 'start', open, focus, draft, onClearFocus, onClose }: {
   projectId: string;
   projectName: string;
+  /** The tab beside the dock: what "Quick explain" explains when nothing is in focus. */
+  view?: AskView;
   open: boolean;
   focus: AskFocus | null;
   /** A question to put in the box; `key` changes each time one is given. */
@@ -85,10 +89,10 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
     setInput('');
   };
 
-  const send = async (text: string) => {
+  const send = async (text: string, shown?: string) => {
     const question = text.trim();
     if (!question || busy) return;
-    const asked: Turn = { id: nextId.current++, role: 'user', content: question, ...(focus ? { about: focusLabel(focus) } : {}) };
+    const asked: Turn = { id: nextId.current++, role: 'user', content: question, ...(shown ? { shown } : {}), ...(focus ? { about: focusLabel(focus) } : {}) };
     const history = [...turns, asked].filter(t => !t.error).map(t => ({ role: t.role, content: t.content }));
     setTurns(prev => [...prev, asked]);
     setInput('');
@@ -112,6 +116,7 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
   };
 
   const language = m.language === 'vi' ? 'vi' : 'en';
+  const quickName = quickExplainLabel(view, focus, language);
   const suggestions = suggestedQuestions(focus, language);
   const label = focus ? focusLabel(focus) : null;
   const FocusIcon = focus ? KIND_ICON[focus.kind] : null;
@@ -136,6 +141,10 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
     </header>
 
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--at-line)] px-3 py-2 text-xs" aria-label={m('about')}>
+      {/* One click, a short answer: the element in focus, or else the tab being looked at. */}
+      <button type="button" disabled={busy} onClick={() => void send(quickExplain(view, focus, language), `${m('quick')}: ${quickName}`)} title={m('quickTip', { name: quickName })}
+        className="order-last ml-auto flex shrink-0 items-center gap-1 rounded-full bg-[var(--at-fill)] px-2.5 py-1 font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)] disabled:opacity-50">
+        <Zap size={12} aria-hidden="true" />{m('quick')}</button>
       <span className="max-w-[45%] truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-muted)]" title={m('workspace')}>{projectName}</span>
       {focus && FocusIcon && label && <span className="flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--at-accent)]/50 bg-[var(--at-accent)]/10 py-0.5 pl-2 pr-1 text-[var(--at-text)]">
         <FocusIcon size={12} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
@@ -146,13 +155,13 @@ export default function AskAiDock({ projectId, projectName, open, focus, draft, 
 
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-live="polite">
       {!turns.length && <div className="space-y-2 text-xs leading-relaxed text-[var(--at-muted)]">
-        <p>{m('intro', { name: label ?? projectName })}</p>
+        <p>{m('intro')}</p>
         {!focus && <p>{m('introFocus')}</p>}
       </div>}
       {turns.map(t => t.role === 'user'
         ? <div key={t.id} className="flex flex-col items-end">
           {t.about && <span className="mb-0.5 max-w-[90%] truncate px-1 at-caption text-[var(--at-muted)]">{m('askedAbout', { name: t.about })}</span>}
-          <p className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm text-[var(--at-text)]">{t.content}</p>
+          <p className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm text-[var(--at-text)]">{t.shown ?? t.content}</p>
         </div>
         : <div key={t.id} className="min-w-0">
           {t.error

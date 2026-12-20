@@ -398,7 +398,7 @@ export default function ArchitectureWorkspace() {
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
           className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
-          {label}{level && <span className="rounded bg-[var(--at-fill)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
+          {label}{level && <span className="rounded bg-[var(--at-panel-2)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
     })}
@@ -547,6 +547,7 @@ export default function ArchitectureWorkspace() {
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
         {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
         {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
+          mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent} />}
         {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
@@ -582,7 +583,7 @@ export default function ArchitectureWorkspace() {
         </>}
         {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
-      {askAi && projectId && <AskAiDock projectId={projectId} projectName={title} open={dock.open} focus={dock.focus} draft={dock.draft}
+      {askAi && projectId && <AskAiDock projectId={projectId} projectName={title} view={levelTab} open={dock.open} focus={dock.focus} draft={dock.draft}
         onClearFocus={() => setDock(d => ({ ...d, focus: null }))} onClose={() => setDock(d => ({ ...d, open: false }))} />}
       </div>
 

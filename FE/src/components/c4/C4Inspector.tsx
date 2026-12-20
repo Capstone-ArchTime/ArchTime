@@ -42,7 +42,7 @@ const MSG = defineMessages({
   responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
   member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
   view: 'This view', provenance: 'Provenance', source: 'Source', demoSource: 'Demo data (hand-made)', analysisSource: 'ArchTime analysis', limitations: 'Limitations',
-  generated: 'Prepared on', selectHint: 'Select a box or a line to see what it rests on.',
+  generated: 'Prepared on', selectHint: 'Select a box or a line to see what it rests on.', sourceLimits: 'Source and limitations',
   m_weak: 'Weak candidates only', m_conflicts: 'Naming another server', m_external: 'To an outside host',
   st_weak: 'Weak candidate', st_conflict: 'Names another server', st_external: 'Outside host',
   why: 'Why this confidence',
@@ -96,7 +96,7 @@ const MSG = defineMessages({
   responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
   member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
   view: 'Góc nhìn này', provenance: 'Nguồn gốc', source: 'Nguồn', demoSource: 'Dữ liệu demo (dựng tay)', analysisSource: 'Phân tích của ArchTime', limitations: 'Giới hạn',
-  generated: 'Chuẩn bị ngày', selectHint: 'Chọn một ô hoặc một đường để xem nó dựa trên cơ sở nào.',
+  generated: 'Chuẩn bị ngày', selectHint: 'Chọn một ô hoặc một đường để xem nó dựa trên cơ sở nào.', sourceLimits: 'Nguồn gốc và giới hạn',
   m_weak: 'Chỉ có ứng viên yếu', m_conflicts: 'Chỉ tới server khác', m_external: 'Tới host bên ngoài',
   st_weak: 'Ứng viên yếu', st_conflict: 'Chỉ tới server khác', st_external: 'Host bên ngoài',
   why: 'Vì sao có độ tin cậy này',
@@ -387,7 +387,10 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
     return <div className="space-y-4 text-xs">
       <div><p className={heading}>{m('view')}</p><p className="text-sm font-semibold text-[var(--at-text-strong)]">{target.title}</p>
         <p className="mt-0.5 text-[var(--at-muted)]">{target.counts}</p><p className="mt-2 text-[var(--at-muted)]">{m('selectHint')}</p></div>
-      <section><h3 className={heading}>{m('provenance')}</h3>
+      {/* Folded: what the view rests on is there for whoever asks, not in the way of a first look. */}
+      <details className="group space-y-3">
+        <summary className={`cursor-pointer select-none hover:text-[var(--at-text-strong)] ${heading}`}>{m('sourceLimits')}</summary>
+      <section className="mt-3"><h3 className={heading}>{m('provenance')}</h3>
         <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1">
           <dt className="text-[var(--at-muted)]">{m('source')}</dt><dd>{target.provenance.source === 'demo' ? <Tag color="purple" className="!m-0">{m('demoSource')}</Tag> : m('analysisSource')}</dd>
           <dt className="text-[var(--at-muted)]">{m('snapshot')}</dt><dd className="font-mono">{target.provenance.snapshot.hash}{target.provenance.snapshot.branch ? ` · ${target.provenance.snapshot.branch}` : ''}</dd>
@@ -398,6 +401,7 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
       <section><h3 className={heading}>{m('limitations')}</h3>{target.limitations.length
         ? <ul className="list-disc space-y-1 pl-4 leading-snug text-[var(--at-text)]">{target.limitations.map(l => <li key={l}>{l}</li>)}</ul>
         : <p className="text-[var(--at-muted)]">{m('none')}</p>}</section>
+      </details>
     </div>;
   }
 

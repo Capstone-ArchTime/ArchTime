@@ -19,12 +19,15 @@ export type HealthView = {
 };
 
 export type HealthTone = 'error' | 'warning' | 'neutral';
+/** How often a component changes, drawn as flames as on the component map. */
+export type HealthHeat = 'hot' | 'active';
 
-/** The label drawn on a component: open findings and the signals. The drawing colours it from the diagram theme. */
-export function healthBadge(h:HealthView, id:string): { text:string; tone:HealthTone } | undefined {
+/** The label drawn on a component: open findings and the signals, and its flames. The drawing colours it from the diagram theme. */
+export function healthBadge(h:HealthView, id:string): { text:string; tone:HealthTone; heat?:HealthHeat } | undefined {
   const row = h.components.find(c=>c.id===id);
   if (!row) return;
   const text = [h.check==='current' ? String(row.errors+row.warnings) : '?',
-    row.cycle>=0?'↻':'',row.change?.level==='hot'?'HOT':'',row.broad?'≋':''].filter(Boolean).join(' ');
-  return {text,tone:row.errors?'error':row.warnings || row.cycle>=0?'warning':'neutral'};
+    row.cycle>=0?'↻':'',row.broad?'≋':''].filter(Boolean).join(' ');
+  const level = row.change?.level;
+  return {text,tone:row.errors?'error':row.warnings || row.cycle>=0?'warning':'neutral',...(level==='hot'||level==='active'?{heat:level}:{})};
 }

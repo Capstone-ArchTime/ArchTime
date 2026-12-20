@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { Flame } from 'lucide-react';
+import { HEAT_COLOR } from '@/features/architecture/heat';
 import type { HealthView } from '@/features/c4/health';
 import type { ComponentView } from '@/features/c4/types';
 import type { SourceLink } from './C4Inspector';
@@ -13,10 +15,14 @@ type Props = {
   active?: string;
   node?: string;
   choose: (key?:string)=>void;
+  /** The drawing is light: the flames take its colours. */
+  light?: boolean;
 };
 
-export function C4Health({data:h,view,vi,project,manage,source,active,node,choose}:Props) {
+export function C4Health({data:h,view,vi,project,manage,source,active,node,choose,light=false}:Props) {
   const t = (a:string,b:string)=>vi?a:b;
+  const flame = (level?:string)=> level==='hot'||level==='active'
+    ? <Flame size={12} aria-label={level==='hot'?t('Hay thay đổi','Changes often'):t('Đang thay đổi','Changing')} className="inline align-[-2px]" style={{color:HEAT_COLOR[light?'light':'dark'][level],fill:HEAT_COLOR[light?'light':'dark'][level],fillOpacity:0.35}}/> : null;
   const names = new Map(view.components.map(c=>[c.id,c.name]));
   const row = h.components.find(c=>c.id===node);
   const link = 'text-[var(--at-link)] underline';
@@ -40,18 +46,13 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
     <p>{h.check==='current'?t('Vi phạm chưa xử lý','Open findings')+' · '+h.findings.length:
       h.check==='stale'?t('Kết quả kiểm tra đã cũ','Outdated check'):t('Chưa kiểm tra tuân thủ','Conformance unchecked')}
       {!!h.skipped && ' · '+h.skipped+' '+t('ngoài phạm vi hoặc chưa gán được','outside scope or unassigned')}</p>
-    <p className="text-[var(--at-muted)]">{t('Số trên ô là số vi phạm mở. Đỏ có lỗi, vàng có cảnh báo hoặc vòng lặp.','Badges count open findings. Red means errors, amber warnings or cycles.')}
-      {' ↻ '+t('vòng lặp','cycle')+' · HOT '+t('điểm nóng','hotspot')+' · ≋ '+t('phạm vi rộng (suy luận)','possible broad scope')}</p>
-    <p>{sampled?days+' '+t('ngày','days')+' · '+sampled+' '+t('commit đã mine trên first-parent','mined first-parent commits')+(partial?t(' · một phần',' · partial'):''):t('Thiếu lịch sử first-parent','First-parent history unavailable')}</p>
-    <details><summary className="cursor-pointer">{t('Cách đọc tín hiệu','How to read the signals')}</summary>
-      <p>{t('HOT là nhóm 25% có nhiều commit nhất, gồm cả đồng hạng, tối thiểu 3 commit. Chỉ tính các tệp hiện thuộc thành phần.','HOT covers the top quarter by commits, including ties, with at least three commits. Only current members count.')}</p>
-      <p>{t('≋ cần ít nhất 20 tệp và gấp đôi trung vị trên, ít nhất 3 nhóm đường dẫn API và 3 phụ thuộc đi. Đây là gợi ý để kiểm tra.','≋ requires at least 20 files and twice the upper median, three API path groups and three outgoing dependencies. Treat it as a review suggestion.')}</p>
-    </details>
+    <p className="text-[var(--at-muted)]">{t('Số = vi phạm mở','Number = open findings')} · ↻ {t('vòng lặp','cycle')} · {flame('hot')} {t('hay thay đổi','changes often')} · ≋ {t('phạm vi rộng','broad scope')}
+      {' · '}{sampled?days+' '+t('ngày','days')+', '+sampled+' commit'+(partial?t(' (một phần)',' (partial)'):''):t('thiếu lịch sử','no history')}</p>
     {row && <div className="rounded border border-[var(--at-line)] p-2">
       <b>{names.get(row.id)}</b>
       <p>Fan-in {row.fanIn} · Fan-out {row.fanOut} · {t('import chạy mã nội bộ','internal runtime imports')}</p>
       {h.check==='current' && <p>{row.errors} {t('lỗi','errors')} · {row.warnings} {t('cảnh báo','warnings')}</p>}
-      {row.change && <><p>{row.change.commits}/{sampled} commit · {row.change.level==='hot'?t('điểm nóng','hot'):row.change.level==='stable'?t('ổn định','stable'):t('hoạt động','active')}</p>
+      {row.change && <><p>{row.change.commits}/{sampled} commit · {flame(row.change.level)} {row.change.level==='hot'?t('hay thay đổi','changes often'):row.change.level==='stable'?t('ổn định','stable'):t('đang thay đổi','changing')}</p>
         {row.change.topFiles.map(f=><div key={f.file}>{file(f.file)} × {f.commits}</div>)}</>}
       {row.broad && <p>≋ {t('Suy luận từ','Inferred from')} {row.files.length} {t('tệp','files')} (≥ {row.minimum}), fan-out ≥ 3, ≥ 3 {t('nhóm đường dẫn','route groups')} · {row.groups.join(', ')}</p>}
     </div>}
@@ -75,7 +76,7 @@ export function C4Health({data:h,view,vi,project,manage,source,active,node,choos
     <details><summary className="cursor-pointer">{t('Mọi thành phần · vào / ra · commit','All components · in / out · commits')}</summary>
       {h.components.slice().sort((a,b)=>(b.change?.commits??0)-(a.change?.commits??0)).map(c=>
         <button key={c.id} className={button} onClick={()=>choose('node:'+c.id)}>
-          {names.get(c.id)} · {c.fanIn}/{c.fanOut} · {c.change?.commits??'—'} {c.change?.level==='hot'?'HOT':''} {c.broad?'≋':''}
+          {names.get(c.id)} · {c.fanIn}/{c.fanOut} · {c.change?.commits??'—'} {flame(c.change?.level)} {c.broad?'≋':''}
         </button>)}
     </details>
     {manage && <Link className={link} to={'/project-maintainer/conformance?'+url}>{t('Mở kiểm tra tuân thủ','Open conformance')}</Link>}

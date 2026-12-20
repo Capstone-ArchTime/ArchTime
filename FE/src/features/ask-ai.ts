@@ -43,6 +43,50 @@ const SUGGESTIONS: Record<AskFocusKind | 'workspace', Record<Language, string[]>
   },
 };
 
+/** The tab of the workspace the dock sits beside. */
+export type AskView = 'start' | 'containers' | 'components' | 'screens' | 'flows' | 'dependencies';
+
+const VIEW_NAME: Record<AskView, Record<Language, string>> = {
+  start: { en: 'this architecture', vi: 'kiến trúc này' },
+  containers: { en: 'the Containers (C2) view', vi: 'góc nhìn Container (C2)' },
+  components: { en: 'the Components (C3) view', vi: 'góc nhìn Thành phần (C3)' },
+  screens: { en: 'the Screens view', vi: 'góc nhìn Màn hình' },
+  flows: { en: 'the Feature Flow view', vi: 'góc nhìn Luồng chức năng' },
+  dependencies: { en: 'the Dependencies map', vi: 'bản đồ Phụ thuộc' },
+};
+const VIEW_ASK: Record<AskView, Record<Language, string>> = {
+  start: { en: 'the main parts and what to read first', vi: 'các phần chính và nên đọc gì trước' },
+  containers: { en: 'the applications, data stores and external systems, and how they talk', vi: 'các ứng dụng, kho dữ liệu, hệ thống ngoài và cách chúng nói chuyện với nhau' },
+  components: { en: 'the main components and which ones the others depend on', vi: 'các thành phần chính và thành phần nào được các phần khác dựa vào' },
+  screens: { en: 'the main screens and which backend calls they make', vi: 'các màn hình chính và lời gọi backend của chúng' },
+  flows: { en: 'how a request goes from its endpoint through handler, use case, service and data, with one example', vi: 'một request đi từ endpoint qua handler, use case, service tới dữ liệu thế nào, kèm một ví dụ' },
+  dependencies: { en: 'the main groups and the heaviest dependencies between them', vi: 'các nhóm chính và những phụ thuộc nặng nhất giữa chúng' },
+};
+const BRIEF: Record<Language, string> = {
+  en: 'Answer in at most 4 short bullet points, under 80 words.',
+  vi: 'Trả lời tối đa 4 gạch đầu dòng ngắn, dưới 80 từ.',
+};
+
+/** What the "Quick explain" button names: the element in focus, else the tab. */
+export function quickExplainLabel(view: AskView, focus: AskFocus | null, language: Language): string {
+  return focus ? focusLabel(focus) : VIEW_NAME[view][language];
+}
+
+/** The question "Quick explain" sends: short by request, about the element in focus or else the tab being looked at. */
+export function quickExplain(view: AskView, focus: AskFocus | null, language: Language): string {
+  if (focus) {
+    const name = focusLabel(focus);
+    const what = focus.kind === 'dependency'
+      ? (language === 'vi' ? `Giải thích nhanh vì sao có phụ thuộc ${name}.` : `Quickly explain why ${name} exists.`)
+      : (language === 'vi' ? `Giải thích nhanh ${name}: nó làm gì, dùng gì, ai dùng nó.` : `Quickly explain ${name}: what it does, what it uses, what uses it.`);
+    return `${what} ${BRIEF[language]}`;
+  }
+  const what = language === 'vi'
+    ? `Giải thích nhanh ${VIEW_NAME[view].vi}: ${VIEW_ASK[view].vi}.`
+    : `Quickly explain ${VIEW_NAME[view].en}: ${VIEW_ASK[view].en}.`;
+  return `${what} ${BRIEF[language]}`;
+}
+
 /** The questions the dock offers for the element in focus, or for the workspace as a whole. */
 export function suggestedQuestions(focus: AskFocus | null, language: Language): string[] {
   const list = SUGGESTIONS[focus?.kind ?? 'workspace'][language];
