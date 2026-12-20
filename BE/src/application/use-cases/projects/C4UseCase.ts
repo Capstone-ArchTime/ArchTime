@@ -126,6 +126,14 @@ export class C4UseCase {
     return this.analysis.componentFiles(projectId, containerId, componentId, snapshotOf(snapshotId));
   }
 
+  async health(projectId:string,containerId:string,value:unknown) {
+    const id = snapshotOf(value);
+    if (!id) throw new BadRequestError("Missing snapshot ID");
+    const view = await this.components(projectId,containerId,id);
+    if (!("data" in view)) return view;
+    return this.analysis.health(projectId,id,view.data);
+  }
+
   responsibilities(projectId: string, containerId: string, snapshotId?: unknown) {
     if (!ELEMENT_ID.test(containerId)) throw new BadRequestError("Invalid container ID");
     const snapshot = snapshotOf(snapshotId);

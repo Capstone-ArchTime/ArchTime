@@ -41,13 +41,13 @@ export function createOnboardingDeps(
   organizationRepository?: Pick<IOrganizationRepository, "findMember">,
 ): OnboardingDeps {
   return {
-    async pin(projectId, commit) {
+    async pin(projectId, commit, snapshotId) {
       try {
-        const { snapshot, ...revision } = await StepRevisionService.pin(projectId, { commit });
+        const { snapshot, ...revision } = await StepRevisionService.pin(projectId, { commit, snapshotId });
         return { revision, title: snapshot.title };
       } catch (error) {
         // A workspace nobody has mined yet has no snapshot to pin: the step is still tied to the map as it is now.
-        if (!commit && error instanceof NotFoundError) {
+        if (!commit && !snapshotId && error instanceof NotFoundError) {
           return { revision: { commit: null, snapshotId: null, workspaceRevision: (await loadWorkspace(projectId)).revision, pinnedAt: new Date() } };
         }
         throw error;

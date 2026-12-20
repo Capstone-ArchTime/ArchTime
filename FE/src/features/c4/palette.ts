@@ -8,7 +8,7 @@ import type { PlacedNode } from './layout.ts';
 export const EXPORT_HEAD = 70, EXPORT_FOOT = 40;
 
 export type C4LevelKind = 'containers' | 'components' | 'files' | 'flows';
-export interface NodeMeta { change?: 'added' | 'removed' | 'modified' | 'same'; basis?: C4Label; drillable?: boolean; member?: boolean }
+export interface NodeMeta { health?: {text:string;tone:'error'|'warning'|'neutral'}; change?: 'added' | 'removed' | 'modified' | 'same'; basis?: C4Label; drillable?: boolean; member?: boolean }
 
 export const tagColor = (theme: DiagramTheme, basis: C4Label) => ({
   FACT: theme.tag.FACT, INFERENCE: theme.tag.INFERENCE, UNKNOWN: theme.tag.UNKNOWN, USER_CONFIRMED: theme.tag.FACT, AMBIGUOUS: theme.cycle, DEMO: theme.role.service,

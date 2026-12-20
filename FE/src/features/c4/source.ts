@@ -17,6 +17,7 @@ export interface ArchitectureC4DataSource {
   /** One page of a relationship's evidence (200 items when `query` names no limit), filtered and searched by the source. */
   getRelationshipEvidence(projectId: string, relationshipId: string, snapshotId?: string, signal?: AbortSignal, query?: EvidenceQuery): Promise<C4Result<RelationshipEvidence[]>>;
   /** The HTTP endpoints of an application container (Feature Flow). Only the API source has them. */
+  getHealth?(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<import('./health.ts').HealthView>>;
   getResponsibilities?(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<import('./responsibility.ts').ResponsibilityView>>;
   getScreens?(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<ScreenView>>;
   getEntrypoints?(projectId: string, containerId: string, snapshotId?: string, signal?: AbortSignal): Promise<C4Result<FlowEntries>>;
@@ -83,6 +84,8 @@ export function createApiC4Source(request: C4Request, options: { pollMs?: number
       const search = [snapshotId ? `snapshotId=${encodeURIComponent(snapshotId)}` : '', evidenceSearch(page)].filter(Boolean).join('&');
       return ask(`${project(projectId)}/relationships/${encodeURIComponent(relationshipId)}/evidence${search ? `?${search}` : ''}`, { signal });
     },
+    getHealth: (projectId, containerId, snapshotId, signal) =>
+      polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/health${query(snapshotId)}`, { signal }),
     getResponsibilities: (projectId, containerId, snapshotId, signal) =>
       polled(`${project(projectId)}/containers/${encodeURIComponent(containerId)}/responsibilities${query(snapshotId)}`, { signal }),
     getScreens: (projectId, containerId, snapshotId, signal) =>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Modal, Progress, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
 import { Mail, MessageCircleQuestionMark, ScanSearch } from 'lucide-react';
 import { WorkspacePage } from './workspace';
@@ -140,7 +140,9 @@ function FindingCard({ finding, project, onChange }: { finding: Finding; project
 function Findings({ project }: { project: string }) {
   const { message } = App.useApp();
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [snapshotId, setSnapshotId] = useState<string | undefined>();
+  const [query] = useSearchParams();
+  const [snapshotId, setSnapshotId] = useState<string | undefined>(() =>
+    (query.get('projectId') || query.get('project')) === project ? query.get('snapshotId') || undefined : undefined);
   const [status, setStatus] = useState<Status>('open');
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [error, setError] = useState<string | null>(null);

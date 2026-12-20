@@ -5,11 +5,11 @@ import { lx } from './onboarding-messages.ts';
 // What the learning-path pages show and send, kept out of the components so it can be tested without rendering them.
 
 // Label and hint are read when shown, so they follow the chosen language.
-const kind = (k: StepKind, label: 'kindComponent' | 'kindCommit' | 'kindAdr' | 'kindQuestion') => ({
+const kind = (k: StepKind, label: 'kindTour' | 'kindComponent' | 'kindCommit' | 'kindAdr' | 'kindQuestion') => ({
   kind: k, get label() { return lx(label); }, get hint() { return lx(`${label}Hint`); },
 });
 export const STEP_KINDS: { kind: StepKind; readonly label: string; readonly hint: string }[] = [
-  kind('component', 'kindComponent'), kind('commit', 'kindCommit'), kind('adr', 'kindAdr'), kind('question', 'kindQuestion'),
+  kind('component', 'kindComponent'), kind('commit', 'kindCommit'), kind('adr', 'kindAdr'), kind('question', 'kindQuestion'), kind('tour', 'kindTour'),
 ];
 export const kindLabel = (kind: StepKind): string => STEP_KINDS.find(k => k.kind === kind)?.label ?? kind;
 
@@ -80,6 +80,7 @@ export type DraftStep = {
   /** The step's id on the server; missing for a step that has not been saved yet. */
   id?: string;
   kind: StepKind; title: string; body: string;
+  tour?: import('./onboarding-api').TourTarget;
   componentId: string; adrId: string; commit: string;
   question: DraftQuestion;
   /** Pin the step to the current revision again when saving. */
@@ -104,6 +105,7 @@ export function draftFromPath(path: MentorPath, keyOf: (index: number) => string
     expectedRevision: path.revision,
     steps: path.steps.map((step, i) => ({
       key: keyOf(i), id: step.id, kind: step.kind, title: step.title, body: step.body,
+      ...(step.tour ? {tour:step.tour}:{}),
       componentId: step.componentId ?? '', adrId: step.adrId ?? '',
       commit: step.kind === 'commit' ? step.revision.commit ?? '' : '',
       question: step.question
@@ -127,6 +129,7 @@ export function payloadFromDraft(draft: PathDraft): PathPayload {
       title: step.title.trim(),
       body: step.body.trim(),
       ...(step.repin ? { repin: true } : {}),
+      ...(step.kind === 'tour' ? { tour:step.tour, ...(step.adrId ? {adrId:step.adrId}:{}) } : {}),
       ...(step.kind === 'component' ? { componentId: step.componentId } : {}),
       ...(step.kind === 'adr' ? { adrId: step.adrId } : {}),
       ...(step.kind === 'commit' && step.commit.trim() ? { commit: step.commit.trim() } : {}),
@@ -171,6 +174,7 @@ export function checkDraft(draft: PathDraft): Record<string, string> {
   draft.steps.forEach((step, i) => {
     const at = (name: string) => `steps[${i}].${name}`;
     if (!step.title.trim()) problems[at('title')] = lx('stepTitle');
+    if (step.kind==='tour' && !step.tour) problems[at('tour')]=lx('chooseTour');
     const ref = REF_FIELD[step.kind];
     if (ref && !step[ref]) problems[at(ref)] = step.kind === 'component' ? lx('chooseComponent') : lx('chooseAdr');
     if (step.kind === 'commit' && !step.commit.trim() && !step.id) problems[at('commit')] = lx('chooseCommit');

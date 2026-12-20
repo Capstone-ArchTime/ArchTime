@@ -3,6 +3,7 @@ import type { Params } from '../i18n/index.ts';
 
 /** Texts of the learning-path helpers (onboarding-view.ts); English is the wording the tests expect. */
 export const LEARN_VIEW = defineMessages({
+  kindTour: 'C4 tour', kindTourHint: 'Guide a learner through a diagram or feature flow', chooseTour: 'Choose a C4 target',
   kindComponent: 'Component', kindComponentHint: 'Explain one component of the architecture',
   kindCommit: 'Commit', kindCommitHint: 'Walk through one mined commit and its evidence',
   kindAdr: 'Design decision', kindAdrHint: 'Read one design decision (ADR)',
@@ -18,6 +19,7 @@ export const LEARN_VIEW = defineMessages({
   chooseComponent: 'Choose a component.', chooseAdr: 'Choose a design decision.', chooseCommit: 'Choose a commit.', writeQuestion: 'Write the question.',
   fillAnswers: 'Fill in every answer, or remove the empty ones.', sameAnswers: 'Two answers are the same.', markRight: 'Mark the right answer.',
 }, {
+  kindTour: 'Hướng dẫn C4', kindTourHint: 'Hướng dẫn qua sơ đồ hoặc luồng chức năng', chooseTour: 'Chọn đích C4',
   kindComponent: 'Thành phần', kindComponentHint: 'Giải thích một thành phần của kiến trúc',
   kindCommit: 'Commit', kindCommitHint: 'Đi qua một commit đã mining và bằng chứng của nó',
   kindAdr: 'Quyết định thiết kế', kindAdrHint: 'Đọc một quyết định thiết kế (ADR)',

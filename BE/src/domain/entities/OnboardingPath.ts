@@ -1,6 +1,6 @@
 import type { StepRevision } from "../onboarding/stepRevision.js";
 
-export const ONBOARDING_STEP_KINDS = ["component", "commit", "adr", "question"] as const;
+export const ONBOARDING_STEP_KINDS = ["component", "commit", "adr", "question", "tour"] as const;
 export type OnboardingStepKind = (typeof ONBOARDING_STEP_KINDS)[number];
 
 export const ONBOARDING_PATH_STATUSES = ["draft", "published"] as const;
@@ -14,7 +14,18 @@ export interface IOnboardingQuestion {
   explanation: string;
 }
 
+export interface TourTarget {
+  snapshotId: string;
+  level: "containers" | "components" | "flows";
+  container?: string;
+  type: "overview" | "node" | "edge" | "entry";
+  id?: string;
+  label: string;
+  signature: string;
+}
+
 export interface IOnboardingStep {
+  tour?: TourTarget;
   id: string;
   kind: OnboardingStepKind;
   title: string;

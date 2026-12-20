@@ -48,6 +48,9 @@ export class C4Controller {
     sendSuccess(res, await this.c4.componentFiles(this.projectId(req), String(req.params.containerId ?? ""), String(req.params.componentId ?? ""), req.query.snapshotId));
   });
 
+  public health = this.handle(async (req, res) => {
+    sendSuccess(res, await this.c4.health(this.projectId(req), String(req.params.containerId ?? ""), req.query.snapshotId));
+  });
   public responsibilities = this.handle(async (req, res) => {
     sendSuccess(res, await this.c4.responsibilities(this.projectId(req), String(req.params.containerId ?? ""), req.query.snapshotId));
   });

@@ -51,7 +51,7 @@ export interface WorkspaceFacts {
 /** What the use cases need to know about the rest of the system. */
 export interface OnboardingDeps {
   /** Resolves a commit (or, without one, the latest mined snapshot) to the revision a step is written against. */
-  pin(projectId: string, commit?: string): Promise<{ revision: StepRevision; title?: string }>;
+  pin(projectId: string, commit?: string, snapshotId?: string): Promise<{ revision: StepRevision; title?: string }>;
   /** Whether each step still holds, in the order given: its commit, and the component or decision it is about. */
   assess(projectId: string, steps: AssessedStep[]): Promise<StepRevisionAssessment[]>;
   workspace(projectId: string): Promise<WorkspaceFacts>;

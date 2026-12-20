@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Button, Checkbox, Input, Popconfirm, Radio, Segmented, Select, Skeleton, Tag } from 'antd';
 import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Plus, Trash2 } from 'lucide-react';
+import TourEditor from '@/components/onboarding/TourEditor';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
@@ -347,6 +348,7 @@ export default function PathEditor() {
         <StepEditor index={i} count={draft.steps.length} step={step} problems={problems.steps[i] ?? {}} assessment={serverPath?.steps.find(s => s.id === step.id)?.assessment}
           refs={refs} commits={commits} onChange={patch => changeStep(i, patch)} onMove={to => setDraft(d => d && { ...d, steps: moveStep(d.steps, i, to) })}
           onRemove={() => setDraft(d => d && { ...d, steps: d.steps.filter((_, j) => j !== i) })} />
+        {step.kind==='tour' && <TourEditor project={projectId} refs={refs} step={step} vi={m.language==='vi'} error={problems.steps[i]?.tour} change={patch=>changeStep(i,patch)}/>}
       </div>
     ))}
 

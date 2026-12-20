@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Collapse, Progress, Radio, Skeleton, Tag, Tooltip } from 'antd';
@@ -50,6 +50,7 @@ const MSG = defineMessages({
 const reference = 'border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3 text-sm space-y-2';
 const heading = 'at-label uppercase text-[var(--at-muted)]';
 const link = 'text-[var(--at-link)] hover:text-[var(--at-link-hover)] hover:underline';
+const GuidedTour = lazy(()=>import('@/components/onboarding/GuidedTour'));
 const anchor = (stepId: string) => `learning-step-${stepId}`;
 
 /** A labelled block of an ADR's text; nothing when the ADR leaves it empty. */
@@ -69,6 +70,7 @@ export default function LearningPath() {
   const [refs, setRefs] = useState<WorkspaceRefs | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [tour,startTour]=useState<number>();
   const [open, setOpen] = useState<string[]>([]);
   const [choices, setChoices] = useState<Record<string, number>>({});
   const [results, setResults] = useState<Record<string, AnswerResult>>({});
@@ -235,7 +237,7 @@ export default function LearningPath() {
         {hash && <Link to={evidenceHref(projectId, hash)} className={`text-xs ${link}`}>{m('seeCommit')}</Link>}
       </div>;
     }
-    if (step.kind === 'adr') {
+    if (step.kind === 'adr' || (step.kind==='tour' && step.adrId)) {
       const context = refs ? decisionContext(projectId, refs, step.adrId) : null;
       if (!context) {
         if (refGone(step.assessment)) return null;
@@ -323,6 +325,12 @@ export default function LearningPath() {
     </div>}
     {finished && <Alert type="success" showIcon title={m('finishedTitle')} description={m('finishedBody')} />}
     {/* Facts from the code beside the mentor's path; folded so the path stays the main thing on the page. */}
+    {path.steps.some(s=>s.tour) && <Button type="primary" onClick={()=>startTour(Math.max(0,firstOpenStep(path.steps)))}>
+      {m.language==='vi'?'Bắt đầu hướng dẫn C4':'Start guided C4 tour'}
+    </Button>}
+    {tour!==undefined && <Suspense fallback={<Skeleton active/>}>
+      <GuidedTour key={path.id} path={path} start={tour} vi={m.language==='vi'} close={()=>startTour(undefined)} action={action} details={details}/>
+    </Suspense>}
     <Collapse size="small" items={[{ key: 'start', label: m('whereToStart'), children: <WhereToStart projectId={projectId} /> }]} />
     <Collapse
       activeKey={open}
@@ -339,6 +347,7 @@ export default function LearningPath() {
           </span>,
           children: <div className="space-y-3">
             {note && <Alert type={note.level} showIcon title={note.text} />}
+            {step.tour && <Button onClick={()=>startTour(stepNumber(step.id)-1)}>{m.language==='vi'?'Mở hướng dẫn':'Open tour'} · {step.tour.label}</Button>}
             {step.body && <p className="text-sm whitespace-pre-wrap">{step.body}</p>}
             {details(step)}
             <div className="flex flex-wrap items-start justify-between gap-3">
