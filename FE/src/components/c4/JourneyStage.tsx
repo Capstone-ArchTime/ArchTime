@@ -59,6 +59,7 @@ const MSG = defineMessages({
   r_outline: 'Looking back', h_outline: 'The calls in {name}',
   s_outlineNeutral: '{name} makes {n} calls. Static analysis gives their names and lines, not what they are for: open the list to follow one.',
   checked: 'Summary checked against the code', openProof: 'Open the lines that show it', seeCalls: 'See the calls ({n})', closeList: 'Close the list',
+  listBasis: 'Static reconstruction. A call without a tag is FACT (found by the TypeScript compiler); INFERENCE is a rule-based conclusion that may be wrong.',
   byLine: 'Sorted by line in the code', byLineHelp: 'the order the code is written in, not a run that was watched',
   d_cond: '{n} of them sit in a branch (see each one).', seen: 'on this way', citedRow: 'cited in the summary', pickedRow: 'chosen', followThis: 'Follow {name}',
   o_title: 'The calls in {name}', o_more: '+{n} more calls: open the list', proofLine: '{name} is called at', rawCond: 'Branch as written',
@@ -108,6 +109,7 @@ const MSG = defineMessages({
   r_outline: 'Xem lại', h_outline: 'Các lời gọi trong {name}',
   s_outlineNeutral: '{name} gọi {n} việc. Phân tích tĩnh cho biết tên và dòng của chúng, không cho biết chúng nhằm mục đích gì: mở danh sách để đi theo một việc.',
   checked: 'Tóm tắt đã đối chiếu với mã', openProof: 'Mở dòng mã chứng minh', seeCalls: 'Xem các lời gọi ({n})', closeList: 'Đóng danh sách',
+  listBasis: 'Tái dựng tĩnh. Lời gọi không có nhãn là FACT (trình biên dịch TypeScript xác định); INFERENCE là kết luận theo quy tắc, có thể sai.',
   byLine: 'Sắp theo dòng mã', byLineHelp: 'thứ tự mã được viết, không phải một lần chạy được quan sát',
   d_cond: '{n} lời gọi nằm trong một nhánh điều kiện (xem từng dòng).', seen: 'đang ở đường này', citedRow: 'được dẫn trong tóm tắt', pickedRow: 'đã chọn', followThis: 'Đi theo {name}',
   o_title: 'Các lời gọi trong {name}', o_more: '+{n} lời gọi nữa: mở danh sách', proofLine: '{name} được gọi ở', rawCond: 'Nhánh như viết trong mã',
@@ -549,6 +551,8 @@ function OutlineList({ outline, name, m, chosen, cited, cond, focusFirst, onFoll
           {(c.edge.condition || cited.has(c.edge.id)) && <span className="block truncate text-[11px] text-[var(--at-muted)]">
             {c.edge.condition ? cond(c.edge.condition) : ''}{c.edge.condition && cited.has(c.edge.id) ? ' · ' : ''}{cited.has(c.edge.id) ? m('citedRow') : ''}</span>}
         </span>
+        {/* How sure the call is: a row without a tag is FACT (said under the list). */}
+        {c.edge.basis !== 'FACT' && <BasisTag basis={c.edge.basis} m={m} />}
         <span className="shrink-0 text-[11px] text-[var(--at-muted)]">{here ? `✓ ${m('seen')}` : picked ? m('pickedRow') : <ChevronRight size={13} aria-hidden />}</span>
       </>;
       return <li key={c.edge.id}>
@@ -558,6 +562,7 @@ function OutlineList({ outline, name, m, chosen, cited, cond, focusFirst, onFoll
             className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-[var(--at-hover)] focus:bg-[var(--at-hover)] focus:ring-2 focus:ring-[var(--at-accent)]">{body}</button>}
       </li>;
     })}</ol>
+    <p className="border-t border-[var(--at-line)] px-4 py-2 text-[11px] text-[var(--at-muted)]">{m('listBasis')}</p>
   </section>;
 }
 

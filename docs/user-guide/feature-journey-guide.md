@@ -104,7 +104,8 @@ cạnh có sẵn trong luồng. Nó không thêm bước nào, cũng không nố
   đúng commit của snapshot.
 - **Xem các lời gọi (n)** mở danh sách đầy đủ dạng nút: dùng được bằng chuột, Tab, Enter; Escape đóng. Thẻ trên sân khấu
   chỉ vẽ tối đa 9 dòng (luôn giữ dòng đang theo hoặc đã chọn) và ghi *+N lời gọi nữa: mở danh sách*. Bấm vào thẻ cũng mở
-  danh sách.
+  danh sách. Dòng nào không phải FACT thì có nhãn căn cứ (ví dụ `ArchitectureMapping` là INFERENCE); chân danh sách
+  nhắc rằng đây là tái dựng tĩnh.
 
 ![Danh sách các lời gọi, sắp theo dòng mã](img/fj-06-list.jpg)
 
