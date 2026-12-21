@@ -363,6 +363,7 @@ export default function ArchitectureWorkspace() {
     screen: search.get('screen') ?? undefined, action: search.get('action') ?? undefined,
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
     path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined, journey: search.get('journey') ?? undefined,
+    challenge: c4Level === 'components' && search.get('challenge') === '1' ? true : undefined,
   } : null;
   // "Start here" or the map (design: docs newcomer review N1/N4): someone who only reads opens on "Start here"; a link that
   // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so a reader is not sent back to "Start here".
@@ -382,6 +383,7 @@ export default function ArchitectureWorkspace() {
       if (next.path) params.set('path', next.path);
       if (next.entry) params.set('entry', next.entry);
       if (next.journey) params.set('journey', next.journey);
+      if (next.challenge && next.level === 'components') params.set('challenge', '1');
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
@@ -575,6 +577,7 @@ export default function ArchitectureWorkspace() {
         {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
           mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined} names={shownNames}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent}
+          onChallenge={() => setC4Place({ level: 'components', challenge: true })}
           onFlow={link => setC4Place({ level: 'flows', ...link })} />}
         {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}

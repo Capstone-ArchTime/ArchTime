@@ -3,7 +3,7 @@ import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
-import { ArrowRight, BookOpen, Boxes, Footprints, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, Footprints, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Target, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
 import FeatureEntries, { type FlowLink } from './FeatureEntries';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
@@ -26,7 +26,7 @@ const MSG = defineMessages({
   path: 'Your learning path', continue: 'Continue', review: 'Review', noPath: 'No learning path has been given to you here yet. The reading order below is a good place to start meanwhile.', noPathYet: 'No learning path has been given to you here yet.', or: ' or ',
   s1: 'What the system looks like', s1Style: 'It reads as {style} ({level}).', s1NoStyle: 'No familiar architecture style was recognised: the drawings show its main parts and how they depend on each other.',
   s1Body: 'Start from the big picture (the applications, data stores and external systems), then open the components.',
-  containers: 'Big picture (C2)', map: 'Component map',
+  containers: 'Big picture (C2)', map: 'Component map', challenge: 'Test yourself', challengeTip: 'Three short questions answered by clicking the component diagram: who owns a route, who breaks if a part changes, which parts use each other.',
   s2: 'Read it in this order', s2Body: 'A component comes after the ones it uses, so each one makes sense when you reach it.',
   s3: 'Decisions to know', s3Body: 'Accepted design decisions, newest first.', s3None: 'No accepted design decision is recorded for this workspace yet.',
   s4: 'What changed lately', s4Body: 'Since the previous snapshot, on the map.', s4None: 'No component was added, split, merged, renamed or removed since the previous snapshot.', s4Unknown: 'The changes between snapshots are not available here yet: Compare versions shows them.',
@@ -43,7 +43,7 @@ const MSG = defineMessages({
   path: 'Lộ trình học của bạn', continue: 'Học tiếp', review: 'Xem lại', noPath: 'Bạn chưa được giao lộ trình học nào ở đây. Trong lúc chờ, thứ tự đọc bên dưới là chỗ tốt để bắt đầu.', noPathYet: 'Bạn chưa được giao lộ trình học nào ở đây.', or: ' hoặc ',
   s1: 'Hệ thống trông thế nào', s1Style: 'Hệ thống có dạng {style} ({level}).', s1NoStyle: 'Chưa nhận ra kiểu kiến trúc quen thuộc nào: các sơ đồ cho thấy những phần chính và cách chúng phụ thuộc nhau.',
   s1Body: 'Bắt đầu từ bức tranh tổng thể (các ứng dụng, kho dữ liệu và hệ thống ngoài), rồi mở các thành phần.',
-  containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần',
+  containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần', challenge: 'Tự kiểm tra', challengeTip: 'Ba câu hỏi ngắn, trả lời bằng cách bấm lên sơ đồ thành phần: route nào thuộc phần nào, sửa một phần thì phần nào hỏng theo, phần nào dùng lẫn nhau.',
   s2: 'Đọc theo thứ tự này', s2Body: 'Một thành phần đứng sau những thành phần nó dùng, nên khi tới lượt bạn sẽ hiểu được nó.',
   s3: 'Các quyết định cần biết', s3Body: 'Các quyết định thiết kế đã được chấp nhận, mới nhất trước.', s3None: 'Không gian làm việc này chưa có quyết định thiết kế nào được chấp nhận.',
   s4: 'Thay đổi gần đây', s4Body: 'So với phiên bản trước, trên bản đồ.', s4None: 'Không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá so với phiên bản trước.', s4Unknown: 'Chưa xem được thay đổi giữa các phiên bản ở đây: mục So sánh phiên bản cho thấy chúng.',
@@ -88,7 +88,7 @@ function Decisions({ decisions }: { decisions: WorkspaceDecision[] }) {
  * order and where the code changes often, the decisions to know and what changed lately, and a question for the AI.
  * Each part loads on its own; one that cannot be read is left out rather than blocking the rest.
  */
-export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, onFlow, names }: {
+export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, onFlow, onChallenge, names }: {
   projectId: string;
   /** The names the map shows for its components, so the reading order says the same. */
   names?: ReadonlyMap<string, string>;
@@ -106,6 +106,8 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   onComponent: (componentId: string) => void;
   /** Opens Feature Flow, on a journey when the link names one. */
   onFlow?: (link: FlowLink) => void;
+  /** Opens the component diagram with its light challenges. */
+  onChallenge?: () => void;
 }) {
   const m = useMessages(MSG);
   const a = useMessages(ARCH_MSG);
@@ -184,6 +186,7 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         <div className="flex flex-wrap gap-2">
           <Button type="primary" icon={<Boxes size={14} aria-hidden="true" />} onClick={onContainers}>{m('containers')}</Button>
           <Button icon={<MapIcon size={14} aria-hidden="true" />} onClick={onMap}>{m('map')}</Button>
+          {onChallenge && <Button type="text" icon={<Target size={14} aria-hidden="true" />} title={m('challengeTip')} onClick={onChallenge}>{m('challenge')}</Button>}
         </div>
       </Section>
 
