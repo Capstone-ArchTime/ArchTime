@@ -14,7 +14,7 @@ import {
   flowNoteText, foldable, isAsyncBoundary, limitationParts, resolveEntry, searchEntries, visibleFlow,
   type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntries, type FlowNode,
 } from '@/features/c4/flow';
-import { journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView } from '@/features/c4/journey';
+import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney } from '@/features/c4/journey';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -304,15 +304,31 @@ export default function C4FeatureFlow(props: Props) {
     setWalk(undefined);
     if (place.journey) onPlace({ ...place, journey: undefined });
   };
-  // A journey named in the address (an id, or a box's name when only one box has it) starts once the flow is drawn.
+  // The address names the journey's box: a journey named there starts once the flow is drawn, and a journey started or
+  // turned here writes its box there, so a reload or a shared link opens the same one. `asked` is the last box the address
+  // and the page agreed on (with the flow), so writing it does not start the journey again from its first step.
   const asked = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!data || !place.journey || asked.current === `${flowKey}:${place.journey}`) return;
+    if (!place.journey) {
+      // Back past the journey's start (the address no longer names one) ends it.
+      if (asked.current) { asked.current = undefined; setWalk(undefined); }
+      return;
+    }
+    if (!data || asked.current === `${flowKey}:${place.journey}`) return;
     asked.current = `${flowKey}:${place.journey}`;
-    const named = data.nodes.filter(n => n.name === place.journey);
-    const id = data.nodes.some(n => n.id === place.journey) ? place.journey : named.length === 1 ? named[0].id : undefined;
+    const id = resolveJourney(data, place.journey);
     setLostJourney(!id || !walkTo(id));
   }, [data, place.journey, flowKey, walkTo]);
+  const journeyTarget = journey?.target;
+  useEffect(() => {
+    if (!journeyTarget || !data) return;
+    const key = journeyKey(data, journeyTarget);
+    if (!key || (place.journey && resolveJourney(data, place.journey) === journeyTarget)) return;
+    asked.current = `${flowKey}:${key}`;
+    onPlace({ ...place, journey: key });
+    // Written when the journey's box changes, not on every change of the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [journeyTarget, data]);
   const tourFocus = useMemo((): C4Selection | undefined => {
     if (!journey) return undefined;
     const step = journey.steps[at];

@@ -152,3 +152,17 @@ export function journeyLit(journey: Journey, at: number) {
     edges: new Set(steps.flatMap(s => s.via ? [s.via.id] : [])),
   };
 }
+
+/** How the address names a journey's box: its name when no other box has it (readable, and kept across snapshots), else its id. */
+export function journeyKey(flow: Pick<FeatureFlow, 'nodes'>, id: string): string | undefined {
+  const node = flow.nodes.find(n => n.id === id);
+  if (!node) return undefined;
+  return flow.nodes.filter(n => n.name === node.name).length === 1 ? node.name : node.id;
+}
+
+/** The box an address names: an id, or a name only one box has. */
+export function resolveJourney(flow: Pick<FeatureFlow, 'nodes'>, key: string): string | undefined {
+  if (flow.nodes.some(n => n.id === key)) return key;
+  const named = flow.nodes.filter(n => n.name === key);
+  return named.length === 1 ? named[0].id : undefined;
+}

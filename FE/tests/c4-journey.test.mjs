@@ -2,7 +2,7 @@
 // calls named without an order, the basis of every step kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyLit, journeyPaths, journeyRoot, journeySteps, journeyTargets, journeyView, startJourney } from '../src/features/c4/journey.ts';
+import { journeyKey, journeyLit, journeyPaths, journeyRoot, journeySteps, journeyTargets, journeyView, resolveJourney, startJourney } from '../src/features/c4/journey.ts';
 import { visibleFlow } from '../src/features/c4/flow.ts';
 
 // entry → auth (middleware) ; entry → handler → uc → repo → User → store ; uc → format (helper) ; uc ⚡→ job → mail
@@ -77,4 +77,15 @@ test('Journey: what is lit grows with the steps walked', () => {
   const lit = journeyLit(j, 2);
   assert.deepEqual([...lit.nodes], ['entry', 'handler', 'uc']);
   assert.deepEqual([...lit.edges], ['entry>handler', 'handler>uc']);
+});
+
+test('Journey: the address names the box by its name when only one box has it, else by its id', () => {
+  const twins = { nodes: [...flow.nodes, N('x1', 'function', { name: 'run' }), N('x2', 'function', { name: 'run' })] };
+  assert.equal(journeyKey(twins, 'repo'), 'repo');
+  assert.equal(journeyKey(twins, 'x1'), 'x1', 'two boxes are called run');
+  assert.equal(journeyKey(twins, 'nope'), undefined);
+  assert.equal(resolveJourney(twins, 'repo'), 'repo');
+  assert.equal(resolveJourney(twins, 'x2'), 'x2', 'by id');
+  assert.equal(resolveJourney(twins, 'run'), undefined, 'a name two boxes have names neither');
+  assert.equal(resolveJourney(twins, 'nope'), undefined);
 });
