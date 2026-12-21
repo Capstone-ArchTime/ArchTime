@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, Route, ScanSearch, X } from 'lucide-react';
+import { Alert, Button, Dropdown, Popover, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Boxes, ChevronDown, ChevronRight, Ellipsis, Eye, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, Route, ScanSearch, X } from 'lucide-react';
 import { OfflineExport } from './OfflineExport';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
@@ -66,6 +66,7 @@ const MSG = defineMessages({
   'reason_reanalyze-too-soon': 'This view was just analysed; wait a few seconds before analysing again.',
   reason_other: 'This view has no data ({reason}).',
   analyze: 'Analyze again', analyzeHelp: 'Read the source of this snapshot again and replace the stored result (owners and maintainers).', analyzed: 'Analysed again.',
+  view: 'View', viewHelp: 'What the drawing shows besides the boxes', more: 'More',
   staticPill: 'STATIC ANALYSIS', staticHelp: 'Inferred by static analysis of the source at commit {hash}: what the code can do, not what runs in production. Environment files and credentials are never read.',
   emptyTitle: 'Nothing to draw', useDeps: 'Open Dependencies',
   focus: 'Focus', focusAll: 'All components', snapshot: 'Snapshot', branch: 'Branch',
@@ -117,6 +118,7 @@ const MSG = defineMessages({
   'reason_reanalyze-too-soon': 'Góc nhìn này vừa được phân tích; hãy chờ vài giây rồi phân tích lại.',
   reason_other: 'Góc nhìn này chưa có dữ liệu ({reason}).',
   analyze: 'Phân tích lại', analyzeHelp: 'Đọc lại mã nguồn của snapshot này và thay kết quả đã lưu (chủ dự án và người bảo trì).', analyzed: 'Đã phân tích lại.',
+  view: 'Hiển thị', viewHelp: 'Sơ đồ hiện thêm gì ngoài các ô', more: 'Thêm',
   staticPill: 'PHÂN TÍCH TĨNH', staticHelp: 'Suy ra bằng phân tích tĩnh mã nguồn tại commit {hash}: cho biết mã có thể làm gì, không phải điều thực sự chạy trên production. Không đọc tệp môi trường hay thông tin xác thực.',
   emptyTitle: 'Không có gì để vẽ', useDeps: 'Mở Phụ thuộc',
   focus: 'Tập trung', focusAll: 'Tất cả thành phần', snapshot: 'Snapshot', branch: 'Nhánh',
@@ -714,19 +716,27 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           </li>)}
         </ol>
       </nav>
-      {canCheck && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={checking} onChange={enabled=>{
-          setHealthOn(enabled);
-          if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
-        }}/>{vi?'Tình trạng':'Health'}</label>}
-      {canDescribe && !simple && <Tooltip title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}>
-        <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]"><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
-          {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>
-      </Tooltip>}
-      {place.level === 'components' && hasData(components) && !simple && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
-      {place.level === 'components' && focusId.startsWith('@path:') && !simple && <Tooltip title={m('pathContextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label></Tooltip>}
+      {(() => {
+        // The drawing's own switches live together under "View" (Expert); Simple has only Health, so it stays in sight.
+        const health = canCheck && <label key="health" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+          <Switch size="small" checked={checking} onChange={enabled=>{
+            setHealthOn(enabled);
+            if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
+          }}/>{vi?'Tình trạng':'Health'}</label>;
+        const rest = [
+          canDescribe && <label key="resp" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
+            {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>,
+          place.level === 'components' && hasData(components) && <label key="context" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={m('contextHelp')}>
+            <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label>,
+          place.level === 'components' && focusId.startsWith('@path:') && <label key="pathctx" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={m('pathContextHelp')}>
+            <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label>,
+        ].filter(Boolean);
+        if (simple || !rest.length) return health || null;
+        const on = [canCheck && checking, canDescribe && responsibilities, place.level === 'components' && context, focusId.startsWith('@path:') && pathContext].filter(Boolean).length;
+        return <Popover trigger="click" placement="bottomLeft" content={<div className="flex flex-col gap-2.5 py-0.5">{health}{rest}</div>}>
+          <Button size="small" icon={<Eye size={13} />} title={m('viewHelp')}>{m('view')}{on > 0 && <span className="rounded bg-[var(--at-panel-2)] px-1 at-caption">{on}</span>}<ChevronDown size={12} aria-hidden /></Button>
+        </Popover>;
+      })()}
       {!!lookup.length && <Select size="small" className="w-48" value={undefined} popupMatchSelectWidth={390}
         aria-label={vi?'Tìm theo trách nhiệm':'Search by responsibility'} placeholder={vi?'Tìm nghiệp vụ, API, model':'Find a task, API or model'}
         showSearch={{filterOption:(q,o)=>q.toLowerCase().split(/\s+/).every(w=>o?.terms.includes(w))}} options={lookup}
@@ -734,19 +744,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
         onChange={(id:string)=>{setInspector(true);setSelected({type:'node',id});onPlace({level:'components',container:place.container,component:id,focus:id});}}/>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
         <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, ...(place.level==='components'?{component:undefined}:{}), focus: v })} aria-label={m('focus')} /></label>}
-      {provenance && !simple && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
-        <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
-      </span>}
-      {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
-      </Tooltip>}
-      {isAnalysis && provenance && !simple && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
-      </Tooltip>}
-      {canAnalyze && source?.analyze && hasData(containers) && <Tooltip title={analysis.note ?? m('analyzeHelp')}>
-        <Button size="small" icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>
-      </Tooltip>}
+      {/* The commit is in the header's snapshot picker, and the DEMO / STATIC ANALYSIS tag on the drawing itself. */}
       {drawn && place.level !== 'files' && source && !simple && <Tooltip title={m('pathsHelp')}>
         <Button size="small" type={pathQuery ? 'primary' : 'default'} icon={<Route size={13} />} aria-pressed={!!pathQuery} onClick={() => {
           if (pathQuery) return setPath(null);
@@ -756,6 +754,12 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           setPath({ mode: 'route', from, across: place.level === 'components', kinds: DEFAULT_KINDS });
         }}>{m('paths')}</Button>
       </Tooltip>}
+      {/* Analyzing again is a maintainer's step, not a reader's: it waits in the menu (and shows while it runs). */}
+      {canAnalyze && source?.analyze && hasData(containers) && (analysis.running
+        ? <Button size="small" icon={<RefreshCw size={13} />} loading>{m('analyze')}</Button>
+        : <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'analyze', icon: <RefreshCw size={13} />, label: <Tooltip title={analysis.note ?? m('analyzeHelp')} placement="left">{m('analyze')}</Tooltip>, onClick: () => void analyzeAgain() }] }}>
+          <Button size="small" type="text" icon={<Ellipsis size={15} />} aria-label={m('more')} title={m('more')} />
+        </Dropdown>)}
       {(drawn && (!simple || panelHasWork) || place.level === 'flows') && <Tooltip title={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')}>
         <Button size="small" type="text" icon={(place.level === 'flows' ? inspector : panel) ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')} aria-pressed={place.level === 'flows' ? inspector : panel} onClick={() => place.level === 'flows' ? setInspector(!inspector) : togglePanel()} />
       </Tooltip>}
