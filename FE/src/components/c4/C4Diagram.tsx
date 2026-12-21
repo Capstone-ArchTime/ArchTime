@@ -48,10 +48,15 @@ interface ContentProps {
   };
   /** Small dots run along the lit lines, from caller to callee (never in an export, nor with reduced motion). */
   flowing?: boolean;
+  /**
+   * The drawing changes in place (a timeline step): boxes glide from where they were, new boxes fade in, and a line
+   * whose route changed fades in once the boxes are there, instead of everything jumping at once.
+   */
+  glide?: boolean;
 }
 
 /** The boxes, lines and labels of a view, in drawing coordinates. */
-export function DiagramContent({ layout, theme, nodes, edges, selected, lit, quietLabels, drillWords, idPrefix, interactive, flowing }: ContentProps) {
+export function DiagramContent({ layout, theme, nodes, edges, selected, lit, quietLabels, drillWords, idPrefix, interactive, flowing, glide }: ContentProps) {
   const sans = theme.sans, mono = theme.mono;
   // Simple pages show the evidence label as a dot (its word on hover); a detached export is outside them and keeps the word.
   const simple = useSimple();
@@ -70,7 +75,8 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
       const change = meta?.change !== 'same' && meta?.change;
       const color = on ? theme.focus : lit ? theme.edgeDim : change ? colors[change] : theme.edge;
       const select = interactive ? (ev: { stopPropagation: () => void }) => { ev.stopPropagation(); interactive.onSelect({ type: 'edge', id: e.id }); } : undefined;
-      return <g key={e.id} opacity={lit && !on ? 0.22 : 1}>
+      // Gliding, a line is keyed by its route too: one that moved is drawn anew and fades in after the boxes.
+      return <g key={glide ? `${e.id}|${e.path}` : e.id} className={glide ? 'at-line-in' : undefined} opacity={lit && !on ? 0.22 : 1}>
         <path d={e.path} fill="none" stroke={color} strokeWidth={on ? 2.4 : 1.6} strokeDasharray={meta?.dashed ? '6 5' : undefined} markerEnd={!lit && change ? 'url(#' + idPrefix + '-' + change + ')' : arrow(on)} />
         {interactive && <path data-hit d={e.path} fill="none" stroke="transparent" strokeWidth={16} style={{ cursor: 'pointer' }} onClick={select}><title>{e.text}</title></path>}
         {/* Which way the call goes, at a glance: two dots run along a lit line from its source to its target. */}
@@ -98,7 +104,7 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
       const box = labelBox(e.label, e.text, lead);
       const ink = on ? theme.text : mix(theme.text, theme.muted, 0.35);
       const select = interactive ? (ev: { stopPropagation: () => void }) => { ev.stopPropagation(); interactive.onSelect({ type: 'edge', id: e.id }); } : undefined;
-      return <g key={`label-${e.id}`} opacity={lit && !on ? 0.22 : 1} data-hit={interactive ? true : undefined} style={interactive ? { cursor: 'pointer' } : undefined} onClick={select}>
+      return <g key={glide ? `label-${e.id}|${e.label.x},${e.label.y}` : `label-${e.id}`} className={glide ? 'at-line-in' : undefined} opacity={lit && !on ? 0.22 : 1} data-hit={interactive ? true : undefined} style={interactive ? { cursor: 'pointer' } : undefined} onClick={select}>
         <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={9} fill={theme.background} stroke={on ? theme.focus : theme.cardStroke} strokeOpacity={on ? 1 : 0.6} />
         {e.icon === 'async' && <path d={ZAP} transform={`translate(${box.x + 7},${box.y + 3.5}) scale(${11 / 24})`} fill="none" stroke={ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden />}
         <text x={box.x + lead + (box.width - lead) / 2} y={box.y + 13} textAnchor="middle" fill={ink} fontFamily={sans} fontSize={11.5} fontWeight={on ? 600 : 500}>{e.text}</text>
@@ -151,7 +157,7 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
       // A component with open errors (Health on) wears a red ring that breathes slowly (still with reduced motion). How
       // often it changes is already said by its flames, so the ring says only what they do not.
       const hot = meta?.health?.tone === 'error' ? theme.cycle : undefined;
-      return <g key={n.id} opacity={on ? 1 : 0.28} {...handlers}>
+      const box = <g key={n.id} opacity={on ? 1 : 0.28} {...handlers}>
         {interactive && <title>{[n.kind === 'file' ? n.id : n.name || n.text.title, meta?.drillable ? interactive.openHint : ''].filter(Boolean).join(' · ')}</title>}
         {hot && <rect className="at-hot-ring" x={n.x - 7} y={bodyY - 7} width={n.width + 14} height={n.height - headH + 14} rx={18} fill="none" stroke={hot} strokeWidth={4} pointerEvents="none" aria-hidden />}
         {chosen && <rect x={n.x - 5} y={bodyY - 5} width={n.width + 10} height={n.height - headH + 10} rx={16} fill="none" stroke={theme.focus} strokeOpacity={0.35} strokeWidth={6} />}
@@ -176,6 +182,11 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
           <text x={cx} y={n.y + n.height - 9} textAnchor="middle" fill={theme.focus} fontFamily={sans} fontSize={10.5} fontWeight={600}>⊕ {n.kind === 'component' ? drillWords.component : drillWords.container}</text>
         </g>}
       </g>;
+      // Gliding: the outer group moves by CSS (so the move is eased from the old place), the inner one puts the box back
+      // at its drawing coordinates at once. Together they show the box where it was, then slide it where it is.
+      return glide ? <g key={n.id} className="at-glide" style={{ transform: `translate(${n.x}px,${n.y}px)` }}>
+        <g transform={`translate(${-n.x},${-n.y})`}>{box}</g>
+      </g> : box;
     })}
   </>;
 }

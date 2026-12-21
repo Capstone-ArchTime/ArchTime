@@ -1,11 +1,11 @@
-import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Button, Dropdown, Select, Tooltip } from 'antd';
 import { Download, Info, Map as MapIcon, Settings2, ScanSearch, Maximize2, Minus, Moon, Plus, Presentation, Sun } from 'lucide-react';
 import { downloadBlob, svgToPng } from '@/components/architecture/export';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { DiagramLayout } from '@/features/c4/layout';
-import { centerCard, fitDrawing, layoutPicker, type Direction, type Density } from '@/features/c4/viewport';
+import { centerCard, fitDrawing, keepSequence, layoutPicker, type Direction, type Density } from '@/features/c4/viewport';
 import { DiagramMentor } from './DiagramMentor';
 import type { MentorScope } from '@/features/c4/mentor';
 import { C4Navigator } from './C4Navigator';
@@ -89,12 +89,19 @@ interface Props {
   /** What stays bright besides the selection (the Path Explorer's paths). */
   highlight?: Lit | null;
   mentor?: MentorScope;
+  /**
+   * The drawing is one step of a sequence (the timeline): a new layout keeps the person's zoom and place when they moved
+   * the drawing, else the view eases to the new fit, and the boxes glide (see DiagramContent).
+   */
+  glide?: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 
-export default function C4Canvas({ tourFocus, offline, layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor }: Props) {
+const Drawing = memo(DiagramContent);
+
+export default function C4Canvas({ tourFocus, offline, layout: original, level, theme, lightTheme, dark, onDark, nodes, edges, selected, onSelect, onOpen, ariaLabel, exportName, exportFrame, badge, quietLabels, presenting, onPresent, highlight, mentor, glide }: Props) {
   const m = useMessages(MSG);
   const openExport = useContext(OfflineContext);
   const box = useRef<HTMLDivElement>(null);
@@ -105,7 +112,17 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
   const [density, setDensity] = useState<Density>('auto');
   const [navigator, setNavigator] = useState(true);
   const pick = useMemo(() => layoutPicker(original, level === 'containers'), [original, level]);
-  const { layout, compact } = useMemo(() => pick(size, direction, density), [pick, size, direction, density]);
+  // Gliding (a sequence of drawings), the orientation and density chosen for the first one are kept: each step then
+  // lays out once instead of trying every variant, and the drawing does not turn sideways from one step to the next.
+  const [kept, setKept] = useState<{ direction: Direction; density: Density } | null>(null);
+  const { layout, compact, horizontal } = useMemo(() => {
+    const auto = direction === 'auto' && density === 'auto';
+    return glide && auto && kept ? pick(size, kept.direction, kept.density) : pick(size, direction, density);
+  }, [pick, size, direction, density, glide, kept]);
+  // Remembered during render (React's pattern for information from an earlier render), before any effect runs.
+  if (glide && !kept && size.w && size.h && layout.nodes.length) setKept({ direction: horizontal ? 'horizontal' : 'vertical', density: compact ? 'compact' : 'full' });
+  // The sequence's next drawing is laid out ahead in the orientation shown (see prepareSequence).
+  useEffect(() => { if (glide) keepSequence({ horizontal, compact }); }, [glide, horizontal, compact]);
   const options = useMemo(() => original.nodes.map(n => ({
     value: n.id, label: n.kind === 'file' ? n.id : n.name || n.text.title,
     search: [n.name, n.text.title, ...n.text.kindLine, ...n.text.body, n.id].join(' ').toLowerCase(),
@@ -152,16 +169,27 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     if (out) setView(centerCard(node, size, v.k));
   }, [layout, size]);
   // A new drawing is fitted once; a resize refits until the person moves or zooms the drawing.
+  const stage = useRef<SVGGElement>(null);
+  const easeTimer = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
+    // Gliding, the step to a new layout eases the view too (only that move: dragging and zooming stay immediate).
+    const step = glide && fitted.current !== null && fitted.current !== layout;
+    if (step && stage.current) {
+      stage.current.classList.add('at-stage-ease');
+      window.clearTimeout(easeTimer.current);
+      easeTimer.current = window.setTimeout(() => stage.current?.classList.remove('at-stage-ease'), 700);
+    }
     // Opening the inspector after a search can resize the canvas and change the chosen orientation.
     if (pending.current && pending.current === selectedNode) jump(selectedNode);
     else {
       pending.current = undefined;
-      if (fitted.current !== layout || !moved.current) fit();
+      // A timeline step is the same drawing later: where the person zoomed to stays.
+      if ((fitted.current !== layout && !(glide && moved.current)) || !moved.current) fit();
       else if (selectedNode) keepInSight(selectedNode);
     }
     fitted.current = layout;
-  }, [layout, fit, selectedNode, jump, keepInSight]);
+  }, [layout, fit, selectedNode, jump, keepInSight, glide]);
+  useEffect(() => () => window.clearTimeout(easeTimer.current), []);
 
   useLayoutEffect(()=>{
     if(!tourFocus || !size.w || !size.h)return;
@@ -256,8 +284,21 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     else if (e.key === 'Escape') onSelect(null);
   };
 
+  // The drawing redraws only when what it shows changes, not when the view moves (a pan, a zoom, the fit after a step):
+  // its handlers read the latest props through a ref, so they stay the same functions.
+  const handlers = useRef({ onSelect, onOpen, onKey });
+  useLayoutEffect(() => { handlers.current = { onSelect, onOpen, onKey }; });
+  const canOpen = !!onOpen;
+  const openHint = m('open');
+  const interactive = useMemo(() => ({
+    onSelect: (s: C4Selection) => handlers.current.onSelect(s),
+    onOpen: canOpen ? (id: string) => handlers.current.onOpen?.(id) : undefined,
+    onKey: (e: ReactKeyboardEvent<SVGGElement>, id: string, drillable?: boolean) => handlers.current.onKey(e, id, drillable),
+    openHint, onHover: setHovered,
+  }), [canOpen, openHint]);
+
   const legendKeys = legendFor(level);
-  const drillWords = { container: m('drill'), component: m('drillFiles') };
+  const drillWords = useMemo(() => ({ container: m('drill'), component: m('drillFiles') }), [m]);
   const exportAs = async (format: 'svg' | 'png', light: boolean) => {
     const t = light ? lightTheme : theme;
     const { svg, width, height } = exportSvg({ layout, theme: t, nodes, edges, drillWords, frame: { ...exportFrame, facts: compact ? [...exportFrame.facts, m('compact')] : exportFrame.facts, legend: legendKeys.map(key => ({ key, text: legendText(m, key, level) })) } });
@@ -276,9 +317,10 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
         style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', display: 'block' }}>
         <defs><pattern id="c4-grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill={theme.grid} /></pattern></defs>
         <rect width="100%" height="100%" fill="url(#c4-grid)" />
-        <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-          <DiagramContent layout={layout} theme={theme} nodes={nodes} edges={edges} selected={selected} lit={lit} quietLabels={quietLabels} drillWords={drillWords} idPrefix="c4"
-            interactive={{ onSelect, onOpen, onKey, openHint: m('open'), onHover: setHovered }} flowing={flowing} />
+        {/* A CSS transform (not the attribute), so a timeline step can ease it. */}
+        <g ref={stage} style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.k})` }}>
+          <Drawing layout={layout} theme={theme} nodes={nodes} edges={edges} selected={selected} lit={lit} quietLabels={quietLabels} drillWords={drillWords} idPrefix="c4"
+            interactive={interactive} flowing={flowing} glide={glide} />
         </g>
       </svg>
 

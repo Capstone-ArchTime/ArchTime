@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Input, Select, Spin, Tag } from 'antd';
 import { Link } from 'react-router-dom';
 import { useThemeDefinition } from '@/features/ui-theme';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { apiC4Source } from '@/features/c4/source';
 import { compareWarnings, readPair, type Change, type Pair, type Row, type Side } from '@/features/c4/compare';
-import { layoutComponents, layoutContainers } from '@/features/c4/layout';
-import type { C4Component, C4Element, RelationshipEvidence } from '@/features/c4/types';
-import C4Canvas, { type C4Selection, type NodeMeta, type EdgeMeta } from './C4Canvas';
+import { compareDrawing } from '@/features/c4/compareDrawing';
+import type { RelationshipEvidence } from '@/features/c4/types';
+import C4Canvas, { type C4Selection } from './C4Canvas';
 import { ArrowUpRight } from 'lucide-react';
 
 type Props = { project: string; projectName: string; ids: [string, string]; vi: boolean; extractorChanged: boolean; initialContainer?: string };
@@ -25,44 +25,6 @@ const fieldNames: Record<string, string> = {
   endpoints: 'Endpoint', callSites: 'Vị trí gọi', uniqueMatches: 'Khớp duy nhất', resolvedByRules: 'Theo luật',
   ambiguous: 'Mơ hồ', conflicts: 'Xung đột', unmatched: 'Không khớp', unresolved: 'Chưa xác định',
 };
-
-function drawing(pair: Pair, vi: boolean, all: boolean, focus?: string) {
-  const { rows, links } = pair.diff;
-  const selected = rows.find(r => r.id === focus);
-  const keep = new Set(rows.filter(r => selected ? r === selected : all || r.change !== 'same').map(r => r.id));
-  const edges = new Map<string, EdgeMeta>(), nodes = new Map<string, NodeMeta>();
-  const changes = new Map(rows.map(r => [r.id, r.change]));
-  // C3 draws a context node only alongside the component it connects to.
-  const context = new Set(rows.filter(r => {
-    const n = r.after ?? r.before!;
-    return 'components' in pair.b && keep.has(r.id) && 'kind' in n;
-  }).map(r => r.id));
-  const relationships = links.filter(e => keep.has(e.id) || context.has(e.source) || context.has(e.target) ||
-    (selected && (e.source === focus || e.target === focus))).map(e => {
-    keep.add(e.source);
-    keep.add(e.target);
-    const change = changes.get(e.id)!;
-    edges.set(e.id, { change, basis: e.basis, dashed: e.metrics.some(m => m.key === 'runtimeImports' && !m.value) });
-    return { ...e, label: (change === 'same' ? '' : marks[change] + ' ') + e.label };
-  });
-  const elements: C4Element[] = [], components: C4Component[] = [];
-  for (const row of rows) {
-    if (row.type !== 'node' || !keep.has(row.id)) continue;
-    const n = row.after ?? row.before!;
-    if ('source' in n) continue;
-    nodes.set(row.id, { basis: n.basis, change: row.change, drillable: 'drillable' in n && n.drillable && !!row.before && !!row.after });
-    if ('members' in n) components.push({ ...n, id: row.id });
-    else elements.push({ ...n, id: row.id, drillable: nodes.get(row.id)?.drillable });
-  }
-  const words = { person: vi ? 'Người' : 'Person', 'web-app': 'Web', api: 'API', worker: 'Worker',
-    datastore: vi ? 'Kho dữ liệu' : 'Data store', external: vi ? 'Hệ thống ngoài' : 'External system',
-    component: vi ? 'Thành phần' : 'Component', file: vi ? 'Tệp' : 'File' };
-  const subtitle = vi ? 'So sánh tĩnh · hai phiên bản' : 'Static comparison · two revisions';
-  const layout = 'elements' in pair.b
-    ? layoutContainers({ system: pair.b.system, elements, relationships }, words, subtitle)
-    : layoutComponents({ container: pair.b.container, components, neighbors: elements, relationships }, words, subtitle);
-  return { layout, nodes, edges };
-}
 
 function Evidence({ project, snapshot, id, vi }: { project: string; snapshot: string; id: string; vi: boolean }) {
   const [items, setItems] = useState<RelationshipEvidence[] | null>();
@@ -105,7 +67,8 @@ function info(v: Side, vi: boolean) {
   return parts.join(' · ');
 }
 
-export function Result({ props, pair, open, timeline, initialFocus }: {
+// Memoised: the timeline re-renders on every step click, and this drawing should only redraw when its pair changes.
+export const Result = memo(function Result({ props, pair, open, timeline, initialFocus }: {
   props: Props; pair: Pair; open: (id: string) => void; timeline?: boolean; initialFocus?: string;
 }) {
   const single = props.ids[0] === props.ids[1];
@@ -123,7 +86,7 @@ export function Result({ props, pair, open, timeline, initialFocus }: {
   const changes = rows.filter(r => r.change !== 'same');
   const active = rows.find(r => r.id === selected?.id);
   const showAll = all || !changes.length || filter === 'same';
-  const graph = useMemo(() => drawing(pair, vi, showAll, focus), [pair, vi, showAll, focus]);
+  const graph = useMemo(() => compareDrawing(pair, vi, showAll, focus), [pair, vi, showAll, focus]);
   const names = labels(vi);
   const summary = (Object.keys(names) as Change[]).map(key => ({
     key, n: rows.filter(r => r.change === key && r.type === 'node').length,
@@ -177,7 +140,7 @@ export function Result({ props, pair, open, timeline, initialFocus }: {
     {!single && !changes.length && <p>{vi ? 'Không có khác biệt trong các trường được so sánh.' : 'No differences in the compared fields.'}</p>}
     <div className="flex flex-col gap-2 lg:flex-row">
       <div className={present ? 'fixed inset-0 z-[999]' : 'h-[65vh] min-h-96 min-w-0 flex-1 border border-[var(--at-line)]'}>
-        <C4Canvas mentor={{
+        <C4Canvas glide={timeline} mentor={{
           project, snapshotId:ids[1], baseId:single ? undefined : ids[0],
           container:'container' in pair.b ? pair.b.container.id : undefined,
           refs: rows.map(r=>({local:r.id,type:r.type,target:r.after?.id,base:r.before?.id})),
@@ -209,7 +172,7 @@ export function Result({ props, pair, open, timeline, initialFocus }: {
       </aside>
     </div>
   </>;
-}
+});
 
 function Load({ props, container, children }: { props: Props; container?: string; children: (pair: Pair) => React.ReactNode }) {
   const { project, ids: [a, b], vi } = props;

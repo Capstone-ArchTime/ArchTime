@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { projectHref } from '@/features/project-routes';
 import { Alert, Button, Select, Slider, Spin, Tag } from 'antd';
 import { Link } from 'react-router-dom';
@@ -8,6 +8,8 @@ import type { ArchitectureVersion } from '@/features/change-review';
 import { buildLine, createReader, readStep, sharedApps, traceComponent, type Evolution,
   type Point, type Reader, type Step } from '@/features/c4/timeline';
 import { Result } from './C4Compare';
+import { compareDrawing } from '@/features/c4/compareDrawing';
+import { prepareSequence } from '@/features/c4/viewport';
 
 type Props = { project: string; projectName: string; snapshots: Point[]; versions: ArchitectureVersion[];
   initial?: string; initialContainer?: string; vi: boolean };
@@ -27,9 +29,12 @@ async function load(project: string, step: Step, reader: Reader, container: stri
   const apps = sharedApps(c2.pair);
   const active = apps.some(a => a.id === container) ? container : '';
   const detail = active ? await readStep(reader, step, active, signal) : c2;
-  return { ...detail, context, apps, active };
+  return { ...detail, context, apps, active, step };
 }
 type Frame = Awaited<ReturnType<typeof load>>;
+/** Draws a step ahead, as the timeline shows it (every element, no focus), so showing it later costs no layout. */
+const prepare = (frame: Frame, vi: boolean) => prepareSequence(compareDrawing(frame.pair, vi, true).layout, !('components' in frame.pair.b));
+const idle = (run: () => void) => typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(run, { timeout: 1500 }) : setTimeout(run, 300);
 
 function Details({ vi, step, frame, project }: { vi: boolean; step: Step; frame: Frame; project: string }) {
   const ctx = frame.context;
@@ -129,29 +134,86 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
   const reader = useMemo(() => createReader(project, apiC4Source), [project]);
   const key = JSON.stringify([step?.id, container, attempt]);
   const [loaded, setLoaded] = useState<{ key: string; frame?: Frame; error?: string }>();
-  const frame = loaded?.key === key ? loaded.frame : undefined;
+  // The drawing shown stays until the next step is ready: a step changes the drawing in place, it does not reload it.
+  const [shown, setShown] = useState<{ key: string; frame: Frame }>();
+  const current = loaded?.key === key ? loaded.frame : undefined;
+  const frame = current ?? shown?.frame;
+  const loading = !current && !(loaded?.key === key && loaded.error);
   const error = loaded?.key === key ? loaded.error : undefined;
+  // The drawing stays where it is on the screen from one step to the next: the text above it (the commit, its warnings)
+  // is longer or shorter per step, and the page is scrolled by that difference before it is painted.
+  const stage = useRef<HTMLDivElement>(null);
+  const drawnAt = useRef<number | null>(null);
+  const canvasTop = () => stage.current?.querySelector('[data-hit]')?.closest('svg')?.getBoundingClientRect().top ?? null;
+  useEffect(() => {
+    const note = () => { drawnAt.current = canvasTop(); };
+    note();
+    window.addEventListener('scroll', note, { capture: true, passive: true });
+    window.addEventListener('resize', note, { passive: true });
+    // An opened or closed <details> above moves it too, without a render.
+    window.addEventListener('toggle', note, { capture: true });
+    return () => {
+      window.removeEventListener('scroll', note, { capture: true }); window.removeEventListener('resize', note);
+      window.removeEventListener('toggle', note, { capture: true });
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const was = drawnAt.current, now = canvasTop();
+    if (was !== null && now !== null && Math.abs(now - was) > 1) {
+      let box: HTMLElement | null = stage.current?.parentElement ?? null;
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      (box ?? document.scrollingElement)?.scrollBy({ top: now - was, behavior: 'instant' });
+    }
+    drawnAt.current = canvasTop();
+  }, [frame]);
+  // Any other render (a filter, a selection) may move it as well: that is where it is now.
+  useLayoutEffect(() => { drawnAt.current = canvasTop(); });
+
+  // Steps already read, and the ones beside it read ahead while this one is looked at: stepping rarely waits on the network.
+  const cache = useRef(new Map<string, Promise<Frame>>());
+  const fetchFrame = (s: Step, signal: AbortSignal) => {
+    const k = JSON.stringify([s.id, container, attempt]);
+    let p = cache.current.get(k);
+    if (!p) {
+      p = load(project, s, reader, container, new AbortController().signal);
+      cache.current.set(k, p);
+      p.catch(() => cache.current.delete(k));
+    }
+    return signal.aborted ? Promise.reject(new Error('aborted')) : p;
+  };
+  useEffect(() => { cache.current.clear(); }, [project, reader]);
   useEffect(() => {
     if (!step) return;
     const c = new AbortController();
-    const timer = window.setTimeout(() => { void load(project, step, reader, container, c.signal).then(frame => {
-      if (!c.signal.aborted) setLoaded({ key, frame });
+    const timer = window.setTimeout(() => { void fetchFrame(step, c.signal).then(frame => {
+      if (c.signal.aborted) return;
+      setLoaded({ key, frame });
+      setShown({ key, frame });
+      // Both neighbours, read and drawn while the browser is idle: Next and Play go forward, Previous back.
+      for (const near of [points[index + 1], points[index - 1]]) if (near) void fetchFrame(near, c.signal).then(f => {
+        if (!c.signal.aborted) idle(() => { if (!c.signal.aborted) prepare(f, vi); });
+      }).catch(() => {});
     }).catch(err => {
       if (!c.signal.aborted) { setLoaded({ key, error: errorText(err) }); play(false); }
-    }); }, 200);
+    }); }, 120);
     return () => { window.clearTimeout(timer); c.abort(); };
+    // fetchFrame reads only what `key` and the step already name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, project, reader, container, key]);
   useEffect(() => {
-    if (!playing || !frame) return;
+    if (!playing || !current) return;
     const timer = window.setTimeout(() => {
       const next = points[index + 1];
       if (next) setId(next.id);
       if (index + 2 >= points.length) play(false);
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [playing, frame, points, index]);
+  }, [playing, current, points, index]);
   const go = (value: string, group = '') => { if (marked && !points.some(p => p.id === value)) setMarked(false); play(false); setId(value); setComponent(group); };
-  const open = (value: string) => { play(false); setContainer(value); setComponent(''); };
+  const open = useCallback((value: string) => { play(false); setContainer(value); setComponent(''); }, []);
+  // Stable while the drawn step stays, so a click on another step does not redraw the drawing before that step is read.
+  const resultProps = useMemo(() => frame && ({ project, projectName, vi, ids: [frame.step.baseline?.id ?? frame.step.id, frame.step.id] as [string, string],
+    extractorChanged: !!frame.step.baseline && (frame.step.baseline.extractor ?? 'v1') !== (frame.step.extractor ?? 'v1') }), [frame, project, projectName, vi]);
   if (!line.length) return <Alert type="info" showIcon message={vi
     ? 'Chưa có snapshot trên first-parent của nhánh mặc định. Cần dữ liệu nhánh từ lần quét hoặc mine.'
     : 'No default-branch first-parent snapshots. Branch metadata comes from a scan or mining.'} />;
@@ -174,6 +236,10 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
       }}>{vi ? 'Mốc & phát hành' : 'Milestones & releases'}</Button>
     </div>
     {points.length > 1 && <div className="flex items-center gap-4 px-3">
+      {/* A step being read shows beside its number, in a place kept for it: nothing below moves. */}
+      <span className="inline-flex w-4 justify-center" role="status" title={loading && step ? (vi ? 'Đang đọc ' : 'Reading ') + step.hash : undefined}>
+        {loading && step && <><Spin size="small" /><span className="sr-only">{(vi ? 'Đang đọc ' : 'Reading ') + step.hash}</span></>}
+      </span>
       <span className="text-xs tabular-nums">{index + 1}/{points.length}</span>
       <Slider className="flex-1" min={0} max={points.length - 1} value={Math.max(0,index)}
         tooltip={{ formatter: n => n !== undefined && options[n]?.label }}
@@ -187,7 +253,7 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
         description={error + (vi ? ' · Chọn mốc khác hoặc kiểm tra bản clone và dữ liệu phân tích.' : ' · Choose another step or check the clone and analysis.')}
         action={<><Button onClick={() => refresh(a => a + 1)}>{vi ? 'Thử lại' : 'Retry'}</Button>{container && <Button onClick={() => open('')}>C2</Button>}</>} />
       : !frame ? <div className="p-10 text-center"><Spin /> {step.hash}</div> : <>
-        <Details step={step} frame={frame} project={project} vi={vi}/>
+        <Details step={frame.step} frame={frame} project={project} vi={vi}/>
         <div className="flex flex-wrap items-center gap-2">
           <Select className="min-w-56" value={frame.active} onChange={open}
             options={[{ value:'', label:'C2 · Containers' }, ...frame.apps.map(a => ({ value:a.id, label:'C3 · ' + a.name }))]} />
@@ -197,15 +263,17 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
           {container && !frame.active && <span className="text-xs">{vi ? 'Container không có ở cả hai mốc. Đang hiện C2.' : 'Container not shared. Showing C2.'}</span>}
         </div>
         {component && !focus && <p className="text-xs">{vi ? 'Không tìm thấy ID thành phần ở mốc này.' : 'Component ID absent at this step.'}</p>}
-        {focus && <History key={key + component} step={step} reader={reader} line={line} component={component} container={frame.active} vi={vi} go={go}/>}
+        {focus && <History key={(shown?.key ?? key) + component} step={step} reader={reader} line={line} component={component} container={frame.active} vi={vi} go={go}/>}
         {!!frame.events.length && <details open className="text-xs">
           <summary className="cursor-pointer font-semibold">{vi ? 'Suy luận từ tệp chung' : 'Inferred from shared files'} · {frame.events.length}</summary>
           {frame.events.map((e,i) => <div className="mt-1" key={i}><Tag color="purple">{eventName(e, vi)}</Tag>
             {e.before.map(n => n.name).join(' + ')} → {e.after.map(n => n.name).join(' + ')} · {e.count}/{e.total} {vi ? 'tệp' : 'files'}</div>)}
         </details>}
-        <Result key={key + component} pair={frame.pair} timeline initialFocus={focus?.id} open={open}
-          props={{ project, projectName, vi, ids: [step.baseline?.id ?? step.id, step.id],
-            extractorChanged: !!step.baseline && (step.baseline.extractor ?? 'v1') !== (step.extractor ?? 'v1') }} />
+        {/* Kept across steps (keyed by level and focus only), so each step changes the drawing in place. */}
+        <div ref={stage} className="contents">
+        <Result key={frame.active + '|' + component} pair={frame.pair} timeline initialFocus={focus?.id} open={open}
+          props={resultProps!} />
+        </div>
       </>}
   </section>;
 }

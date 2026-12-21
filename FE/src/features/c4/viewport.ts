@@ -14,17 +14,37 @@ export function centerCard(node: Box, size: Size, k = 1) {
 }
 
 // Memoize geometry per drawing, independent of the pixel size. The original C2 has a custom layout.
+// Reflowed drawings per base drawing, kept while the base is: a drawing prepared ahead is not laid out again.
+const reflowed = new WeakMap<DiagramLayout, Map<string, DiagramLayout>>();
+function variantOf(base: DiagramLayout, custom: boolean, horizontal: boolean, compact: boolean) {
+  if (!custom && !horizontal && !compact) return base;
+  let variants = reflowed.get(base);
+  if (!variants) reflowed.set(base, variants = new Map());
+  const key = String(horizontal) + '/' + compact;
+  let made = variants.get(key);
+  if (!made) variants.set(key, made = reflow(base, horizontal, compact));
+  return made;
+}
+
+// The orientation a sequence of drawings (the timeline) keeps, so its next drawing can be laid out ahead.
+let sequence: { horizontal: boolean; compact: boolean } | undefined;
+export function keepSequence(choice: { horizontal: boolean; compact: boolean }) { sequence = choice; }
+/** Lays out ahead the drawing a sequence will show next, in the orientation it keeps. */
+export function prepareSequence(base: DiagramLayout, custom: boolean) {
+  if (sequence) variantOf(base, custom, sequence.horizontal, sequence.compact);
+}
+
 export function layoutPicker(base: DiagramLayout, custom: boolean) {
-  const variants = new Map<string, DiagramLayout>();
+  // Which way each drawing runs, so a caller can keep that orientation for the next drawing of a sequence.
+  const across = new Map<DiagramLayout, boolean>([[base, false]]);
   function variant(horizontal: boolean, compact: boolean) {
-    if (!custom && !horizontal && !compact) return base;
-    const key = String(horizontal) + '/' + compact;
-    if (!variants.has(key)) variants.set(key, reflow(base, horizontal, compact));
-    return variants.get(key)!;
+    const made = variantOf(base, custom, horizontal, compact);
+    across.set(made, horizontal);
+    return made;
   }
   return (size: Size, direction: Direction, density: Density) => {
     let layout = base, compact = false;
-    if (!size.w || !size.h || !base.nodes.length) return { layout, compact };
+    if (!size.w || !size.h || !base.nodes.length) return { layout, compact, horizontal: false };
     const score = (d: DiagramLayout) => fitDrawing(d, size).k;
     const auto = direction === 'auto';
     const best = (small: boolean) => {
@@ -43,6 +63,6 @@ export function layoutPicker(base: DiagramLayout, custom: boolean) {
         compact = true;
       }
     }
-    return { layout, compact };
+    return { layout, compact, horizontal: across.get(layout) ?? false };
   };
 }
