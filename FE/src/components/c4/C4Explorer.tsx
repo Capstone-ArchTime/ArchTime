@@ -703,7 +703,9 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
 
   return <div className="flex h-full min-h-0 flex-col">
     {!presenting && <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
-      <nav aria-label={m('breadcrumb')} className="min-w-0 flex-1">
+      {/* Sized by its own words (not squeezed to nothing beside the controls): when the row runs out of room, the
+          controls wrap below the breadcrumb instead of the breadcrumb wrapping one word per line under them. */}
+      <nav aria-label={m('breadcrumb')} className="min-w-0 flex-[1_1_auto]">
         <ol className="flex min-w-0 flex-wrap items-center gap-0.5 text-xs">
           {crumbs.map((c, i) => <li key={`${c.label}-${i}`} className="flex items-center gap-0.5">
             {i > 0 && <ChevronRight size={12} aria-hidden className="text-[var(--at-muted)]" />}

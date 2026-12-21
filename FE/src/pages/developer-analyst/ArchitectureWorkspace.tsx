@@ -406,7 +406,7 @@ export default function ArchitectureWorkspace() {
     return () => { live = false; };
   }, [c4Key, c4Demo]);
   const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
-  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3 [scrollbar-width:none]">
     {([
       ...(projectId ? [['start', w('lvStart'), '', w('lvStartHelp'), openStart]] as const : []),
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
@@ -420,7 +420,7 @@ export default function ArchitectureWorkspace() {
       const on = levelTab === key;
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
-          className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
+          className={`-mb-px flex h-8 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
           {label}{level && <span className="rounded bg-[var(--at-panel-2)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
