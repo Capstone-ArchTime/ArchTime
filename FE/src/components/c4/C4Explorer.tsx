@@ -779,7 +779,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           <Button size="small" type="text" icon={<Ellipsis size={15} />} aria-label={m('more')} title={m('more')} />
         </Dropdown> : null;
       })()}
-      {(drawn && (!simple || panelHasWork) || place.level === 'flows') && <Tooltip title={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')}>
+      {(drawn && (!simple || panelHasWork) || place.level === 'flows') && <Tooltip placement="bottomRight" title={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')}>
         <Button size="small" type="text" icon={(place.level === 'flows' ? inspector : panel) ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')} aria-pressed={place.level === 'flows' ? inspector : panel} onClick={() => place.level === 'flows' ? setInspector(!inspector) : togglePanel()} />
       </Tooltip>}
     </div>}

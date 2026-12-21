@@ -119,6 +119,9 @@
   html {
     scroll-behavior: smooth;
     color-scheme: dark;
+    /* A tooltip or menu near the right edge must not widen the page: a horizontal scrollbar would bring a vertical one,
+       shift everything 15px, move the button from under the pointer and close the tooltip, again and again. */
+    overflow-x: clip;
   }
   body {
     @apply bg-background text-foreground;
