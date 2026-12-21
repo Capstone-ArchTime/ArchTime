@@ -7,7 +7,7 @@
 //   scenes a reader can follow. A scene only gathers consecutive steps of the same kind of code (at most three); the
 //   steps, their edges and their basis stay in it, nothing is joined that the flow does not join, and the order is the
 //   order of the calls along this way, not a claim about which call runs first at runtime.
-import { isAsyncBoundary, type FlowBasis, type FlowEntryPoint } from './flow.ts';
+import { isAsyncBoundary, type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntryPoint, type FlowNode } from './flow.ts';
 import type { JourneyStep } from './journey.ts';
 import type { ScreenView } from './screens.ts';
 
@@ -95,13 +95,16 @@ function doubtsOf(steps: JourneyStep[]): { basis: FlowBasis; doubts: Doubt[] } {
   return { basis, doubts: order.filter(d => doubts.has(d)) };
 }
 
-/** The scenes of a journey's steps (see the top of this file). */
-export function buildScenes(steps: JourneyStep[]): Scene[] {
+/**
+ * The scenes of a journey's steps (see the top of this file). `breaks` are the steps the reader chose (another call of
+ * the box before): each starts a scene of its own, so the call chosen is the one the scene is named after.
+ */
+export function buildScenes(steps: JourneyStep[], breaks: readonly number[] = []): Scene[] {
   const scenes: Omit<Scene, 'basis' | 'doubts'>[] = [];
   steps.forEach((step, i) => {
     const role = stepRole(step);
     const last = scenes[scenes.length - 1];
-    if (last && last.role === role && !ALONE.has(role) && last.steps.length < MAX_GROUPED) {
+    if (last && last.role === role && !ALONE.has(role) && last.steps.length < MAX_GROUPED && !breaks.includes(i)) {
       last.steps.push(step);
       last.last = i;
     } else scenes.push({ index: scenes.length, role, lane: laneOf(role), steps: [step], first: i, last: i });
@@ -114,6 +117,35 @@ export const sceneOfStep = (scenes: Scene[], step: number) => Math.max(0, scenes
 
 /** The lanes a journey crosses, top to bottom. */
 export const lanesOf = (scenes: Scene[]): Lane[] => (['web', 'server', 'data'] as Lane[]).filter(l => scenes.some(s => s.lane === l));
+
+/** What a box calls next, in the order of its lines: the end of a journey, said without claiming a run order. */
+export interface Outline {
+  /** The journey step whose box makes the calls. */
+  at: number;
+  node: FlowNode;
+  calls: { edge: FlowEdge; node: FlowNode; onWay: boolean }[];
+}
+
+/**
+ * The calls of the last box on the way that makes two or more (middleware aside), in the order of the lines they are
+ * written on (calls without a line last). This is the order of the code, not an observed order: a call may sit in a
+ * condition or a loop (its condition is kept on the edge). Undefined when no box on the way makes two calls.
+ */
+export function outlineOf(flow: FeatureFlow, steps: JourneyStep[]): Outline | undefined {
+  const byId = new Map(flow.nodes.map(n => [n.id, n]));
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const node = steps[i].node;
+    const out = flow.edges.filter(e => e.source === node.id && e.kind !== 'MIDDLEWARE' && byId.has(e.target));
+    if (out.length < 2) continue;
+    const next = steps[i + 1]?.via?.id;
+    const line = (e: FlowEdge) => e.at?.line ?? Number.POSITIVE_INFINITY;
+    const calls = out.map((edge, k) => ({ edge, k, node: byId.get(edge.target)!, onWay: edge.id === next }))
+      .sort((a, b) => line(a.edge) - line(b.edge) || a.k - b.k)
+      .map(({ edge, node: to, onWay }) => ({ edge, node: to, onWay }));
+    return { at: i, node, calls };
+  }
+  return undefined;
+}
 
 /** A code name shown as a title: the class of a method, the file of an unnamed function. */
 export function codeTitle(name: string, file?: string): { title: string; member?: string } {

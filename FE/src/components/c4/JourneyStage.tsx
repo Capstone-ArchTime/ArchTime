@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Tag, Tooltip } from 'antd';
-import { ChevronLeft, ChevronRight, ExternalLink, FileSearch, Footprints, Pause, Play, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, Pause, Play, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { FeatureFlow, FlowBasis, FlowEdge, FlowNode } from '@/features/c4/flow';
 import { flowNoteText, isAsyncBoundary } from '@/features/c4/flow';
 import type { JourneyStep } from '@/features/c4/journey';
-import { buildScenes, codeTitle, humanize, lanesOf, sceneOfStep, type Lane, type Scene, type SceneRole } from '@/features/c4/story';
+import { buildScenes, codeTitle, humanize, lanesOf, outlineOf, sceneOfStep, stepRole, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
 import { defineMessages, useMessages } from '@/i18n/define';
 import JourneyArt from './JourneyArt';
 import type { SourceLink } from './C4Inspector';
@@ -53,6 +53,11 @@ const MSG = defineMessages({
   t_sync: 'called directly', t_await: 'awaited', 't_fire-and-forget': 'started, not awaited', t_deferred: 'run later', t_callback: 'inside a callback',
   l_http: '{method} request', l_reads: 'reads', l_writes: 'writes', l_uses: 'uses', l_calls: 'calls', l_awaits: 'awaits', l_callback: 'calls back', l_handles: 'handled by', l_event: 'on {event}', l_out: 'calls out', l_then: 'then',
   stage: 'Journey: {title}. Step {i} of {n}. Use the arrow keys to move.',
+  back: 'Back to the way before', backHelp: 'Return to the call you left, at the step you left it',
+  r_outline: 'Next in the code', h_outline: 'Then {name} makes {n} calls, in this order in the code',
+  s_outline: 'The order of their lines in {file}: how the code is written, not a run that was watched. Choose one to follow it.',
+  d_cond: '{n} of them only run when a condition holds (shown beside them).', seen: 'on this way', cond: 'if {cond}',
+  o_title: '{name} · by line', o_more: '+{n} more calls',
 }, {
   static: 'Tái dựng tĩnh', staticHelp: 'Dựng lại từ mã nguồn tại commit {hash}: các lời gọi mà mã thực hiện trên đường này, theo đúng thứ tự đó. Đây không phải một request được quan sát khi hệ thống chạy.',
   whole: 'Toàn bộ luồng', wholeHelp: 'Xem mọi lời gọi của luồng này trên sơ đồ, hành trình vẫn được tô sáng', exit: 'Thoát', exitHelp: 'Rời hành trình',
@@ -91,6 +96,11 @@ const MSG = defineMessages({
   t_sync: 'gọi trực tiếp', t_await: 'có await', 't_fire-and-forget': 'khởi chạy, không await', t_deferred: 'chạy sau', t_callback: 'trong callback',
   l_http: 'request {method}', l_reads: 'đọc', l_writes: 'ghi', l_uses: 'dùng', l_calls: 'gọi', l_awaits: 'await', l_callback: 'gọi lại', l_handles: 'xử lý bởi', l_event: 'khi {event}', l_out: 'gọi ra ngoài', l_then: 'rồi',
   stage: 'Hành trình: {title}. Bước {i}/{n}. Dùng phím mũi tên để di chuyển.',
+  back: 'Về đường trước', backHelp: 'Quay lại lời gọi bạn vừa rời, đúng ở bước bạn rời nó',
+  r_outline: 'Tiếp theo trong mã', h_outline: 'Sau đó, {name} gọi {n} việc, theo thứ tự này trong mã',
+  s_outline: 'Thứ tự dòng trong {file}: đây là cách mã được viết, không phải một lần chạy được quan sát. Chọn một lời gọi để đi theo nó.',
+  d_cond: '{n} lời gọi chỉ chạy khi điều kiện đúng (ghi bên cạnh).', seen: 'đang ở đường này', cond: 'nếu {cond}',
+  o_title: '{name} · theo dòng', o_more: '+{n} lời gọi nữa',
 });
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 
@@ -106,6 +116,12 @@ interface Props {
   onStep: (step: number) => void;
   /** Follow another call of the box at step `from` instead of the way's own. */
   onBranch: (edge: FlowEdge, from: number) => void;
+  /** Returns to the way left for another call; absent when the reader has not left one. */
+  onBack?: () => void;
+  /** Steps the reader chose (they start a scene of their own). */
+  breaks?: number[];
+  /** The way first taken, before any other call was chosen: its lanes stay on the stage. */
+  baseSteps?: JourneyStep[];
   onExit: () => void;
   onWhole: () => void;
   /** Starts the journey from the endpoint, when the page-to-server link is not confirmed. */
@@ -134,27 +150,43 @@ const named = (scene: Scene) => scene.steps.find(s => !/^use[A-Z]/.test(s.node.n
  * one click away. Every scene is made of the flow's own steps (see buildScenes); nothing here adds a call.
  */
 export default function JourneyStage(props: Props) {
-  const { flow, steps, at, onStep, onBranch, onExit, onWhole, onEndpointStart, onComponent, title, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
+  const { flow, steps, at, onStep, onBranch, onBack, breaks, baseSteps, onExit, onWhole, onEndpointStart, onComponent, title, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
   const m = useMessages(MSG);
   const still = useStill();
-  const scenes = useMemo(() => buildScenes(steps), [steps]);
-  const lanes = useMemo(() => lanesOf(scenes), [scenes]);
-  const cur = sceneOfStep(scenes, at);
-  const scene = scenes[cur];
-  const last = scenes.length - 1;
+  const scenes = useMemo(() => buildScenes(steps, breaks), [steps, breaks]);
+  // The lanes of the way first taken stay when another call is followed, so the stage does not jump.
+  const lanes = useMemo(() => {
+    const base = baseSteps ? lanesOf(buildScenes(baseSteps)) : [], mine = lanesOf(scenes);
+    return (['web', 'server', 'data'] as Lane[]).filter(l => base.includes(l) || mine.includes(l));
+  }, [scenes, baseSteps]);
+  // After the last scene: what the box that does the work calls, by line (see outlineOf).
+  const outline = useMemo(() => outlineOf(flow, steps), [flow, steps]);
+  const O = scenes.length, total = scenes.length + (outline ? 1 : 0), end = total - 1;
+  const lastStep = scenes[scenes.length - 1]?.last ?? 0;
+  const way = steps.map(x => x.node.id).join('>');
+  const [outlineAt, setOutlineAt] = useState<string | null>(null);
+  const onOutline = !!outline && outlineAt === `${way}@${at}`;
+  const cur = onOutline ? O : sceneOfStep(scenes, at);
+  const scene = onOutline ? undefined : scenes[cur];
   const [play_, setPlaying] = useState(false);
-  // Playing stops by itself at the last scene.
-  const playing = play_ && cur < last;
+  // Playing stops by itself at the end.
+  const playing = play_ && cur < end;
   const [evidence, setEvidence] = useState(false);
 
-  const goScene = useCallback((i: number) => { const s = scenes[Math.max(0, Math.min(i, last))]; if (s) onStep(s.last); }, [scenes, last, onStep]);
+  const goScene = useCallback((i: number) => {
+    const n = Math.max(0, Math.min(i, end));
+    if (n === O && outline) { setOutlineAt(`${way}@${lastStep}`); onStep(lastStep); return; }
+    setOutlineAt(null);
+    const s = scenes[n];
+    if (s) onStep(s.last);
+  }, [scenes, end, O, outline, way, lastStep, onStep]);
   // Playing moves one scene at a time and stops at the end.
   useEffect(() => {
     if (!playing) return;
     const t = window.setTimeout(() => goScene(cur + 1), PLAY_MS);
     return () => window.clearTimeout(t);
-  }, [playing, cur, last, goScene]);
-  const play = () => { if (playing) setPlaying(false); else { if (cur >= last) goScene(0); setPlaying(true); } };
+  }, [playing, cur, goScene]);
+  const play = () => { if (playing) setPlaying(false); else { if (cur >= end) goScene(0); setPlaying(true); } };
 
   // The stage's size, for the lanes and for keeping the current scene in the middle.
   const stageRef = useRef<HTMLDivElement>(null);
@@ -180,7 +212,9 @@ export default function JourneyStage(props: Props) {
   const top = Math.max(0, (size.h - laneH * lanes.length) / 2);
   const yOf = (lane: Lane) => top + laneH * (lanes.indexOf(lane) + 0.5) - 10;
   const xOf = (i: number) => i * GAP;
-  const camera = size.w / 2 - xOf(cur);
+  // The outline's card sits clear of the last tile; the camera centres on it there.
+  const outlineX = xOf(O - 1) + TILE_W / 2 + 70 + CARD_W / 2;
+  const camera = size.w / 2 - (onOutline ? outlineX : xOf(cur));
 
   const byId = useMemo(() => new Map(flow.nodes.map(n => [n.id, n])), [flow]);
   const storeOf = (model: FlowNode) => {
@@ -188,22 +222,31 @@ export default function JourneyStage(props: Props) {
     return e ? byId.get(e.target)?.name : undefined;
   };
   const story = (s: Scene) => tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
-  const told = scene ? story(scene) : undefined;
+  const outlineName = outline ? (({ title: t, member: mb }) => mb ? `${t}.${mb}` : t)(nameOf(outline.node, flow)) : '';
+  const conditional = outline ? outline.calls.filter(c => c.edge.condition).length : 0;
+  const told = scene ? story(scene) : outline && onOutline ? {
+    headline: m('h_outline', { name: outlineName, n: outline.calls.length }),
+    sentence: m('s_outline', { file: fileOf(outline.calls.find(c => c.edge.at)?.edge.at?.file ?? outline.node.file) }),
+  } : undefined;
 
-  // Calls off the way from the scene's last box: Level 2, to follow instead.
+  // Calls off the way from the scene's last box: Level 2, to follow instead. The box the outline lists shows them there.
   const onWay = new Set(steps.slice(0, (scene?.last ?? 0) + 1).map(s => s.node.id));
   // A model's own store is already in the scene's sentence ("reads X from MongoDB"): not another call.
-  const branches = scene ? steps[scene.last].branches.filter(e => !onWay.has(e.target) && !(scene.role === 'data' && e.kind === 'DATABASE_ACCESS')) : [];
+  const branches = scene && !(outline && outline.at === scene.last)
+    ? steps[scene.last].branches.filter(e => !onWay.has(e.target) && !(scene.role === 'data' && e.kind === 'DATABASE_ACCESS')) : [];
+  const follow = (e: FlowEdge, from: number) => { setPlaying(false); setOutlineAt(null); onBranch(e, from); };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); setPlaying(false); goScene(cur + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); setPlaying(false); goScene(cur - 1); }
     else if (e.key === ' ') { e.preventDefault(); play(); }
+    else if (e.key === 'Backspace' && onBack) { e.preventDefault(); setPlaying(false); setOutlineAt(null); onBack(); }
   };
 
-  if (!scene || !told) return null;
-  const doubt = scene.doubts[0];
-  const entering = scene.steps[0].via;
+  if (!told) return null;
+  const doubt = scene?.doubts[0];
+  const entering = scene?.steps[0].via;
+  const eyebrowTint = scene ? tintOf(scene.role) : theme.muted;
 
   return <div className="flex h-full min-h-0 flex-col bg-[var(--at-page)]">
     {/* Level 1 bar: what this is, how it was made, the way out. */}
@@ -221,7 +264,7 @@ export default function JourneyStage(props: Props) {
 
     {/* The stage: lanes fixed, scenes on a track the camera follows. */}
     <div ref={stageRef} tabIndex={0} onKeyDown={onKey} role="group" aria-roledescription="journey"
-      aria-label={m('stage', { title, i: cur + 1, n: scenes.length })}
+      aria-label={m('stage', { title, i: cur + 1, n: total })}
       className="relative min-h-0 flex-1 overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--at-line-strong)]">
       {size.w > 0 && <svg width={size.w} height={size.h} className="block select-none" aria-hidden>
         <defs>
@@ -253,11 +296,17 @@ export default function JourneyStage(props: Props) {
           {scenes.map(s => {
             const d = s.index - cur, x = xOf(s.index), y = yOf(s.lane);
             const lead = named(s), { title: name, member } = s.role === 'screen' && screen ? { title: humanize(screen.name), member: undefined } : nameOf(lead.node, flow);
+            // A scene of several calls names them all: their methods when they share a class, else the others after "+".
+            const names = s.steps.map(x => codeTitle(x.node.name, x.node.file));
+            const sameClass = names.every(n => n.title === names[0].title && n.member);
+            const under = s.steps.length < 2 ? (member ? `.${clip(member, 22)}()` : undefined)
+              : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
+                : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
             const tint = tintOf(s.role);
             const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
             return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${d === 0 ? 1.06 : 0.94})` }}
               onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
-              <title>{`${m(`r_${s.role}`)}: ${lead.node.name}`}</title>
+              <title>{`${m(`r_${s.role}`)}: ${s.steps.map(x => x.node.name).join(' → ')}`}</title>
               <rect x={-TILE_W / 2} y={-TILE_H / 2} width={TILE_W} height={TILE_H} rx={20} fill={theme.card}
                 stroke={d === 0 ? tint : theme.cardStroke} strokeWidth={d === 0 ? 2.5 : 1.2} filter={d === 0 ? 'url(#jt-lift)' : undefined} />
               {s.basis !== 'FACT' && <rect x={-TILE_W / 2 + 4} y={-TILE_H / 2 + 4} width={TILE_W - 8} height={TILE_H - 8} rx={16} fill="none" stroke={theme.route} strokeOpacity={0.55} strokeDasharray="3 4" />}
@@ -267,9 +316,13 @@ export default function JourneyStage(props: Props) {
                 <circle r={10} fill={tint} /><text y={3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill={theme.card}>{s.steps.length}</text>
               </g>}
               <text y={TILE_H / 2 + 18} textAnchor="middle" fill={theme.text} fontSize={12.5} fontWeight={d === 0 ? 700 : 600} fontFamily={theme.sans}>{clip(name, 24)}</text>
-              {member && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>.{clip(member, 22)}()</text>}
+              {under && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>{under}</text>}
             </g>;
           })}
+          {outline && size.h > 0 && <OutlineCard outline={outline} x={outlineX} from={{ x: xOf(sceneOfStep(scenes, outline.at)), y: yOf(scenes[sceneOfStep(scenes, outline.at)].lane) }}
+            h={size.h} active={onOutline} near={cur >= O - 1} title={m('o_title', { name: outlineName })} m={m} theme={theme} still={still}
+            tint={(n: FlowNode) => tintOf(stepRole({ node: n, branches: [] }))}
+            onOpen={() => { setPlaying(false); goScene(O); }} onFollow={e => follow(e, outline.at)} />}
         </g>
       </svg>}
     </div>
@@ -278,20 +331,27 @@ export default function JourneyStage(props: Props) {
     <section aria-live="polite" className="min-h-[136px] shrink-0 border-t border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3">
       <div className="mx-auto flex max-w-6xl items-start gap-4">
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: tintOf(scene.role) }}>
-            <span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: scenes.length })}</span>· {m(`r_${scene.role}`)}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: eyebrowTint }}>
+              <span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: total })}</span>· {scene ? m(`r_${scene.role}`) : m('r_outline')}
+            </p>
+            {onBack && <Tooltip title={m('backHelp')}><Button size="small" type="link" className="!h-5 !px-1 !text-xs" icon={<CornerUpLeft size={13} aria-hidden />}
+              onClick={() => { setPlaying(false); setOutlineAt(null); onBack(); }}>{m('back')}</Button></Tooltip>}
+          </div>
           <h3 className="mt-0.5 text-lg font-semibold leading-snug text-[var(--at-text-strong)] [overflow-wrap:anywhere]">{told.headline}</h3>
-          <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{cur === last && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
+          <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
+          {onOutline && conditional > 0 && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
+            <TriangleAlert size={13} aria-hidden className="mt-px shrink-0" /><span>{m('d_cond', { n: conditional })}</span>
+          </p>}
           {doubt && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
             {doubt === 'async' ? <Zap size={13} aria-hidden className="mt-px shrink-0" /> : <TriangleAlert size={13} aria-hidden className="mt-px shrink-0" />}
             <span>{m(`d_${doubt}`)}</span>
           </p>}
-          {branches.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+          {scene && branches.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
             <Tooltip title={m('alsoHelp')}><span className="cursor-help text-[var(--at-muted)] underline decoration-dotted underline-offset-2">{m('alsoCalls')}</span></Tooltip>
             {branches.slice(0, 4).map(e => {
               const to = byId.get(e.target);
-              return <button key={e.id} type="button" onClick={() => { setPlaying(false); onBranch(e, scene.last); }}
+              return <button key={e.id} type="button" onClick={() => follow(e, scene.last)}
                 className="max-w-52 truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-text)] hover:border-[var(--at-accent)] hover:text-[var(--at-link)]"
                 title={to?.name}>{to ? nameOf(to, flow).title + (nameOf(to, flow).member ? `.${nameOf(to, flow).member}` : '') : e.target}</button>;
             })}
@@ -302,7 +362,7 @@ export default function JourneyStage(props: Props) {
           <div className="flex items-center gap-1.5">
             <Tooltip title={m('prev')}><Button aria-label={m('prev')} icon={<ChevronLeft size={16} />} disabled={cur === 0} onClick={() => { setPlaying(false); goScene(cur - 1); }} /></Tooltip>
             <Tooltip title={playing ? m('pause') : m('play')}><Button aria-label={playing ? m('pause') : m('play')} aria-pressed={playing} icon={playing ? <Pause size={15} /> : <Play size={15} />} onClick={play} /></Tooltip>
-            <Button type="primary" disabled={cur === last} onClick={() => { setPlaying(false); goScene(cur + 1); }}>{m('next')}<ChevronRight size={15} aria-hidden /></Button>
+            <Button type="primary" disabled={cur === end} onClick={() => { setPlaying(false); goScene(cur + 1); }}>{m('next')}<ChevronRight size={15} aria-hidden /></Button>
             <Tooltip title={m('evidenceHelp')} placement="topRight"><Button icon={<FileSearch size={15} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m('evidence')}</Button></Tooltip>
           </div>
           {/* Progress: one mark per scene, coloured by where it is; each takes the reader there. */}
@@ -310,15 +370,74 @@ export default function JourneyStage(props: Props) {
             {scenes.map(s => <button key={s.index} type="button" role="listitem" aria-label={`${s.index + 1}. ${story(s).headline}`} aria-current={s.index === cur ? 'step' : undefined}
               onClick={() => { setPlaying(false); goScene(s.index); }}
               className="h-1.5 rounded-full transition-all" style={{ width: s.index === cur ? 22 : 10, background: s.index <= cur ? tintOf(s.role) : 'var(--at-line)' }} />)}
+            {outline && <button type="button" role="listitem" aria-label={`${O + 1}. ${m('r_outline')}`} aria-current={onOutline ? 'step' : undefined}
+              onClick={() => { setPlaying(false); goScene(O); }}
+              className="h-1.5 rounded-full transition-all" style={{ width: onOutline ? 22 : 10, background: onOutline ? theme.text : 'var(--at-line)' }} />}
           </div>
         </div>
       </div>
     </section>
 
     <Drawer open={evidence} onClose={() => setEvidence(false)} width={440} title={<span className="text-sm">{m('eTitle')}</span>} destroyOnHidden>
-      <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations}
-        onComponent={onComponent} onEndpointStart={entering?.kind === 'HTTP_MATCH' && entering.basis !== 'FACT' ? onEndpointStart : undefined} />
+      {outline && onOutline ? <OutlineEvidence outline={outline} headline={told.headline} m={m} sourceLink={sourceLink} flow={flow} />
+        : scene && <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations}
+        onComponent={onComponent} onEndpointStart={entering?.kind === 'HTTP_MATCH' && entering.basis !== 'FACT' ? onEndpointStart : undefined} />}
     </Drawer>
+  </div>;
+}
+
+const ROW = 25, MAX_ROWS = 9, CARD_W = 360;
+
+/** The calls of the box that does the work, by line: one row each, the one on this way marked, the others to follow. */
+function OutlineCard({ outline, x, from, h, active, near, title, m, theme, still, tint, onOpen, onFollow }: {
+  outline: Outline; x: number; from: { x: number; y: number }; h: number; active: boolean; near: boolean; title: string; m: M; theme: DiagramTheme; still: boolean;
+  tint: (n: FlowNode) => string; onOpen: () => void; onFollow: (e: FlowEdge) => void;
+}) {
+  const rows = outline.calls.slice(0, MAX_ROWS), more = outline.calls.length - rows.length;
+  const ch = 42 + rows.length * ROW + (more > 0 ? 20 : 0);
+  const top = Math.max(8, Math.min(h - ch - 8, h / 2 - ch / 2)), left = x - CARD_W / 2;
+  const d = `M${from.x + TILE_W / 2 + 4} ${from.y} C${from.x + TILE_W} ${from.y} ${left - 40} ${top + 21} ${left - 6} ${top + 21}`;
+  return <g className={still ? undefined : 'at-scene'} style={{ opacity: active ? 1 : near ? 0.7 : 0.3 }}>
+    <path d={d} fill="none" stroke={active ? theme.focus : theme.edge} strokeOpacity={active ? 0.8 : 0.35} strokeWidth={1.6} strokeDasharray="2 5" />
+    <g onClick={active ? undefined : onOpen} cursor={active ? undefined : 'pointer'}>
+      <rect x={left} y={top} width={CARD_W} height={ch} rx={16} fill={theme.card} stroke={active ? theme.text : theme.cardStroke} strokeWidth={active ? 2 : 1.2} filter={active ? 'url(#jt-lift)' : undefined} />
+      <text x={left + 16} y={top + 26} fill={theme.text} fontSize={12.5} fontWeight={700} fontFamily={theme.sans}>{clip(title, 40)}</text>
+    </g>
+    {rows.map((c, i) => {
+      // A method of the same class is named by its method alone: snapshotFiles(), not OnboardingGuideService.snapshotFiles.
+      const own = codeTitle(outline.node.name, outline.node.file).title, called = codeTitle(c.node.name, c.node.file);
+      const y = top + 42 + i * ROW, label = called.member ? (called.title === own ? `${called.member}()` : `${called.title}.${called.member}()`) : called.title;
+      return <g key={c.edge.id} transform={`translate(${left}, ${y})`} onClick={active && !c.onWay ? () => onFollow(c.edge) : undefined}
+        cursor={active && !c.onWay ? 'pointer' : undefined} className={active && !c.onWay ? 'at-outline-row' : undefined}>
+        <title>{`${c.node.name}${c.edge.at ? ` · ${fileOf(c.edge.at.file)}:${c.edge.at.line}` : ''}${c.edge.condition ? ` · ${m('cond', { cond: c.edge.condition })}` : ''}`}</title>
+        <rect x={8} y={2} width={CARD_W - 16} height={ROW - 4} rx={8} fill={c.onWay ? theme.focus : 'transparent'} fillOpacity={c.onWay ? 0.1 : 0} />
+        <text x={18} y={ROW / 2 + 4} fill={theme.muted} fontSize={10.5} fontFamily={theme.mono}>{c.edge.at ? `:${c.edge.at.line}` : '  ?'}</text>
+        <circle cx={58} cy={ROW / 2} r={4} fill={tint(c.node)} />
+        <text x={68} y={ROW / 2 + 4} fill={c.onWay ? theme.focus : theme.text} fontSize={11.5} fontWeight={c.onWay ? 700 : 500} fontFamily={theme.mono}>{clip(label, c.onWay || c.edge.condition ? 26 : 38)}</text>
+        {c.onWay ? <text x={CARD_W - 18} y={ROW / 2 + 4} textAnchor="end" fill={theme.focus} fontSize={10} fontFamily={theme.sans}>✓ {m('seen')}</text>
+          : c.edge.condition ? <text x={CARD_W - 18} y={ROW / 2 + 4} textAnchor="end" fill={theme.route} fontSize={10} fontFamily={theme.mono}>{clip(m('cond', { cond: c.edge.condition }), 18)}</text> : null}
+      </g>;
+    })}
+    {more > 0 && <text x={left + 18} y={top + 42 + rows.length * ROW + 12} fill={theme.muted} fontSize={10.5} fontFamily={theme.sans}>{m('o_more', { n: more })}</text>}
+  </g>;
+}
+
+/** Level 3 of the outline: each call with its line, basis, condition and source. */
+function OutlineEvidence({ outline, headline, m, sourceLink, flow }: { outline: Outline; headline: string; m: M; sourceLink?: SourceLink; flow: FeatureFlow }) {
+  return <div className="space-y-4 text-sm">
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--at-muted)]">{m('r_outline')}</p>
+      <h3 className="font-semibold text-[var(--at-text-strong)]">{headline}</h3>
+    </div>
+    <ol className="space-y-2">{outline.calls.map(c => <li key={c.edge.id} className="space-y-1 rounded-lg border border-[var(--at-line)] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 break-all font-mono text-xs font-semibold text-[var(--at-text-strong)]">{c.node.name}{c.onWay ? ` · ${m('seen')}` : ''}</p>
+        <BasisTag basis={c.edge.basis} m={m} />
+      </div>
+      <p className="text-xs text-[var(--at-muted)]">{m(`t_${c.edge.timing}`)}{c.edge.condition ? ` · ${m('cond', { cond: c.edge.condition })}` : ''}</p>
+      {c.edge.at && <SourceLine label={m('callSite')} file={c.edge.at.file} line={c.edge.at.line} link={sourceLink} m={m} />}
+    </li>)}</ol>
+    <p className="text-xs text-[var(--at-muted)]">{m('s_outline', { file: fileOf(outline.node.file ?? flow.entry.file) })}</p>
   </div>;
 }
 

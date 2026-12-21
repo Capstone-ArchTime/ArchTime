@@ -258,7 +258,8 @@ export default function C4FeatureFlow(props: Props) {
   const [focus, setFocus] = useState<string | undefined>();
   const [selected, setSelected] = useState<C4Selection>(null);
   // A journey: the edges of the way walked (from the start), the step shown, and whether the whole flow is drawn around it.
-  const [walk, setWalk] = useState<{ path: string[]; at: number; whole: boolean }>();
+  // `back`: the ways left for another call (see onBranch), to return to; `breaks`: the steps where the reader chose a call.
+  const [walk, setWalk] = useState<{ path: string[]; at: number; whole: boolean; back?: { path: string[]; at: number; breaks?: number[] }[]; breaks?: number[] }>();
   const [lostJourney, setLostJourney] = useState(false);
   // A journey is told as a story (JourneyStage) until the reader asks for the whole flow on the diagram.
   const [story, setStory] = useState(true);
@@ -295,6 +296,14 @@ export default function C4FeatureFlow(props: Props) {
     const steps = journeySteps(data, path as FlowEdge[]);
     return steps.length ? { target: steps[steps.length - 1].node.id, steps } : undefined;
   }, [walk, data]);
+  // The way the reader started on, before any other call was chosen: its lanes stay on the stage.
+  const baseSteps = useMemo(() => {
+    const first = walk?.back?.[0]?.path;
+    if (!first || !data) return undefined;
+    const byId = new Map(data.edges.map(e => [e.id, e]));
+    const path = first.map(id => byId.get(id));
+    return path.some(e => !e) ? undefined : journeySteps(data, path as FlowEdge[]);
+  }, [walk?.back, data]);
   const targets = useMemo(() => data ? journeyTargets(data) : [], [data]);
   const at = journey && walk ? Math.min(walk.at, journey.steps.length - 1) : 0;
   const jView = useMemo(() => journey && data ? journeyView(data, journey, collapsed) : undefined, [journey, data, collapsed]);
@@ -584,7 +593,15 @@ export default function C4FeatureFlow(props: Props) {
     const named = (id?: string) => containers.find(c => c.id === id)?.name ?? id ?? '';
     const stageScreen: StageScreen | undefined = screen && action ? { name: screen.name, path: screen.path, actionName: action.name, event: action.event, kind: action.kind, labelSource: action.labelSource, file: action.file } : undefined;
     return <JourneyStage flow={data} steps={journey.steps} at={at} onStep={go}
-      onBranch={(e, from) => { setWalk({ ...walk, path: [...walk.path.slice(0, from), e.id], at: from + 1 }); setSelected({ type: 'node', id: e.target }); }}
+      onBranch={(e, from) => {
+        setWalk({ ...walk, path: [...walk.path.slice(0, from), e.id], at: from + 1, back: [...(walk.back ?? []), { path: walk.path, at: from, breaks: walk.breaks }], breaks: [...(walk.breaks ?? []).filter(b => b <= from), from + 1] });
+        setSelected({ type: 'node', id: e.target });
+      }}
+      breaks={walk.breaks} baseSteps={baseSteps}
+      onBack={walk.back?.length ? () => {
+        const prev = walk.back![walk.back!.length - 1];
+        setWalk({ ...walk, path: prev.path, at: prev.at, breaks: prev.breaks, back: walk.back!.slice(0, -1) });
+      } : undefined}
       onExit={exitJourney} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
       onEndpointStart={web && backend && endpointId ? () => onPlace({ mode: undefined, container: backend, entry: endpointId, journey: TO_DATA }) : undefined}
       onComponent={onComponent} title={journeyTitle} hash={(snapshotHash ?? data.fullHash).slice(0, 7)} limitations={limitationTexts(data, m)}

@@ -42,17 +42,27 @@ kiếm. Bạn có thể gõ tên trang, nhãn nút, tên tệp hoặc một từ
 ![Sân khấu hành trình, bước request tới server](img/fj-03-stage.jpg)
 
 - **Ba làn**: *Ứng dụng web*, *server* (tên container), *Dữ liệu & hệ thống ngoài*. Hành trình chỉ hiện những làn mà nó
-  đi qua.
+  đi qua. Khi bạn rẽ sang một lời gọi khác, các làn của đường ban đầu vẫn giữ nguyên để sân khấu không nhảy.
 - **Mỗi bước một ý.** Bước hiện tại nằm giữa sân khấu và được tô rõ. Bước trước vẫn thấy, bước sau mờ đi, phần còn lại
   rất mờ. Camera tự trượt theo nên không cần kéo hay phóng to.
 - **Hình theo vai trò**: trang, khởi động (mở trang, bấm nút), mã ứng dụng web, request, handler, use case, callback,
   service, hàm, dữ liệu, hệ thống ngoài, chạy sau, chưa rõ. Vai trò lấy từ loại nút trong luồng, rồi từ vai trò mà thư
-  mục gợi ra. Một ô có số ở góc gom 2–3 lời gọi liền nhau cùng loại; mọi lời gọi vẫn liệt kê ở câu chú thích và trong
-  *Bằng chứng*.
+  mục gợi ra. Một ô có số ở góc gom 2–3 lời gọi liền nhau cùng loại. Dòng dưới tên ô ghi đủ các lời gọi đó: cùng một
+  class thì ghi các method nối nhau (`.get() → .parse()`), khác class thì ghi `+ tên còn lại`. Mọi lời gọi vẫn liệt kê ở
+  câu chú thích và trong *Bằng chứng*. Lời gọi bạn tự chọn (qua *Còn gọi* hoặc cảnh cuối) luôn là một cảnh riêng.
 - **Đường nối**: nét liền là căn cứ FACT, nét đứt là INFERENCE hoặc kém hơn. Trên đường đang đi có nhãn động từ (*gọi*,
   *await*, *đọc*, *request GET*). Các chấm chạy dọc đường chỉ để dễ nhìn hướng đi, không phải số đo khi chạy thật.
 - **Câu chú thích** ở dưới: số bước, vai trò, một câu chính, một câu phụ, và (nếu có) lý do bước này chưa chắc chắn.
-- **Còn gọi**: những lời gọi khác của bước này mà phân tích tĩnh không cho biết thứ tự. Bấm một cái để đi theo nó.
+- **Còn gọi**: những lời gọi khác của bước này. Bấm một cái để đi theo nó.
+- **Về đường trước**: sau khi rẽ sang lời gọi khác, nút này (cạnh số bước, hoặc phím Backspace) đưa bạn về đúng đường và
+  đúng bước vừa rời. Rẽ nhiều lần thì quay lại từng lần một.
+- **Cảnh cuối: "Tiếp theo trong mã".** Sau bước cuối của đường, hành trình mở một thẻ liệt kê mọi lời gọi của hàm làm
+  việc chính (hàm cuối cùng trên đường gọi từ hai việc trở lên), xếp theo số dòng trong mã. Ví dụ với *Start here*:
+  `OnboardingGuideService.get` gọi 7 việc, từ `snapshotFiles()` ở dòng 173 tới `readingOrder` ở dòng 195. Lời gọi đường
+  này đã đi được đánh dấu *đang ở đường này*; lời gọi chỉ chạy khi có điều kiện thì ghi điều kiện bên cạnh (`nếu
+  mapped.length ?`). Bấm một dòng để đi theo lời gọi đó. Đây là **thứ tự viết trong mã**, không phải thứ tự chạy đã quan
+  sát được: một lời gọi có thể nằm trong điều kiện hoặc vòng lặp. Thẻ chỉ dùng các cạnh có sẵn trong luồng, không thêm
+  bước nào và không đặt tên nghiệp vụ.
 - **Điều khiển**: *Trước*, *Phát/Dừng* (tự sang bước sau mỗi ~3 giây), *Tiếp*, *Bằng chứng*. Có thể dùng phím ←/→ và
   phím cách. Bấm vào một ô hoặc một vạch tiến độ để nhảy tới bước đó.
 - Nếu hệ điều hành bật *giảm chuyển động*, camera và đường nối không chuyển động.

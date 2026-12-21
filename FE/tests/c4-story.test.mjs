@@ -2,7 +2,7 @@
 // kept at the scene it bears on), and a feature catalog named from the evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildScenes, codeTitle, featureCatalog, featureMatches, humanize, lanesOf, resourceOf, sceneOfStep, stepRole, suggestFeatures, verbOf } from '../src/features/c4/story.ts';
+import { buildScenes, codeTitle, featureCatalog, featureMatches, humanize, lanesOf, outlineOf, resourceOf, sceneOfStep, stepRole, suggestFeatures, verbOf } from '../src/features/c4/story.ts';
 
 const N = (id, kind, extra = {}) => ({ id, kind, name: id, basis: 'FACT', ...extra });
 const E = (source, target, kind = 'METHOD_CALL', extra = {}) => ({ id: `${source}>${target}`, source, target, kind, basis: 'FACT', count: 1, timing: 'await', ...extra });
@@ -140,4 +140,31 @@ test('Catalog: a search matches the screen, the file of the action, the request 
   assert.ok(featureMatches(guide, 'workspace', ''));
   assert.ok(featureMatches(guide, 'mở', 'Điều gì xảy ra khi bạn mở Architecture workspace'));
   assert.ok(!featureMatches(guide, 'billing', ''));
+});
+
+test('Story: a call the reader chose starts a scene of its own, named after it', () => {
+  const way = walk([N('h', 'handler')], [N('uc.get', 'method', { name: 'UseCase.get', role: 'use-case' }), 'METHOD_CALL'], [N('uc.parse', 'method', { name: 'UseCase.parse', role: 'use-case' }), 'METHOD_CALL']);
+  assert.deepEqual(buildScenes(way).map(s => s.steps.length), [1, 2], 'without a choice, two use-case calls are one scene');
+  const chosen = buildScenes(way, [2]);
+  assert.deepEqual(chosen.map(s => s.steps.map(x => x.node.name)), [['h'], ['UseCase.get'], ['UseCase.parse']]);
+  assert.equal(sceneOfStep(chosen, 2), 2);
+});
+
+test('Outline: the calls of the last box that makes several, by line, the one on the way marked; conditions kept', () => {
+  const svc = N('svc', 'method', { name: 'Svc.get', role: 'service', file: 'BE/Svc.ts' });
+  const at = line => ({ at: { file: 'BE/Svc.ts', line } });
+  const flow = {
+    nodes: [N('entry', 'endpoint'), svc, N('files', 'method', { name: 'Svc.files' }), N('Map', 'model'), N('deps', 'function'), N('order', 'function'), N('store', 'datastore'), N('auth', 'middleware')],
+    edges: [E('entry', 'auth', 'MIDDLEWARE'), E('entry', 'svc', 'ROUTE_HANDLER'),
+      E('svc', 'order', 'FUNCTION_CALL', at(195)), E('svc', 'Map', 'DATABASE_READ', at(175)), E('svc', 'deps', 'FUNCTION_CALL', { ...at(185), condition: 'mapped.length ?' }),
+      E('svc', 'files', 'METHOD_CALL', at(173)), E('Map', 'store', 'DATABASE_ACCESS')],
+  };
+  const steps = walk([flow.nodes[0]], [svc, 'ROUTE_HANDLER'], [flow.nodes[3], 'DATABASE_READ', at(175)]);
+  const o = outlineOf(flow, steps);
+  assert.equal(o.at, 1, 'the model makes one access only; the service is the box that does the work');
+  assert.deepEqual(o.calls.map(c => [c.node.id, c.edge.at.line, c.onWay]), [['files', 173, false], ['Map', 175, true], ['deps', 185, false], ['order', 195, false]]);
+  assert.equal(o.calls[2].edge.condition, 'mapped.length ?');
+  // The calls are the flow's own edges: nothing added, middleware left out.
+  assert.ok(o.calls.every(c => flow.edges.includes(c.edge)));
+  assert.equal(outlineOf({ nodes: flow.nodes, edges: [E('entry', 'svc', 'ROUTE_HANDLER')] }, steps.slice(0, 2)), undefined);
 });
