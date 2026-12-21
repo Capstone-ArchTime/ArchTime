@@ -362,7 +362,7 @@ export default function ArchitectureWorkspace() {
     mode: c4Level === 'flows' && search.get('mode') === 'screens' ? 'screens' : undefined,
     screen: search.get('screen') ?? undefined, action: search.get('action') ?? undefined,
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
-    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined,
+    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined, journey: search.get('journey') ?? undefined,
   } : null;
   // "Start here" or the map (design: docs newcomer review N1/N4): someone who only reads opens on "Start here"; a link that
   // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so a reader is not sent back to "Start here".
@@ -381,6 +381,7 @@ export default function ArchitectureWorkspace() {
       if (next.focus !== undefined) params.set('focus', next.focus);
       if (next.path) params.set('path', next.path);
       if (next.entry) params.set('entry', next.entry);
+      if (next.journey) params.set('journey', next.journey);
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });

@@ -134,7 +134,7 @@ const MSG = defineMessages({
 export type C4Level = 'containers' | 'components' | 'files' | 'flows';
 /** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. `entry`: the Feature Flow's
  * endpoint (its id, or a route's locator from the C3 Interface). */
-export interface C4Place { mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string }
+export interface C4Place { mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string; journey?: string }
 /** The most other containers whose components a C3 path search loads (the others are named as not searched). */
 const ACROSS_LIMIT = 8;
 /** The longest path the Path Explorer lists. */
@@ -468,7 +468,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     }
   }, [place.level, place.container, containers, onPlace]);
 
-  const flowPlace = useCallback((next: { container?: string; entry?: string; screen?: string; action?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: place.mode, screen: next.screen, action: next.action }), [onPlace, place.mode]);
+  const flowPlace = useCallback((next: { container?: string; entry?: string; screen?: string; action?: string; journey?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: place.mode, screen: next.screen, action: next.action, journey: next.journey }), [onPlace, place.mode]);
   const open = (id: string) => {
     if (place.level === 'containers') onPlace({ level: 'components', container: id });
     else if (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === id)) onPlace({ level: 'files', container: place.container, component: id });
@@ -587,7 +587,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const statics = isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
     body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
-      containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action }} onPlace={flowPlace}
+      containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action, journey: place.journey }} onPlace={flowPlace}
       onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
       theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} inspector={inspector}
       exportBase={exportBase} sourceLink={sourceLink}

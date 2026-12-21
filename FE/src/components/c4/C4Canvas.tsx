@@ -158,7 +158,8 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     const x=Math.min(...boxes.map(n=>n.x)), y=Math.min(...boxes.map(n=>n.y));
     const width=Math.max(...boxes.map(n=>n.x+n.width))-x, height=Math.max(...boxes.map(n=>n.y+n.height))-y;
     const k=Math.min(1.25,(size.w*.83)/width,(size.h*.83)/height);
-    const frame=requestAnimationFrame(()=>setView(centerCard({x,y,width,height},size,k)));
+    // Framed on purpose: a click on a box afterwards keeps this view instead of fitting the whole drawing again.
+    const frame=requestAnimationFrame(()=>{ moved.current=true; pending.current=undefined; setView(centerCard({x,y,width,height},size,k)); });
     return ()=>cancelAnimationFrame(frame);
   },[tourFocus,layout,size]);
 

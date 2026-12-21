@@ -1,8 +1,8 @@
 import { fromScreen, initialFolds, type ScreenView } from '@/features/c4/screens';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import { Boxes, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Footprints, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import type { SourceLink } from './C4Inspector';
@@ -14,6 +14,7 @@ import {
   flowNoteText, foldable, isAsyncBoundary, limitationParts, resolveEntry, searchEntries, visibleFlow,
   type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntries, type FlowNode,
 } from '@/features/c4/flow';
+import { journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView } from '@/features/c4/journey';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -72,6 +73,17 @@ const MSG = defineMessages({
   at: 'Where (first call site)', viewSource: 'View source', noAt: 'No call site (a link between a model and its store).',
   ariaFlow: 'Feature Flow of {name}', countsFlow: '{nodes} boxes · {edges} calls',
   close: 'Close',
+  // Journey
+  journeyPick: 'Walk the way to…', journeyPickHelp: 'Choose a box: the journey goes there from the start, one call at a time',
+  journeyHere: 'Walk here', journeyHereHelp: 'Go from the start to the selected box, one call at a time',
+  g_data: 'Data', g_external: 'Other systems', g_code: 'Code',
+  jTitle: 'Journey to {name}', jStatic: 'Static reconstruction · commit {hash}', jStep: 'Step {i} of {n}', jBack: 'Back', jNext: 'Next',
+  jExit: 'Exit', jExitHelp: 'Leave the journey and see the whole flow',
+  jWay: 'Way {i} of {n}', jWayOwn: 'Your own way', jWhole: 'Whole flow', jWholeHelp: 'Show the whole flow around the way (the way stays lit)',
+  jStart: 'Where the flow begins', jVia: 'From {from}: {edge}', jCallSite: 'Call site', jNoCallSite: 'No call site was recorded for this step.',
+  jNoFile: 'No file was recorded for this box.', jBranches: '{name} also calls these. Static analysis does not tell which runs first:',
+  jGoOn: 'Go on to:', jEnd: 'This is the box you chose.', jNotFound: 'The journey named in the link is not in this flow.',
+  jHelp: 'Each step is a call the analysis found in the code at this commit, with its basis. Choose another call to change the way.',
 }, {
   title: 'Luồng chức năng', entries: 'Endpoint ({n})', search: 'Method, URL, handler hoặc thành phần', container: 'Container',
   noEntries: 'Container này không khai báo endpoint HTTP nào mà phân tích đọc được.', noMatch: 'Không có endpoint nào khớp.',
@@ -126,6 +138,16 @@ const MSG = defineMessages({
   at: 'Vị trí (lời gọi đầu tiên)', viewSource: 'Xem mã nguồn', noAt: 'Không có vị trí gọi (liên kết giữa model và kho dữ liệu của nó).',
   ariaFlow: 'Luồng chức năng của {name}', countsFlow: '{nodes} ô · {edges} lời gọi',
   close: 'Đóng',
+  journeyPick: 'Đi theo đường tới…', journeyPickHelp: 'Chọn một ô: hành trình đi từ điểm bắt đầu tới đó, từng lời gọi một',
+  journeyHere: 'Đi tới đây', journeyHereHelp: 'Đi từ điểm bắt đầu tới ô đang chọn, từng lời gọi một',
+  g_data: 'Dữ liệu', g_external: 'Hệ thống khác', g_code: 'Mã',
+  jTitle: 'Hành trình tới {name}', jStatic: 'Tái dựng tĩnh · commit {hash}', jStep: 'Bước {i}/{n}', jBack: 'Lùi', jNext: 'Tiếp',
+  jExit: 'Thoát', jExitHelp: 'Rời hành trình và xem toàn bộ luồng',
+  jWay: 'Đường {i}/{n}', jWayOwn: 'Đường bạn tự chọn', jWhole: 'Toàn bộ luồng', jWholeHelp: 'Hiện toàn bộ luồng quanh đường đi (đường đi vẫn được tô sáng)',
+  jStart: 'Nơi luồng bắt đầu', jVia: 'Từ {from}: {edge}', jCallSite: 'Vị trí gọi', jNoCallSite: 'Bước này không có vị trí gọi được ghi lại.',
+  jNoFile: 'Ô này không có tệp được ghi lại.', jBranches: '{name} còn gọi những ô sau. Phân tích tĩnh không cho biết cái nào chạy trước:',
+  jGoOn: 'Đi tiếp tới:', jEnd: 'Đây là ô bạn đã chọn.', jNotFound: 'Hành trình trong đường dẫn không có trong luồng này.',
+  jHelp: 'Mỗi bước là một lời gọi mà phân tích tìm thấy trong mã tại commit này, kèm căn cứ. Chọn lời gọi khác để đổi đường.',
 });
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 
@@ -153,7 +175,7 @@ function useResult<T>(key: string | null, run: (signal: AbortSignal) => Promise<
   return key && state?.key === key ? state.value : key ? { status: 'loading' } : undefined;
 }
 
-export interface FlowPlace { mode?: 'screens'; screen?: string; action?: string; container?: string; entry?: string }
+export interface FlowPlace { mode?: 'screens'; screen?: string; action?: string; container?: string; entry?: string; journey?: string }
 
 interface Props {
   source: ArchitectureC4DataSource;
@@ -184,6 +206,8 @@ interface Props {
 const drawnKind = (n: FlowNode): StepItem['kind'] => n.kind === 'screen' ? 'web-app' : n.kind === 'endpoint' ? 'api'
   : n.kind === 'model' || n.kind === 'datastore' ? 'datastore'
     : n.kind === 'external' || n.kind === 'boundary' || n.kind === 'unresolved' ? 'external' : 'component';
+/** How a step runs is said for calls (as the drawing labels them), and for any step that does not run at once. */
+const saysTiming = (e: FlowEdge) => e.timing !== 'sync' || e.kind === 'FUNCTION_CALL' || e.kind === 'METHOD_CALL' || e.kind === 'EXTERNAL_API' || e.kind.startsWith('DATABASE_');
 const where = (n: Pick<FlowNode, 'file' | 'startLine'>) => n.file ? `${n.file.split('/').slice(-2).join('/')}${n.startLine ? `:${n.startLine}` : ''}` : '';
 
 export default function C4FeatureFlow(props: Props) {
@@ -228,8 +252,11 @@ export default function C4FeatureFlow(props: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState<string | undefined>();
   const [selected, setSelected] = useState<C4Selection>(null);
-  // A new flow starts unfolded, unfocused, nothing selected.
-  useEffect(() => { setCollapsed(new Set()); setFocus(undefined); setSelected(null); }, [flowKey]);
+  // A journey: the edges of the way walked (from the start), the step shown, and whether the whole flow is drawn around it.
+  const [walk, setWalk] = useState<{ path: string[]; at: number; whole: boolean }>();
+  const [lostJourney, setLostJourney] = useState(false);
+  // A new flow (another endpoint, screen, container or snapshot) starts unfolded, unfocused, nothing selected, no journey.
+  useEffect(() => { setCollapsed(new Set()); setFocus(undefined); setSelected(null); setWalk(undefined); setLostJourney(false); }, [flowKey]);
 
   const listed = ready(entries) ? searchEntries(entries.data.entries, query) : [];
   const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
@@ -242,7 +269,60 @@ export default function C4FeatureFlow(props: Props) {
     if (ready(browser) && screen && action && call) return fromScreen(flow.data,browser.data,screen,action,call,!!chosen);
   },[flow,web,browser,screen,action,call,chosen]);
   useEffect(() => { if (data) setCollapsed(initialFolds(data)); }, [data]);
-  const shown = useMemo(() => data ? visibleFlow(data, { middleware, helpers, collapsed, focus }) : undefined, [data, middleware, helpers, collapsed, focus]);
+
+  // ---- the journey ----
+  const journey = useMemo(() => {
+    if (!walk || !data) return undefined;
+    const byId = new Map(data.edges.map(e => [e.id, e]));
+    const path = walk.path.map(id => byId.get(id));
+    if (path.some(e => !e)) return undefined;
+    const steps = journeySteps(data, path as FlowEdge[]);
+    return steps.length ? { target: steps[steps.length - 1].node.id, steps } : undefined;
+  }, [walk, data]);
+  const targets = useMemo(() => data ? journeyTargets(data) : [], [data]);
+  const ways = useMemo(() => journey && data ? journeyPaths(data, journey.target) : [], [journey, data]);
+  const wayIndex = walk ? ways.findIndex(w => w.map(e => e.id).join('|') === walk.path.join('|')) : -1;
+  const at = journey && walk ? Math.min(walk.at, journey.steps.length - 1) : 0;
+  const jView = useMemo(() => journey && data ? journeyView(data, journey, collapsed) : undefined, [journey, data, collapsed]);
+  const walkTo = useCallback((target: string) => {
+    const way = data ? journeyPaths(data, target)[0] : undefined;
+    if (!way || !data) return false;
+    setWalk({ path: way.map(e => e.id), at: 0, whole: false });
+    setSelected({ type: 'node', id: journeySteps(data, way)[0].node.id });
+    return true;
+  }, [data]);
+  const go = (step: number) => {
+    if (!journey || !walk) return;
+    const next = Math.max(0, Math.min(step, journey.steps.length - 1));
+    setWalk({ ...walk, at: next });
+    setSelected({ type: 'node', id: journey.steps[next].node.id });
+  };
+  const exitJourney = () => {
+    // Leaving keeps what the journey unfolded and shows the whole flow.
+    if (jView) setCollapsed(jView.collapsed);
+    setFocus(undefined);
+    setWalk(undefined);
+    if (place.journey) onPlace({ ...place, journey: undefined });
+  };
+  // A journey named in the address (an id, or a box's name when only one box has it) starts once the flow is drawn.
+  const asked = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!data || !place.journey || asked.current === `${flowKey}:${place.journey}`) return;
+    asked.current = `${flowKey}:${place.journey}`;
+    const named = data.nodes.filter(n => n.name === place.journey);
+    const id = data.nodes.some(n => n.id === place.journey) ? place.journey : named.length === 1 ? named[0].id : undefined;
+    setLostJourney(!id || !walkTo(id));
+  }, [data, place.journey, flowKey, walkTo]);
+  const tourFocus = useMemo((): C4Selection | undefined => {
+    if (!journey) return undefined;
+    const step = journey.steps[at];
+    return step.via ? { type: 'edge', id: step.via.id } : { type: 'node', id: step.node.id };
+  }, [journey, at]);
+  const lit = useMemo(() => journey ? journeyLit(journey, at) : undefined, [journey, at]);
+
+  const shown = useMemo(() => !data ? undefined : journey && jView && walk
+    ? visibleFlow(data, { middleware: middleware || jView.middleware, helpers: helpers || jView.helpers, collapsed: jView.collapsed, focus: walk.whole ? undefined : journey.target })
+    : visibleFlow(data, { middleware, helpers, collapsed, focus }), [data, middleware, helpers, collapsed, focus, journey, jView, walk]);
   const toggleFold = useCallback((id: string) => {
     if (!data || !foldable(data, id) || data.nodes.find(n => n.id === id)?.kind === 'endpoint') return;
     setCollapsed(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -333,9 +413,67 @@ export default function C4FeatureFlow(props: Props) {
     <Tooltip title={m('foldHelp')}><Button size="small" icon={selNode && collapsed.has(selNode.id) ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />} disabled={!selNode || !foldable(data, selNode.id) || selNode.kind === 'endpoint'}
       onClick={() => selNode && toggleFold(selNode.id)}>{selNode && collapsed.has(selNode.id) ? m('unfold') : m('fold')}</Button></Tooltip>
     {collapsed.size > 0 && <Button size="small" onClick={() => setCollapsed(new Set())}>{vi ? 'Mở tất cả' : 'Expand all'}</Button>}
+    {targets.length > 0 && <>
+      <Tooltip title={m('journeyHereHelp')}><Button size="small" icon={<Footprints size={13} />} disabled={!selNode || !targets.some(t => t.node.id === selNode.id)}
+        onClick={() => selNode && walkTo(selNode.id)}>{m('journeyHere')}</Button></Tooltip>
+      <Tooltip title={m('journeyPickHelp')} placement="bottom"><Select size="small" showSearch className="w-52" placeholder={m('journeyPick')} aria-label={m('journeyPick')} value={null}
+        popupMatchSelectWidth={340} onChange={(id: string) => walkTo(id)}
+        filterOption={(q, item) => !!(item as { search?: string } | undefined)?.search?.includes(q.trim().toLowerCase())}
+        options={(['data', 'external', 'code'] as const).map(g => ({ label: m(`g_${g}`), options: targets.filter(t => t.group === g).map(t => ({
+          value: t.node.id, label: t.node.name, search: [t.node.name, t.node.componentName, t.node.file].filter(Boolean).join(' ').toLowerCase(),
+        })) })).filter(g => g.options.length)} /></Tooltip>
+    </>}
     {shown.hidden > 0 && <span>{m('hidden', { n: shown.hidden })}</span>}
     <span className="ml-auto flex items-center gap-1"><Zap size={12} aria-hidden className="text-[var(--at-warn)]" />{m('asyncNote')}</span>
   </div>;
+
+  const nameOf = (n: FlowNode) => data && n.kind === 'endpoint' ? `${data.entry.method} ${data.entry.path}` : n.name;
+  const journeyBar = journey && walk && data && (() => {
+    const step = journey.steps[at];
+    const last = journey.steps.length - 1;
+    const prev = at ? journey.steps[at - 1].node : undefined;
+    const onWay = new Set(journey.steps.slice(0, at + 1).map(s => s.node.id));
+    const branches = step.branches.filter(e => !onWay.has(e.target));
+    const byId = new Map(data.nodes.map(n => [n.id, n]));
+    const target = journey.steps[last].node;
+    return <section aria-label={m('jTitle', { name: nameOf(target) })} className="border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2 text-xs text-[var(--at-text)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Footprints size={14} aria-hidden className="text-[var(--at-link)]" />
+        <strong className="min-w-0 truncate text-[var(--at-text-strong)]" title={nameOf(target)}>{m('jTitle', { name: nameOf(target) })}</strong>
+        <Tooltip title={m('jHelp')}><Tag className="!m-0 font-mono !at-caption">{m('jStatic', { hash: (snapshotHash ?? data.fullHash).slice(0, 7) })}</Tag></Tooltip>
+        {ways.length > 1 && <Select size="small" className="min-w-28" aria-label={m('jWay', { i: wayIndex + 1, n: ways.length })} value={wayIndex < 0 ? -1 : wayIndex}
+          options={[...(wayIndex < 0 ? [{ value: -1, label: m('jWayOwn') }] : []), ...ways.map((_, i) => ({ value: i, label: m('jWay', { i: i + 1, n: ways.length }) }))]}
+          onChange={(i: number) => { if (i >= 0) { setWalk({ ...walk, path: ways[i].map(e => e.id), at: Math.min(at, ways[i].length) }); } }} />}
+        <Tooltip title={m('jWholeHelp')}><label className="flex items-center gap-1.5 text-[var(--at-muted)]"><Switch size="small" checked={walk.whole} onChange={v => setWalk({ ...walk, whole: v })} aria-label={m('jWholeHelp')} />{m('jWhole')}</label></Tooltip>
+        <span className="ml-auto tabular-nums text-[var(--at-muted)]" aria-live="polite">{m('jStep', { i: at + 1, n: journey.steps.length })}</span>
+        <Button size="small" icon={<ChevronLeft size={13} />} disabled={at === 0} onClick={() => go(at - 1)}>{m('jBack')}</Button>
+        <Button size="small" type="primary" disabled={at === last} onClick={() => go(at + 1)}>{m('jNext')}<ChevronRight size={13} aria-hidden /></Button>
+        <Tooltip title={m('jExitHelp')}><Button size="small" icon={<X size={13} />} onClick={exitJourney}>{m('jExit')}</Button></Tooltip>
+      </div>
+      <div className="mt-1.5 space-y-1">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><Basis basis={step.node.basis} m={m} />
+          <span className="min-w-0 max-w-full truncate text-sm font-semibold text-[var(--at-text-strong)]" title={nameOf(step.node)}>{nameOf(step.node)}</span>
+          <span className="text-[var(--at-muted)]">{kindWord(step.node)}</span></p>
+        {step.via && prev ? <p className="flex flex-wrap items-center gap-1.5 text-[var(--at-muted)]">
+          {isAsyncBoundary(step.via) && <Zap size={12} aria-hidden className="text-[var(--at-warn)]" />}
+          <span className="min-w-0">{[m('jVia', { edge: m(`e_${step.via.kind}`), from: nameOf(prev) }), saysTiming(step.via) ? m(`t_${step.via.timing}`) : '', step.via.via ?? ''].filter(Boolean).join(' · ')}</span><Basis basis={step.via.basis} m={m} /></p>
+          : <p className="text-[var(--at-muted)]">{m('jStart')}</p>}
+        {/* The evidence of the step: where the call is written (the box's own declaration is in the details panel). */}
+        {step.via ? step.via.at ? <div className="flex min-w-0 items-center gap-1.5"><span className="shrink-0 text-[var(--at-muted)]">{m('jCallSite')}</span><Source file={step.via.at.file} line={step.via.at.line} link={sourceLink} m={m} /></div>
+          : <p className="text-[var(--at-muted)]">{m('jNoCallSite')}</p>
+          : step.node.file ? <div className="flex min-w-0 items-center gap-1.5"><span className="shrink-0 text-[var(--at-muted)]">{m('declared')}</span><Source file={step.node.file} line={step.node.startLine} link={sourceLink} m={m} /></div>
+            : <p className="text-[var(--at-muted)]">{m('jNoFile')}</p>}
+        {at === last && <p className="font-medium text-[var(--at-text-strong)]">{m('jEnd')}</p>}
+        {branches.length > 0 && <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[var(--at-muted)]">{at === last ? m('jGoOn') : m('jBranches', { name: nameOf(step.node) })}</span>
+          {branches.map(e => {
+            const to = byId.get(e.target);
+            return <Button key={e.id} size="small" onClick={() => { setWalk({ ...walk, path: [...walk.path.slice(0, at), e.id], at: at + 1 }); setSelected({ type: 'node', id: e.target }); }}
+              className="!h-auto !py-0.5">{isAsyncBoundary(e) && <Zap size={11} aria-hidden className="text-[var(--at-warn)]" />}<span className="max-w-48 truncate">{to ? nameOf(to) : e.target}</span><Basis basis={e.basis} m={m} /></Button>;
+          })}</div>}
+      </div>
+    </section>;
+  })();
 
   let center: ReactNode;
   if (web && !containerId) center = <Empty className="mt-12" description={vi ? 'Snapshot chưa có ứng dụng web.' : 'No web application detected for this snapshot.'} />;
@@ -413,9 +551,10 @@ export default function C4FeatureFlow(props: Props) {
         onChange={id=>onPlace({...place,entry:id})}/>}
 
     </div>}
-    {!presenting && toolbar}
+    {journeyBar || (!presenting && toolbar)}
+    {lostJourney && !journey && <Alert type="warning" showIcon banner closable title={m('jNotFound')} onClose={() => setLostJourney(false)} />}
     <div className="relative min-h-0 flex-1">
-      <C4Canvas offline={{
+      <C4Canvas tourFocus={tourFocus} highlight={lit} offline={{
         hash:snapshotHash??data.fullHash,title:data.entry.handler||data.entry.method,version:data.analysisVersion+' · '+data.flowVersion,
         demo:source.kind==='demo',partial:!!shown?.hidden||!data.coverage.complete||!!screen?.incomplete,hypothesis:!!chosen,
         mapping:data.mapping?.stale?'stale':data.mapping?.source,
