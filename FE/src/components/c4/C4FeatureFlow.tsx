@@ -2,7 +2,7 @@ import { fromScreen, initialFolds, type ScreenView } from '@/features/c4/screens
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, Footprints, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import { Boxes, ChevronLeft, ChevronRight, ChevronsDownUp, CornerUpLeft, ChevronsUpDown, Crosshair, ExternalLink, Footprints, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import type { SourceLink } from './C4Inspector';
@@ -16,11 +16,12 @@ import {
 } from '@/features/c4/flow';
 import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney, TO_DATA } from '@/features/c4/journey';
 import { useSimple } from '@/features/view-mode';
-import type { Feature } from '@/features/c4/story';
+import { featureCatalog, resourceOf, verbOf, type Feature } from '@/features/c4/story';
+import { backWalk, branchWalk, startWalk, stepWalk, type Walk } from '@/features/c4/journey-walk';
 import JourneyStage, { type StageScreen } from './JourneyStage';
 import JourneyPicker from './JourneyPicker';
 import { useFeatureCatalog } from './useFeatureCatalog';
-import { featureLink, question, QUESTION_MSG } from './journey-words';
+import { featureLink, featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -85,7 +86,7 @@ const MSG = defineMessages({
   journeyHere: 'Walk here', journeyHereHelp: 'Go from the start to the selected box, one call at a time',
   g_data: 'Data', g_external: 'Other systems', g_code: 'Code',
   jTitle: 'Journey to {name}', jStep: 'Step {i} of {n}', jBack: 'Back', jNext: 'Next',
-  jExit: 'Exit', jExitHelp: 'Leave the journey and see the whole flow', jStory: 'Back to the story',
+  jExit: 'Exit', jExitHelp: 'Leave the journey and see the whole flow', jStory: 'Back to the story', jPrevWay: 'Back to the branch point',
   jNotFound: 'The journey named in the link is not in this flow.',
 }, {
   title: 'Luồng chức năng', entries: 'Endpoint ({n})', search: 'Method, URL, handler hoặc thành phần', container: 'Container',
@@ -146,7 +147,7 @@ const MSG = defineMessages({
   journeyHere: 'Đi tới đây', journeyHereHelp: 'Đi từ điểm bắt đầu tới ô đang chọn, từng lời gọi một',
   g_data: 'Dữ liệu', g_external: 'Hệ thống khác', g_code: 'Mã',
   jTitle: 'Hành trình tới {name}', jStep: 'Bước {i}/{n}', jBack: 'Lùi', jNext: 'Tiếp',
-  jExit: 'Thoát', jExitHelp: 'Rời hành trình và xem toàn bộ luồng', jStory: 'Quay lại câu chuyện',
+  jExit: 'Thoát', jExitHelp: 'Rời hành trình và xem toàn bộ luồng', jStory: 'Quay lại câu chuyện', jPrevWay: 'Về điểm rẽ',
   jNotFound: 'Hành trình trong đường dẫn không có trong luồng này.',
 });
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
@@ -257,9 +258,11 @@ export default function C4FeatureFlow(props: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState<string | undefined>();
   const [selected, setSelected] = useState<C4Selection>(null);
-  // A journey: the edges of the way walked (from the start), the step shown, and whether the whole flow is drawn around it.
-  // `back`: the ways left for another call (see onBranch), to return to; `breaks`: the steps where the reader chose a call.
-  const [walk, setWalk] = useState<{ path: string[]; at: number; whole: boolean; back?: { path: string[]; at: number; breaks?: number[] }[]; breaks?: number[] }>();
+  // A journey: the place shown (way, step, review of a function's calls, its list), the places left for another call to
+  // come back to, and whether the whole flow is drawn around it (see journey-walk).
+  const [walk, setWalk] = useState<Walk>();
+  // After going back: the control to give the focus to (the call that had been chosen there).
+  const [refocus, setRefocus] = useState<{ id: string; n: number }>();
   const [lostJourney, setLostJourney] = useState(false);
   // A journey is told as a story (JourneyStage) until the reader asks for the whole flow on the diagram.
   const [story, setStory] = useState(true);
@@ -310,16 +313,22 @@ export default function C4FeatureFlow(props: Props) {
   const walkTo = useCallback((target: string) => {
     const way = data ? journeyPaths(data, target)[0] : undefined;
     if (!way || !data) return false;
-    setWalk({ path: way.map(e => e.id), at: 0, whole: false });
+    setWalk(startWalk(way.map(e => e.id)));
     setSelected({ type: 'node', id: journeySteps(data, way)[0].node.id });
     setStory(true);
     return true;
   }, [data]);
-  const go = (step: number) => {
+  const go = (step: number, view?: { outline?: boolean; list?: boolean }) => {
     if (!journey || !walk) return;
     const next = Math.max(0, Math.min(step, journey.steps.length - 1));
-    setWalk({ ...walk, at: next });
+    setWalk(stepWalk(walk, next, view));
     setSelected({ type: 'node', id: journey.steps[next].node.id });
+  };
+  const goBack = () => {
+    if (!walk?.back.length) return;
+    const { walk: prev, focus } = backWalk(walk);
+    setWalk(prev);
+    setRefocus(focus ? { id: focus, n: (refocus?.n ?? 0) + 1 } : undefined);
   };
   const exitJourney = () => {
     // Leaving keeps what the journey unfolded and shows the whole flow.
@@ -468,10 +477,26 @@ export default function C4FeatureFlow(props: Props) {
   </div>;
 
   const nameOf = (n: FlowNode) => data && n.kind === 'endpoint' ? `${data.entry.method} ${data.entry.path}` : n.name;
-  // The journey's question, said as on the feature it was opened from.
-  const journeyTitle = !data ? '' : screen && action
-    ? question(w, { trigger: action.kind === 'effect' ? 'open' : action.kind === 'navigation' ? 'navigation' : 'action', screen: screen.name, label: action.name, labelSource: action.labelSource, method: data.entry.method, path: data.entry.path })
-    : question(w, { trigger: 'request', method: data.entry.method, path: data.entry.path });
+  // The journey's name, said as on the card it was opened from (Start here, the picker): the page's own requests decide
+  // the words that set it apart, as there.
+  const journeyName = (() => {
+    if (!data) return undefined;
+    const entry = { container: backend ?? data.entry.containerId, id: data.entry.id, method: data.entry.method, path: data.entry.path, component: data.entry.componentName };
+    if (screen && action && ready(browser)) {
+      const own = featureCatalog([{ ...browser.data, screens: [screen] }], [{ container: entry.container, entries: [data.entry] }]);
+      const mine = own.find(f => f.action?.id === action.id && f.call?.id === call?.id);
+      if (mine) return featureTitle(w, mine, titleSuffixes(own).get(mine.id));
+    }
+    const f: Feature = {
+      id: 'here', from: screen && action ? 'screen' : 'endpoint',
+      trigger: screen && action ? (action.kind === 'effect' ? 'open' : action.kind === 'navigation' ? 'navigation' : 'action') : 'request',
+      screen: screen ? { id: screen.id, name: screen.name, path: screen.path, container: containerId ?? '' } : undefined,
+      action: action ? { id: action.id, name: action.name, event: action.event, labelSource: action.labelSource, file: action.file, line: action.line } : undefined,
+      entry, resource: resourceOf(data.entry.path), verb: verbOf(data.entry.method), shared: 0,
+    };
+    return featureTitle(w, f);
+  })();
+  const journeyTitle = journeyName?.main ?? '';
   // The whole flow around a journey (asked from the story): a slim bar to step, to go back to the story, or to leave.
   const journeyBar = journey && walk && data && (() => {
     const target = journey.steps[journey.steps.length - 1].node;
@@ -481,6 +506,7 @@ export default function C4FeatureFlow(props: Props) {
       <span className="shrink-0 tabular-nums text-[var(--at-muted)]" aria-live="polite">{m('jStep', { i: at + 1, n: journey.steps.length })}</span>
       <Button size="small" icon={<ChevronLeft size={13} />} aria-label={m('jBack')} disabled={at === 0} onClick={() => go(at - 1)} />
       <Button size="small" icon={<ChevronRight size={13} />} aria-label={m('jNext')} disabled={at === journey.steps.length - 1} onClick={() => go(at + 1)} />
+      {walk.back.length > 0 && <Button size="small" className="shrink-0" icon={<CornerUpLeft size={13} />} onClick={goBack}>{m('jPrevWay')}</Button>}
       <Button size="small" type="primary" className="shrink-0" icon={<Footprints size={13} />} onClick={() => { setStory(true); setWalk({ ...walk, whole: false }); }}>{m('jStory')}</Button>
       <Tooltip title={m('jExitHelp')}><Button size="small" aria-label={m('jExit')} icon={<X size={13} />} onClick={exitJourney} /></Tooltip>
     </section>;
@@ -593,15 +619,12 @@ export default function C4FeatureFlow(props: Props) {
     const named = (id?: string) => containers.find(c => c.id === id)?.name ?? id ?? '';
     const stageScreen: StageScreen | undefined = screen && action ? { name: screen.name, path: screen.path, actionName: action.name, event: action.event, kind: action.kind, labelSource: action.labelSource, file: action.file } : undefined;
     return <JourneyStage flow={data} steps={journey.steps} at={at} onStep={go}
-      onBranch={(e, from) => {
-        setWalk({ ...walk, path: [...walk.path.slice(0, from), e.id], at: from + 1, back: [...(walk.back ?? []), { path: walk.path, at: from, breaks: walk.breaks }], breaks: [...(walk.breaks ?? []).filter(b => b <= from), from + 1] });
-        setSelected({ type: 'node', id: e.target });
-      }}
+      outline={walk.outline} list={walk.list} chosen={walk.chosen} refocus={refocus}
+      onList={open => setWalk({ ...walk, list: open })}
+      onBranch={(e, from) => { setWalk(branchWalk(walk, e, from)); setSelected({ type: 'node', id: e.target }); setRefocus(undefined); }}
       breaks={walk.breaks} baseSteps={baseSteps}
-      onBack={walk.back?.length ? () => {
-        const prev = walk.back![walk.back!.length - 1];
-        setWalk({ ...walk, path: prev.path, at: prev.at, breaks: prev.breaks, back: walk.back!.slice(0, -1) });
-      } : undefined}
+      onBack={walk.back.length ? goBack : undefined}
+      presenting={presenting} onPresent={onPresent} subtitle={journeyName?.page} titleChecked={journeyName?.checked}
       onExit={exitJourney} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
       onEndpointStart={web && backend && endpointId ? () => onPlace({ mode: undefined, container: backend, entry: endpointId, journey: TO_DATA }) : undefined}
       onComponent={onComponent} title={journeyTitle} hash={(snapshotHash ?? data.fullHash).slice(0, 7)} limitations={limitationTexts(data, m)}

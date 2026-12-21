@@ -6,7 +6,7 @@
 import type { ComponentRole } from "../architecture/types.js";
 
 /** Bumped whenever what a flow says changes: flows cached under another version are never served. */
-export const C4_FLOW_VERSION = "flow-v0.3";
+export const C4_FLOW_VERSION = "flow-v0.4";
 
 export type FlowBasis = "FACT" | "INFERENCE" | "AMBIGUOUS" | "UNKNOWN";
 
@@ -58,7 +58,8 @@ export interface FlowEdge {
   at?: FlowRef;
   count: number;
   timing: FlowTiming;
-  /** Inside a branch (if, switch, catch, ?:, && or ||): it runs only on some requests. */
+  /** Inside a branch (if, switch, catch, ?:, && or ||): it runs only on some requests. `if (c) else` and `c ? … :` are
+   * the branches taken when c does not hold (flow-v0.4; before, both branches of ?: read `c ?`). */
   condition?: string;
   /** How the target was reached: a wrapper, an interface, a binding. */
   via?: string;

@@ -1,6 +1,7 @@
 # Hướng dẫn sử dụng: Feature Journey (đi theo một chức năng)
 
-Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 21/12/2026.
+Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 21/12/2026 (sau review `9faf470`). Ảnh chụp trên snapshot
+`7d3619a`, bằng tài khoản thành viên chỉ xem.
 
 Feature Journey trả lời câu hỏi của người mới vào dự án: *"Khi tôi làm việc X trên ứng dụng, mã nào chạy, theo thứ tự nào,
 và dữ liệu nằm ở đâu?"* ArchTime dẫn bạn đi qua từng bước, mỗi lần một bước, kèm bằng chứng của từng bước.
@@ -11,10 +12,11 @@ và dữ liệu nằm ở đâu?"* ArchTime dẫn bạn đi qua từng bước, 
 
 | Việc | Ở đâu | Mục |
 |---|---|---|
-| Chọn điều muốn hiểu | *Bắt đầu* → mục 2, hoặc tab *Luồng chức năng* | [1](#1-chọn-điều-bạn-muốn-hiểu) |
+| Chọn điều muốn hiểu | *Bắt đầu* → mục 2 hoặc mục 3, hoặc tab *Luồng chức năng* | [1](#1-chọn-điều-bạn-muốn-hiểu) |
 | Đi theo hành trình | Sân khấu hành trình | [2](#2-đi-theo-hành-trình) |
 | Xem bằng chứng, độ chắc chắn | Nút *Bằng chứng* | [3](#3-bằng-chứng-và-độ-chắc-chắn) |
-| Xem toàn bộ luồng, tự khám phá | Nút *Toàn bộ luồng*, *Thoát* | [4](#4-toàn-bộ-luồng-và-tự-khám-phá) |
+| Xem toàn bộ luồng, trình chiếu, tự khám phá | Nút *Toàn bộ luồng*, *Trình chiếu*, *Thoát* | [4](#4-toàn-bộ-luồng-trình-chiếu-và-tự-khám-phá) |
+| Biết hành trình không nói được gì | | [5](#5-giới-hạn-của-phân-tích-tĩnh) |
 
 ---
 
@@ -23,15 +25,26 @@ và dữ liệu nằm ở đâu?"* ArchTime dẫn bạn đi qua từng bước, 
 Ở tab *Bắt đầu*, mục **2. Đi theo một chức năng, từng bước** hỏi *"Bạn muốn hiểu điều gì?"* và gợi ý ba chức năng. Bấm
 một thẻ là hành trình bắt đầu ngay, không cần chọn gì thêm.
 
-![Mục "Đi theo một chức năng" ở trang Bắt đầu](img/fj-01-start-here.jpg)
+![Mục "Đi theo một chức năng" và nút cạnh "Đọc theo thứ tự này" ở trang Bắt đầu](img/fj-01-start-here.jpg)
 
-Muốn hỏi điều khác, bấm *Câu hỏi khác, hoặc tìm trong mọi trang và API*. Màn chọn tính năng hiện sáu gợi ý và một ô tìm
-kiếm. Bạn có thể gõ tên trang, nhãn nút, tên tệp hoặc một từ trong URL (ví dụ `where to start`, `onboarding`, `billing`).
+**Mỗi thẻ có ba dòng.** Dòng chính nói việc làm và thứ được tải hoặc gửi (*Tải onboarding me khi mở trang*). Dòng phụ là
+trang (*Trang Architecture workspace · /workspace/:projectId*). Dòng cuối là request. Khi cùng một trang gửi hai request
+mà dòng chính đọc giống nhau, dòng chính được thêm method và phần đường dẫn đủ để phân biệt, ví dụ *(GET …/:orgId)*.
+Thẻ, kết quả tìm kiếm và tiêu đề của hành trình dùng cùng một cách gọi tên này.
 
-![Màn "Bạn muốn hiểu điều gì?"](img/fj-02-picker.jpg)
+Với không gian mẫu *archtime (self)*, mục **3. Đọc theo thứ tự này** có thêm nút **ArchTime tính thứ tự này thế nào**. Nút
+chỉ hiện khi danh mục tìm thấy đúng trang và đúng request mà nhóm đã khai báo cho mục này (xem *Dành cho nhà phát
+triển*). Bấm nút là vào thẳng hành trình *Tính thứ tự đọc mã khi mở trang*. Tên này do nhóm đối chiếu với mã. Request
+không có tên đối chiếu thì vẫn dùng tên ghép từ bằng chứng như trên.
 
-- Mỗi thẻ là một câu hỏi được ghép từ bằng chứng: tên trang (từ tên component), nhãn nút (khi đọc được nhãn hiển thị),
-  và request mà nó gửi (method, đường dẫn). ArchTime không tự đặt tên nghiệp vụ.
+Muốn hỏi điều khác, bấm *Câu hỏi khác, hoặc tìm trong mọi trang và API*. Ô tìm kiếm khớp với chữ in trên thẻ (dòng chính
+và dòng trang), tên tệp, nhãn nút và đường dẫn. Có dấu hay không dấu đều được: `thu tu doc` tìm ra *Tính thứ tự đọc mã*.
+
+![Tìm "thu tu doc": hai trang cùng gọi request tính thứ tự đọc](img/fj-02-picker.jpg)
+
+- Số kết quả được đếm trước khi cắt. Danh sách hiện 40 kết quả đầu, kèm *đang hiện 40/515* và nút **Xem thêm 40**.
+- Mỗi thẻ được ghép từ bằng chứng: tên trang (từ tên component), nhãn nút (khi đọc được nhãn hiển thị), request (method,
+  đường dẫn). Ngoài các tên do nhóm đối chiếu, ArchTime không tự đặt tên nghiệp vụ.
 - Chỉ những request mà phân tích màn hình nối được với **một** endpoint mới được đưa vào danh sách bắt đầu từ trang.
   Mọi endpoint còn lại vẫn có thể bắt đầu trực tiếp (*Xem tất cả … endpoint*).
 - Gợi ý ưu tiên những trang gửi nhiều request riêng nhất, và ưu tiên việc *mở trang*. Các thao tác của phần khung dùng
@@ -42,43 +55,80 @@ kiếm. Bạn có thể gõ tên trang, nhãn nút, tên tệp hoặc một từ
 ![Sân khấu hành trình, bước request tới server](img/fj-03-stage.jpg)
 
 - **Ba làn**: *Ứng dụng web*, *server* (tên container), *Dữ liệu & hệ thống ngoài*. Hành trình chỉ hiện những làn mà nó
-  đi qua. Khi bạn rẽ sang một lời gọi khác, các làn của đường ban đầu vẫn giữ nguyên để sân khấu không nhảy.
+  đi qua. Làn mà hành trình chưa tới được thu nhỏ thành một dải hẹp, rồi mở ra khi tới, nên ở cảnh đầu sân khấu không
+  bị hai làn trống chiếm chỗ. Khi bạn rẽ sang một lời gọi khác, các làn của đường ban đầu vẫn giữ nguyên.
 - **Mỗi bước một ý.** Bước hiện tại nằm giữa sân khấu và được tô rõ. Bước trước vẫn thấy, bước sau mờ đi, phần còn lại
   rất mờ. Camera tự trượt theo nên không cần kéo hay phóng to.
 - **Hình theo vai trò**: trang, khởi động (mở trang, bấm nút), mã ứng dụng web, request, handler, use case, callback,
   service, hàm, dữ liệu, hệ thống ngoài, chạy sau, chưa rõ. Vai trò lấy từ loại nút trong luồng, rồi từ vai trò mà thư
   mục gợi ra. Một ô có số ở góc gom 2–3 lời gọi liền nhau cùng loại. Dòng dưới tên ô ghi đủ các lời gọi đó: cùng một
-  class thì ghi các method nối nhau (`.get() → .parse()`), khác class thì ghi `+ tên còn lại`. Mọi lời gọi vẫn liệt kê ở
-  câu chú thích và trong *Bằng chứng*. Lời gọi bạn tự chọn (qua *Còn gọi* hoặc cảnh cuối) luôn là một cảnh riêng.
+  class thì ghi các method nối nhau (`.get() → .parse()`), khác class thì ghi `+ tên còn lại`. Tên đầy đủ có ở câu chú
+  thích và trong *Bằng chứng*. Lời gọi bạn tự chọn luôn là một cảnh riêng.
 - **Đường nối**: nét liền là căn cứ FACT, nét đứt là INFERENCE hoặc kém hơn. Trên đường đang đi có nhãn động từ (*gọi*,
   *await*, *đọc*, *request GET*). Các chấm chạy dọc đường chỉ để dễ nhìn hướng đi, không phải số đo khi chạy thật.
 - **Câu chú thích** ở dưới: số bước, vai trò, một câu chính, một câu phụ, và (nếu có) lý do bước này chưa chắc chắn.
-- **Còn gọi**: những lời gọi khác của bước này. Bấm một cái để đi theo nó.
-- **Về đường trước**: sau khi rẽ sang lời gọi khác, nút này (cạnh số bước, hoặc phím Backspace) đưa bạn về đúng đường và
-  đúng bước vừa rời. Rẽ nhiều lần thì quay lại từng lần một.
-- **Cảnh cuối: "Tiếp theo trong mã".** Sau bước cuối của đường, hành trình mở một thẻ liệt kê mọi lời gọi của hàm làm
-  việc chính (hàm cuối cùng trên đường gọi từ hai việc trở lên), xếp theo số dòng trong mã. Ví dụ với *Start here*:
-  `OnboardingGuideService.get` gọi 7 việc, từ `snapshotFiles()` ở dòng 173 tới `readingOrder` ở dòng 195. Lời gọi đường
-  này đã đi được đánh dấu *đang ở đường này*; lời gọi chỉ chạy khi có điều kiện thì ghi điều kiện bên cạnh (`nếu
-  mapped.length ?`). Bấm một dòng để đi theo lời gọi đó. Đây là **thứ tự viết trong mã**, không phải thứ tự chạy đã quan
-  sát được: một lời gọi có thể nằm trong điều kiện hoặc vòng lặp. Thẻ chỉ dùng các cạnh có sẵn trong luồng, không thêm
-  bước nào và không đặt tên nghiệp vụ.
-- **Điều khiển**: *Trước*, *Phát/Dừng* (tự sang bước sau mỗi ~3 giây), *Tiếp*, *Bằng chứng*. Có thể dùng phím ←/→ và
-  phím cách. Bấm vào một ô hoặc một vạch tiến độ để nhảy tới bước đó.
-- Nếu hệ điều hành bật *giảm chuyển động*, camera và đường nối không chuyển động.
+
+### Còn gọi: rẽ sang lời gọi khác
+
+![Cảnh service: Còn gọi, đã mở hết](img/fj-07-more-calls.jpg)
+
+- **Còn gọi** liệt kê những lời gọi khác của mọi ô trong cảnh, kể cả các ô bên trong một cảnh gom. Bốn lời gọi hiện sẵn.
+  Nếu còn nữa, nút **+N nữa** mở hết ngay tại chỗ (chuột hoặc Tab rồi Enter); *Thu gọn* đóng lại. Phương thức của chính
+  class đó được ghi gọn bằng tên method (`hotspotsFor()`).
+- Bấm một lời gọi để đi theo nó. Cạnh số bước hiện **Đang theo {tên} · dòng N** để bạn luôn biết mình đang ở nhánh nào.
+
+### Về điểm rẽ
+
+![Đang theo readingOrder, nút Về điểm rẽ](img/fj-08-branch.jpg)
+
+**Về điểm rẽ** (cạnh số bước, hoặc phím Backspace ở bất kỳ đâu trong hành trình trừ ô nhập chữ) đưa bạn về đúng màn hình
+nơi bạn đã chọn: cùng cảnh, cùng trạng thái của danh sách ở cảnh cuối, và tiêu điểm đặt lại trên lời gọi vừa chọn. Rẽ
+nhiều lần thì quay lại từng lần một. Mở *Toàn bộ luồng* rồi *Quay lại câu chuyện* không làm mất các điểm rẽ. Đang tự
+phát thì việc rẽ sẽ dừng phát.
+
+![Quay về cảnh cuối, danh sách vẫn mở, tiêu điểm ở readingOrder](img/fj-09-back.jpg)
+
+### Cảnh cuối: Các lời gọi trong {hàm}
+
+![Cảnh cuối của hành trình Tính thứ tự đọc mã](img/fj-05-final.jpg)
+
+Sau bước cuối của đường, cảnh **Xem lại** cho thấy mọi lời gọi của hàm làm việc chính (hàm cuối cùng trên đường gọi từ
+hai việc trở lên), **sắp theo dòng mã**. Đây là thứ tự mã được viết, không phải thứ tự chạy đã quan sát. Cảnh chỉ dùng các
+cạnh có sẵn trong luồng. Nó không thêm bước nào, cũng không nối dữ liệu với kết quả.
+
+- **Kết luận.** Nếu nhóm đã viết tóm tắt cho hàm này và đối chiếu với mã, câu tóm tắt hiện ở đây kèm *Tóm tắt đã đối
+  chiếu với mã · dòng 185, dòng 195*. Ví dụ: *ArchTime xác định phần nào phụ thuộc vào phần nào, rồi dùng các quan hệ đó
+  để xếp thứ tự đọc.* Câu này chỉ hiện khi luồng vẫn có đúng các lời gọi nó dẫn, ở đúng các dòng đó. Nếu mã đổi, câu tự
+  ẩn và cảnh chỉ nói điều phân tích tìm được: tên hàm, số lời gọi, và rằng phân tích tĩnh không biết mục đích.
+- **Mở dòng mã chứng minh** mở ngăn *Bằng chứng*. Các dòng được dẫn nằm trên cùng, có số dòng và link *Xem mã nguồn* tới
+  đúng commit của snapshot.
+- **Xem các lời gọi (n)** mở danh sách đầy đủ dạng nút: dùng được bằng chuột, Tab, Enter; Escape đóng. Thẻ trên sân khấu
+  chỉ vẽ tối đa 9 dòng (luôn giữ dòng đang theo hoặc đã chọn) và ghi *+N lời gọi nữa: mở danh sách*. Bấm vào thẻ cũng mở
+  danh sách.
+
+![Danh sách các lời gọi, sắp theo dòng mã](img/fj-06-list.jpg)
+
+- **Nhánh điều kiện.** Lời gọi nằm trong một nhánh ghi rõ khi nào nó chạy: *khi mapped.length đúng* (sau `?` hoặc trong
+  `if`), *khi mapped.length sai* (sau `:` hoặc trong `else`), *khi … là null hoặc undefined* (`??`), *ở case …*, *khi bắt
+  được lỗi*. Nếu phân tích không ghi được nhánh, ví dụ dữ liệu cũ trước `flow-v0.4` ghi cả hai vế của `?:` giống nhau,
+  dòng đó ghi **Có điều kiện · xem mã**. Biểu thức gốc luôn có trong *Bằng chứng*. ArchTime không đoán nhánh từ tên hàm.
+- **Điều khiển**: *Trước*, *Phát/Dừng* (tự sang bước sau mỗi ~3 giây, dừng ở cảnh cuối), *Tiếp*, *Bằng chứng*. Có thể dùng
+  phím ←/→ và phím cách khi sân khấu đang có tiêu điểm. Bấm vào một ô hoặc một vạch tiến độ để nhảy tới bước đó.
+- Nếu hệ điều hành bật *giảm chuyển động*, camera, làn và đường nối không chuyển động.
 
 ## 3. Bằng chứng và độ chắc chắn
 
 Nút **Bằng chứng** mở một ngăn bên phải nhưng không đổi bước bạn đang xem.
 
-![Ngăn Bằng chứng của bước request](img/fj-04-evidence.jpg)
+![Ngăn Bằng chứng của cảnh cuối: dòng 185 và 195 được dẫn trước](img/fj-04-evidence.jpg)
 
 Với mỗi lời gọi gom trong bước, ngăn này cho biết:
 
 - căn cứ của nút và của lời gọi: **FACT** (trình biên dịch TypeScript xác định từ mã), **INFERENCE** (kết luận theo
   quy tắc, có thể sai), **AMBIGUOUS** (nhiều ứng viên, không chọn), **UNKNOWN** (không xác định được);
 - tệp và dòng khai báo, nơi gọi, kiểu gọi (gọi trực tiếp, await, không await, chạy sau, trong callback), kèm link *Xem
-  mã nguồn*;
+  mã nguồn*. Đường dẫn dài có thể bị rút gọn, nhưng số dòng luôn hiện;
+- nhánh điều kiện của lời gọi bằng lời, kèm biểu thức như viết trong mã;
 - các ứng viên khi lời gọi còn mơ hồ, ghi chú của phân tích, và link mở component chứa nó (C3);
 - với request: middleware mà route khai báo. Middleware gắn bằng `use()` trên router hoặc app thì không được liệt kê
   (xem *Giới hạn của luồng này*);
@@ -88,13 +138,27 @@ Với mỗi lời gọi gom trong bước, ngăn này cho biết:
 nút **Bắt đầu từ endpoint**. Hành trình phía server được đọc từ chính mã của server, nên nó không phụ thuộc vào mối nối
 chưa chắc chắn này.
 
-## 4. Toàn bộ luồng và tự khám phá
+## 4. Toàn bộ luồng, trình chiếu và tự khám phá
 
 - **Toàn bộ luồng** chuyển sang sơ đồ đầy đủ của luồng: mọi lời gọi, middleware, hàm phụ. Hành trình vẫn được tô sáng.
-  Thanh phía trên có *Quay lại câu chuyện*, và bạn quay về đúng bước đang xem.
+  Thanh phía trên có *Về điểm rẽ* (khi bạn đã rẽ) và *Quay lại câu chuyện*; bạn quay về đúng bước đang xem.
+- **Trình chiếu** ẩn các thanh của không gian làm việc (thanh trên cùng, tab, đường dẫn vị trí) để sân khấu chiếm gần hết
+  màn hình. Bấm lại hoặc nhấn Escape để thôi. Escape trong ngăn *Bằng chứng* hay danh sách chỉ đóng ngăn hoặc danh sách đó.
 - **Thoát** rời hành trình và mở sơ đồ đầy đủ để tự khám phá: danh sách màn hình hoặc endpoint, thanh công cụ, ô chi
   tiết của từng nút.
-- Đường dẫn trên trình duyệt giữ trang, thao tác, request và hành trình, nên có thể gửi link cho người khác.
+- Đường dẫn trên trình duyệt giữ trang, thao tác, request và hành trình, nên có thể gửi link cho người khác. Các điểm rẽ
+  và bước đang xem không nằm trong đường dẫn: tải lại trang thì hành trình bắt đầu lại từ cảnh đầu.
+
+## 5. Giới hạn của phân tích tĩnh
+
+- Hành trình cho biết mã **có thể** gọi gì, theo thứ tự nào trên đường. Nó không cho biết một request thật đã chạy qua
+  đâu, mất bao lâu, hay nhánh điều kiện nào được chọn ở lần chạy cụ thể.
+- Cảnh cuối sắp theo dòng mã. Một lời gọi có thể nằm trong điều kiện, vòng lặp hoặc callback và chạy nhiều lần hoặc
+  không chạy.
+- Mối nối từ trang tới server theo địa chỉ route là suy luận (INFERENCE). Ngăn *Bằng chứng* nói rõ khi chưa xác nhận.
+- Middleware gắn bằng `use()` trên router hoặc app không được liệt kê; lời gọi động (tên ghép lúc chạy, `eval`, tiêm phụ
+  thuộc) có thể thiếu hoặc mơ hồ.
+- Tên nghiệp vụ và câu kết luận chỉ có ở những chỗ nhóm đã đối chiếu; ở đó luôn ghi rõ là đã đối chiếu và với dòng nào.
 
 ---
 
@@ -107,7 +171,10 @@ chưa chắc chắn này.
 | `FE/src/components/c4/JourneyPicker.tsx` | Màn "Bạn muốn hiểu điều gì?", `FeatureCard` dùng chung với trang Bắt đầu. |
 | `FE/src/components/c4/JourneyStage.tsx` | Sân khấu: làn, camera, đường nối, câu chú thích, điều khiển, ngăn Bằng chứng. |
 | `FE/src/components/c4/JourneyArt.tsx` | Hình SVG theo vai trò. |
-| `FE/src/components/c4/journey-words.ts` | Câu hỏi của một tính năng (vi/en) và `featureLink`. |
+| `FE/src/components/c4/journey-words.ts` | Tên của một tính năng (dòng chính, dòng trang, request) và `featureLink`. |
+| `FE/src/features/c4/journey-walk.ts` | Đường đang đi: bước, trạng thái cảnh cuối, điểm rẽ, lời gọi đã chọn, và ngăn xếp để *Về điểm rẽ*. |
+| `FE/src/features/c4/journey-notes.ts` | Tên và kết luận do nhóm đối chiếu với mã, theo request; kết luận chỉ dùng khi luồng còn đúng các lời gọi được dẫn. |
+| `BE/src/infrastructure/c4/flowTrace.ts` | Ghi nhánh của lời gọi (`c ?` hay `c ? … :`) từ `flow-v0.4`. |
 | `FE/src/components/c4/C4FeatureFlow.tsx` | Chọn hiện màn chọn, sân khấu, hay sơ đồ đầy đủ. |
 
 Những ràng buộc mà phần này giữ (có test trong `FE/tests/c4-story.test.mjs`):
@@ -120,3 +187,7 @@ Những ràng buộc mà phần này giữ (có test trong `FE/tests/c4-story.te
 - Đường đi vẫn do `journey.ts` tính trên các cạnh mà server trả về. Thuật toán phân tích không bị sửa để phục vụ giao
   diện.
 - Số cảnh chỉ phụ thuộc độ dài hành trình, không phụ thuộc kích thước của luồng, nên sân khấu nhẹ cả với repo lớn.
+- Nhánh điều kiện được đọc từ dữ liệu của phân tích (`conditionNote`); dữ liệu không ghi nhánh thì UI ghi *Có điều kiện ·
+  xem mã*, không suy ra từ tên hàm.
+- `JOURNEY_NOTES` là cấu hình do nhóm viết, không phải kết quả phân tích. Mỗi mục ghi request, tên, và (nếu có) câu kết
+  luận cùng các dòng được dẫn; `conclusionFor` kiểm tra lại các dòng đó trên luồng mỗi lần hiển thị.

@@ -49,7 +49,7 @@ test("Feature Flow service: traced at the snapshot's commit with the tsconfig's 
   const names = one.data.nodes.map((n) => n.name);
   assert.ok(names.includes("list") && names.includes("Item") && names.includes("MongoDB"), "the committed list() reads Item, through the @svc alias");
   assert.equal(one.data.coverage.data, "reached");
-  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0.3"]);
+  assert.deepEqual([one.data.fullHash, one.data.analysisVersion.startsWith("c4-static"), one.data.flowVersion], [first, true, "flow-v0.4"]);
   assert.equal(one.data.stats.programCached, false);
   assert.ok(one.data.limitations[0].startsWith("static-analysis"));
   assert.equal(one.data.nodes.find((n) => n.name === "list").componentName, "Items");

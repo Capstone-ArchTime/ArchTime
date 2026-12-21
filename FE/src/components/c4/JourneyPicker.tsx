@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Input, Spin } from 'antd';
 import { AppWindow, ArrowRight, MousePointerClick, Navigation, Search, Server } from 'lucide-react';
-import { featureMatches, suggestFeatures, type Feature } from '@/features/c4/story';
+import { searchFeatures, suggestFeatures, type Feature } from '@/features/c4/story';
 import { defineMessages, useMessages } from '@/i18n/define';
-import { featureDoes, featureQuestion, QUESTION_MSG } from './journey-words';
+import { featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
 import type { FeatureCatalog } from './useFeatureCatalog';
 
 const MSG = defineMessages({
   title: 'What would you like to understand?',
   lead: 'Pick something the application does. ArchTime walks you through the code behind it, one step at a time, with the evidence for each.',
-  search: 'Search a page, a button or an API', suggested: 'Good places to start', results: '{n} matching', none: 'Nothing matches. Try a page name, a button label or a word of the URL.',
+  search: 'Search what it does, a page, a button or an API', suggested: 'Good places to start', results: '{n} matching', shown: 'showing {shown} of {n}', showMore: 'Show {n} more', checked: 'Name checked by the team', none: 'Nothing matches. Try a page name, a button label or a word of the URL.',
   browseScreens: 'Browse all {n} screens', browseEndpoints: 'Browse all {n} endpoints', or: 'or',
   loading: 'Reading the screens and endpoints…', unavailable: 'The features of this workspace cannot be read here yet.', empty: 'No screen or endpoint was found in this workspace’s code.',
   note: 'Each journey is rebuilt from the code at commit {hash} (static analysis), not watched while the system runs.',
@@ -17,7 +17,7 @@ const MSG = defineMessages({
 }, {
   title: 'Bạn muốn hiểu điều gì?',
   lead: 'Chọn một việc mà ứng dụng làm. ArchTime dẫn bạn đi qua phần mã đứng sau nó, từng bước một, kèm bằng chứng cho mỗi bước.',
-  search: 'Tìm một trang, một nút hoặc một API', suggested: 'Nên bắt đầu từ đây', results: '{n} kết quả', none: 'Không có kết quả. Thử tên trang, nhãn nút hoặc một từ trong URL.',
+  search: 'Tìm việc nó làm, một trang, một nút hoặc một API', suggested: 'Nên bắt đầu từ đây', results: '{n} kết quả', shown: 'đang hiện {shown}/{n}', showMore: 'Xem thêm {n}', checked: 'Tên do nhóm đối chiếu', none: 'Không có kết quả. Thử tên trang, nhãn nút hoặc một từ trong URL.',
   browseScreens: 'Xem tất cả {n} màn hình', browseEndpoints: 'Xem tất cả {n} endpoint', or: 'hoặc',
   loading: 'Đang đọc các màn hình và endpoint…', unavailable: 'Chưa đọc được các tính năng của không gian làm việc này.', empty: 'Không tìm thấy màn hình hay endpoint nào trong mã.',
   note: 'Mỗi hành trình được dựng lại từ mã nguồn tại commit {hash} (phân tích tĩnh), không phải quan sát khi hệ thống chạy.',
@@ -25,19 +25,23 @@ const MSG = defineMessages({
 });
 
 const NONE: Feature[] = [];
+const NO_SUFFIX = new Map<string, string>();
+/** Results shown at once; more on request. */
+export const PAGE = 40;
 const ICON = { open: AppWindow, action: MousePointerClick, navigation: Navigation, request: Server } as const;
 
-/** One feature, as a card: the question it answers, what its request does, the request itself. One click starts it. */
-export function FeatureCard({ feature, onPick, compact }: { feature: Feature; onPick: (f: Feature) => void; compact?: boolean }) {
-  const w = useMessages(QUESTION_MSG);
+/** One feature, as a card: what it does and when, its page, the request itself. One click starts it. */
+export function FeatureCard({ feature, onPick, compact, suffix }: { feature: Feature; onPick: (f: Feature) => void; compact?: boolean; suffix?: string }) {
+  const w = useMessages(QUESTION_MSG), m = useMessages(MSG);
   const Icon = ICON[feature.trigger];
-  return <button type="button" onClick={() => onPick(feature)}
+  const t = featureTitle(w, feature, suffix);
+  return <button type="button" onClick={() => onPick(feature)} title={t.checked ? m('checked') : undefined}
     className={`group flex w-full min-w-0 items-start gap-3 rounded-2xl border border-[var(--at-line)] bg-[var(--at-panel)] text-left transition hover:-translate-y-0.5 hover:border-[var(--at-accent)] hover:shadow-[var(--at-shadow-card)] focus-visible:outline-2 focus-visible:outline-[var(--at-accent)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${compact ? 'p-3' : 'p-4'}`}>
     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--at-panel-2)] text-[var(--at-link)]"><Icon size={17} aria-hidden /></span>
     <span className="min-w-0 flex-1">
-      <span className={`block font-semibold leading-snug text-[var(--at-text-strong)] ${compact ? 'text-sm' : 'text-[15px]'} line-clamp-2`}>{featureQuestion(w, feature)}?</span>
-      <span className="mt-1 block truncate text-xs text-[var(--at-muted)]">{featureDoes(w, feature.verb, feature.resource)}{feature.screen ? ` · ${feature.screen.path}` : ''}</span>
-      <span className="mt-0.5 block truncate font-mono text-[11px] text-[var(--at-muted)]/80" title={`${feature.entry.method} ${feature.entry.path}`}>{feature.entry.method} {feature.entry.path}</span>
+      <span className={`block font-semibold leading-snug text-[var(--at-text-strong)] ${compact ? 'text-sm' : 'text-[15px]'} line-clamp-2`}>{t.main}</span>
+      {t.page && <span className="mt-1 block truncate text-xs text-[var(--at-muted)]">{t.page}</span>}
+      <span className="mt-0.5 block truncate font-mono text-[11px] text-[var(--at-muted)]/80" title={t.request}>{t.request}</span>
     </span>
     <ArrowRight size={16} aria-hidden className="mt-2 shrink-0 text-[var(--at-muted)] transition group-hover:translate-x-0.5 group-hover:text-[var(--at-link)] motion-reduce:transition-none" />
   </button>;
@@ -51,10 +55,15 @@ export default function JourneyPicker({ catalog, onPick, onBrowseScreens, onBrow
   catalog: FeatureCatalog; onPick: (f: Feature) => void; onBrowseScreens?: () => void; onBrowseEndpoints?: () => void;
 }) {
   const m = useMessages(MSG), w = useMessages(QUESTION_MSG);
-  const [query, setQuery] = useState('');
+  const [query, setQuery_] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+  const setQuery = (q: string) => { setQuery_(q); setLimit(PAGE); };
   const features = catalog.status === 'ready' ? catalog.features : NONE;
+  const suffixes = useMemo(() => features.length ? titleSuffixes(features) : NO_SUFFIX, [features]);
   const suggested = useMemo(() => suggestFeatures(features, 6), [features]);
-  const found = useMemo(() => query.trim() ? features.filter(f => featureMatches(f, query, featureQuestion(w, f))).slice(0, 40) : [], [features, query, w]);
+  // Searched in what the cards say (their three lines) and in the names behind them; counted before the cut.
+  const { total, found } = useMemo(() => searchFeatures(features, query, f => { const t = featureTitle(w, f, suffixes.get(f.id)); return `${t.main} ${t.page ?? ''}`; }), [features, query, w, suffixes]);
+  const shown = found.slice(0, limit);
 
   return <div className="h-full overflow-y-auto bg-[var(--at-page)]">
     <div className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 xl:py-10">
@@ -68,11 +77,13 @@ export default function JourneyPicker({ catalog, onPick, onBrowseScreens, onBrow
             <Input size="large" allowClear autoFocus prefix={<Search size={16} aria-hidden className="text-[var(--at-muted)]" />} placeholder={m('search')} aria-label={m('search')}
               value={query} onChange={e => setQuery(e.target.value)} className="max-w-2xl" />
             <section aria-labelledby="journey-picks">
-              <h3 id="journey-picks" className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--at-muted)]">{query.trim() ? m('results', { n: found.length }) : m('suggested')}</h3>
-              {query.trim() && !found.length ? <p className="text-sm text-[var(--at-muted)]">{m('none')}</p>
+              <h3 id="journey-picks" className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--at-muted)]">{query.trim() ? <>{m('results', { n: total })}{total > shown.length && <span className="ml-2 font-normal normal-case tracking-normal">{m('shown', { shown: shown.length, n: total })}</span>}</> : m('suggested')}</h3>
+              {query.trim() && !total ? <p className="text-sm text-[var(--at-muted)]">{m('none')}</p>
                 : <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {(query.trim() ? found : suggested).map(f => <FeatureCard key={f.id} feature={f} onPick={onPick} compact={!!query.trim()} />)}
+                  {(query.trim() ? shown : suggested).map(f => <FeatureCard key={f.id} feature={f} onPick={onPick} compact={!!query.trim()} suffix={suffixes.get(f.id)} />)}
                 </div>}
+              {query.trim() && total > shown.length && <button type="button" className="mt-3 text-sm font-medium text-[var(--at-link)] hover:underline" onClick={() => setLimit(l => l + PAGE)}>
+                {m('showMore', { n: Math.min(PAGE, total - shown.length) })}</button>}
             </section>
             <footer className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--at-muted)]">
               {onBrowseScreens && catalog.screens > 0 && <button type="button" className="text-[var(--at-link)] hover:underline" onClick={onBrowseScreens}>{m('browseScreens', { n: catalog.screens })}</button>}

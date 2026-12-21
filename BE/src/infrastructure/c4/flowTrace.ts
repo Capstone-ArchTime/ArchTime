@@ -681,7 +681,8 @@ export function traceRoute(fp: FlowProgram, input: TraceInput): TraceResult {
     for (let n: ts.Node = call; n !== boundary && n.parent; n = n.parent) {
       const p = n.parent;
       if (ts.isIfStatement(p) && n !== p.expression) return `if (${text(p.expression, 60)})${n === p.elseStatement ? " else" : ""}`;
-      if (ts.isConditionalExpression(p) && n !== p.condition) return `${text(p.condition, 60)} ?`;
+      // The branch is kept, as for if/else: `c ?` runs when c holds, `c ? … :` when it does not.
+      if (ts.isConditionalExpression(p) && n !== p.condition) return `${text(p.condition, 60)} ?${n === p.whenFalse ? " … :" : ""}`;
       if (ts.isCaseClause(p) || ts.isDefaultClause(p)) return ts.isCaseClause(p) ? `case ${text(p.expression, 40)}` : "default";
       if (ts.isCatchClause(p)) return "catch";
       if (ts.isBinaryExpression(p) && n === p.right && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(p.operatorToken.kind)) return `${text(p.left, 50)} ${p.operatorToken.getText()}`;

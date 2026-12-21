@@ -390,11 +390,13 @@ input, select, textarea { max-width: 100%; }
 /* Feature Journey stage: the camera follows the reader, scenes settle, the active call shows its direction. */
 .at-camera { transition: transform 750ms cubic-bezier(0.22, 0.8, 0.24, 1); }
 .at-scene { transition: transform 500ms cubic-bezier(0.22, 0.8, 0.24, 1), opacity 500ms ease; transform-box: fill-box; }
+/* A lane grows when the journey reaches it (its place and its height). */
+.at-lane { transition: transform 600ms cubic-bezier(0.22, 0.8, 0.24, 1), height 600ms cubic-bezier(0.22, 0.8, 0.24, 1); }
 .at-flow-dots { animation: at-flow 0.9s linear infinite; }
 .at-fade-up { animation: at-fade-in 400ms ease 250ms both; }
 .at-outline-row:hover > rect { fill: var(--at-hover); fill-opacity: 1; }
 @keyframes at-flow { from { stroke-dashoffset: 18.1; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .at-camera, .at-scene { transition: none; }
+  .at-camera, .at-scene, .at-lane { transition: none; }
   .at-flow-dots, .at-fade-up { animation: none; }
 }

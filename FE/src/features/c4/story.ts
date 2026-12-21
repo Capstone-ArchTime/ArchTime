@@ -147,6 +147,53 @@ export function outlineOf(flow: FeatureFlow, steps: JourneyStep[]): Outline | un
   return undefined;
 }
 
+/**
+ * Every call off the way from the boxes of a scene, each with the step it leaves from (a scene can gather 2–3 boxes:
+ * the calls of each are there to follow), the scene's last box first. `skip` leaves out calls already said otherwise.
+ */
+export function sceneBranches(scene: Scene, steps: JourneyStep[], skip?: (edge: FlowEdge, step: number) => boolean): { edge: FlowEdge; from: number }[] {
+  const onWay = new Set(steps.slice(0, scene.last + 1).map(s => s.node.id));
+  const out: { edge: FlowEdge; from: number }[] = [], seen = new Set<string>();
+  for (let i = scene.last; i >= scene.first; i--) for (const edge of steps[i]?.branches ?? []) {
+    if (onWay.has(edge.target) || seen.has(edge.id) || skip?.(edge, i)) continue;
+    seen.add(edge.id);
+    out.push({ edge, from: i });
+  }
+  return out;
+}
+
+/** A list cut to `max` rows, the chosen one always among them (in place of the last row shown). */
+export function rowsShown<T>(rows: readonly T[], max: number, chosen: (row: T) => boolean): { shown: T[]; hidden: number } {
+  if (rows.length <= max) return { shown: [...rows], hidden: 0 };
+  const at = rows.findIndex(chosen);
+  const shown = at >= max ? [...rows.slice(0, max - 1), rows[at]] : rows.slice(0, max);
+  return { shown, hidden: rows.length - shown.length };
+}
+
+/**
+ * The branch a call sits in, as the analysis wrote it (see FlowEdge.condition): `if (c)` / `c ?` / `c &&` when c holds,
+ * `if (c) else` / `c ? … :` / `c ||` when it does not. Before flow-v0.4 both sides of `?:` read `c ?`: there the side is
+ * not known, and nothing is guessed from the names of the functions.
+ */
+export type ConditionNote =
+  | { kind: 'when' | 'unless' | 'nullish'; test: string; raw: string }
+  | { kind: 'case'; test: string; raw: string }
+  | { kind: 'default' | 'catch' | 'unknown'; raw: string };
+const flowAtLeast = (version: string | undefined, minor: number) => { const v = /flow-v0\.(\d+)/.exec(version ?? ''); return !!v && Number(v[1]) >= minor; };
+export function conditionNote(raw: string, flowVersion?: string): ConditionNote {
+  let x: RegExpExecArray | null;
+  if ((x = /^if \((.*)\)( else)?$/s.exec(raw))) return { kind: x[2] ? 'unless' : 'when', test: x[1], raw };
+  if ((x = /^(.*) \? … :$/s.exec(raw))) return { kind: 'unless', test: x[1], raw };
+  if ((x = /^(.*) \?$/s.exec(raw))) return flowAtLeast(flowVersion, 4) ? { kind: 'when', test: x[1], raw } : { kind: 'unknown', raw };
+  if ((x = /^(.*) &&$/s.exec(raw))) return { kind: 'when', test: x[1], raw };
+  if ((x = /^(.*) \|\|$/s.exec(raw))) return { kind: 'unless', test: x[1], raw };
+  if ((x = /^(.*) \?\?$/s.exec(raw))) return { kind: 'nullish', test: x[1], raw };
+  if ((x = /^case (.*)$/s.exec(raw))) return { kind: 'case', test: x[1], raw };
+  if (raw === 'default') return { kind: 'default', raw };
+  if (raw === 'catch') return { kind: 'catch', raw };
+  return { kind: 'unknown', raw };
+}
+
 /** A code name shown as a title: the class of a method, the file of an unnamed function. */
 export function codeTitle(name: string, file?: string): { title: string; member?: string } {
   if ((name === '(anonymous)' || name === '(inline handler)') && file) return { title: file.split('/').pop()!.replace(/\.[jt]sx?$/, '') };
@@ -277,10 +324,47 @@ export function suggestFeatures(features: Feature[], n = 6): Feature[] {
   return out;
 }
 
-/** Whether a feature holds every word of a query, in its names, its request or its words. */
+/** Text compared without case or accents: "thu tu doc" finds "thứ tự đọc". */
+export const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+
+/** Whether a feature holds every word of a query, in its names, its request or its words (what the reader sees). */
 export function featureMatches(f: Feature, query: string, words: string): boolean {
-  const q = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const q = fold(query).split(/\s+/).filter(Boolean);
   if (!q.length) return true;
-  const text = [words, f.screen?.name, f.screen?.path, f.action?.name, f.site, f.site && humanize(f.site), f.entry.method, f.entry.path, f.entry.component, f.resource].filter(Boolean).join(' ').toLowerCase();
+  const text = fold([words, f.screen?.name, f.screen?.name && humanize(f.screen.name), f.screen?.path, f.action?.name, f.site, f.site && humanize(f.site), f.entry.method, f.entry.path, f.entry.component, f.resource].filter(Boolean).join(' '));
   return q.every(w => text.includes(w));
+}
+
+/** Every feature a query finds (the count before any cut), in catalog order. */
+export function searchFeatures(features: readonly Feature[], query: string, words: (f: Feature) => string): { total: number; found: Feature[] } {
+  if (!query.trim()) return { total: 0, found: [] };
+  const found = features.filter(f => featureMatches(f, query, words(f)));
+  return { total: found.length, found };
+}
+
+/** A request's path with its parameters made alike (":id", ":p", "{id}" are one), to compare two paths. */
+export const samePath = (a: string, b: string) => {
+  const norm = (p: string) => p.replace(/\/+$/, '').split('/').map(s => s.startsWith(':') || /^\{.*\}$/.test(s) ? ':' : s).join('/');
+  return norm(a) === norm(b);
+};
+
+/**
+ * Features that would read the same on one screen (one trigger, one verb, one subject, as `key` says) get the method
+ * and as much of the end of their path as tells them apart ("GET …/onboarding/guide"). Others get nothing: the main
+ * line already sets them apart. The same features give the same words wherever they are shown.
+ */
+export function featureSuffixes(features: readonly Feature[], key: (f: Feature) => string): Map<string, string> {
+  const groups = new Map<string, Feature[]>();
+  for (const f of features) { const k = `${f.screen?.id ?? `${f.entry.container}:${f.entry.id}`}|${key(f)}`; groups.set(k, [...(groups.get(k) ?? []), f]); }
+  const out = new Map<string, string>();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const parts = list.map(f => f.entry.path.split('/').filter(Boolean));
+    const longest = Math.max(...parts.map(p => p.length));
+    for (let n = 1; n <= longest; n++) {
+      const said = list.map((f, i) => `${f.entry.method} ${n >= parts[i].length ? f.entry.path : `…/${parts[i].slice(-n).join('/')}`}`);
+      if (new Set(said).size === said.length || n === longest) { list.forEach((f, i) => out.set(f.id, said[i])); break; }
+    }
+  }
+  return out;
 }

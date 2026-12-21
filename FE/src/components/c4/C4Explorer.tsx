@@ -216,7 +216,12 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   }, [onPresent]);
   useEffect(() => {
     if (!presenting) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) present(false); };
+    // Escape closes the topmost thing only: a drawer, dialog or menu it was pressed in closes, the presentation stays.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.fullscreenElement) return;
+      if ((e.target as Element | null)?.closest?.('.ant-drawer, .ant-modal-wrap, .ant-popover, .ant-dropdown, [role="dialog"]')) return;
+      present(false);
+    };
     const onFull = () => { if (!document.fullscreenElement && enteredFullscreen.current) { enteredFullscreen.current = false; onPresent(false); } };
     window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFull);

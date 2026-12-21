@@ -6,6 +6,9 @@ import { Button, Tag } from 'antd';
 import { ArrowRight, BookOpen, Boxes, Footprints, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Target, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
 import FeatureEntries, { type FlowLink } from './FeatureEntries';
+import { useFeatureCatalog } from '@/components/c4/useFeatureCatalog';
+import { featureLink } from '@/components/c4/journey-words';
+import { sectionFeature } from '@/features/c4/journey-notes';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
 import { learningHref, mentorHref } from '@/features/onboarding-context';
@@ -27,6 +30,7 @@ const MSG = defineMessages({
   s1: 'What the system looks like', s1Style: 'It reads as {style} ({level}).', s1NoStyle: 'No familiar architecture style was recognised: the drawings show its main parts and how they depend on each other.',
   s1Body: 'Start from the big picture (the applications, data stores and external systems), then open the components.',
   containers: 'Big picture (C2)', map: 'Component map', challenge: 'Test yourself', challengeTip: 'Three short questions answered by clicking the component diagram: who owns a route, who breaks if a part changes, which parts use each other.',
+  s2Why: 'How ArchTime works this order out', s2WhyHelp: 'Follow, step by step, the code that computes this order, with the lines that show it',
   s2: 'Read it in this order', s2Body: 'A component comes after the ones it uses, so each one makes sense when you reach it.',
   s3: 'Decisions to know', s3Body: 'Accepted design decisions, newest first.', s3None: 'No accepted design decision is recorded for this workspace yet.',
   s4: 'What changed lately', s4Body: 'Since the previous snapshot, on the map.', s4None: 'No component was added, split, merged, renamed or removed since the previous snapshot.', s4Unknown: 'The changes between snapshots are not available here yet: Compare versions shows them.',
@@ -44,6 +48,7 @@ const MSG = defineMessages({
   s1: 'Hệ thống trông thế nào', s1Style: 'Hệ thống có dạng {style} ({level}).', s1NoStyle: 'Chưa nhận ra kiểu kiến trúc quen thuộc nào: các sơ đồ cho thấy những phần chính và cách chúng phụ thuộc nhau.',
   s1Body: 'Bắt đầu từ bức tranh tổng thể (các ứng dụng, kho dữ liệu và hệ thống ngoài), rồi mở các thành phần.',
   containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần', challenge: 'Tự kiểm tra', challengeTip: 'Ba câu hỏi ngắn, trả lời bằng cách bấm lên sơ đồ thành phần: route nào thuộc phần nào, sửa một phần thì phần nào hỏng theo, phần nào dùng lẫn nhau.',
+  s2Why: 'ArchTime tính thứ tự này thế nào', s2WhyHelp: 'Đi theo từng bước phần mã tính ra thứ tự này, kèm các dòng mã chứng minh',
   s2: 'Đọc theo thứ tự này', s2Body: 'Một thành phần đứng sau những thành phần nó dùng, nên khi tới lượt bạn sẽ hiểu được nó.',
   s3: 'Các quyết định cần biết', s3Body: 'Các quyết định thiết kế đã được chấp nhận, mới nhất trước.', s3None: 'Không gian làm việc này chưa có quyết định thiết kế nào được chấp nhận.',
   s4: 'Thay đổi gần đây', s4Body: 'So với phiên bản trước, trên bản đồ.', s4None: 'Không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá so với phiên bản trước.', s4Unknown: 'Chưa xem được thay đổi giữa các phiên bản ở đây: mục So sánh phiên bản cho thấy chúng.',
@@ -116,6 +121,9 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   const [path, setPath] = useState<MyPath | null | undefined>(undefined);
   const [decisions, setDecisions] = useState<WorkspaceDecision[] | null>(null);
   const [allChanges, setAllChanges] = useState(false);
+  // Feature Journey: the features to start from, and the journey of the section below when a checked note links one.
+  const catalog = useFeatureCatalog(projectId, { enabled: !!onFlow && mined !== false });
+  const why = catalog.status === 'ready' ? sectionFeature(catalog.features, 'reading-order') : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -191,10 +199,11 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
       </Section>
 
       {onFlow && <Section n={2} icon={Footprints} title={m('sFlow')} body={m('sFlowBody')}>
-        <FeatureEntries projectId={projectId} onFlow={onFlow} />
+        <FeatureEntries catalog={catalog} onFlow={onFlow} />
       </Section>}
 
-      <Section n={onFlow ? 3 : 2} icon={BookOpen} title={m('s2')} body={m('s2Body')}>
+      <Section n={onFlow ? 3 : 2} icon={BookOpen} title={m('s2')} body={m('s2Body')}
+        aside={why && onFlow && <Button icon={<Footprints size={14} aria-hidden="true" />} title={m('s2WhyHelp')} onClick={() => onFlow(featureLink(why))}>{m('s2Why')}</Button>}>
         <WhereToStart projectId={projectId} onOpen={onComponent} names={names} />
       </Section>
 

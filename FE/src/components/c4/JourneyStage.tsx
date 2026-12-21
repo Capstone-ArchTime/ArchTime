@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Tag, Tooltip } from 'antd';
-import { ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, Pause, Play, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, ListOrdered, Pause, Play, Presentation, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { FeatureFlow, FlowBasis, FlowEdge, FlowNode } from '@/features/c4/flow';
 import { flowNoteText, isAsyncBoundary } from '@/features/c4/flow';
 import type { JourneyStep } from '@/features/c4/journey';
-import { buildScenes, codeTitle, humanize, lanesOf, outlineOf, sceneOfStep, stepRole, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
+import { buildScenes, codeTitle, conditionNote, humanize, lanesOf, outlineOf, rowsShown, sceneBranches, sceneOfStep, stepRole, type ConditionNote, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
+import { conclusionFor } from '@/features/c4/journey-notes';
 import { defineMessages, useMessages } from '@/i18n/define';
 import JourneyArt from './JourneyArt';
 import type { SourceLink } from './C4Inspector';
@@ -16,7 +17,7 @@ const MSG = defineMessages({
   whole: 'Full flow', wholeHelp: 'See every call of this flow on the diagram, with this journey lit', exit: 'Exit', exitHelp: 'Leave the journey',
   prev: 'Previous', next: 'Next', play: 'Play', pause: 'Pause', evidence: 'Evidence', evidenceHelp: 'The code behind this step: files, lines, how each call was found',
   of: '{i} of {n}', end: 'The journey ends here.', alsoCalls: 'Also calls', alsoHelp: 'Static analysis does not tell which of these runs first. Choose one to follow it instead.',
-  more: '+{n} more',
+  more: '+{n} more', fewer: 'Fewer',
   // What each kind of step is called
   r_screen: 'Screen', r_trigger: 'Trigger', r_client: 'Web app code', r_request: 'Request', r_handler: 'Handler', 'r_use-case': 'Use case', r_callback: 'Callback',
   r_service: 'Service', r_code: 'Function', r_data: 'Data', r_external: 'Outside system', r_async: 'Later', r_unresolved: 'Unknown',
@@ -53,17 +54,23 @@ const MSG = defineMessages({
   t_sync: 'called directly', t_await: 'awaited', 't_fire-and-forget': 'started, not awaited', t_deferred: 'run later', t_callback: 'inside a callback',
   l_http: '{method} request', l_reads: 'reads', l_writes: 'writes', l_uses: 'uses', l_calls: 'calls', l_awaits: 'awaits', l_callback: 'calls back', l_handles: 'handled by', l_event: 'on {event}', l_out: 'calls out', l_then: 'then',
   stage: 'Journey: {title}. Step {i} of {n}. Use the arrow keys to move.',
-  back: 'Back to the way before', backHelp: 'Return to the call you left, at the step you left it',
-  r_outline: 'Next in the code', h_outline: 'Then {name} makes {n} calls, in this order in the code',
-  s_outline: 'The order of their lines in {file}: how the code is written, not a run that was watched. Choose one to follow it.',
-  d_cond: '{n} of them only run when a condition holds (shown beside them).', seen: 'on this way', cond: 'if {cond}',
-  o_title: '{name} · by line', o_more: '+{n} more calls',
+  back: 'Back to the branch point', backHelp: 'Return to where you chose another call, as you left it (Backspace)',
+  following: 'Following {name}', line: 'line {n}',
+  r_outline: 'Looking back', h_outline: 'The calls in {name}',
+  s_outlineNeutral: '{name} makes {n} calls. Static analysis gives their names and lines, not what they are for: open the list to follow one.',
+  checked: 'Summary checked against the code', openProof: 'Open the lines that show it', seeCalls: 'See the calls ({n})', closeList: 'Close the list',
+  byLine: 'Sorted by line in the code', byLineHelp: 'the order the code is written in, not a run that was watched',
+  d_cond: '{n} of them sit in a branch (see each one).', seen: 'on this way', citedRow: 'cited in the summary', pickedRow: 'chosen', followThis: 'Follow {name}',
+  o_title: 'The calls in {name}', o_more: '+{n} more calls: open the list', proofLine: '{name} is called at', rawCond: 'Branch as written',
+  c_when: 'when {test} holds', c_unless: 'when {test} does not hold', c_nullish: 'when {test} is null or undefined', c_case: 'in case {test}', c_default: 'in the default case',
+  c_catch: 'when an error is caught', c_unknown: 'Conditional · see the code',
+  present: 'Present', presentHelp: 'Hide the workspace’s bars to present the journey', presentOff: 'Stop presenting (Esc)', checkedName: 'name checked by the team',
 }, {
   static: 'Tái dựng tĩnh', staticHelp: 'Dựng lại từ mã nguồn tại commit {hash}: các lời gọi mà mã thực hiện trên đường này, theo đúng thứ tự đó. Đây không phải một request được quan sát khi hệ thống chạy.',
   whole: 'Toàn bộ luồng', wholeHelp: 'Xem mọi lời gọi của luồng này trên sơ đồ, hành trình vẫn được tô sáng', exit: 'Thoát', exitHelp: 'Rời hành trình',
   prev: 'Trước', next: 'Tiếp', play: 'Phát', pause: 'Dừng', evidence: 'Bằng chứng', evidenceHelp: 'Phần mã đứng sau bước này: tệp, dòng, cách tìm ra từng lời gọi',
   of: '{i}/{n}', end: 'Hành trình kết thúc ở đây.', alsoCalls: 'Còn gọi', alsoHelp: 'Phân tích tĩnh không cho biết cái nào chạy trước. Chọn một cái để đi theo nó.',
-  more: '+{n} nữa',
+  more: '+{n} nữa', fewer: 'Thu gọn',
   r_screen: 'Màn hình', r_trigger: 'Khởi động', r_client: 'Mã ứng dụng web', r_request: 'Request', r_handler: 'Handler', 'r_use-case': 'Use case', r_callback: 'Callback',
   r_service: 'Service', r_code: 'Hàm', r_data: 'Dữ liệu', r_external: 'Hệ thống ngoài', r_async: 'Chạy sau', r_unresolved: 'Chưa rõ',
   h_screen: 'Bắt đầu ở trang {name}', s_screen: 'Trang có đường dẫn {path}.',
@@ -96,11 +103,17 @@ const MSG = defineMessages({
   t_sync: 'gọi trực tiếp', t_await: 'có await', 't_fire-and-forget': 'khởi chạy, không await', t_deferred: 'chạy sau', t_callback: 'trong callback',
   l_http: 'request {method}', l_reads: 'đọc', l_writes: 'ghi', l_uses: 'dùng', l_calls: 'gọi', l_awaits: 'await', l_callback: 'gọi lại', l_handles: 'xử lý bởi', l_event: 'khi {event}', l_out: 'gọi ra ngoài', l_then: 'rồi',
   stage: 'Hành trình: {title}. Bước {i}/{n}. Dùng phím mũi tên để di chuyển.',
-  back: 'Về đường trước', backHelp: 'Quay lại lời gọi bạn vừa rời, đúng ở bước bạn rời nó',
-  r_outline: 'Tiếp theo trong mã', h_outline: 'Sau đó, {name} gọi {n} việc, theo thứ tự này trong mã',
-  s_outline: 'Thứ tự dòng trong {file}: đây là cách mã được viết, không phải một lần chạy được quan sát. Chọn một lời gọi để đi theo nó.',
-  d_cond: '{n} lời gọi chỉ chạy khi điều kiện đúng (ghi bên cạnh).', seen: 'đang ở đường này', cond: 'nếu {cond}',
-  o_title: '{name} · theo dòng', o_more: '+{n} lời gọi nữa',
+  back: 'Về điểm rẽ', backHelp: 'Quay lại đúng chỗ bạn đã chọn lời gọi khác, giữ nguyên như lúc rời (phím Backspace)',
+  following: 'Đang theo {name}', line: 'dòng {n}',
+  r_outline: 'Xem lại', h_outline: 'Các lời gọi trong {name}',
+  s_outlineNeutral: '{name} gọi {n} việc. Phân tích tĩnh cho biết tên và dòng của chúng, không cho biết chúng nhằm mục đích gì: mở danh sách để đi theo một việc.',
+  checked: 'Tóm tắt đã đối chiếu với mã', openProof: 'Mở dòng mã chứng minh', seeCalls: 'Xem các lời gọi ({n})', closeList: 'Đóng danh sách',
+  byLine: 'Sắp theo dòng mã', byLineHelp: 'thứ tự mã được viết, không phải một lần chạy được quan sát',
+  d_cond: '{n} lời gọi nằm trong một nhánh điều kiện (xem từng dòng).', seen: 'đang ở đường này', citedRow: 'được dẫn trong tóm tắt', pickedRow: 'đã chọn', followThis: 'Đi theo {name}',
+  o_title: 'Các lời gọi trong {name}', o_more: '+{n} lời gọi nữa: mở danh sách', proofLine: '{name} được gọi ở', rawCond: 'Nhánh như viết trong mã',
+  c_when: 'khi {test} đúng', c_unless: 'khi {test} sai', c_nullish: 'khi {test} là null hoặc undefined', c_case: 'ở case {test}', c_default: 'ở nhánh default',
+  c_catch: 'khi bắt được lỗi', c_unknown: 'Có điều kiện · xem mã',
+  present: 'Trình chiếu', presentHelp: 'Ẩn các thanh của không gian làm việc để trình chiếu hành trình', presentOff: 'Thôi trình chiếu (Esc)', checkedName: 'tên do nhóm đối chiếu',
 });
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 
@@ -113,11 +126,20 @@ interface Props {
   steps: JourneyStep[];
   /** The journey step shown (a scene shows the steps it gathers). */
   at: number;
-  onStep: (step: number) => void;
+  /** Show a step; `outline`: the review of a function's calls (after the last scene), `list`: with its list open. */
+  onStep: (step: number, view?: { outline?: boolean; list?: boolean }) => void;
+  /** The review of a function's calls is shown, and its list is open. */
+  outline?: boolean;
+  list?: boolean;
+  onList: (open: boolean) => void;
   /** Follow another call of the box at step `from` instead of the way's own. */
   onBranch: (edge: FlowEdge, from: number) => void;
-  /** Returns to the way left for another call; absent when the reader has not left one. */
+  /** The edge followed by the reader's last choice. */
+  chosen?: string;
+  /** Returns to the place left for another call, as it was; absent when the reader has not left one. */
   onBack?: () => void;
+  /** After going back: the call to give the focus to (a new `n` each time). */
+  refocus?: { id: string; n: number };
   /** Steps the reader chose (they start a scene of their own). */
   breaks?: number[];
   /** The way first taken, before any other call was chosen: its lanes stay on the stage. */
@@ -128,6 +150,13 @@ interface Props {
   onEndpointStart?: () => void;
   onComponent?: (containerId: string, componentId: string) => void;
   title: string;
+  /** The page the journey starts on, under the title. */
+  subtitle?: string;
+  /** The title's words were checked by the team (journey-notes). */
+  titleChecked?: boolean;
+  /** Presentation mode (the workspace's bars hidden). */
+  presenting?: boolean;
+  onPresent?: (on: boolean) => void;
   lanes: Record<Lane, string>;
   hash: string;
   limitations: string[];
@@ -143,14 +172,20 @@ const shortPath = (path: string) => {
 };
 /** The step that names a scene: the first that is neither a React hook nor an unnamed function. */
 const named = (scene: Scene) => scene.steps.find(s => !/^use[A-Z]/.test(s.node.name) && s.node.name !== '(anonymous)') ?? scene.steps[0];
+/** Chips of other calls shown at once; the rest in a menu. */
+const CHIPS = 4;
+/** A lane the journey has not reached yet is drawn this high, so the lanes it is on fill the stage. */
+const LANE_SMALL = 44;
 
 /**
  * A Feature Journey as a story: one scene at a time on a wide stage, the web application, the server and the data as
  * lanes, the camera moving with the reader; one sentence per scene, the uncertainty that bears on it, and the evidence
- * one click away. Every scene is made of the flow's own steps (see buildScenes); nothing here adds a call.
+ * one click away. Every scene is made of the flow's own steps (see buildScenes); nothing here adds a call. After the
+ * last scene, a look back at the calls of the function that does the work (outlineOf), with their list on request.
  */
 export default function JourneyStage(props: Props) {
-  const { flow, steps, at, onStep, onBranch, onBack, breaks, baseSteps, onExit, onWhole, onEndpointStart, onComponent, title, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
+  const { flow, steps, at, onStep, onList, onBranch, onBack, chosen, refocus, breaks, baseSteps, onExit, onWhole, onEndpointStart, onComponent, title, subtitle, titleChecked,
+    presenting, onPresent, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
   const m = useMessages(MSG);
   const still = useStill();
   const scenes = useMemo(() => buildScenes(steps, breaks), [steps, breaks]);
@@ -159,27 +194,27 @@ export default function JourneyStage(props: Props) {
     const base = baseSteps ? lanesOf(buildScenes(baseSteps)) : [], mine = lanesOf(scenes);
     return (['web', 'server', 'data'] as Lane[]).filter(l => base.includes(l) || mine.includes(l));
   }, [scenes, baseSteps]);
-  // After the last scene: what the box that does the work calls, by line (see outlineOf).
+  // After the last scene: the calls of the function that does the work, looked back at (see outlineOf).
   const outline = useMemo(() => outlineOf(flow, steps), [flow, steps]);
   const O = scenes.length, total = scenes.length + (outline ? 1 : 0), end = total - 1;
   const lastStep = scenes[scenes.length - 1]?.last ?? 0;
-  const way = steps.map(x => x.node.id).join('>');
-  const [outlineAt, setOutlineAt] = useState<string | null>(null);
-  const onOutline = !!outline && outlineAt === `${way}@${at}`;
+  const onOutline = !!outline && !!props.outline;
+  const listOpen = onOutline && !!props.list;
   const cur = onOutline ? O : sceneOfStep(scenes, at);
   const scene = onOutline ? undefined : scenes[cur];
   const [play_, setPlaying] = useState(false);
   // Playing stops by itself at the end.
   const playing = play_ && cur < end;
   const [evidence, setEvidence] = useState(false);
+  // The scene whose other calls are all shown (the chips past the fourth); ~scene: folded by the reader.
+  const [allAt, setAllAt] = useState<number>();
 
   const goScene = useCallback((i: number) => {
     const n = Math.max(0, Math.min(i, end));
-    if (n === O && outline) { setOutlineAt(`${way}@${lastStep}`); onStep(lastStep); return; }
-    setOutlineAt(null);
+    if (n === O && outline) { onStep(lastStep, { outline: true }); return; }
     const s = scenes[n];
     if (s) onStep(s.last);
-  }, [scenes, end, O, outline, way, lastStep, onStep]);
+  }, [scenes, end, O, outline, lastStep, onStep]);
   // Playing moves one scene at a time and stops at the end.
   useEffect(() => {
     if (!playing) return;
@@ -189,6 +224,7 @@ export default function JourneyStage(props: Props) {
   const play = () => { if (playing) setPlaying(false); else { if (cur >= end) goScene(0); setPlaying(true); } };
 
   // The stage's size, for the lanes and for keeping the current scene in the middle.
+  const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -201,6 +237,16 @@ export default function JourneyStage(props: Props) {
     return () => ro.disconnect();
   }, []);
   useEffect(() => { stageRef.current?.focus({ preventScroll: true }); }, []);
+  // Back from another call: the focus returns to the call that had been chosen (in the list, a chip, or the menu's button).
+  useEffect(() => {
+    if (!refocus) return;
+    const t = window.setTimeout(() => {
+      const root = rootRef.current;
+      const el = root?.querySelector<HTMLElement>(`[data-edge="${CSS.escape(refocus.id)}"]`) ?? root?.querySelector<HTMLElement>('[data-more]') ?? stageRef.current;
+      el?.focus({ preventScroll: true });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [refocus]);
 
   const tintOf = (role: SceneRole) => ({
     screen: theme.role.util, trigger: theme.role.util, client: theme.role.util, request: theme.focus, handler: theme.role.controller,
@@ -208,11 +254,16 @@ export default function JourneyStage(props: Props) {
     external: theme.role.external, async: theme.route, unresolved: theme.muted,
   })[role];
 
-  const laneH = lanes.length ? Math.min(176, Math.max(128, (size.h - 16) / lanes.length)) : 150;
-  const top = Math.max(0, (size.h - laneH * lanes.length) / 2);
-  const yOf = (lane: Lane) => top + laneH * (lanes.indexOf(lane) + 0.5) - 10;
+  // Lanes reached so far are full height; the others wait, small, so an empty lane never fills the stage.
+  const reached = new Set<Lane>(onOutline ? lanes : scenes.slice(0, cur + 1).map(s => s.lane));
+  const fullCount = lanes.filter(l => reached.has(l)).length, smallCount = lanes.length - fullCount;
+  const fullH = fullCount ? Math.min(190, Math.max(128, (size.h - 16 - smallCount * LANE_SMALL) / fullCount)) : 150;
+  const laneHs = lanes.map(l => reached.has(l) ? fullH : LANE_SMALL);
+  const top = Math.max(0, (size.h - laneHs.reduce((a, b) => a + b, 0)) / 2);
+  const laneTop = (i: number) => top + laneHs.slice(0, i).reduce((a, b) => a + b, 0);
+  const yOf = (lane: Lane) => { const i = lanes.indexOf(lane); return laneTop(i) + laneHs[i] / 2 - (reached.has(lane) ? 10 : 0); };
   const xOf = (i: number) => i * GAP;
-  // The outline's card sits clear of the last tile; the camera centres on it there.
+  // The review's card sits clear of the last tile; the camera centres on it there.
   const outlineX = xOf(O - 1) + TILE_W / 2 + 70 + CARD_W / 2;
   const camera = size.w / 2 - (onOutline ? outlineX : xOf(cur));
 
@@ -224,138 +275,176 @@ export default function JourneyStage(props: Props) {
   const story = (s: Scene) => tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
   const outlineName = outline ? (({ title: t, member: mb }) => mb ? `${t}.${mb}` : t)(nameOf(outline.node, flow)) : '';
   const conditional = outline ? outline.calls.filter(c => c.edge.condition).length : 0;
+  const conclusion = useMemo(() => outline ? conclusionFor(flow, outline.node) : undefined, [flow, outline]);
+  const cited = useMemo(() => new Set(conclusion?.cites.map(e => e.id)), [conclusion]);
   const told = scene ? story(scene) : outline && onOutline ? {
-    headline: m('h_outline', { name: outlineName, n: outline.calls.length }),
-    sentence: m('s_outline', { file: fileOf(outline.calls.find(c => c.edge.at)?.edge.at?.file ?? outline.node.file) }),
+    headline: m('h_outline', { name: outlineName }),
+    sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : m('s_outlineNeutral', { name: outlineName, n: outline.calls.length }),
   } : undefined;
+  const cond = (raw: string) => condText(conditionNote(raw, flow.flowVersion), m);
 
-  // Calls off the way from the scene's last box: Level 2, to follow instead. The box the outline lists shows them there.
-  const onWay = new Set(steps.slice(0, (scene?.last ?? 0) + 1).map(s => s.node.id));
-  // A model's own store is already in the scene's sentence ("reads X from MongoDB"): not another call.
-  const branches = scene && !(outline && outline.at === scene.last)
-    ? steps[scene.last].branches.filter(e => !onWay.has(e.target) && !(scene.role === 'data' && e.kind === 'DATABASE_ACCESS')) : [];
-  const follow = (e: FlowEdge, from: number) => { setPlaying(false); setOutlineAt(null); onBranch(e, from); };
+  // Calls off the way from the scene's boxes: Level 2, to follow instead. A model's own store is already in the scene's
+  // sentence ("reads X from MongoDB"): not another call.
+  const branches = scene ? sceneBranches(scene, steps, e => scene.role === 'data' && e.kind === 'DATABASE_ACCESS') : [];
+  const follow = (e: FlowEdge, from: number) => { setPlaying(false); onBranch(e, from); };
+  const chosenEdge = chosen ? flow.edges.find(e => e.id === chosen) : undefined;
+  const callName = (e: FlowEdge) => { const to = byId.get(e.target); if (!to) return e.target; const t = nameOf(to, flow); return t.member ? `${t.title}.${t.member}` : t.title; };
+  // A chip names a method of the caller's own class by the method alone: hotspotsFor(), not the class again.
+  const chipName = (e: FlowEdge) => {
+    const from = byId.get(e.source), to = byId.get(e.target);
+    if (!from || !to) return callName(e);
+    const a = codeTitle(from.name, from.file), b = codeTitle(to.name, to.file);
+    return b.member && a.title === b.title ? `${b.member}()` : callName(e);
+  };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); setPlaying(false); goScene(cur + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); setPlaying(false); goScene(cur - 1); }
     else if (e.key === ' ') { e.preventDefault(); play(); }
-    else if (e.key === 'Backspace' && onBack) { e.preventDefault(); setPlaying(false); setOutlineAt(null); onBack(); }
+  };
+  // Backspace goes back wherever the focus is in the journey (on a chip, in the list), except while typing.
+  const onRootKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Backspace' || !onBack || (e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault(); setPlaying(false); onBack();
   };
 
   if (!told) return null;
   const doubt = scene?.doubts[0];
   const entering = scene?.steps[0].via;
   const eyebrowTint = scene ? tintOf(scene.role) : theme.muted;
+  // Past four, the other calls are shown on request; coming back to one of them, they are all shown.
+  const hiddenChips = branches.slice(CHIPS);
+  const allChips = allAt === cur || (allAt !== ~cur && !!refocus && hiddenChips.some(b => b.edge.id === refocus.id));
+  const shownChips = allChips ? branches : branches.slice(0, CHIPS);
+  const showAll = () => {
+    setAllAt(cur);
+    window.setTimeout(() => rootRef.current?.querySelector<HTMLElement>(`[data-edge="${CSS.escape(hiddenChips[0].edge.id)}"]`)?.focus(), 0);
+  };
 
-  return <div className="flex h-full min-h-0 flex-col bg-[var(--at-page)]">
+  return <div ref={rootRef} onKeyDown={onRootKey} className="flex h-full min-h-0 flex-col bg-[var(--at-page)]">
     {/* Level 1 bar: what this is, how it was made, the way out. */}
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-4">
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-4">
       <Footprints size={16} aria-hidden className="shrink-0 text-[var(--at-link)]" />
-      <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--at-text-strong)]" title={title}>{title}</h2>
+      <div className="min-w-0">
+        <h2 className="truncate text-sm font-semibold leading-tight text-[var(--at-text-strong)]" title={titleChecked ? `${title} · ${m('checkedName')}` : title}>{title}</h2>
+        {subtitle && <p className="truncate text-[11px] leading-tight text-[var(--at-muted)]">{subtitle}</p>}
+      </div>
       <Tooltip title={m('staticHelp', { hash })}>
         <span className="shrink-0 cursor-help rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[11px] text-[var(--at-muted)]">{m('static')} · <span className="font-mono">{hash}</span></span>
       </Tooltip>
       <span className="ml-auto flex shrink-0 items-center gap-1">
+        {onPresent && <Tooltip title={m(presenting ? 'presentOff' : 'presentHelp')}><Button size="small" type={presenting ? 'primary' : 'text'} aria-pressed={!!presenting} icon={<Presentation size={14} aria-hidden />}
+          onClick={() => onPresent(!presenting)}>{m('present')}</Button></Tooltip>}
         <Tooltip title={m('wholeHelp')}><Button size="small" type="text" icon={<Workflow size={14} aria-hidden />} onClick={onWhole}>{m('whole')}</Button></Tooltip>
         <Tooltip title={m('exitHelp')} placement="bottomRight"><Button size="small" type="text" icon={<X size={15} aria-hidden />} onClick={onExit}>{m('exit')}</Button></Tooltip>
       </span>
     </header>
 
-    {/* The stage: lanes fixed, scenes on a track the camera follows. */}
-    <div ref={stageRef} tabIndex={0} onKeyDown={onKey} role="group" aria-roledescription="journey"
-      aria-label={m('stage', { title, i: cur + 1, n: total })}
-      className="relative min-h-0 flex-1 overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--at-line-strong)]">
-      {size.w > 0 && <svg width={size.w} height={size.h} className="block select-none" aria-hidden>
-        <defs>
-          <filter id="jt-lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#0f172a" floodOpacity="0.16" /></filter>
-          <marker id="jt-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={theme.focus} /></marker>
-          <marker id="jt-arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={theme.edge} fillOpacity={0.5} /></marker>
-        </defs>
-        {lanes.map((l, i) => <g key={l}>
-          <rect x={0} y={top + laneH * i} width={size.w} height={laneH} fill={i % 2 ? 'transparent' : theme.grid} fillOpacity={i % 2 ? 0 : 0.18} />
-          {i > 0 && <line x1={0} x2={size.w} y1={top + laneH * i} y2={top + laneH * i} stroke={theme.cardStroke} strokeDasharray="4 6" />}
-          <text x={16} y={top + laneH * i + 20} fill={theme.muted} fontSize={11} fontWeight={600} letterSpacing={0.6} fontFamily={theme.sans}>{laneNames[l].toUpperCase()}</text>
-        </g>)}
-        <g className={still ? undefined : 'at-camera'} style={{ transform: `translate(${camera}px, 0px)` }}>
-          {scenes.slice(1).map(s => {
-            const i = s.index, p = scenes[i - 1];
-            const x1 = xOf(i - 1) + TILE_W / 2 + 4, y1 = yOf(p.lane) + 4, x2 = xOf(i) - TILE_W / 2 - 8, y2 = yOf(s.lane) + 4;
-            const d = y1 === y2 ? `M${x1} ${y1} H${x2}` : `M${x1} ${y1} C${x1 + GAP * 0.45} ${y1} ${x2 - GAP * 0.45} ${y2} ${x2} ${y2}`;
-            const via = s.steps[0].via;
-            const walked = i <= cur, active = i === cur;
-            const unsure = !!via && via.basis !== 'FACT';
-            return <g key={`c${i}`}>
-              <path d={d} fill="none" stroke={walked ? theme.focus : theme.edge} strokeOpacity={walked ? (active ? 1 : 0.55) : 0.3}
-                strokeWidth={active ? 2.6 : 1.8} strokeDasharray={unsure ? '7 6' : undefined} markerEnd={walked ? 'url(#jt-arrow)' : 'url(#jt-arrow-dim)'} />
-              {/* The active call, from where it starts to where it arrives: dots along the line (a reading aid, not a measured run). */}
-              {active && !still && <path d={d} fill="none" stroke={theme.focus} strokeWidth={5} strokeLinecap="round" strokeDasharray="0.1 18" className="at-flow-dots" />}
-              {active && via && <ConnectionLabel x={(x1 + x2) / 2} y={(y1 + y2) / 2} text={linkWord(via, m, flow, screen)} theme={theme} async={isAsyncBoundary(via)} />}
-            </g>;
-          })}
-          {scenes.map(s => {
-            const d = s.index - cur, x = xOf(s.index), y = yOf(s.lane);
-            const lead = named(s), { title: name, member } = s.role === 'screen' && screen ? { title: humanize(screen.name), member: undefined } : nameOf(lead.node, flow);
-            // A scene of several calls names them all: their methods when they share a class, else the others after "+".
-            const names = s.steps.map(x => codeTitle(x.node.name, x.node.file));
-            const sameClass = names.every(n => n.title === names[0].title && n.member);
-            const under = s.steps.length < 2 ? (member ? `.${clip(member, 22)}()` : undefined)
-              : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
-                : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
-            const tint = tintOf(s.role);
-            const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
-            return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${d === 0 ? 1.06 : 0.94})` }}
-              onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
-              <title>{`${m(`r_${s.role}`)}: ${s.steps.map(x => x.node.name).join(' → ')}`}</title>
-              <rect x={-TILE_W / 2} y={-TILE_H / 2} width={TILE_W} height={TILE_H} rx={20} fill={theme.card}
-                stroke={d === 0 ? tint : theme.cardStroke} strokeWidth={d === 0 ? 2.5 : 1.2} filter={d === 0 ? 'url(#jt-lift)' : undefined} />
-              {s.basis !== 'FACT' && <rect x={-TILE_W / 2 + 4} y={-TILE_H / 2 + 4} width={TILE_W - 8} height={TILE_H - 8} rx={16} fill="none" stroke={theme.route} strokeOpacity={0.55} strokeDasharray="3 4" />}
-              <g transform="translate(0,-4)"><JourneyArt role={s.role} tint={tint} panel={theme.card} variant={screen?.kind === 'effect' ? 'open' : screen?.kind === 'navigation' ? 'navigation' : 'action'} /></g>
-              <text y={-TILE_H / 2 + 15} textAnchor="middle" fill={tint} fontSize={9.5} fontWeight={700} letterSpacing={0.8} fontFamily={theme.sans}>{m(`r_${s.role}`).toUpperCase()}</text>
-              {s.steps.length > 1 && <g transform={`translate(${TILE_W / 2 - 6}, ${-TILE_H / 2 + 6})`}>
-                <circle r={10} fill={tint} /><text y={3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill={theme.card}>{s.steps.length}</text>
-              </g>}
-              <text y={TILE_H / 2 + 18} textAnchor="middle" fill={theme.text} fontSize={12.5} fontWeight={d === 0 ? 700 : 600} fontFamily={theme.sans}>{clip(name, 24)}</text>
-              {under && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>{under}</text>}
-            </g>;
-          })}
-          {outline && size.h > 0 && <OutlineCard outline={outline} x={outlineX} from={{ x: xOf(sceneOfStep(scenes, outline.at)), y: yOf(scenes[sceneOfStep(scenes, outline.at)].lane) }}
-            h={size.h} active={onOutline} near={cur >= O - 1} title={m('o_title', { name: outlineName })} m={m} theme={theme} still={still}
-            tint={(n: FlowNode) => tintOf(stepRole({ node: n, branches: [] }))}
-            onOpen={() => { setPlaying(false); goScene(O); }} onFollow={e => follow(e, outline.at)} />}
-        </g>
-      </svg>}
+    <div className="relative min-h-0 flex-1">
+      {/* The stage: lanes, scenes on a track the camera follows. A picture: everything in it is also in the caption,
+          the list and the evidence, which are what the keyboard and a screen reader use. */}
+      <div ref={stageRef} tabIndex={0} onKeyDown={onKey} role="group" aria-roledescription="journey"
+        aria-label={m('stage', { title, i: cur + 1, n: total })}
+        className="h-full overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--at-line-strong)]">
+        {size.w > 0 && <svg width={size.w} height={size.h} className="block select-none" aria-hidden>
+          <defs>
+            <filter id="jt-lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#0f172a" floodOpacity="0.16" /></filter>
+            <marker id="jt-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={theme.focus} /></marker>
+            <marker id="jt-arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={theme.edge} fillOpacity={0.5} /></marker>
+          </defs>
+          {lanes.map((l, i) => <g key={l} className={still ? undefined : 'at-lane'} style={{ transform: `translate(0px, ${laneTop(i)}px)` }}>
+            <rect className={still ? undefined : 'at-lane'} x={0} y={0} width={size.w} style={{ height: laneHs[i] }} fill={i % 2 ? 'transparent' : theme.grid} fillOpacity={i % 2 ? 0 : 0.18} />
+            {i > 0 && <line x1={0} x2={size.w} y1={0} y2={0} stroke={theme.cardStroke} strokeDasharray="4 6" />}
+            <text x={16} y={reached.has(l) ? 20 : 27} fill={theme.muted} fontSize={11} fontWeight={600} letterSpacing={0.6} fontFamily={theme.sans} opacity={reached.has(l) ? 1 : 0.7}>{laneNames[l].toUpperCase()}</text>
+          </g>)}
+          <g className={still ? undefined : 'at-camera'} style={{ transform: `translate(${camera}px, 0px)` }}>
+            {scenes.slice(1).map(s => {
+              const i = s.index, p = scenes[i - 1];
+              const x1 = xOf(i - 1) + TILE_W / 2 + 4, y1 = yOf(p.lane) + 4, x2 = xOf(i) - TILE_W / 2 - 8, y2 = yOf(s.lane) + 4;
+              const d = y1 === y2 ? `M${x1} ${y1} H${x2}` : `M${x1} ${y1} C${x1 + GAP * 0.45} ${y1} ${x2 - GAP * 0.45} ${y2} ${x2} ${y2}`;
+              const via = s.steps[0].via;
+              const walked = i <= cur, active = i === cur;
+              const unsure = !!via && via.basis !== 'FACT';
+              return <g key={`c${i}`}>
+                <path d={d} fill="none" stroke={walked ? theme.focus : theme.edge} strokeOpacity={walked ? (active ? 1 : 0.55) : 0.3}
+                  strokeWidth={active ? 2.6 : 1.8} strokeDasharray={unsure ? '7 6' : undefined} markerEnd={walked ? 'url(#jt-arrow)' : 'url(#jt-arrow-dim)'} />
+                {/* The active call, from where it starts to where it arrives: dots along the line (a reading aid, not a measured run). */}
+                {active && !still && <path d={d} fill="none" stroke={theme.focus} strokeWidth={5} strokeLinecap="round" strokeDasharray="0.1 18" className="at-flow-dots" />}
+                {active && via && <ConnectionLabel x={(x1 + x2) / 2} y={(y1 + y2) / 2} text={linkWord(via, m, flow, screen)} theme={theme} async={isAsyncBoundary(via)} />}
+              </g>;
+            })}
+            {scenes.map(s => {
+              const d = s.index - cur, x = xOf(s.index), y = yOf(s.lane), small = !reached.has(s.lane);
+              const lead = named(s), { title: name, member } = s.role === 'screen' && screen ? { title: humanize(screen.name), member: undefined } : nameOf(lead.node, flow);
+              // A scene of several calls names them all: their methods when they share a class, else the others after "+".
+              const names = s.steps.map(x => codeTitle(x.node.name, x.node.file));
+              const sameClass = names.every(n => n.title === names[0].title && n.member);
+              const under = s.steps.length < 2 ? (member ? `.${clip(member, 22)}()` : undefined)
+                : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
+                  : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
+              const tint = tintOf(s.role);
+              const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
+              return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${small ? 0.42 : d === 0 ? 1.06 : 0.94})` }}
+                onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
+                <title>{`${m(`r_${s.role}`)}: ${s.steps.map(x => x.node.name).join(' → ')}`}</title>
+                <rect x={-TILE_W / 2} y={-TILE_H / 2} width={TILE_W} height={TILE_H} rx={20} fill={theme.card}
+                  stroke={d === 0 ? tint : theme.cardStroke} strokeWidth={d === 0 ? 2.5 : 1.2} filter={d === 0 ? 'url(#jt-lift)' : undefined} />
+                {s.basis !== 'FACT' && <rect x={-TILE_W / 2 + 4} y={-TILE_H / 2 + 4} width={TILE_W - 8} height={TILE_H - 8} rx={16} fill="none" stroke={theme.route} strokeOpacity={0.55} strokeDasharray="3 4" />}
+                <g transform="translate(0,-4)"><JourneyArt role={s.role} tint={tint} panel={theme.card} variant={screen?.kind === 'effect' ? 'open' : screen?.kind === 'navigation' ? 'navigation' : 'action'} /></g>
+                <text y={-TILE_H / 2 + 15} textAnchor="middle" fill={tint} fontSize={9.5} fontWeight={700} letterSpacing={0.8} fontFamily={theme.sans}>{m(`r_${s.role}`).toUpperCase()}</text>
+                {s.steps.length > 1 && <g transform={`translate(${TILE_W / 2 - 6}, ${-TILE_H / 2 + 6})`}>
+                  <circle r={10} fill={tint} /><text y={3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill={theme.card}>{s.steps.length}</text>
+                </g>}
+                {!small && <text y={TILE_H / 2 + 18} textAnchor="middle" fill={theme.text} fontSize={12.5} fontWeight={d === 0 ? 700 : 600} fontFamily={theme.sans}>{clip(name, 24)}</text>}
+                {!small && under && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>{under}</text>}
+              </g>;
+            })}
+            {outline && size.h > 0 && !listOpen && <OutlineCard outline={outline} x={outlineX} from={{ x: xOf(sceneOfStep(scenes, outline.at)), y: yOf(scenes[sceneOfStep(scenes, outline.at)].lane) }}
+              h={size.h} active={onOutline} near={cur >= O - 1} title={m('o_title', { name: outlineName })} m={m} theme={theme} still={still} chosen={chosen} cond={cond}
+              cited={cited} tint={(n: FlowNode) => tintOf(stepRole({ node: n, branches: [] }))}
+              onOpen={() => { setPlaying(false); if (onOutline) onList(true); else goScene(O); }} />}
+          </g>
+        </svg>}
+      </div>
+      {/* The list of the function's calls, as real controls: Tab, Enter, Escape; the chosen call marked. */}
+      {outline && listOpen && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}
+        onFollow={e => follow(e, outline.at)} onClose={() => { onList(false); stageRef.current?.focus({ preventScroll: true }); }} />}
     </div>
 
     {/* Level 1 caption and the controls; Level 2 (other calls) under the sentence; Level 3 in the drawer. */}
     <section aria-live="polite" className="min-h-[136px] shrink-0 border-t border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3">
       <div className="mx-auto flex max-w-6xl items-start gap-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: eyebrowTint }}>
               <span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: total })}</span>· {scene ? m(`r_${scene.role}`) : m('r_outline')}
             </p>
+            {chosenEdge && <span className="max-w-72 truncate rounded-full bg-[var(--at-panel-2)] px-2 py-0.5 text-[11px] text-[var(--at-text)]" title={byId.get(chosenEdge.target)?.name}>
+              {m('following', { name: callName(chosenEdge) })}{chosenEdge.at ? ` · ${m('line', { n: chosenEdge.at.line })}` : ''}</span>}
             {onBack && <Tooltip title={m('backHelp')}><Button size="small" type="link" className="!h-5 !px-1 !text-xs" icon={<CornerUpLeft size={13} aria-hidden />}
-              onClick={() => { setPlaying(false); setOutlineAt(null); onBack(); }}>{m('back')}</Button></Tooltip>}
+              onClick={() => { setPlaying(false); onBack(); }}>{m('back')}</Button></Tooltip>}
           </div>
           <h3 className="mt-0.5 text-lg font-semibold leading-snug text-[var(--at-text-strong)] [overflow-wrap:anywhere]">{told.headline}</h3>
-          <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
-          {onOutline && conditional > 0 && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
-            <TriangleAlert size={13} aria-hidden className="mt-px shrink-0" /><span>{m('d_cond', { n: conditional })}</span>
-          </p>}
+          <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{!outline && cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
+          {onOutline && outline && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {conclusion && <span className="text-[var(--at-muted)]">{m('checked')} · {conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}</span>}
+            <Button size="small" icon={<FileSearch size={13} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
+            <Button size="small" type={listOpen ? 'primary' : 'default'} aria-expanded={listOpen} icon={<ListOrdered size={13} aria-hidden />}
+              onClick={() => { setPlaying(false); onList(!listOpen); }}>{m('seeCalls', { n: outline.calls.length })}</Button>
+            {conditional > 0 && <span className="flex items-center gap-1 text-[var(--at-warn)]"><TriangleAlert size={12} aria-hidden />{m('d_cond', { n: conditional })}</span>}
+          </div>}
           {doubt && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
             {doubt === 'async' ? <Zap size={13} aria-hidden className="mt-px shrink-0" /> : <TriangleAlert size={13} aria-hidden className="mt-px shrink-0" />}
             <span>{m(`d_${doubt}`)}</span>
           </p>}
           {scene && branches.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
             <Tooltip title={m('alsoHelp')}><span className="cursor-help text-[var(--at-muted)] underline decoration-dotted underline-offset-2">{m('alsoCalls')}</span></Tooltip>
-            {branches.slice(0, 4).map(e => {
-              const to = byId.get(e.target);
-              return <button key={e.id} type="button" onClick={() => follow(e, scene.last)}
-                className="max-w-52 truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-text)] hover:border-[var(--at-accent)] hover:text-[var(--at-link)]"
-                title={to?.name}>{to ? nameOf(to, flow).title + (nameOf(to, flow).member ? `.${nameOf(to, flow).member}` : '') : e.target}</button>;
-            })}
-            {branches.length > 4 && <span className="text-[var(--at-muted)]">{m('more', { n: branches.length - 4 })}</span>}
+            {shownChips.map(({ edge: e, from }) => <button key={e.id} type="button" data-edge={e.id} onClick={() => follow(e, from)}
+              className="max-w-52 truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-text)] outline-none hover:border-[var(--at-accent)] hover:text-[var(--at-link)] focus:border-[var(--at-accent)] focus:ring-2 focus:ring-[var(--at-accent)]"
+              title={`${byId.get(e.target)?.name ?? e.target}${e.at ? ` · ${fileOf(e.at.file)}:${e.at.line}` : ''}`}>{chipName(e)}</button>)}
+            {hiddenChips.length > 0 && <button type="button" data-more aria-expanded={allChips} onClick={() => allChips ? setAllAt(~cur) : showAll()}
+              className="rounded-full border border-dashed border-[var(--at-line)] px-2 py-0.5 text-[var(--at-link)] hover:border-[var(--at-accent)] focus-visible:outline-2 focus-visible:outline-[var(--at-accent)]">
+              {allChips ? m('fewer') : m('more', { n: hiddenChips.length })}</button>}
           </div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -370,7 +459,7 @@ export default function JourneyStage(props: Props) {
             {scenes.map(s => <button key={s.index} type="button" role="listitem" aria-label={`${s.index + 1}. ${story(s).headline}`} aria-current={s.index === cur ? 'step' : undefined}
               onClick={() => { setPlaying(false); goScene(s.index); }}
               className="h-1.5 rounded-full transition-all" style={{ width: s.index === cur ? 22 : 10, background: s.index <= cur ? tintOf(s.role) : 'var(--at-line)' }} />)}
-            {outline && <button type="button" role="listitem" aria-label={`${O + 1}. ${m('r_outline')}`} aria-current={onOutline ? 'step' : undefined}
+            {outline && <button type="button" role="listitem" aria-label={`${O + 1}. ${m('r_outline')}: ${m('h_outline', { name: outlineName })}`} aria-current={onOutline ? 'step' : undefined}
               onClick={() => { setPlaying(false); goScene(O); }}
               className="h-1.5 rounded-full transition-all" style={{ width: onOutline ? 22 : 10, background: onOutline ? theme.text : 'var(--at-line)' }} />}
           </div>
@@ -379,65 +468,130 @@ export default function JourneyStage(props: Props) {
     </section>
 
     <Drawer open={evidence} onClose={() => setEvidence(false)} width={440} title={<span className="text-sm">{m('eTitle')}</span>} destroyOnHidden>
-      {outline && onOutline ? <OutlineEvidence outline={outline} headline={told.headline} m={m} sourceLink={sourceLink} flow={flow} />
-        : scene && <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations}
+      {outline && onOutline ? <OutlineEvidence outline={outline} name={outlineName} headline={told.headline} m={m} sourceLink={sourceLink} cond={cond} conclusion={conclusion} hash={hash} flow={flow} />
+        : scene && <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations} cond={cond}
         onComponent={onComponent} onEndpointStart={entering?.kind === 'HTTP_MATCH' && entering.basis !== 'FACT' ? onEndpointStart : undefined} />}
     </Drawer>
   </div>;
 }
 
-const ROW = 25, MAX_ROWS = 9, CARD_W = 360;
+/** A call's branch in words: when it runs, or "conditional · see the code" when the side is not known. */
+function condText(c: ConditionNote, m: M): string {
+  switch (c.kind) {
+    case 'when': return m('c_when', { test: clip(c.test, 40) });
+    case 'unless': return m('c_unless', { test: clip(c.test, 40) });
+    case 'nullish': return m('c_nullish', { test: clip(c.test, 40) });
+    case 'case': return m('c_case', { test: clip(c.test, 30) });
+    case 'default': return m('c_default');
+    case 'catch': return m('c_catch');
+    default: return m('c_unknown');
+  }
+}
 
-/** The calls of the box that does the work, by line: one row each, the one on this way marked, the others to follow. */
-function OutlineCard({ outline, x, from, h, active, near, title, m, theme, still, tint, onOpen, onFollow }: {
+const ROW = 25, MAX_ROWS = 9, CARD_W = 360;
+/** A method of the outlined function's own class is named by its method alone: snapshotFiles(), not the class again. */
+const rowLabel = (outline: Outline, node: FlowNode) => {
+  const own = codeTitle(outline.node.name, outline.node.file).title, called = codeTitle(node.name, node.file);
+  return called.member ? (called.title === own ? `${called.member}()` : `${called.title}.${called.member}()`) : called.title;
+};
+
+/** The review of the function's calls, as a picture: up to nine rows (the chosen one kept), the rest counted. */
+function OutlineCard({ outline, x, from, h, active, near, title, m, theme, still, tint, chosen, cited, cond, onOpen }: {
   outline: Outline; x: number; from: { x: number; y: number }; h: number; active: boolean; near: boolean; title: string; m: M; theme: DiagramTheme; still: boolean;
-  tint: (n: FlowNode) => string; onOpen: () => void; onFollow: (e: FlowEdge) => void;
+  tint: (n: FlowNode) => string; chosen?: string; cited: Set<string>; cond: (raw: string) => string; onOpen: () => void;
 }) {
-  const rows = outline.calls.slice(0, MAX_ROWS), more = outline.calls.length - rows.length;
-  const ch = 42 + rows.length * ROW + (more > 0 ? 20 : 0);
+  const { shown: rows, hidden: more } = rowsShown(outline.calls, MAX_ROWS, c => c.edge.id === chosen || c.onWay);
+  const ch = 58 + rows.length * ROW + (more > 0 ? 20 : 0);
   const top = Math.max(8, Math.min(h - ch - 8, h / 2 - ch / 2)), left = x - CARD_W / 2;
   const d = `M${from.x + TILE_W / 2 + 4} ${from.y} C${from.x + TILE_W} ${from.y} ${left - 40} ${top + 21} ${left - 6} ${top + 21}`;
-  return <g className={still ? undefined : 'at-scene'} style={{ opacity: active ? 1 : near ? 0.7 : 0.3 }}>
+  return <g className={still ? undefined : 'at-scene'} style={{ opacity: active ? 1 : near ? 0.7 : 0.3 }} onClick={onOpen} cursor="pointer">
     <path d={d} fill="none" stroke={active ? theme.focus : theme.edge} strokeOpacity={active ? 0.8 : 0.35} strokeWidth={1.6} strokeDasharray="2 5" />
-    <g onClick={active ? undefined : onOpen} cursor={active ? undefined : 'pointer'}>
-      <rect x={left} y={top} width={CARD_W} height={ch} rx={16} fill={theme.card} stroke={active ? theme.text : theme.cardStroke} strokeWidth={active ? 2 : 1.2} filter={active ? 'url(#jt-lift)' : undefined} />
-      <text x={left + 16} y={top + 26} fill={theme.text} fontSize={12.5} fontWeight={700} fontFamily={theme.sans}>{clip(title, 40)}</text>
-    </g>
+    <rect x={left} y={top} width={CARD_W} height={ch} rx={16} fill={theme.card} stroke={active ? theme.text : theme.cardStroke} strokeWidth={active ? 2 : 1.2} filter={active ? 'url(#jt-lift)' : undefined} />
+    <text x={left + 16} y={top + 24} fill={theme.text} fontSize={12.5} fontWeight={700} fontFamily={theme.sans}>{clip(title, 44)}</text>
+    <text x={left + 16} y={top + 40} fill={theme.muted} fontSize={10.5} fontFamily={theme.sans}>{m('byLine')}</text>
     {rows.map((c, i) => {
-      // A method of the same class is named by its method alone: snapshotFiles(), not OnboardingGuideService.snapshotFiles.
-      const own = codeTitle(outline.node.name, outline.node.file).title, called = codeTitle(c.node.name, c.node.file);
-      const y = top + 42 + i * ROW, label = called.member ? (called.title === own ? `${called.member}()` : `${called.title}.${called.member}()`) : called.title;
-      return <g key={c.edge.id} transform={`translate(${left}, ${y})`} onClick={active && !c.onWay ? () => onFollow(c.edge) : undefined}
-        cursor={active && !c.onWay ? 'pointer' : undefined} className={active && !c.onWay ? 'at-outline-row' : undefined}>
-        <title>{`${c.node.name}${c.edge.at ? ` · ${fileOf(c.edge.at.file)}:${c.edge.at.line}` : ''}${c.edge.condition ? ` · ${m('cond', { cond: c.edge.condition })}` : ''}`}</title>
-        <rect x={8} y={2} width={CARD_W - 16} height={ROW - 4} rx={8} fill={c.onWay ? theme.focus : 'transparent'} fillOpacity={c.onWay ? 0.1 : 0} />
+      const y = top + 52 + i * ROW, on = c.onWay || c.edge.id === chosen;
+      return <g key={c.edge.id} transform={`translate(${left}, ${y})`}>
+        <rect x={8} y={2} width={CARD_W - 16} height={ROW - 4} rx={8} fill={on ? theme.focus : 'transparent'} fillOpacity={on ? 0.1 : 0} />
         <text x={18} y={ROW / 2 + 4} fill={theme.muted} fontSize={10.5} fontFamily={theme.mono}>{c.edge.at ? `:${c.edge.at.line}` : '  ?'}</text>
         <circle cx={58} cy={ROW / 2} r={4} fill={tint(c.node)} />
-        <text x={68} y={ROW / 2 + 4} fill={c.onWay ? theme.focus : theme.text} fontSize={11.5} fontWeight={c.onWay ? 700 : 500} fontFamily={theme.mono}>{clip(label, c.onWay || c.edge.condition ? 26 : 38)}</text>
+        <text x={68} y={ROW / 2 + 4} fill={on ? theme.focus : theme.text} fontSize={11.5} fontWeight={on || cited.has(c.edge.id) ? 700 : 500} fontFamily={theme.mono}>{clip(rowLabel(outline, c.node), c.edge.condition || on ? 24 : 38)}</text>
         {c.onWay ? <text x={CARD_W - 18} y={ROW / 2 + 4} textAnchor="end" fill={theme.focus} fontSize={10} fontFamily={theme.sans}>✓ {m('seen')}</text>
-          : c.edge.condition ? <text x={CARD_W - 18} y={ROW / 2 + 4} textAnchor="end" fill={theme.route} fontSize={10} fontFamily={theme.mono}>{clip(m('cond', { cond: c.edge.condition }), 18)}</text> : null}
+          : c.edge.condition ? <text x={CARD_W - 18} y={ROW / 2 + 4} textAnchor="end" fill={theme.route} fontSize={10} fontFamily={theme.sans}>{clip(cond(c.edge.condition), 26)}</text> : null}
       </g>;
     })}
-    {more > 0 && <text x={left + 18} y={top + 42 + rows.length * ROW + 12} fill={theme.muted} fontSize={10.5} fontFamily={theme.sans}>{m('o_more', { n: more })}</text>}
+    {more > 0 && <text x={left + 18} y={top + 52 + rows.length * ROW + 12} fill={theme.focus} fontSize={10.5} fontFamily={theme.sans}>{m('o_more', { n: more })}</text>}
   </g>;
 }
 
-/** Level 3 of the outline: each call with its line, basis, condition and source. */
-function OutlineEvidence({ outline, headline, m, sourceLink, flow }: { outline: Outline; headline: string; m: M; sourceLink?: SourceLink; flow: FeatureFlow }) {
+/** The function's calls as a list of controls: each one can be followed (Tab, Enter); Escape closes the list. */
+function OutlineList({ outline, name, m, chosen, cited, cond, focusFirst, onFollow, onClose }: {
+  outline: Outline; name: string; m: M; chosen?: string; cited: Set<string>; cond: (raw: string) => string; focusFirst: boolean; onFollow: (e: FlowEdge) => void; onClose: () => void;
+}) {
+  const listRef = useRef<HTMLOListElement>(null);
+  // Opened by the reader: the focus goes to the first call that can be followed (coming back, it goes to the chosen one).
+  useEffect(() => { if (focusFirst) listRef.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }); }, [focusFirst]);
+  return <section aria-label={m('o_title', { name })} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
+    className="absolute inset-y-3 right-3 z-10 flex w-[min(420px,calc(100%-24px))] flex-col overflow-hidden rounded-2xl border border-[var(--at-line-strong)] bg-[var(--at-panel)] shadow-[var(--at-shadow-card)]">
+    <header className="flex items-start gap-2 border-b border-[var(--at-line)] px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <h4 className="truncate text-sm font-semibold text-[var(--at-text-strong)]">{m('h_outline', { name })}</h4>
+        <p className="text-xs text-[var(--at-muted)]">{m('byLine')} · {m('byLineHelp')}</p>
+      </div>
+      <Button size="small" type="text" aria-label={m('closeList')} icon={<X size={14} aria-hidden />} onClick={onClose} />
+    </header>
+    <ol ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-2">{outline.calls.map(c => {
+      const here = c.onWay, picked = c.edge.id === chosen;
+      const body = <>
+        <span className="w-10 shrink-0 font-mono text-[11px] text-[var(--at-muted)]">{c.edge.at ? `:${c.edge.at.line}` : '?'}</span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate font-mono text-xs ${here || picked ? 'font-semibold text-[var(--at-link)]' : 'text-[var(--at-text)]'}`}>{rowLabel(outline, c.node)}</span>
+          {(c.edge.condition || cited.has(c.edge.id)) && <span className="block truncate text-[11px] text-[var(--at-muted)]">
+            {c.edge.condition ? cond(c.edge.condition) : ''}{c.edge.condition && cited.has(c.edge.id) ? ' · ' : ''}{cited.has(c.edge.id) ? m('citedRow') : ''}</span>}
+        </span>
+        <span className="shrink-0 text-[11px] text-[var(--at-muted)]">{here ? `✓ ${m('seen')}` : picked ? m('pickedRow') : <ChevronRight size={13} aria-hidden />}</span>
+      </>;
+      return <li key={c.edge.id}>
+        {here ? <div aria-current="true" className="flex items-center gap-2 rounded-lg bg-[var(--at-panel-2)] px-2 py-1.5">{body}</div>
+          : <button type="button" data-edge={c.edge.id} aria-current={picked ? 'true' : undefined}
+            onClick={() => onFollow(c.edge)} title={m('followThis', { name: c.node.name })}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-[var(--at-hover)] focus:bg-[var(--at-hover)] focus:ring-2 focus:ring-[var(--at-accent)]">{body}</button>}
+      </li>;
+    })}</ol>
+  </section>;
+}
+
+/** Level 3 of the review: the conclusion's lines first (the proof), then each call with its line, basis and branch. */
+function OutlineEvidence({ outline, name, headline, m, sourceLink, cond, conclusion, hash, flow }: {
+  outline: Outline; name: string; headline: string; m: M; sourceLink?: SourceLink; cond: (raw: string) => string; hash: string; flow: FeatureFlow;
+  conclusion?: { text: { en: string; vi: string }; cites: FlowEdge[]; note: { checked: { en: string; vi: string } } };
+}) {
+  const lang = m.language === 'vi' ? 'vi' : 'en';
+  const byId = new Map(flow.nodes.map(n => [n.id, n]));
   return <div className="space-y-4 text-sm">
     <div>
       <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--at-muted)]">{m('r_outline')}</p>
       <h3 className="font-semibold text-[var(--at-text-strong)]">{headline}</h3>
+    </div>
+    {conclusion && <section className="space-y-2 rounded-lg border border-[var(--at-accent)] p-3">
+      <p className="text-[var(--at-text)]">{conclusion.text[lang]}</p>
+      <p className="text-[11px] text-[var(--at-muted)]">{conclusion.note.checked[lang]}</p>
+      {conclusion.cites.map(e => e.at && <SourceLine key={e.id} label={m('proofLine', { name: byId.get(e.target)?.name ?? e.target })} file={e.at.file} line={e.at.line} link={sourceLink} m={m} />)}
+    </section>}
+    <div>
+      <h4 className="text-xs font-semibold text-[var(--at-text)]">{m('o_title', { name })}</h4>
+      <p className="text-xs text-[var(--at-muted)]">{m('byLine')} · {m('byLineHelp')}</p>
     </div>
     <ol className="space-y-2">{outline.calls.map(c => <li key={c.edge.id} className="space-y-1 rounded-lg border border-[var(--at-line)] p-3">
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-all font-mono text-xs font-semibold text-[var(--at-text-strong)]">{c.node.name}{c.onWay ? ` · ${m('seen')}` : ''}</p>
         <BasisTag basis={c.edge.basis} m={m} />
       </div>
-      <p className="text-xs text-[var(--at-muted)]">{m(`t_${c.edge.timing}`)}{c.edge.condition ? ` · ${m('cond', { cond: c.edge.condition })}` : ''}</p>
+      <p className="text-xs text-[var(--at-muted)]">{m(`t_${c.edge.timing}`)}{c.edge.condition ? ` · ${cond(c.edge.condition)}` : ''}</p>
+      {c.edge.condition && <p className="font-mono text-[11px] text-[var(--at-muted)]">{m('rawCond')}: {c.edge.condition}</p>}
       {c.edge.at && <SourceLine label={m('callSite')} file={c.edge.at.file} line={c.edge.at.line} link={sourceLink} m={m} />}
     </li>)}</ol>
-    <p className="text-xs text-[var(--at-muted)]">{m('s_outline', { file: fileOf(outline.node.file ?? flow.entry.file) })}</p>
+    <p className="border-t border-[var(--at-line)] pt-3 text-xs text-[var(--at-muted)]">{m('staticHelp', { hash })}</p>
   </div>;
 }
 
@@ -531,15 +685,16 @@ function SourceLine({ label, file, line, link, m }: { label: string; file: strin
   return <div className="min-w-0">
     <p className="text-[11px] text-[var(--at-muted)]">{label}</p>
     <p className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 truncate font-mono text-xs text-[var(--at-text)]" title={`${file}${line ? `:${line}` : ''}`}>{tail(file)}{line ? `:${line}` : ''}</span>
+      {/* The path may be cut, never the line: it is what the reader opens. */}
+      <span className="flex min-w-0 font-mono text-xs text-[var(--at-text)]" title={`${file}${line ? `:${line}` : ''}`}><span className="min-w-0 truncate">{tail(file)}</span>{line ? <span className="shrink-0 font-semibold">:{line}</span> : null}</span>
       {href && <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-0.5 text-xs text-[var(--at-link)] hover:underline"><ExternalLink size={11} aria-hidden />{m('viewSource')}</a>}
     </p>
   </div>;
 }
 
 /** Level 3: every step the scene gathers, with its files, lines, basis and notes, and how the flow was read. */
-function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, onComponent, onEndpointStart }: {
-  scene: Scene; headline: string; flow: FeatureFlow; m: M; sourceLink?: SourceLink; hash: string; limitations: string[];
+function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, cond, onComponent, onEndpointStart }: {
+  scene: Scene; headline: string; flow: FeatureFlow; m: M; sourceLink?: SourceLink; hash: string; limitations: string[]; cond: (raw: string) => string;
   onComponent?: (containerId: string, componentId: string) => void; onEndpointStart?: () => void;
 }) {
   const byId = new Map(flow.nodes.map(n => [n.id, n]));
@@ -568,7 +723,7 @@ function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, onC
         </p>
         {via.at && <SourceLine label={m('callSite')} file={via.at.file} line={via.at.line} link={sourceLink} m={m} />}
         {via.via && <p className="break-all font-mono text-[11px] text-[var(--at-muted)]">{via.via}</p>}
-        {via.condition && <p className="font-mono text-[11px] text-[var(--at-muted)]">? {via.condition}</p>}
+        {via.condition && <p className="text-[11px] text-[var(--at-muted)]">{cond(via.condition)} · <span className="font-mono">{via.condition}</span></p>}
       </div>}
       {n.kind === 'endpoint' && guardsOf(flow, n).length > 0 && <div className="space-y-1 border-t border-[var(--at-line)] pt-2">
         <p className="text-[11px] text-[var(--at-muted)]">{m('guards')}</p>
