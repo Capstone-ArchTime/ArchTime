@@ -269,6 +269,14 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   const [issue,chooseIssue] = useState<string>();
   const canCheck = place.level==='components' && !!source?.getHealth && !!analysedSnapshot && hasData(components);
   const checking = canCheck && healthOn && !pathQuery;
+  // Simple: the details panel comes with a choice (a box, a line, the health list or a path search) and leaves with it,
+  // so the drawing has the whole width until something is picked. Expert keeps the panel where the person left it.
+  const panelHasWork = !!selected || checking || !!pathQuery;
+  const choice = selected ? `${selected.type}:${selected.id}` : checking ? '@health' : pathQuery ? '@path' : '';
+  // Closing it in Simple closes it for this choice only: the next box picked opens it again.
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  const panel = simple ? panelHasWork && closedFor !== choice : inspector;
+  const togglePanel = () => simple ? setClosedFor(panel ? choice : null) : setInspector(!inspector);
   const check = useLoad<HealthView>(checking?componentsKey+':health':null,
     s=>source!.getHealth!(projectId,place.container!,analysedSnapshot,s),reloads);
   useEffect(()=>chooseIssue(undefined),[componentsKey,placeKey,checking,reloads]);
@@ -602,6 +610,29 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const coverage = hasData(components) ? components.data.coverage : undefined;
     const mappingLabel = mapping && m(mapping.stale ? 'stale' : mapping.confirmed ? 'confirmed' : mapping.source);
     const method = mapping?.signals ? m(mapping.generator === 'feature-imports' ? 'featureGrouping' : 'graphGrouping') : mapping?.generator;
+    /* How the components were grouped: for Expert, folded under the view's source and limitations, never above a
+       selected box (a newcomer's first look is the drawing and what they picked). */
+    const grouping = !simple && (coverage && mapping || canDescribe && responsibilities) ? <>
+        {coverage && mapping && <section className="text-xs text-[var(--at-muted)]">
+          <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
+          <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
+          <p className="mt-1 break-all">{method} · {mapping.algorithmVersion}</p>
+          {mapping.signals && <>
+            <p className="mt-1">{m('signalStats', { n: mapping.signals.repeated, total: mapping.signals.files, top: mapping.signals.dominant })}</p>
+            {mapping.generator === 'feature-imports' && <p className="mt-1">{m('signalUse', { n: mapping.signals.apiFiles, folders: mapping.signals.preservedFolders })}</p>}
+          </>}
+          {coverage.unassigned > 0 && <details className="mt-2"><summary className="cursor-pointer">{m('unassigned', { n: coverage.unassigned })}</summary>
+            <ul className="max-h-40 overflow-auto break-all font-mono">{coverage.unassignedFiles.map(f => <li key={f}>{f}</li>)}</ul></details>}
+        </section>}
+        {canDescribe && responsibilities && <div className="text-xs text-[var(--at-muted)]">
+          {report ? <>
+            <p>{report.version} · {report.profiles.filter(p=>p.basis==='INFERENCE').length}/{report.profiles.length} {vi?'nhóm có bằng chứng':'groups with evidence'}</p>
+            {(report.partial || report.stale) && <p className="mt-1 text-[var(--at-warn)]">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
+          </> : details?.status==='loading' || details?.status==='analyzing' ? <span><Spin size="small"/> {vi?'Đang phân tích trách nhiệm…':'Analysing responsibilities…'}</span>
+            : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
+              <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}
+        </div>}
+    </> : undefined;
     const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
     </Tooltip> : isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
@@ -652,7 +683,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
-      {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+      {panel && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
         {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId} light={!dark}
           manage={canAnalyze} source={sourceLink} active={issue} node={selected?.type==='node'?selected.id:undefined}
           choose={key=>{chooseIssue(key);setSelected(key?.startsWith('node:')?{type:'node',id:key.slice(5)}:null);}}/>
@@ -665,26 +696,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           elsewhere={key => { const n = pathGraph.nodes.get(key); return !!n?.container && n.container !== place.container; }}
           onFocusPath={place.level === 'components' ? i => onPlace({ ...place, focus: `@path:${i}` }) : undefined}
           loadEvidence={stepEvidence} />}
-        {coverage && mapping && <section className="mb-4 border-b border-[var(--at-line)] pb-3 text-xs text-[var(--at-muted)]">
-          <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
-          <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
-          <p className="mt-1 break-all">{method} · {mapping.algorithmVersion}</p>
-          {mapping.signals && <>
-            <p className="mt-1">{m('signalStats', { n: mapping.signals.repeated, total: mapping.signals.files, top: mapping.signals.dominant })}</p>
-            {mapping.generator === 'feature-imports' && <p className="mt-1">{m('signalUse', { n: mapping.signals.apiFiles, folders: mapping.signals.preservedFolders })}</p>}
-          </>}
-          {coverage.unassigned > 0 && <details className="mt-2"><summary className="cursor-pointer">{m('unassigned', { n: coverage.unassigned })}</summary>
-            <ul className="max-h-40 overflow-auto break-all font-mono">{coverage.unassignedFiles.map(f => <li key={f}>{f}</li>)}</ul></details>}
-        </section>}
-        {canDescribe && responsibilities && <div className="mb-3 text-xs text-[var(--at-muted)]">
-          {report ? <>
-            <p>{report.version} · {report.profiles.filter(p=>p.basis==='INFERENCE').length}/{report.profiles.length} {vi?'nhóm có bằng chứng':'groups with evidence'}</p>
-            {(report.partial || report.stale) && <p className="mt-1 text-[var(--at-warn)]">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
-          </> : details?.status==='loading' || details?.status==='analyzing' ? <span><Spin size="small"/> {vi?'Đang phân tích trách nhiệm…':'Analysing responsibilities…'}</span>
-            : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
-              <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}
-        </div>}
-        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
+        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} extra={target.type === 'view' ? grouping : undefined} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
       </aside>}
     </div>;
   }
@@ -742,8 +754,8 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           setPath({ mode: 'route', from, across: place.level === 'components', kinds: DEFAULT_KINDS });
         }}>{m('paths')}</Button>
       </Tooltip>}
-      {(drawn || place.level === 'flows') && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
-        <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
+      {(drawn && (!simple || panelHasWork) || place.level === 'flows') && <Tooltip title={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')}>
+        <Button size="small" type="text" icon={(place.level === 'flows' ? inspector : panel) ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')} aria-pressed={place.level === 'flows' ? inspector : panel} onClick={() => place.level === 'flows' ? setInspector(!inspector) : togglePanel()} />
       </Tooltip>}
     </div>}
     <div className="min-h-0 flex-1"><OfflineExport key={JSON.stringify([pinnedKey,reloads])} vi={vi}>{body}</OfflineExport></div>

@@ -15,6 +15,7 @@ import {
   type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntries, type FlowNode,
 } from '@/features/c4/flow';
 import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney, TO_DATA } from '@/features/c4/journey';
+import { useSimple } from '@/features/view-mode';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -57,7 +58,7 @@ const MSG = defineMessages({
   counts: '{nodes} boxes · {edges} lines', ambiguousN: '{n} ambiguous', unresolvedN: '{n} not resolved', truncatedNote: 'The trace was cut: some calls were not followed.',
   stats: 'Traced in {ms} ms', statsCached: 'Served from memory', statsProgram: 'compiling {files} files took {ms} ms',
   versions: 'Analysis {analysis} · flow {flow} · commit {hash}', staticNote: 'Static analysis of the code at this commit: what the code can call, not a request observed in production. Environment files and secrets are never read; code lines that look like secrets are hidden.',
-  limitations: 'Limitations',
+  limitations: 'Limitations', sourceLimits: 'Source and limitations',
   'lim_static-analysis': 'Read from the code at the snapshot\'s commit; never a run observed in production.',
   'lim_router-middleware-not-shown': 'Middleware mounted with use() on a router or the app runs too; only the middleware named on the route is listed.',
   'lim_handler-not-resolved': 'The handler the route names could not be resolved to a function.',
@@ -123,7 +124,7 @@ const MSG = defineMessages({
   counts: '{nodes} ô · {edges} đường', ambiguousN: '{n} mơ hồ', unresolvedN: '{n} chưa xác định', truncatedNote: 'Việc lần theo đã bị cắt: một số lời gọi chưa được đi tiếp.',
   stats: 'Lần theo trong {ms} ms', statsCached: 'Lấy từ bộ nhớ', statsProgram: 'biên dịch {files} tệp mất {ms} ms',
   versions: 'Phân tích {analysis} · luồng {flow} · commit {hash}', staticNote: 'Phân tích tĩnh mã nguồn tại commit này: những gì mã có thể gọi, không phải request quan sát được trên production. Không đọc tệp môi trường hay bí mật; dòng mã trông giống bí mật được che đi.',
-  limitations: 'Giới hạn',
+  limitations: 'Giới hạn', sourceLimits: 'Nguồn gốc và giới hạn',
   'lim_static-analysis': 'Đọc từ mã nguồn tại commit của snapshot; không phải một lần chạy quan sát trên production.',
   'lim_router-middleware-not-shown': 'Middleware gắn bằng use() trên router hoặc app cũng chạy; chỉ liệt kê middleware khai báo trên route.',
   'lim_handler-not-resolved': 'Không xác định được hàm handler mà route trỏ tới.',
@@ -621,6 +622,7 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
   flow: FeatureFlow; selected: C4Selection; onSelect: (s: C4Selection) => void; m: M; sourceLink?: SourceLink; kindWord: (n: FlowNode) => string;
   onComponent: (componentId: string) => void; snapshotHash?: string;
 }) {
+  const simple = useSimple();
   const byId = new Map(flow.nodes.map(n => [n.id, n]));
   const label = (id: string) => { const n = byId.get(id); return n ? (n.kind === 'endpoint' ? `${flow.entry.method} ${flow.entry.path}` : n.name) : id; };
   const stepRow = (e: FlowEdge, other: string) => <li key={e.id}><button type="button" onClick={() => onSelect({ type: 'edge', id: e.id })}
@@ -670,6 +672,17 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
   }
   const c = flow.coverage;
   const chip = (on: boolean, text: string) => <Tag color={on ? 'success' : 'default'} className="!m-0">{on ? '✓' : '–'} {text}</Tag>;
+  const source = <>
+    <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4">{flow.limitations.map(l => {
+      const { code, detail } = limitationParts(l);
+      const known = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
+      return <li key={l}>{(known as readonly string[]).includes(code) ? m(`lim_${code as typeof known[number]}`, { detail: detail ?? '' }) : l}</li>;
+    })}</ul></section>
+    <p className="text-[var(--at-muted)]">{flow.stats.programCached ? m('statsCached') : `${m('stats', { ms: flow.stats.durationMs })} · ${m('statsProgram', { files: flow.stats.files, ms: flow.stats.programMs })}`}</p>
+    {flow.mapping && <p className="text-[var(--at-muted)]">{m(flow.mapping.source === 'saved' ? 'mappingSaved' : 'mappingProposed')} · {flow.mapping.algorithmVersion}{flow.mapping.updatedAt ? ` · ${flow.mapping.updatedAt.slice(0, 16).replace('T', ' ')}` : ''}{flow.mapping.stale ? ` · ${m('mappingStale')}` : ''}{flow.mapping.confirmed ? ` · ${m('mappingConfirmed')}` : ''}</p>}
+    <p className="break-all text-[var(--at-muted)]">{m('versions', { analysis: flow.analysisVersion, flow: flow.flowVersion, hash: snapshotHash ?? flow.fullHash.slice(0, 7) })}</p>
+    <p className="leading-snug text-[var(--at-muted)]">{m('staticNote')}</p>
+  </>;
   return <div className="space-y-3 text-xs">
     <h2 className="text-sm font-semibold text-[var(--at-text-strong)]">{m('summary')}</h2>
     {flow.nodes[0]?.kind === 'screen' && <div className="rounded-lg border border-[var(--at-line)] p-3">
@@ -684,14 +697,8 @@ function FlowInspector({ flow, selected, onSelect, m, sourceLink, kindWord, onCo
       {c.open?.length ? <p className="mt-1 text-[var(--at-muted)]">{m('openTitle')}: {c.open.map(o => m(`o_${o}`)).join('; ')}</p> : null}
       <p className="mt-1 text-[var(--at-muted)]">{m('counts', { nodes: c.nodes, edges: c.edges })}{c.ambiguous ? ` · ${m('ambiguousN', { n: c.ambiguous })}` : ''}{c.unresolved ? ` · ${m('unresolvedN', { n: c.unresolved })}` : ''}</p>
       {c.truncated && <Alert type="warning" showIcon className="mt-1.5 text-xs" title={m('truncatedNote')} />}</section>
-    <section><h3 className={heading}>{m('limitations')}</h3><ul className="list-disc space-y-1 pl-4">{flow.limitations.map(l => {
-      const { code, detail } = limitationParts(l);
-      const known = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
-      return <li key={l}>{(known as readonly string[]).includes(code) ? m(`lim_${code as typeof known[number]}`, { detail: detail ?? '' }) : l}</li>;
-    })}</ul></section>
-    <p className="text-[var(--at-muted)]">{flow.stats.programCached ? m('statsCached') : `${m('stats', { ms: flow.stats.durationMs })} · ${m('statsProgram', { files: flow.stats.files, ms: flow.stats.programMs })}`}</p>
-    {flow.mapping && <p className="text-[var(--at-muted)]">{m(flow.mapping.source === 'saved' ? 'mappingSaved' : 'mappingProposed')} · {flow.mapping.algorithmVersion}{flow.mapping.updatedAt ? ` · ${flow.mapping.updatedAt.slice(0, 16).replace('T', ' ')}` : ''}{flow.mapping.stale ? ` · ${m('mappingStale')}` : ''}{flow.mapping.confirmed ? ` · ${m('mappingConfirmed')}` : ''}</p>}
-    <p className="break-all text-[var(--at-muted)]">{m('versions', { analysis: flow.analysisVersion, flow: flow.flowVersion, hash: snapshotHash ?? flow.fullHash.slice(0, 7) })}</p>
-    <p className="leading-snug text-[var(--at-muted)]">{m('staticNote')}</p>
+    {/* How the flow was read (limits, timings, versions): in view for Expert, folded for Simple. */}
+    {simple ? <details><summary className={`cursor-pointer select-none hover:text-[var(--at-text-strong)] ${heading} !mb-0`}>{m('sourceLimits')}</summary>
+      <div className="mt-3 space-y-3">{source}</div></details> : source}
   </div>;
 }

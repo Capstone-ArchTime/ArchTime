@@ -140,6 +140,17 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     pending.current = id;
     setView(centerCard(node, size));
   }, [layout, size]);
+  // A box picked near an edge stays in sight when the canvas narrows (the details panel opening beside it): recentred,
+  // at the same zoom, only when part of it has left the canvas.
+  const shown = useRef(view);
+  useEffect(() => { shown.current = view; }, [view]);
+  const keepInSight = useCallback((id: string) => {
+    const node = layout.nodes.find(n => n.id === id);
+    const v = shown.current;
+    if (!node || !size.w || !size.h) return;
+    const out = node.x * v.k + v.x < 0 || (node.x + node.width) * v.k + v.x > size.w || node.y * v.k + v.y < 0 || (node.y + node.height) * v.k + v.y > size.h;
+    if (out) setView(centerCard(node, size, v.k));
+  }, [layout, size]);
   // A new drawing is fitted once; a resize refits until the person moves or zooms the drawing.
   useLayoutEffect(() => {
     // Opening the inspector after a search can resize the canvas and change the chosen orientation.
@@ -147,9 +158,10 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     else {
       pending.current = undefined;
       if (fitted.current !== layout || !moved.current) fit();
+      else if (selectedNode) keepInSight(selectedNode);
     }
     fitted.current = layout;
-  }, [layout, fit, selectedNode, jump]);
+  }, [layout, fit, selectedNode, jump, keepInSight]);
 
   useLayoutEffect(()=>{
     if(!tourFocus || !size.w || !size.h)return;

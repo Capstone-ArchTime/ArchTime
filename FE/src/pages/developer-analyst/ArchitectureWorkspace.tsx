@@ -414,7 +414,8 @@ export default function ArchitectureWorkspace() {
       // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
       ...(simple ? [] : [['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })]] as const),
       ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.mode ? undefined : c4Place?.container })],
-      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap],
+      // The import graph is for whoever reads code by its files: Expert, or Simple while it is open (from Start here).
+      ...(simple && levelTab !== 'dependencies' ? [] : [['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap]] as const),
     ] as const).map(([key, label, level, help, go]) => {
       const on = levelTab === key;
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
@@ -427,10 +428,11 @@ export default function ArchitectureWorkspace() {
     {projectId && c4Place && !simple && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
       to={projectHref(projectId, '/compare', new URLSearchParams({ view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' }))}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
-    <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
+    {/* Simple: Compare waits in the ⋯ menu of the header. */}
+    {!simple && <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
       {projectId ? <Link to={projectHref(projectId, '/compare', new URLSearchParams(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}))} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
-    </Tooltip>
+    </Tooltip>}
   </nav> : null;
 
   const switcher = {
