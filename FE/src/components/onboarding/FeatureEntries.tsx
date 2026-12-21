@@ -71,7 +71,7 @@ export default function FeatureEntries({ projectId, onFlow }: { projectId: strin
       <section className={card} aria-labelledby="entry-api">
         <h4 id="entry-api" className="flex items-center gap-2 font-semibold text-[var(--at-text)]"><Footprints size={15} aria-hidden className="text-[var(--at-link)]" />{m('api')}</h4>
         <p className="flex-1 text-sm text-[var(--at-muted)]">{m('apiBody')}</p>
-        {entries.status === 'loading' ? <p className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Spin size="small" />{m('apiLoading')}</p>
+        {entries.status === 'loading' ? <div className="flex items-center gap-2 text-sm text-[var(--at-muted)]" role="status"><Spin size="small" />{m('apiLoading')}</div>
           : entries.status === 'unavailable' ? <p className="text-sm text-[var(--at-muted)]">{m('apiUnavailable')}</p>
             : !options.length ? <p className="text-sm text-[var(--at-muted)]">{m('apiNone')}</p>
               : <Select showSearch className="w-full" placeholder={m('apiPick')} aria-label={m('apiPick')} value={null} popupMatchSelectWidth={420}

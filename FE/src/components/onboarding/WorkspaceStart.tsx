@@ -177,9 +177,10 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         {!!decisions?.length && <Section n={1} icon={BookOpen} title={m('s3')} body={m('s3Body')}><Decisions decisions={decisions} /></Section>}
       </> : <>
       <Section n={1} icon={Boxes} title={m('s1')} body={m('s1Body')}>
-        <p className="mb-4 text-sm text-[var(--at-text)]">{style
+        {/* Nothing is said about the style until the overview has been read: "none recognised" is a finding, not a wait. */}
+        {scope && <p className="mb-4 text-sm text-[var(--at-text)]">{style
           ? m('s1Style', { style: a(`s_${style.style}` as Parameters<typeof a>[0]), level: a(`level_${style.level}` as Parameters<typeof a>[0]).toLowerCase() })
-          : m('s1NoStyle')}</p>
+          : m('s1NoStyle')}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="primary" icon={<Boxes size={14} aria-hidden="true" />} onClick={onContainers}>{m('containers')}</Button>
           <Button icon={<MapIcon size={14} aria-hidden="true" />} onClick={onMap}>{m('map')}</Button>

@@ -74,7 +74,9 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
         <path d={e.path} fill="none" stroke={color} strokeWidth={on ? 2.4 : 1.6} strokeDasharray={meta?.dashed ? '6 5' : undefined} markerEnd={!lit && change ? 'url(#' + idPrefix + '-' + change + ')' : arrow(on)} />
         {interactive && <path data-hit d={e.path} fill="none" stroke="transparent" strokeWidth={16} style={{ cursor: 'pointer' }} onClick={select}><title>{e.text}</title></path>}
         {/* Which way the call goes, at a glance: two dots run along a lit line from its source to its target. */}
-        {flowing && on && [0, 0.8].map(begin => <circle key={begin} r={4} fill={theme.focus} pointerEvents="none" aria-hidden>
+        {/* Hidden until its motion begins: before that a dot would sit at the drawing's top-left corner. */}
+        {flowing && on && [0, 0.8].map(begin => <circle key={begin} r={4} fill={theme.focus} pointerEvents="none" aria-hidden visibility="hidden">
+          <set attributeName="visibility" to="visible" begin={`${begin}s`} />
           <animateMotion dur="1.6s" begin={`${begin}s`} repeatCount="indefinite" path={e.path} />
         </circle>)}
       </g>;
