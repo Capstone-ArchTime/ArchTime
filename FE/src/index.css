@@ -386,3 +386,14 @@ input, select, textarea { max-width: 100%; }
   .at-glide, .at-stage-ease { transition: none; }
   .at-glide, .at-line-in { animation: none; }
 }
+
+/* Feature Journey stage: the camera follows the reader, scenes settle, the active call shows its direction. */
+.at-camera { transition: transform 750ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.at-scene { transition: transform 500ms cubic-bezier(0.22, 0.8, 0.24, 1), opacity 500ms ease; transform-box: fill-box; }
+.at-flow-dots { animation: at-flow 0.9s linear infinite; }
+.at-fade-up { animation: at-fade-in 400ms ease 250ms both; }
+@keyframes at-flow { from { stroke-dashoffset: 18.1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .at-camera, .at-scene { transition: none; }
+  .at-flow-dots, .at-fade-up { animation: none; }
+}

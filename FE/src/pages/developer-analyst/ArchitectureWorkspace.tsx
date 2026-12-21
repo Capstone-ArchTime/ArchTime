@@ -407,7 +407,7 @@ export default function ArchitectureWorkspace() {
     void c4SourceFor({ sampleId: c4Demo ? C4_DEMO_ID : undefined }).then(source => { if (live) setC4Source({ key: c4Key, source }); });
     return () => { live = false; };
   }, [c4Key, c4Demo]);
-  const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
+  const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' && !c4Place.journey ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
   const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3 [scrollbar-width:none]">
     {([
       ...(projectId ? [['start', w('lvStart'), '', w('lvStartHelp'), openStart]] as const : []),

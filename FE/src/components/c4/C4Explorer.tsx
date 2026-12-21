@@ -489,7 +489,8 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     }
   }, [place.level, place.container, place.challenge, containers, onPlace]);
 
-  const flowPlace = useCallback((next: { container?: string; entry?: string; screen?: string; action?: string; journey?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: place.mode, screen: next.screen, action: next.action, journey: next.journey }), [onPlace, place.mode]);
+  // A place that names its mode (a feature picked from the flows page opens on its screen) moves there; others keep it.
+  const flowPlace = useCallback((next: { mode?: 'screens'; container?: string; entry?: string; screen?: string; action?: string; journey?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: 'mode' in next ? next.mode : place.mode, screen: next.screen, action: next.action, journey: next.journey }), [onPlace, place.mode]);
   const open = (id: string) => {
     if (place.level === 'containers') onPlace({ level: 'components', container: id });
     else if (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === id)) onPlace({ level: 'files', container: place.container, component: id });
