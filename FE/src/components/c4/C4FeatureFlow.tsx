@@ -14,7 +14,7 @@ import {
   flowNoteText, foldable, isAsyncBoundary, limitationParts, resolveEntry, searchEntries, visibleFlow,
   type FeatureFlow, type FlowBasis, type FlowEdge, type FlowEntries, type FlowNode,
 } from '@/features/c4/flow';
-import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney } from '@/features/c4/journey';
+import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney, TO_DATA } from '@/features/c4/journey';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -74,6 +74,7 @@ const MSG = defineMessages({
   ariaFlow: 'Feature Flow of {name}', countsFlow: '{nodes} boxes · {edges} calls',
   close: 'Close',
   // Journey
+  toData: 'Walk to the data', toDataHelp: 'A journey from this screen to the nearest place where data is read or written',
   journeyPick: 'Walk the way to…', journeyPickHelp: 'Choose a box: the journey goes there from the start, one call at a time',
   journeyHere: 'Walk here', journeyHereHelp: 'Go from the start to the selected box, one call at a time',
   g_data: 'Data', g_external: 'Other systems', g_code: 'Code',
@@ -138,6 +139,7 @@ const MSG = defineMessages({
   at: 'Vị trí (lời gọi đầu tiên)', viewSource: 'Xem mã nguồn', noAt: 'Không có vị trí gọi (liên kết giữa model và kho dữ liệu của nó).',
   ariaFlow: 'Luồng chức năng của {name}', countsFlow: '{nodes} ô · {edges} lời gọi',
   close: 'Đóng',
+  toData: 'Đi tới dữ liệu', toDataHelp: 'Hành trình từ màn hình này tới nơi gần nhất đọc hoặc ghi dữ liệu',
   journeyPick: 'Đi theo đường tới…', journeyPickHelp: 'Chọn một ô: hành trình đi từ điểm bắt đầu tới đó, từng lời gọi một',
   journeyHere: 'Đi tới đây', journeyHereHelp: 'Đi từ điểm bắt đầu tới ô đang chọn, từng lời gọi một',
   g_data: 'Dữ liệu', g_external: 'Hệ thống khác', g_code: 'Mã',
@@ -535,7 +537,9 @@ export default function C4FeatureFlow(props: Props) {
               {!a.calls.length && <p>{vi ? 'Chưa tìm thấy bằng chứng HTTP.' : 'No HTTP evidence found.'}</p>}
               {a.calls.map(c=><div key={c.id} className="rounded-lg bg-[var(--at-panel)] p-3">
                 <div className="flex flex-wrap items-center gap-2"><Tag color={c.target?'green':'orange'}>{c.status}</Tag><strong className="break-all font-mono">{c.method} {c.endpoint}</strong>
-                  {c.target && <Button size="small" type="primary" className="ml-auto" onClick={()=>onPlace({...place,entry:c.id})}>{vi ? 'Xem luồng' : 'Trace flow'} →</Button>}</div>
+                  {c.target && <span className="ml-auto flex gap-1.5">
+                    <Tooltip title={m('toDataHelp')}><Button size="small" icon={<Footprints size={13} />} onClick={()=>onPlace({...place,entry:c.id,journey:TO_DATA})}>{m('toData')}</Button></Tooltip>
+                    <Button size="small" type="primary" onClick={()=>onPlace({...place,entry:c.id,journey:undefined})}>{vi ? 'Xem luồng' : 'Trace flow'} →</Button></span>}</div>
                 <p className="my-2 text-[var(--at-muted)]">{c.agreement==='agrees' ? (vi?'Đích khớp cấu hình':'Target agrees') : (vi?'Chưa xác minh đích':'Target unverified')}</p>
                 {c.steps.map((s,i)=><div className="flex flex-wrap items-center gap-2 py-1" key={i}><span>{i+1}. {s.name}</span><Source file={s.file} line={s.line} link={sourceLink} m={m}/></div>)}
                 {!!c.choices?.length && <div className="mt-2 flex flex-wrap gap-2">

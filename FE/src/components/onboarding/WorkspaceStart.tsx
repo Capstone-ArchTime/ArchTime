@@ -3,8 +3,9 @@ import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
-import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, Footprints, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
+import FeatureEntries, { type FlowLink } from './FeatureEntries';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
 import { learningHref, mentorHref } from '@/features/onboarding-context';
@@ -35,6 +36,7 @@ const MSG = defineMessages({
   unmined: 'Not mined yet', unminedBody: 'The repository of {name} has not been read yet, so there is no map, reading order or history to show. Once it is mined, this page fills in.',
   unminedAsk: 'Ask {names} to mine it. Meanwhile, your learning path and the people to ask are where to start.', unminedAskAnyone: 'A project manager of this workspace can mine it. Meanwhile, your learning path is where to start.',
   mine: 'Collect data',
+  sFlow: 'Follow a feature, step by step', sFlowBody: 'Walk the calls a feature makes, from where it starts to its data, with the evidence of each step.',
 }, {
   title: 'Bắt đầu', intro: 'Những gì người mới cần để định hướng trong {name}, lấy từ dữ liệu đã ghi nhận. Không phần nào ở đây do AI viết.',
   youAre: 'Vai trò của bạn ở đây: {role}.', ask: 'Hỏi', askTip: 'Những người phụ trách không gian làm việc này',
@@ -51,6 +53,7 @@ const MSG = defineMessages({
   unmined: 'Chưa được mine', unminedBody: 'Repository của {name} chưa được đọc, nên chưa có bản đồ, thứ tự đọc hay lịch sử để hiển thị. Khi được mine, trang này sẽ có đủ.',
   unminedAsk: 'Hãy nhờ {names} mine repository. Trong lúc chờ, lộ trình học và những người có thể hỏi là chỗ để bắt đầu.', unminedAskAnyone: 'Quản lý dự án của không gian làm việc này có thể mine repository. Trong lúc chờ, lộ trình học là chỗ để bắt đầu.',
   mine: 'Thu thập dữ liệu',
+  sFlow: 'Đi theo một chức năng, từng bước', sFlowBody: 'Đi qua các lời gọi của một chức năng, từ nơi nó bắt đầu tới dữ liệu, kèm bằng chứng của từng bước.',
 });
 
 const askClass = 'flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--at-line)] px-5 text-sm text-[var(--at-link)] hover:bg-[var(--at-panel-2)]';
@@ -85,7 +88,7 @@ function Decisions({ decisions }: { decisions: WorkspaceDecision[] }) {
  * order and where the code changes often, the decisions to know and what changed lately, and a question for the AI.
  * Each part loads on its own; one that cannot be read is left out rather than blocking the rest.
  */
-export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, names }: {
+export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, onFlow, names }: {
   projectId: string;
   /** The names the map shows for its components, so the reading order says the same. */
   names?: ReadonlyMap<string, string>;
@@ -101,6 +104,8 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   onContainers: () => void;
   onMap: () => void;
   onComponent: (componentId: string) => void;
+  /** Opens Feature Flow, on a journey when the link names one. */
+  onFlow?: (link: FlowLink) => void;
 }) {
   const m = useMessages(MSG);
   const a = useMessages(ARCH_MSG);
@@ -181,18 +186,22 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         </div>
       </Section>
 
-      <Section n={2} icon={BookOpen} title={m('s2')} body={m('s2Body')}>
+      {onFlow && <Section n={2} icon={Footprints} title={m('sFlow')} body={m('sFlowBody')}>
+        <FeatureEntries projectId={projectId} onFlow={onFlow} />
+      </Section>}
+
+      <Section n={onFlow ? 3 : 2} icon={BookOpen} title={m('s2')} body={m('s2Body')}>
         <WhereToStart projectId={projectId} onOpen={onComponent} names={names} />
       </Section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Section n={3} icon={BookOpen} title={m('s3')} body={m('s3Body')}>
+        <Section n={onFlow ? 4 : 3} icon={BookOpen} title={m('s3')} body={m('s3Body')}>
           {!decisions?.length
             ? <p className="text-sm text-[var(--at-muted)]">{m('s3None')}</p>
             : <Decisions decisions={decisions} />}
         </Section>
 
-        <Section n={4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
+        <Section n={onFlow ? 5 : 4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
           aside={<Link to={projectHref(projectId, '/compare')} className="text-sm text-[var(--at-link)] hover:underline">{m('compare')}</Link>}>
           {changes.length === 0 ? <p className="text-sm text-[var(--at-muted)]">{evolution ? m('s4None') : m('s4Unknown')}</p> : <>
             <ul className="space-y-1.5">{shownChanges.map((item, i) => {

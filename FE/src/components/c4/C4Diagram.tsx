@@ -43,11 +43,15 @@ interface ContentProps {
     onOpen?: (id: string) => void;
     onKey: (e: ReactKeyboardEvent<SVGGElement>, id: string, drillable?: boolean) => void;
     openHint: string;
+    /** The pointer (or the keyboard focus) is on a box, or left it. */
+    onHover?: (id: string | null) => void;
   };
+  /** Small dots run along the lit lines, from caller to callee (never in an export, nor with reduced motion). */
+  flowing?: boolean;
 }
 
 /** The boxes, lines and labels of a view, in drawing coordinates. */
-export function DiagramContent({ layout, theme, nodes, edges, selected, lit, quietLabels, drillWords, idPrefix, interactive }: ContentProps) {
+export function DiagramContent({ layout, theme, nodes, edges, selected, lit, quietLabels, drillWords, idPrefix, interactive, flowing }: ContentProps) {
   const sans = theme.sans, mono = theme.mono;
   // Simple pages show the evidence label as a dot (its word on hover); a detached export is outside them and keeps the word.
   const simple = useSimple();
@@ -69,6 +73,10 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
       return <g key={e.id} opacity={lit && !on ? 0.22 : 1}>
         <path d={e.path} fill="none" stroke={color} strokeWidth={on ? 2.4 : 1.6} strokeDasharray={meta?.dashed ? '6 5' : undefined} markerEnd={!lit && change ? 'url(#' + idPrefix + '-' + change + ')' : arrow(on)} />
         {interactive && <path data-hit d={e.path} fill="none" stroke="transparent" strokeWidth={16} style={{ cursor: 'pointer' }} onClick={select}><title>{e.text}</title></path>}
+        {/* Which way the call goes, at a glance: two dots run along a lit line from its source to its target. */}
+        {flowing && on && [0, 0.8].map(begin => <circle key={begin} r={4} fill={theme.focus} pointerEvents="none" aria-hidden>
+          <animateMotion dur="1.6s" begin={`${begin}s`} repeatCount="indefinite" path={e.path} />
+        </circle>)}
       </g>;
     })}
 
@@ -135,9 +143,15 @@ export function DiagramContent({ layout, theme, nodes, edges, selected, lit, qui
         onClick: (ev: { stopPropagation: () => void }) => { ev.stopPropagation(); interactive.onSelect({ type: 'node', id: n.id }); },
         onDoubleClick: (ev: { stopPropagation: () => void }) => { ev.stopPropagation(); if (meta?.drillable) interactive.onOpen?.(n.id); },
         onKeyDown: (ev: ReactKeyboardEvent<SVGGElement>) => interactive.onKey(ev, n.id, meta?.drillable),
+        onPointerEnter: () => interactive.onHover?.(n.id), onPointerLeave: () => interactive.onHover?.(null),
+        onFocus: () => interactive.onHover?.(n.id), onBlur: () => interactive.onHover?.(null),
       } : {};
+      // A component with open errors (Health on) wears a red ring that breathes slowly (still with reduced motion). How
+      // often it changes is already said by its flames, so the ring says only what they do not.
+      const hot = meta?.health?.tone === 'error' ? theme.cycle : undefined;
       return <g key={n.id} opacity={on ? 1 : 0.28} {...handlers}>
         {interactive && <title>{[n.kind === 'file' ? n.id : n.name || n.text.title, meta?.drillable ? interactive.openHint : ''].filter(Boolean).join(' · ')}</title>}
+        {hot && <rect className="at-hot-ring" x={n.x - 7} y={bodyY - 7} width={n.width + 14} height={n.height - headH + 14} rx={18} fill="none" stroke={hot} strokeWidth={4} pointerEvents="none" aria-hidden />}
         {chosen && <rect x={n.x - 5} y={bodyY - 5} width={n.width + 10} height={n.height - headH + 10} rx={16} fill="none" stroke={theme.focus} strokeOpacity={0.35} strokeWidth={6} />}
         {shape}
         {n.kind === 'person' && <circle cx={cx} cy={n.y + 16} r={17} fill={fill} stroke={stroke} strokeWidth={sw} />}

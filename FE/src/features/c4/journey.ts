@@ -160,8 +160,20 @@ export function journeyKey(flow: Pick<FeatureFlow, 'nodes'>, id: string): string
   return flow.nodes.filter(n => n.name === node.name).length === 1 ? node.name : node.id;
 }
 
-/** The box an address names: an id, or a name only one box has. */
-export function resolveJourney(flow: Pick<FeatureFlow, 'nodes'>, key: string): string | undefined {
+/** The address key of "the data this flow reaches", used by the entries of Start here. */
+export const TO_DATA = '@data';
+
+/**
+ * The box an address names: an id, a name only one box has, or TO_DATA: the nearest box where data is read or written
+ * (else the farthest box the flow reaches, so the journey still goes somewhere).
+ */
+export function resolveJourney(flow: Pick<FeatureFlow, 'nodes' | 'edges'>, key: string): string | undefined {
+  if (key === TO_DATA) {
+    const targets = journeyTargets(flow);
+    const data = targets.find(t => t.group === 'data');
+    const far = [...targets].sort((a, b) => b.depth - a.depth)[0];
+    return (data ?? far)?.node.id;
+  }
   if (flow.nodes.some(n => n.id === key)) return key;
   const named = flow.nodes.filter(n => n.name === key);
   return named.length === 1 ? named[0].id : undefined;

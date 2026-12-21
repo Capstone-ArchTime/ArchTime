@@ -2,7 +2,7 @@
 // calls named without an order, the basis of every step kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyKey, journeyLit, journeyPaths, journeyRoot, journeySteps, journeyTargets, journeyView, resolveJourney, startJourney } from '../src/features/c4/journey.ts';
+import { journeyKey, journeyLit, journeyPaths, journeyRoot, journeySteps, journeyTargets, journeyView, resolveJourney, startJourney, TO_DATA } from '../src/features/c4/journey.ts';
 import { visibleFlow } from '../src/features/c4/flow.ts';
 
 // entry → auth (middleware) ; entry → handler → uc → repo → User → store ; uc → format (helper) ; uc ⚡→ job → mail
@@ -88,4 +88,11 @@ test('Journey: the address names the box by its name when only one box has it, e
   assert.equal(resolveJourney(twins, 'x2'), 'x2', 'by id');
   assert.equal(resolveJourney(twins, 'run'), undefined, 'a name two boxes have names neither');
   assert.equal(resolveJourney(twins, 'nope'), undefined);
+});
+
+test('Journey: "to the data" names the nearest box where data is read or written, else the farthest box', () => {
+  assert.equal(resolveJourney(flow, TO_DATA), 'User', 'the model read by the repository, before the store behind it');
+  const noData = { nodes: flow.nodes.filter(n => !['User', 'store'].includes(n.id)), edges: flow.edges.filter(e => !['User', 'store'].includes(e.target)) };
+  assert.equal(resolveJourney(noData, TO_DATA), 'mail', 'farthest box (depth 4)');
+  assert.equal(resolveJourney({ nodes: [N('entry', 'endpoint')], edges: [] }, TO_DATA), undefined);
 });

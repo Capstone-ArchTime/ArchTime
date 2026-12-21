@@ -12,6 +12,7 @@ import { C4Navigator } from './C4Navigator';
 import { DiagramContent, LegendMark } from './C4Diagram';
 import type { C4Selection, EdgeMeta, ExportFrame, Lit } from './C4Diagram';
 import { OfflineContext } from './offlineContext';
+import { useStill } from './useStill';
 import type { Capture } from '@/features/c4/offline';
 import { exportSvg } from './export';
 import { legendFor } from '@/features/c4/palette';
@@ -203,22 +204,29 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
     if (d && !d.far) onSelect(null); // a click on the empty canvas clears the selection
   };
 
+  // The box under the pointer lights its own lines while it is there; with nothing under it, the selection does. A box
+  // that is no longer drawn lights nothing.
+  const [hovered, setHovered] = useState<string | null>(null);
+  const still = useStill();
   const [answerLight, setAnswerLight] = useState<{ drawing:DiagramLayout; lit:Lit }>();
   const activeLight = answerLight?.drawing === original ? answerLight.lit : undefined;
   // What stays bright: the selection, and what it is linked to.
   const lit = useMemo((): Lit | null => {
-    if (activeLight && !selected) return activeLight;
-    if (!selected) return highlight ?? null;
+    const focus = hovered && layout.nodes.some(n => n.id === hovered) ? { type: 'node' as const, id: hovered } : selected;
+    if (activeLight && !focus) return activeLight;
+    if (!focus) return highlight ?? null;
     const nodesLit = new Set<string>(highlight?.nodes), edgesLit = new Set<string>(highlight?.edges);
-    if (selected.type === 'node') {
-      nodesLit.add(selected.id);
-      for (const e of layout.edges) if (e.source === selected.id || e.target === selected.id) { edgesLit.add(e.id); nodesLit.add(e.source); nodesLit.add(e.target); }
+    if (focus.type === 'node') {
+      nodesLit.add(focus.id);
+      for (const e of layout.edges) if (e.source === focus.id || e.target === focus.id) { edgesLit.add(e.id); nodesLit.add(e.source); nodesLit.add(e.target); }
     } else {
-      const e = layout.edges.find(x => x.id === selected.id);
+      const e = layout.edges.find(x => x.id === focus.id);
       if (e) { edgesLit.add(e.id); nodesLit.add(e.source); nodesLit.add(e.target); }
     }
     return { nodes: nodesLit, edges: edgesLit };
-  }, [selected, layout, highlight, activeLight]);
+  }, [selected, hovered, layout, highlight, activeLight]);
+  // Dots run along the lit lines when there are few enough of them to follow (and motion is welcome).
+  const flowing = !still && !!lit && lit.edges.size > 0 && lit.edges.size <= 40;
 
   const onKey = (e: ReactKeyboardEvent<SVGGElement>, id: string, drillable?: boolean) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -258,7 +266,7 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
         <rect width="100%" height="100%" fill="url(#c4-grid)" />
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           <DiagramContent layout={layout} theme={theme} nodes={nodes} edges={edges} selected={selected} lit={lit} quietLabels={quietLabels} drillWords={drillWords} idPrefix="c4"
-            interactive={{ onSelect, onOpen, onKey, openHint: m('open') }} />
+            interactive={{ onSelect, onOpen, onKey, openHint: m('open'), onHover: setHovered }} flowing={flowing} />
         </g>
       </svg>
 
