@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng: Feature Journey (đi theo một chức năng)
 
-Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 21/12/2026 (sau review `9faf470`). Ảnh chụp trên snapshot
+Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `fd27f10`). Ảnh chụp trên snapshot
 `7d3619a`, bằng tài khoản thành viên chỉ xem.
 
 Feature Journey trả lời câu hỏi của người mới vào dự án: *"Khi tôi làm việc X trên ứng dụng, mã nào chạy, theo thứ tự nào,
@@ -9,6 +9,25 @@ và dữ liệu nằm ở đâu?"* ArchTime dẫn bạn đi qua từng bước, 
 > **Đây là tái dựng tĩnh.** Hành trình được dựng lại từ mã nguồn tại commit của snapshot: những lời gọi mà mã thực hiện
 > trên đường đó, theo thứ tự chúng nằm trên đường. Đây không phải một request được quan sát khi hệ thống chạy, và thứ tự
 > giữa các lời gọi song song không được khẳng định.
+
+### Đơn giản và Chuyên gia
+
+Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi cách hành trình kể. Thành viên chỉ xem mặc định thấy
+*Đơn giản*; quản lý dự án mặc định thấy *Chuyên gia*; lựa chọn được lưu theo tài khoản.
+
+| | Đơn giản | Chuyên gia |
+|---|---|---|
+| Trên sân khấu | Hình lớn, dưới hình là việc nó làm (*Hỏi máy chủ*, *Xử lý chính*, *Đọc Architecture mapping*) | Vai trò, tên trong mã, các lời gọi được gom (`.get()`, `+ useEffect · apiRequest`) |
+| Câu chú thích | Việc xảy ra, bằng lời thường; middleware chỉ được đếm, không nêu tên | Tên hàm, tệp và dòng, method và đường dẫn, tên middleware |
+| Chỗ chưa chắc chắn | Một câu: *ArchTime chưa chắc chắn ở bước này. Mở Bằng chứng để xem vì sao.* | Lý do cụ thể (khớp theo địa chỉ, kết luận theo quy tắc…) |
+| Còn gọi, danh sách lời gọi, điều kiện, FACT/INFERENCE | Không hiện | Có |
+| Cảnh cuối | Bảng **Kết luận**: các bước của cách làm, kết quả, ví dụ | **Các lời gọi trong {hàm}**, sắp theo dòng mã |
+| *Bằng chứng*, *Toàn bộ luồng*, *Trình chiếu* | Có | Có |
+
+Cả hai chế độ dùng cùng một hành trình, cùng các bước, cùng bằng chứng; Đơn giản chỉ chọn lời khác và giấu chi tiết kỹ
+thuật, không bỏ bước nào. Ở cảnh cuối của chế độ Đơn giản, nút **Chi tiết kỹ thuật** chuyển sang Chuyên gia.
+
+![Một bước ở chế độ Đơn giản](img/fj-11-simple-step.jpg)
 
 | Việc | Ở đâu | Mục |
 |---|---|---|
@@ -68,7 +87,7 @@ và dòng trang), tên tệp, nhãn nút và đường dẫn. Có dấu hay khô
   *await*, *đọc*, *request GET*). Các chấm chạy dọc đường chỉ để dễ nhìn hướng đi, không phải số đo khi chạy thật.
 - **Câu chú thích** ở dưới: số bước, vai trò, một câu chính, một câu phụ, và (nếu có) lý do bước này chưa chắc chắn.
 
-### Còn gọi: rẽ sang lời gọi khác
+### Còn gọi: rẽ sang lời gọi khác (Chuyên gia)
 
 ![Cảnh service: Còn gọi, đã mở hết](img/fj-07-more-calls.jpg)
 
@@ -77,7 +96,7 @@ và dòng trang), tên tệp, nhãn nút và đường dẫn. Có dấu hay khô
   class đó được ghi gọn bằng tên method (`hotspotsFor()`).
 - Bấm một lời gọi để đi theo nó. Cạnh số bước hiện **Đang theo {tên} · dòng N** để bạn luôn biết mình đang ở nhánh nào.
 
-### Về điểm rẽ
+### Về điểm rẽ (Chuyên gia)
 
 ![Đang theo readingOrder, nút Về điểm rẽ](img/fj-08-branch.jpg)
 
@@ -88,7 +107,25 @@ phát thì việc rẽ sẽ dừng phát.
 
 ![Quay về cảnh cuối, danh sách vẫn mở, tiêu điểm ở readingOrder](img/fj-09-back.jpg)
 
-### Cảnh cuối: Các lời gọi trong {hàm}
+### Cảnh cuối ở chế độ Đơn giản: Kết luận
+
+![Bảng Kết luận ở chế độ Đơn giản](img/fj-12-simple-conclusion.jpg)
+
+Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (xem *Ghi chú đã đối chiếu* bên dưới), cảnh cuối là một bảng:
+
+- **Câu hỏi và câu trả lời** ở phần chú thích: *ArchTime chọn thứ tự đọc thế nào?* — *ArchTime xác định phần nào phụ thuộc
+  vào phần nào, rồi dùng các quan hệ đó để xếp thứ tự đọc.*
+- **Cách làm**, từng bước một, mỗi bước có hình nhỏ và dẫn tới dòng mã của nó: *Bước 1 · Đếm phần nào dùng phần nào*
+  (dòng 185), *Bước 2 · Xếp phần được dùng lên trước* (dòng 195), rồi **Kết quả**. Bấm *dòng …* để mở *Bằng chứng*.
+- **Trên workspace này**: bốn bước đầu của thứ tự đọc thật ở trang *Bắt đầu*, kèm lý do từng bước (*không dựa vào phần
+  nào*, *sau …*, *đọc cùng nhau*). Phần này chỉ hiện khi thứ tự đó được tính ở **cùng commit** với hành trình; nếu khác,
+  bảng vẽ một hình minh họa quy tắc, ghi rõ *Ví dụ*, không phải dữ liệu của workspace.
+- **Mở dòng mã chứng minh** và **Chi tiết kỹ thuật** nằm dưới câu trả lời.
+
+Nếu workspace không có kết luận đã đối chiếu, cảnh cuối chỉ nói phần xử lý chính giao việc cho bao nhiêu bước khác và rằng
+chưa có lời giải thích nào; chế độ Chuyên gia liệt kê các bước đó.
+
+### Cảnh cuối ở chế độ Chuyên gia: Các lời gọi trong {hàm}
 
 ![Cảnh cuối của hành trình Tính thứ tự đọc mã](img/fj-05-final.jpg)
 
@@ -174,7 +211,10 @@ chưa chắc chắn này.
 | `FE/src/components/c4/JourneyArt.tsx` | Hình SVG theo vai trò. |
 | `FE/src/components/c4/journey-words.ts` | Tên của một tính năng (dòng chính, dòng trang, request) và `featureLink`. |
 | `FE/src/features/c4/journey-walk.ts` | Đường đang đi: bước, trạng thái cảnh cuối, điểm rẽ, lời gọi đã chọn, và ngăn xếp để *Về điểm rẽ*. |
-| `FE/src/features/c4/journey-notes.ts` | Tên và kết luận do nhóm đối chiếu với mã, theo request; kết luận chỉ dùng khi luồng còn đúng các lời gọi được dẫn. |
+| `FE/src/features/c4/journey-notes.ts` | Tên và kết luận do nhóm đối chiếu với mã, theo request, giới hạn theo repository và commit (`notesIn`); kết luận chỉ dùng khi luồng còn đúng các lời gọi được dẫn, ở đúng tệp và dòng. |
+| `FE/src/components/c4/journey-scope.ts` | Repository của workspace (do trang workspace cung cấp) và `useJourneyNotes(commit)`. |
+| `FE/src/features/c4/journey-plain.ts`, `FE/src/components/c4/journey-plain-words.ts` | Lời kể của chế độ Đơn giản. |
+| `FE/src/components/c4/ConclusionBoard.tsx` | Bảng Kết luận của chế độ Đơn giản. |
 | `BE/src/infrastructure/c4/flowTrace.ts` | Ghi nhánh của lời gọi (`c ?` hay `c ? … :`) từ `flow-v0.4`. |
 | `FE/src/components/c4/C4FeatureFlow.tsx` | Chọn hiện màn chọn, sân khấu, hay sơ đồ đầy đủ. |
 
@@ -192,3 +232,11 @@ Những ràng buộc mà phần này giữ (có test trong `FE/tests/c4-story.te
   xem mã*, không suy ra từ tên hàm.
 - `JOURNEY_NOTES` là cấu hình do nhóm viết, không phải kết quả phân tích. Mỗi mục ghi request, tên, và (nếu có) câu kết
   luận cùng các dòng được dẫn; `conclusionFor` kiểm tra lại các dòng đó trên luồng mỗi lần hiển thị.
+- **Phạm vi của ghi chú.** Mỗi ghi chú thuộc về **một repository** (`host/owner/name`, so không phân biệt hoa thường) và
+  **các commit đã đối chiếu**. `notesIn` chỉ trả ghi chú khi workspace đang đọc đúng repository đó ở một trong các commit
+  đó; thiếu repository hoặc commit thì không có ghi chú nào. Kết luận còn phải khớp **tệp** của hàm và của từng lời gọi
+  được dẫn. Vì vậy một workspace khác có cùng màn hình và API, một snapshot khác của chính repository này, hay một tệp
+  khác có cùng tên hàm và số dòng, đều chỉ thấy những gì phân tích tìm được. Khi workspace mẫu sang snapshot mới, người
+  phụ trách đối chiếu lại rồi thêm commit đó vào `scope.commits`.
+- Chế độ Đơn giản (`journey-plain.ts`) chỉ chọn câu từ vai trò của cảnh và loại cạnh; test kiểm tra mọi câu có đủ hai thứ
+  tiếng và không có tên hàm, tệp, đường dẫn hay middleware.

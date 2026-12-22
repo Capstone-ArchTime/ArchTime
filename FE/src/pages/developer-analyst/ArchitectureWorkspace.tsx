@@ -15,7 +15,7 @@ import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { ViewModeContext, resolveViewMode } from '@/features/view-mode';
+import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/features/view-mode';
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
@@ -52,6 +52,7 @@ import type { AskAiApi } from '@/features/ask-ai-context';
 import { isDockShortcut } from '@/features/ask-ai';
 import type { AskFocus } from '@/features/ask-ai';
 import { sourceUrl } from '@/features/architecture/navigation';
+import { JourneyRepository } from '@/components/c4/journey-scope';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -508,7 +509,10 @@ export default function ArchitectureWorkspace() {
 
   return (
     <ViewModeContext.Provider value={viewMode}>
+    <ViewModeChooseContext.Provider value={chooseViewMode}>
     <AskAiContext.Provider value={askAi}>
+    {/* The repository this workspace reads: Feature Journey's checked notes hold only for it. */}
+    <JourneyRepository value={repoUrl || undefined}>
     <div className="flex h-dvh flex-col overflow-clip bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
@@ -619,7 +623,9 @@ export default function ArchitectureWorkspace() {
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
+    </JourneyRepository>
     </AskAiContext.Provider>
+    </ViewModeChooseContext.Provider>
     </ViewModeContext.Provider>
   );
 }

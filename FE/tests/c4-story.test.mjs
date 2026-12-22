@@ -3,7 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScenes, codeTitle, conditionNote, featureCatalog, featureMatches, featureSuffixes, humanize, lanesOf, outlineOf, resourceOf, rowsShown, sceneBranches, sceneOfStep, searchFeatures, stepRole, suggestFeatures, verbOf } from '../src/features/c4/story.ts';
-import { conclusionFor, noteFor, sectionFeature } from '../src/features/c4/journey-notes.ts';
+import { conclusionFor, noteFor, notesIn, repoKey, sectionFeature } from '../src/features/c4/journey-notes.ts';
+
+// The sample workspace the checked note was written for, and another repository with the same code layout.
+const HOME = 'https://github.com/Capstone-ArchTime/ArchTime.git', CHECKED = '7d3619a2bb0577a73d128b73b00e2ab076c7436a';
+const FORK = 'https://github.com/someone-else/archtime-clone', OTHER_COMMIT = '0123456789abcdef0123456789abcdef01234567';
+const inHome = notesIn({ repository: HOME, commit: CHECKED });
 import { backWalk, branchWalk, startWalk, stepWalk } from '../src/features/c4/journey-walk.ts';
 
 const N = (id, kind, extra = {}) => ({ id, kind, name: id, basis: 'FACT', ...extra });
@@ -171,11 +176,11 @@ test('Outline: the calls of the last box that makes several, by line, the one on
 
 // OnboardingGuideService.get at snapshot 7d3619a: lines 181–183 are `mapped.length ? mapped : folderMapping(files,
 // folderDepthFor(files))`, so folderMapping and folderDepthFor sit after the colon (they run when nothing is mapped).
-const guideFlow = (version, elseSide) => {
-  const at = line => ({ at: { file: 'BE/src/infrastructure/services/OnboardingGuideService.ts', line } });
-  const svc = N('svc', 'method', { name: 'OnboardingGuideService.get', role: 'service' });
+const guideFlow = (version, elseSide, { file = 'BE/src/infrastructure/services/OnboardingGuideService.ts', commit = CHECKED } = {}) => {
+  const at = line => ({ at: { file, line } });
+  const svc = N('svc', 'method', { name: 'OnboardingGuideService.get', role: 'service', file });
   return {
-    flowVersion: version, entry: { method: 'GET', path: '/api/projects/:id/onboarding/guide' },
+    flowVersion: version, fullHash: commit, entry: { method: 'GET', path: '/api/projects/:id/onboarding/guide' },
     nodes: [N('entry', 'endpoint'), svc, N('files', 'method', { name: 'OnboardingGuideService.snapshotFiles' }), N('AM', 'model', { name: 'ArchitectureMapping' }),
       N('fm', 'function', { name: 'folderMapping' }), N('fd', 'function', { name: 'folderDepthFor' }), N('deps', 'function', { name: 'componentDependencies' }),
       N('hot', 'method', { name: 'OnboardingGuideService.hotspotsFor' }), N('order', 'function', { name: 'readingOrder' })],
@@ -213,16 +218,58 @@ test('Conditions: both sides of ?:, if/else, && and || say when the call runs; a
 test('Notes: a checked conclusion is used only while the flow shows every call it cites, at its line', () => {
   const flow = guideFlow('flow-v0.4', 'mapped.length ? … :');
   const fn = flow.nodes[1];
-  const c = conclusionFor(flow, fn);
+  const c = conclusionFor(flow, fn, HOME);
   assert.ok(c);
   assert.deepEqual(c.cites.map(e => [flow.nodes.find(n => n.id === e.target).name, e.at.line]), [['componentDependencies', 185], ['readingOrder', 195]]);
   // The code moved on (readingOrder now at another line): the journey says only what the analysis found.
   const moved = { ...flow, edges: flow.edges.map(e => e.target === 'order' ? { ...e, at: { ...e.at, line: 201 } } : e) };
-  assert.equal(conclusionFor(moved, fn), undefined);
+  assert.equal(conclusionFor(moved, fn, HOME), undefined);
   // Another request, another function: no note.
-  assert.equal(conclusionFor({ ...flow, entry: { method: 'GET', path: '/api/other' } }, fn), undefined);
-  assert.equal(conclusionFor(flow, flow.nodes[2]), undefined);
-  assert.equal(noteFor('get', '/api/projects/:p/onboarding/guide')?.label.vi, 'Tính thứ tự đọc mã', 'parameters are alike');
+  assert.equal(conclusionFor({ ...flow, entry: { method: 'GET', path: '/api/other' } }, fn, HOME), undefined);
+  assert.equal(conclusionFor(flow, flow.nodes[2], HOME), undefined);
+  assert.equal(noteFor('get', '/api/projects/:p/onboarding/guide', inHome)?.label.vi, 'Tính thứ tự đọc mã', 'parameters are alike');
+});
+
+test('Note scope: one repository at the commits it was checked at; nothing when either is unknown', () => {
+  assert.equal(repoKey(HOME), 'github.com/capstone-archtime/archtime');
+  assert.equal(repoKey('git@github.com:Capstone-ArchTime/ArchTime.git'), 'github.com/capstone-archtime/archtime');
+  assert.equal(repoKey('not a url'), '');
+  assert.equal(inHome.length, 1);
+  assert.equal(notesIn({ repository: HOME, commit: '7d3619a' }).length, 1, 'a short id of the same commit');
+  assert.equal(notesIn({ repository: HOME, commit: '7d361' }).length, 0, 'too short to tell');
+  assert.equal(notesIn({ repository: HOME, commit: OTHER_COMMIT }).length, 0, 'another snapshot of the same repository');
+  assert.equal(notesIn({ repository: FORK, commit: CHECKED }).length, 0, 'another repository at the same commit id');
+  assert.deepEqual([notesIn({ commit: CHECKED }), notesIn({ repository: HOME }), notesIn({})], [[], [], []]);
+});
+
+test('Note scope: another repository with the same request gets no label, as on a workspace without a note', () => {
+  const [f] = featureCatalog(twinViews, twinApis).filter(x => x.entry.id === 'guide');
+  const label = notes => noteFor(f.entry.method, f.entry.path, notes)?.label.vi;
+  assert.equal(label(inHome), 'Tính thứ tự đọc mã');
+  // featureTitle and titleKey read the label through noteFor: with none, the card says what the analysis found.
+  assert.equal(label(notesIn({ repository: FORK, commit: CHECKED })), undefined);
+  assert.equal(label(notesIn({ repository: 'https://gitlab.com/Capstone-ArchTime/ArchTime', commit: CHECKED })), undefined, 'same owner and name, another host');
+  assert.equal(label([]), undefined);
+});
+
+test('Note scope: another repository with the same screen and request is offered no journey beside the reading order', () => {
+  const all = featureCatalog(twinViews, twinApis).filter(f => f.from === 'screen');
+  assert.equal(sectionFeature(all, 'reading-order', inHome)?.entry.id, 'guide');
+  assert.equal(sectionFeature(all, 'reading-order', notesIn({ repository: FORK, commit: CHECKED })), undefined);
+  assert.equal(sectionFeature(all, 'reading-order', notesIn({ repository: HOME, commit: OTHER_COMMIT })), undefined);
+  assert.equal(sectionFeature(all, 'reading-order', []), undefined);
+});
+
+test('Note scope: another file and snapshot with the same function name and lines get no conclusion', () => {
+  const elsewhere = guideFlow('flow-v0.4', 'mapped.length ? … :', { file: 'src/services/OnboardingGuideService.ts', commit: OTHER_COMMIT });
+  assert.equal(conclusionFor(elsewhere, elsewhere.nodes[1], HOME), undefined, 'another snapshot');
+  const otherFile = guideFlow('flow-v0.4', 'mapped.length ? … :', { file: 'src/services/OnboardingGuideService.ts' });
+  assert.equal(conclusionFor(otherFile, otherFile.nodes[1], HOME), undefined, 'the same commit id, another file');
+  const fork = guideFlow('flow-v0.4', 'mapped.length ? … :');
+  assert.equal(conclusionFor(fork, fork.nodes[1], FORK), undefined, 'another repository');
+  assert.equal(conclusionFor(fork, fork.nodes[1], undefined), undefined, 'repository unknown');
+  // Without any note in scope the scene still lists the calls the analysis found (no conclusion, nothing made up).
+  assert.equal(conclusionFor(fork, fork.nodes[1], HOME, []), undefined);
 });
 
 // A screen that sends two requests whose names would read alike, and many to search.
@@ -242,8 +289,8 @@ test('Labels: two requests of one page that would read the same get the method a
   // The same features give the same words wherever they are shown (Start here, search, the journey's title).
   assert.deepEqual(featureSuffixes([...all].reverse(), key), said);
   // The page's own section: the checked note names the request and the screen, and the analysis found both.
-  assert.equal(sectionFeature(all, 'reading-order')?.entry.id, 'guide');
-  assert.equal(sectionFeature(all.filter(f => f.entry.id !== 'guide'), 'reading-order'), undefined);
+  assert.equal(sectionFeature(all, 'reading-order', inHome)?.entry.id, 'guide');
+  assert.equal(sectionFeature(all.filter(f => f.entry.id !== 'guide'), 'reading-order', inHome), undefined);
 });
 
 test('Search: counted before any cut (41 found, 40 shown first), in the words the card shows, accents or not', () => {
@@ -294,4 +341,46 @@ test('Walk: following a call and coming back, twice, restores each place as it w
   assert.equal(backWalk(back2.walk).focus, undefined, 'nothing left to go back to');
   // Seeing the whole flow and coming back to the story keeps the places to go back to.
   assert.equal({ ...two, whole: true }.back.length, 2);
+});
+
+// ---- Simple mode: the same scenes in plain words ----
+import { readFileSync } from 'node:fs';
+import { plainDoubt, plainLink, plainStory, plainTile } from '../src/features/c4/journey-plain.ts';
+
+const PLAIN_KEYS = new Set([...readFileSync(new URL('../src/components/c4/journey-plain-words.ts', import.meta.url), 'utf8')
+  .split('}, {')[0].matchAll(/['"]?([a-z]+_[\w-]+|step|built)['"]?:\s*'/g)].map(x => x[1]));
+const VI_KEYS = new Set([...readFileSync(new URL('../src/components/c4/journey-plain-words.ts', import.meta.url), 'utf8')
+  .split('}, {')[1].matchAll(/['"]?([a-z]+_[\w-]+|step|built)['"]?:\s*'/g)].map(x => x[1]));
+// Code-shaped words: a call, a file, a path, a dotted member, a hook, an identifier in camel case.
+const CODE = /\(\)|\.tsx?\b|\/|\w\.\w|\buse[A-Z]|\b[a-z]+[A-Z]\w*|\b[A-Z][a-z]+[A-Z]\w*/;
+
+test('Simple: every scene of the Start here way is said in plain words, with no name from the code', () => {
+  const scenes = buildScenes(startHere);
+  const screen = { name: 'ArchitectureWorkspace', kind: 'effect' };
+  const said = scenes.flatMap(s => {
+    const p = plainStory(s, { screen, what: 'tính thứ tự đọc mã khi mở trang', storeOf: () => 'MongoDB', guards: 2, first: s.index === 0 });
+    return [p.headline, p.sentence, p.more, plainTile(s, { screen }), plainDoubt(s), s.steps[0].via && plainLink(s.steps[0].via, screen)].filter(Boolean);
+  });
+  for (const x of said) {
+    assert.ok(PLAIN_KEYS.has(x.key), `English words for ${x.key}`);
+    assert.ok(VI_KEYS.has(x.key), `Vietnamese words for ${x.key}`);
+    // A store or an outside service is named as the product it is (MongoDB, GitHub), not as code.
+    for (const [k, v] of Object.entries(x.params ?? {})) if (k !== 'store' && k !== 'name') assert.doesNotMatch(String(v), CODE, `${x.key}: ${v}`);
+  }
+  assert.deepEqual(plainTile(scenes[0], { screen }), { key: 'pt_screen', params: { page: 'Architecture workspace' } });
+  assert.deepEqual(plainStory(scenes.at(-1), { screen, storeOf: () => 'MongoDB', guards: 0, first: false }).headline, { key: 'ph_read', params: { model: 'Architecture mapping' } });
+  // A doubt is still said, in plain words: the reading of the request's target is not certain.
+  assert.ok(said.some(x => x.key === 'pd_unsure'));
+  // The middleware are counted, not named.
+  assert.ok(said.some(x => x.key === 'ps_guards' && x.params.n === 2));
+});
+
+test('Simple: the checked note draws its conclusion in steps at the cited lines, and nothing outside its scope', () => {
+  const [note] = inHome;
+  const p = note.conclusion.plain;
+  assert.deepEqual(p.steps.map(s => s.line), note.conclusion.cites.map(c => c.line), 'each step at a line the note cites');
+  for (const s of p.steps) for (const w of [s.title, s.body]) assert.doesNotMatch(`${w.en} ${w.vi}`, /\(\)|\.ts\b|[a-z][A-Z]/);
+  const flow = guideFlow('flow-v0.4', 'mapped.length ? … :');
+  assert.equal(conclusionFor(flow, flow.nodes[1], HOME)?.note.conclusion.plain, p);
+  assert.equal(conclusionFor(flow, flow.nodes[1], FORK), undefined, 'another repository draws no conclusion');
 });

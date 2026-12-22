@@ -9,6 +9,7 @@ import FeatureEntries, { type FlowLink } from './FeatureEntries';
 import { useFeatureCatalog } from '@/components/c4/useFeatureCatalog';
 import { featureLink } from '@/components/c4/journey-words';
 import { sectionFeature } from '@/features/c4/journey-notes';
+import { useJourneyNotes } from '@/components/c4/journey-scope';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
 import { learningHref, mentorHref } from '@/features/onboarding-context';
@@ -123,7 +124,8 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   const [allChanges, setAllChanges] = useState(false);
   // Feature Journey: the features to start from, and the journey of the section below when a checked note links one.
   const catalog = useFeatureCatalog(projectId, { enabled: !!onFlow && mined !== false });
-  const why = catalog.status === 'ready' ? sectionFeature(catalog.features, 'reading-order') : undefined;
+  const notes = useJourneyNotes(catalog.status === 'ready' ? catalog.hash : undefined);
+  const why = catalog.status === 'ready' ? sectionFeature(catalog.features, 'reading-order', notes) : undefined;
 
   useEffect(() => {
     const controller = new AbortController();

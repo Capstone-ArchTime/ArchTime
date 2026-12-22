@@ -7,10 +7,15 @@ import { flowNoteText, isAsyncBoundary } from '@/features/c4/flow';
 import type { JourneyStep } from '@/features/c4/journey';
 import { buildScenes, codeTitle, conditionNote, humanize, lanesOf, outlineOf, rowsShown, sceneBranches, sceneOfStep, stepRole, type ConditionNote, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
 import { conclusionFor } from '@/features/c4/journey-notes';
+import { useJourneyRepository } from './journey-scope';
 import { defineMessages, useMessages } from '@/i18n/define';
 import JourneyArt from './JourneyArt';
 import type { SourceLink } from './C4Inspector';
 import { useStill } from './useStill';
+import { useChooseViewMode, useSimple } from '@/features/view-mode';
+import { plainDoubt, plainLink, plainStory, plainTile } from '@/features/c4/journey-plain';
+import { PLAIN_MSG, say } from './journey-plain-words';
+import ConclusionBoard from './ConclusionBoard';
 
 const MSG = defineMessages({
   static: 'Static reconstruction', staticHelp: 'Rebuilt from the code at commit {hash}: the calls the code makes along this way, in that order. It is not a request watched while the system ran.',
@@ -189,6 +194,10 @@ export default function JourneyStage(props: Props) {
   const { flow, steps, at, onStep, onList, onBranch, onBack, chosen, refocus, breaks, baseSteps, onExit, onWhole, onEndpointStart, onComponent, title, subtitle, titleChecked,
     presenting, onPresent, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
   const m = useMessages(MSG);
+  // The simple pages tell the same scenes in plain words (journey-plain); the expert pages keep the names in the code.
+  const pm = useMessages(PLAIN_MSG);
+  const simple = useSimple();
+  const chooseMode = useChooseViewMode();
   const still = useStill();
   const scenes = useMemo(() => buildScenes(steps, breaks), [steps, breaks]);
   // The lanes of the way first taken stay when another call is followed, so the stage does not jump.
@@ -274,15 +283,28 @@ export default function JourneyStage(props: Props) {
     const e = flow.edges.find(x => x.source === model.id && x.kind === 'DATABASE_ACCESS');
     return e ? byId.get(e.target)?.name : undefined;
   };
-  const story = (s: Scene) => tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
+  const plainScreen = screen ? { name: screen.name, kind: screen.kind, actionName: screen.actionName, labelSource: screen.labelSource } : undefined;
+  const what = title ? title.charAt(0).toLocaleLowerCase(m.language) + title.slice(1) : undefined;
+  const story = (s: Scene) => {
+    if (!simple) return tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
+    const p = plainStory(s, { screen: plainScreen, what, storeOf, guards: guardsOf(flow, named(s).node).length, first: s.index === 0 });
+    return { headline: say(pm, p.headline), sentence: [say(pm, p.sentence), say(pm, p.more)].filter(Boolean).join(' ') };
+  };
   const outlineName = outline ? (({ title: t, member: mb }) => mb ? `${t}.${mb}` : t)(nameOf(outline.node, flow)) : '';
   const conditional = outline ? outline.calls.filter(c => c.edge.condition).length : 0;
-  const conclusion = useMemo(() => outline ? conclusionFor(flow, outline.node) : undefined, [flow, outline]);
+  const repository = useJourneyRepository();
+  const conclusion = useMemo(() => outline ? conclusionFor(flow, outline.node, repository) : undefined, [flow, outline, repository]);
   const cited = useMemo(() => new Set(conclusion?.cites.map(e => e.id)), [conclusion]);
-  const told = scene ? story(scene) : outline && onOutline ? {
+  const plainDone = conclusion?.note.conclusion?.plain;
+  // Who hands the work on, in plain words: the tile of the scene the reviewed function is in.
+  const outlinePlain = outline ? say(pm, plainTile(scenes[sceneOfStep(scenes, outline.at)], { screen: plainScreen })) : '';
+  const told = scene ? story(scene) : outline && onOutline ? (simple ? {
+    headline: plainDone ? plainDone.question[m.language === 'vi' ? 'vi' : 'en'] : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
+    sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : pm('c_noneBody'),
+  } : {
     headline: m('h_outline', { name: outlineName }),
     sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : m('s_outlineNeutral', { name: outlineName, n: outline.calls.length }),
-  } : undefined;
+  }) : undefined;
   const cond = (raw: string) => condText(conditionNote(raw, flow.flowVersion), m);
 
   // Calls off the way from the scene's boxes: Level 2, to follow instead. A model's own store is already in the scene's
@@ -312,6 +334,7 @@ export default function JourneyStage(props: Props) {
 
   if (!told) return null;
   const doubt = scene?.doubts[0];
+  const doubtText = scene ? (simple ? say(pm, plainDoubt(scene)) : doubt ? m(`d_${doubt}`) : '') : '';
   const entering = scene?.steps[0].via;
   const eyebrowTint = scene ? tintOf(scene.role) : theme.muted;
   // Past four, the other calls are shown on request; coming back to one of them, they are all shown.
@@ -329,10 +352,10 @@ export default function JourneyStage(props: Props) {
       <Footprints size={16} aria-hidden className="shrink-0 text-[var(--at-link)]" />
       <div className="min-w-0">
         <h2 className="truncate text-sm font-semibold leading-tight text-[var(--at-text-strong)]" title={titleChecked ? `${title} · ${m('checkedName')}` : title}>{title}</h2>
-        {subtitle && <p className="truncate text-[11px] leading-tight text-[var(--at-muted)]">{subtitle}</p>}
+        {subtitle && <p className="truncate text-[11px] leading-tight text-[var(--at-muted)]">{simple ? subtitle.split(' · ')[0] : subtitle}</p>}
       </div>
       <Tooltip title={m('staticHelp', { hash })}>
-        <span className="shrink-0 cursor-help rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[11px] text-[var(--at-muted)]">{m('static')} · <span className="font-mono">{hash}</span></span>
+        <span className="shrink-0 cursor-help rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[11px] text-[var(--at-muted)]">{simple ? pm('built') : <>{m('static')} · <span className="font-mono">{hash}</span></>}</span>
       </Tooltip>
       <span className="ml-auto flex shrink-0 items-center gap-1">
         {onPresent && <Tooltip title={m(presenting ? 'presentOff' : 'presentHelp')}><Button size="small" type={presenting ? 'primary' : 'text'} aria-pressed={!!presenting} icon={<Presentation size={14} aria-hidden />}
@@ -348,7 +371,7 @@ export default function JourneyStage(props: Props) {
       <div ref={stageRef} tabIndex={0} onKeyDown={onKey} role="group" aria-roledescription="journey"
         aria-label={m('stage', { title, i: cur + 1, n: total })}
         className="h-full overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--at-line-strong)]">
-        {size.w > 0 && <svg width={size.w} height={size.h} className="block select-none" aria-hidden>
+        {size.w > 0 && !(simple && onOutline) && <svg width={size.w} height={size.h} className="block select-none" aria-hidden>
           <defs>
             <filter id="jt-lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#0f172a" floodOpacity="0.16" /></filter>
             <marker id="jt-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={theme.focus} /></marker>
@@ -357,7 +380,7 @@ export default function JourneyStage(props: Props) {
           {lanes.map((l, i) => <g key={l} className={still ? undefined : 'at-lane'} style={{ transform: `translate(0px, ${laneTop(i)}px)` }}>
             <rect className={still ? undefined : 'at-lane'} x={0} y={0} width={size.w} style={{ height: laneHs[i] }} fill={i % 2 ? 'transparent' : theme.grid} fillOpacity={i % 2 ? 0 : 0.18} />
             {i > 0 && <line x1={0} x2={size.w} y1={0} y2={0} stroke={theme.cardStroke} strokeDasharray="4 6" />}
-            <text x={16} y={reached.has(l) ? 20 : 27} fill={theme.muted} fontSize={11} fontWeight={600} letterSpacing={0.6} fontFamily={theme.sans} opacity={reached.has(l) ? 1 : 0.7}>{laneNames[l].toUpperCase()}</text>
+            <text x={16} y={reached.has(l) ? 20 : 27} fill={theme.muted} fontSize={11} fontWeight={600} letterSpacing={0.6} fontFamily={theme.sans} opacity={reached.has(l) ? 1 : 0.7}>{(simple ? pm(`lane_${l}`) : laneNames[l]).toUpperCase()}</text>
           </g>)}
           <g className={still ? undefined : 'at-camera'} style={{ transform: `translate(${camera}px, 0px)` }}>
             {scenes.slice(1).map(s => {
@@ -372,7 +395,7 @@ export default function JourneyStage(props: Props) {
                   strokeWidth={active ? 2.6 : 1.8} strokeDasharray={unsure ? '7 6' : undefined} markerEnd={walked ? 'url(#jt-arrow)' : 'url(#jt-arrow-dim)'} />
                 {/* The active call, from where it starts to where it arrives: dots along the line (a reading aid, not a measured run). */}
                 {active && !still && <path d={d} fill="none" stroke={theme.focus} strokeWidth={5} strokeLinecap="round" strokeDasharray="0.1 18" className="at-flow-dots" />}
-                {active && via && <ConnectionLabel x={(x1 + x2) / 2} y={(y1 + y2) / 2} text={linkWord(via, m, flow, screen)} theme={theme} async={isAsyncBoundary(via)} />}
+                {active && via && <ConnectionLabel x={(x1 + x2) / 2} y={(y1 + y2) / 2} text={simple ? say(pm, plainLink(via, plainScreen)) : linkWord(via, m, flow, screen)} theme={theme} async={isAsyncBoundary(via)} />}
               </g>;
             })}
             {scenes.map(s => {
@@ -385,31 +408,38 @@ export default function JourneyStage(props: Props) {
                 : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
                   : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
               const tint = tintOf(s.role);
+              // Simple: a bigger picture and what it does, no names from the code (those are in the evidence).
+              const label = simple ? say(pm, plainTile(s, { screen: plainScreen })) : name;
               const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
-              return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${small ? 0.42 : d === 0 ? 1.06 : 0.94})` }}
+              return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${small ? 0.42 : d === 0 ? (simple ? 1.12 : 1.06) : 0.94})` }}
                 onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
                 <title>{`${m(`r_${s.role}`)}: ${s.steps.map(x => x.node.name).join(' → ')}`}</title>
                 <rect x={-TILE_W / 2} y={-TILE_H / 2} width={TILE_W} height={TILE_H} rx={20} fill={theme.card}
                   stroke={d === 0 ? tint : theme.cardStroke} strokeWidth={d === 0 ? 2.5 : 1.2} filter={d === 0 ? 'url(#jt-lift)' : undefined} />
                 {s.basis !== 'FACT' && <rect x={-TILE_W / 2 + 4} y={-TILE_H / 2 + 4} width={TILE_W - 8} height={TILE_H - 8} rx={16} fill="none" stroke={theme.route} strokeOpacity={0.55} strokeDasharray="3 4" />}
                 <g transform="translate(0,-4)"><JourneyArt role={s.role} tint={tint} panel={theme.card} variant={screen?.kind === 'effect' ? 'open' : screen?.kind === 'navigation' ? 'navigation' : 'action'} /></g>
-                <text y={-TILE_H / 2 + 15} textAnchor="middle" fill={tint} fontSize={9.5} fontWeight={700} letterSpacing={0.8} fontFamily={theme.sans}>{m(`r_${s.role}`).toUpperCase()}</text>
-                {s.steps.length > 1 && <g transform={`translate(${TILE_W / 2 - 6}, ${-TILE_H / 2 + 6})`}>
+                {!simple && <text y={-TILE_H / 2 + 15} textAnchor="middle" fill={tint} fontSize={9.5} fontWeight={700} letterSpacing={0.8} fontFamily={theme.sans}>{m(`r_${s.role}`).toUpperCase()}</text>}
+                {!simple && s.steps.length > 1 && <g transform={`translate(${TILE_W / 2 - 6}, ${-TILE_H / 2 + 6})`}>
                   <circle r={10} fill={tint} /><text y={3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill={theme.card}>{s.steps.length}</text>
                 </g>}
-                {!small && <text y={TILE_H / 2 + 18} textAnchor="middle" fill={theme.text} fontSize={12.5} fontWeight={d === 0 ? 700 : 600} fontFamily={theme.sans}>{clip(name, 24)}</text>}
-                {!small && under && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>{under}</text>}
+                {!small && <text y={TILE_H / 2 + 18} textAnchor="middle" fill={theme.text} fontSize={12.5} fontWeight={d === 0 ? 700 : 600} fontFamily={theme.sans}>{clip(label, 24)}</text>}
+                {!small && !simple && under && <text y={TILE_H / 2 + 33} textAnchor="middle" fill={theme.muted} fontSize={11} fontFamily={theme.mono}>{under}</text>}
               </g>;
             })}
-            {outline && size.h > 0 && !listOpen && <OutlineCard outline={outline} x={outlineX} from={{ x: xOf(sceneOfStep(scenes, outline.at)), y: yOf(scenes[sceneOfStep(scenes, outline.at)].lane) }}
+            {outline && !simple && size.h > 0 && !listOpen && <OutlineCard outline={outline} x={outlineX} from={{ x: xOf(sceneOfStep(scenes, outline.at)), y: yOf(scenes[sceneOfStep(scenes, outline.at)].lane) }}
               h={size.h} active={onOutline} near={cur >= O - 1} title={m('o_title', { name: outlineName })} m={m} theme={theme} still={still} chosen={chosen} cond={cond}
               cited={cited} tint={(n: FlowNode) => tintOf(stepRole({ node: n, branches: [] }))}
               onOpen={() => { setPlaying(false); if (onOutline) onList(true); else goScene(O); }} />}
           </g>
         </svg>}
       </div>
+      {/* Simple: the last scene is the conclusion, drawn; the expert view keeps the calls by line. */}
+      {outline && simple && onOutline && <div className="absolute inset-0 bg-[var(--at-page)]">
+        <ConclusionBoard plain={plainDone} projectId={flow.projectId} commit={flow.fullHash} onProof={() => { setPlaying(false); setEvidence(true); }}
+          onExpert={chooseMode ? () => chooseMode('expert') : undefined} none={plainDone ? undefined : { name: outlinePlain, n: outline.calls.length }} />
+      </div>}
       {/* The list of the function's calls, as real controls: Tab, Enter, Escape; the chosen call marked. */}
-      {outline && listOpen && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}
+      {outline && listOpen && !simple && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}
         onFollow={e => follow(e, outline.at)} onClose={() => { onList(false); stageRef.current?.focus({ preventScroll: true }); }} />}
     </div>
 
@@ -419,7 +449,8 @@ export default function JourneyStage(props: Props) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: eyebrowTint }}>
-              <span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: total })}</span>· {scene ? m(`r_${scene.role}`) : m('r_outline')}
+              {simple ? <span className="tabular-nums">{scene ? pm('step', { i: cur + 1, n: total }) : pm('c_eyebrow')}</span>
+                : <><span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: total })}</span>· {scene ? m(`r_${scene.role}`) : m('r_outline')}</>}
             </p>
             {chosenEdge && <span className="max-w-72 truncate rounded-full bg-[var(--at-panel-2)] px-2 py-0.5 text-[11px] text-[var(--at-text)]" title={byId.get(chosenEdge.target)?.name}>
               {m('following', { name: callName(chosenEdge) })}{chosenEdge.at ? ` · ${m('line', { n: chosenEdge.at.line })}` : ''}</span>}
@@ -429,17 +460,18 @@ export default function JourneyStage(props: Props) {
           <h3 className="mt-0.5 text-lg font-semibold leading-snug text-[var(--at-text-strong)] [overflow-wrap:anywhere]">{told.headline}</h3>
           <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{!outline && cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
           {onOutline && outline && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            {conclusion && <span className="text-[var(--at-muted)]">{m('checked')} · {conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}</span>}
-            <Button size="small" icon={<FileSearch size={13} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
-            <Button size="small" type={listOpen ? 'primary' : 'default'} aria-expanded={listOpen} icon={<ListOrdered size={13} aria-hidden />}
-              onClick={() => { setPlaying(false); onList(!listOpen); }}>{m('seeCalls', { n: outline.calls.length })}</Button>
-            {conditional > 0 && <span className="flex items-center gap-1 text-[var(--at-warn)]"><TriangleAlert size={12} aria-hidden />{m('d_cond', { n: conditional })}</span>}
+            {conclusion && <span className="text-[var(--at-muted)]">{simple ? pm('c_checked') : `${m('checked')} · ${conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}`}</span>}
+            <Button size="small" type={simple && conclusion ? 'primary' : 'default'} icon={<FileSearch size={13} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
+            {!simple && <Button size="small" type={listOpen ? 'primary' : 'default'} aria-expanded={listOpen} icon={<ListOrdered size={13} aria-hidden />}
+              onClick={() => { setPlaying(false); onList(!listOpen); }}>{m('seeCalls', { n: outline.calls.length })}</Button>}
+            {simple && chooseMode && <Tooltip title={pm('c_expertHelp')}><Button size="small" type="text" onClick={() => chooseMode('expert')}>{pm('c_expert')}</Button></Tooltip>}
+            {!simple && conditional > 0 && <span className="flex items-center gap-1 text-[var(--at-warn)]"><TriangleAlert size={12} aria-hidden />{m('d_cond', { n: conditional })}</span>}
           </div>}
-          {doubt && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
+          {doubtText && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--at-warn)]">
             {doubt === 'async' ? <Zap size={13} aria-hidden className="mt-px shrink-0" /> : <TriangleAlert size={13} aria-hidden className="mt-px shrink-0" />}
-            <span>{m(`d_${doubt}`)}</span>
+            <span>{doubtText}</span>
           </p>}
-          {scene && branches.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+          {scene && !simple && branches.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
             <Tooltip title={m('alsoHelp')}><span className="cursor-help text-[var(--at-muted)] underline decoration-dotted underline-offset-2">{m('alsoCalls')}</span></Tooltip>
             {shownChips.map(({ edge: e, from }) => <button key={e.id} type="button" data-edge={e.id} onClick={() => follow(e, from)}
               className="max-w-52 truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-text)] outline-none hover:border-[var(--at-accent)] hover:text-[var(--at-link)] focus:border-[var(--at-accent)] focus:ring-2 focus:ring-[var(--at-accent)]"

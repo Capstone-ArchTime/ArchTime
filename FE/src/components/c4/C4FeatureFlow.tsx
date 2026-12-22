@@ -22,6 +22,7 @@ import JourneyStage, { type StageScreen } from './JourneyStage';
 import JourneyPicker from './JourneyPicker';
 import { useFeatureCatalog } from './useFeatureCatalog';
 import { featureLink, featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
+import { useJourneyNotes } from './journey-scope';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -289,6 +290,8 @@ export default function C4FeatureFlow(props: Props) {
     if (ready(browser) && screen && action && call) return fromScreen(flow.data,browser.data,screen,action,call,!!chosen);
   },[flow,web,browser,screen,action,call,chosen]);
   useEffect(() => { if (data) setCollapsed(initialFolds(data)); }, [data]);
+  // The checked notes that hold for this workspace's repository at the flow's own commit (none elsewhere).
+  const journeyNotes = useJourneyNotes(data?.fullHash);
 
   // ---- the journey ----
   const journey = useMemo(() => {
@@ -481,11 +484,12 @@ export default function C4FeatureFlow(props: Props) {
   // the words that set it apart, as there.
   const journeyName = (() => {
     if (!data) return undefined;
+    const notes = journeyNotes;
     const entry = { container: backend ?? data.entry.containerId, id: data.entry.id, method: data.entry.method, path: data.entry.path, component: data.entry.componentName };
     if (screen && action && ready(browser)) {
       const own = featureCatalog([{ ...browser.data, screens: [screen] }], [{ container: entry.container, entries: [data.entry] }]);
       const mine = own.find(f => f.action?.id === action.id && f.call?.id === call?.id);
-      if (mine) return featureTitle(w, mine, titleSuffixes(own).get(mine.id));
+      if (mine) return featureTitle(w, mine, titleSuffixes(own, notes).get(mine.id), notes);
     }
     const f: Feature = {
       id: 'here', from: screen && action ? 'screen' : 'endpoint',
@@ -494,7 +498,7 @@ export default function C4FeatureFlow(props: Props) {
       action: action ? { id: action.id, name: action.name, event: action.event, labelSource: action.labelSource, file: action.file, line: action.line } : undefined,
       entry, resource: resourceOf(data.entry.path), verb: verbOf(data.entry.method), shared: 0,
     };
-    return featureTitle(w, f);
+    return featureTitle(w, f, undefined, notes);
   })();
   const journeyTitle = journeyName?.main ?? '';
   // The whole flow around a journey (asked from the story): a slim bar to step, to go back to the story, or to leave.

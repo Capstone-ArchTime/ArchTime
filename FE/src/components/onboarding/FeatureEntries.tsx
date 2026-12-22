@@ -3,6 +3,7 @@ import { Spin } from 'antd';
 import { ArrowRight } from 'lucide-react';
 import { suggestFeatures } from '@/features/c4/story';
 import { FeatureCard } from '@/components/c4/JourneyPicker';
+import { useJourneyNotes } from '@/components/c4/journey-scope';
 import type { FeatureCatalog } from '@/components/c4/useFeatureCatalog';
 import { featureLink, titleSuffixes, type FlowLink } from '@/components/c4/journey-words';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -31,14 +32,15 @@ export default function FeatureEntries({ catalog, onFlow }: { catalog: FeatureCa
   const m = useMessages(MSG);
   const picks = useMemo(() => catalog.status === 'ready' ? suggestFeatures(catalog.features, 3) : [], [catalog]);
   // Said as the picker says them: the same suffixes, from every feature, not only the three shown.
-  const suffixes = useMemo(() => catalog.status === 'ready' ? titleSuffixes(catalog.features) : undefined, [catalog]);
+  const notes = useJourneyNotes(catalog.status === 'ready' ? catalog.hash : undefined);
+  const suffixes = useMemo(() => catalog.status === 'ready' ? titleSuffixes(catalog.features, notes) : undefined, [catalog, notes]);
 
   return <div className="space-y-3">
     <p className="text-base font-semibold text-[var(--at-text-strong)]">{m('question')}</p>
     {catalog.status === 'loading' ? <div className="flex items-center gap-2 text-sm text-[var(--at-muted)]" role="status"><Spin size="small" />{m('loading')}</div>
       : catalog.status === 'unavailable' ? <p className="text-sm text-[var(--at-muted)]">{m('unavailable')}</p>
         : !picks.length ? <p className="text-sm text-[var(--at-muted)]">{m('none')}</p>
-          : <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{picks.map(f => <FeatureCard key={f.id} feature={f} compact suffix={suffixes?.get(f.id)} onPick={x => onFlow(featureLink(x))} />)}</div>}
+          : <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{picks.map(f => <FeatureCard key={f.id} feature={f} compact suffix={suffixes?.get(f.id)} notes={notes} onPick={x => onFlow(featureLink(x))} />)}</div>}
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       <button type="button" className="inline-flex items-center gap-1 font-medium text-[var(--at-link)] hover:underline" onClick={() => onFlow({ mode: undefined })}>{m('more')}<ArrowRight size={14} aria-hidden /></button>
       <button type="button" className="text-[var(--at-muted)] hover:text-[var(--at-link)] hover:underline" onClick={() => onFlow({ mode: 'screens' })}>{m('free')}</button>

@@ -58,18 +58,18 @@ export const featureDoes = (w: Words, verb: FeatureVerb, what: string) => w(`v_$
 /** The trigger and the action label that make a feature's "when" (what sets two features of one page apart besides the request). */
 const whenKey = (f: Feature) => `${f.trigger}|${f.action?.labelSource === 'text' ? f.action.name : f.action?.event ?? ''}`;
 /** What makes a feature's main line, without the words: features with the same key read the same. */
-export const titleKey = (f: Feature, notes?: readonly JourneyNote[]) => {
+export const titleKey = (f: Feature, notes: readonly JourneyNote[] = []) => {
   const note = noteFor(f.entry.method, f.entry.path, notes);
   return `${note ? `note:${note.label.en}` : `${f.verb}|${f.resource}`}|${whenKey(f)}`;
 };
 
 /** The words that set features of one page apart (see featureSuffixes), for a set shown together or one page's own. */
-export const titleSuffixes = (features: readonly Feature[], notes?: readonly JourneyNote[]) => featureSuffixes(features, f => titleKey(f, notes));
+export const titleSuffixes = (features: readonly Feature[], notes: readonly JourneyNote[] = []) => featureSuffixes(features, f => titleKey(f, notes));
 
 export interface FeatureTitle { main: string; page?: string; request: string; checked: boolean }
 
 /** A feature's three lines: what is done and when, the page, the request. */
-export function featureTitle(w: Words & { language?: string }, f: Feature, suffix?: string, notes?: readonly JourneyNote[]): FeatureTitle {
+export function featureTitle(w: Words & { language?: string }, f: Feature, suffix?: string, notes: readonly JourneyNote[] = []): FeatureTitle {
   const note = noteFor(f.entry.method, f.entry.path, notes);
   const does = note ? note.label[w.language === 'vi' ? 'vi' : 'en'] : featureDoes(w, f.verb, f.resource);
   const label = f.action?.name ?? '';

@@ -5,6 +5,8 @@ import { searchFeatures, suggestFeatures, type Feature } from '@/features/c4/sto
 import { defineMessages, useMessages } from '@/i18n/define';
 import { featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
 import type { FeatureCatalog } from './useFeatureCatalog';
+import type { JourneyNote } from '@/features/c4/journey-notes';
+import { useJourneyNotes } from './journey-scope';
 
 const MSG = defineMessages({
   title: 'What would you like to understand?',
@@ -31,10 +33,10 @@ export const PAGE = 40;
 const ICON = { open: AppWindow, action: MousePointerClick, navigation: Navigation, request: Server } as const;
 
 /** One feature, as a card: what it does and when, its page, the request itself. One click starts it. */
-export function FeatureCard({ feature, onPick, compact, suffix }: { feature: Feature; onPick: (f: Feature) => void; compact?: boolean; suffix?: string }) {
+export function FeatureCard({ feature, onPick, compact, suffix, notes }: { feature: Feature; onPick: (f: Feature) => void; compact?: boolean; suffix?: string; notes?: readonly JourneyNote[] }) {
   const w = useMessages(QUESTION_MSG), m = useMessages(MSG);
   const Icon = ICON[feature.trigger];
-  const t = featureTitle(w, feature, suffix);
+  const t = featureTitle(w, feature, suffix, notes);
   return <button type="button" onClick={() => onPick(feature)} title={t.checked ? m('checked') : undefined}
     className={`group flex w-full min-w-0 items-start gap-3 rounded-2xl border border-[var(--at-line)] bg-[var(--at-panel)] text-left transition hover:-translate-y-0.5 hover:border-[var(--at-accent)] hover:shadow-[var(--at-shadow-card)] focus-visible:outline-2 focus-visible:outline-[var(--at-accent)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${compact ? 'p-3' : 'p-4'}`}>
     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--at-panel-2)] text-[var(--at-link)]"><Icon size={17} aria-hidden /></span>
@@ -59,10 +61,11 @@ export default function JourneyPicker({ catalog, onPick, onBrowseScreens, onBrow
   const [limit, setLimit] = useState(PAGE);
   const setQuery = (q: string) => { setQuery_(q); setLimit(PAGE); };
   const features = catalog.status === 'ready' ? catalog.features : NONE;
-  const suffixes = useMemo(() => features.length ? titleSuffixes(features) : NO_SUFFIX, [features]);
+  const notes = useJourneyNotes(catalog.status === 'ready' ? catalog.hash : undefined);
+  const suffixes = useMemo(() => features.length ? titleSuffixes(features, notes) : NO_SUFFIX, [features, notes]);
   const suggested = useMemo(() => suggestFeatures(features, 6), [features]);
   // Searched in what the cards say (their three lines) and in the names behind them; counted before the cut.
-  const { total, found } = useMemo(() => searchFeatures(features, query, f => { const t = featureTitle(w, f, suffixes.get(f.id)); return `${t.main} ${t.page ?? ''}`; }), [features, query, w, suffixes]);
+  const { total, found } = useMemo(() => searchFeatures(features, query, f => { const t = featureTitle(w, f, suffixes.get(f.id), notes); return `${t.main} ${t.page ?? ''}`; }), [features, query, w, suffixes, notes]);
   const shown = found.slice(0, limit);
 
   return <div className="h-full overflow-y-auto bg-[var(--at-page)]">
@@ -80,7 +83,7 @@ export default function JourneyPicker({ catalog, onPick, onBrowseScreens, onBrow
               <h3 id="journey-picks" className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--at-muted)]">{query.trim() ? <>{m('results', { n: total })}{total > shown.length && <span className="ml-2 font-normal normal-case tracking-normal">{m('shown', { shown: shown.length, n: total })}</span>}</> : m('suggested')}</h3>
               {query.trim() && !total ? <p className="text-sm text-[var(--at-muted)]">{m('none')}</p>
                 : <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {(query.trim() ? shown : suggested).map(f => <FeatureCard key={f.id} feature={f} onPick={onPick} compact={!!query.trim()} suffix={suffixes.get(f.id)} />)}
+                  {(query.trim() ? shown : suggested).map(f => <FeatureCard key={f.id} feature={f} onPick={onPick} compact={!!query.trim()} suffix={suffixes.get(f.id)} notes={notes} />)}
                 </div>}
               {query.trim() && total > shown.length && <button type="button" className="mt-3 text-sm font-medium text-[var(--at-link)] hover:underline" onClick={() => setLimit(l => l + PAGE)}>
                 {m('showMore', { n: Math.min(PAGE, total - shown.length) })}</button>}
