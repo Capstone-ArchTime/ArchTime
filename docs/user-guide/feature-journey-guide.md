@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng: Feature Journey (đi theo một chức năng)
 
-Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `6436dc2`). Ảnh chụp trên snapshot
+Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `da15652`, đã merge vào `Develop` ở PR #150). Ảnh chụp trên snapshot
 `7d3619a`, bằng tài khoản thành viên chỉ xem.
 
 Feature Journey trả lời câu hỏi của người mới vào dự án: *"Khi tôi làm việc X trên ứng dụng, mã nào chạy, theo thứ tự nào,
@@ -141,9 +141,11 @@ Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (
 - **Câu hỏi và câu trả lời ngắn** ở đầu bảng: *ArchTime chọn thứ tự đọc thế nào?* — *Đọc phần được dùng trước phần cần
   đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.*
 - **Ba ô ở giữa**, mỗi ô có hình nhỏ: *Bước 1 · Xác định quan hệ phụ thuộc*, *Bước 2 · Xếp thứ tự đọc mã* (*Các phần
-  phụ thuộc vòng được đọc cùng nhau. ArchTime ưu tiên nhóm đã đủ điều kiện đọc, tức mọi phần nó import đã được đọc, và
-  được nhiều phần khác sử dụng*), rồi **Kết quả**. Ví dụ: với A→B, B→C, C→A và D→B, bước 1 là A, B, C (đọc cùng nhau),
-  bước 2 là D.
+  phụ thuộc vòng được đọc cùng nhau. Trong các nhóm đã đủ điều kiện đọc, tức mọi phần nó import đã được đọc, ArchTime
+  ưu tiên nhóm có tổng số lượt import từ các nhóm khác cao hơn*), rồi **Kết quả**. Hai ví dụ:
+  - A→B, B→C, C→A và D→B: bước 1 là A, B, C (đọc cùng nhau), bước 2 là D.
+  - X được một nhóm import 3 lần, Y được hai nhóm import mỗi nhóm 1 lần: X (3 lượt) đứng trước Y (2 lượt). Thuật toán
+    đếm số lượt import, không đếm số nhóm dùng nó.
 - Mỗi bước có một liên kết **Xem dòng mã**. Nó mở *Bằng chứng* ngay tại lời gọi của bước đó (dòng 185 hoặc 195), cuộn
   tới, tô viền và đặt tiêu điểm. Ở đó có cả dòng nơi hàm được gọi và nơi quy tắc được viết (`componentDependencies` ở
   dòng 16, `readingOrder` ở dòng 87 của `BE/src/domain/onboarding/guide.ts` tại `7d3619a`), kèm link mã nguồn. Tên tệp
@@ -161,8 +163,11 @@ Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (
 - Chỉ có một nút **Bằng chứng**, ở thanh điều khiển như mọi cảnh. Ở cảnh cuối, nút *Tiếp* đổi thành **Khám phá chức năng
   khác**, đưa bạn về danh sách *Bạn muốn hiểu điều gì?*.
 
-Nếu workspace không có kết luận đã đối chiếu, cảnh cuối chỉ nói phần xử lý chính giao việc cho bao nhiêu bước khác và rằng
-chưa có lời giải thích nào; chế độ Chuyên gia liệt kê các bước đó.
+Nếu workspace không có kết luận đã đối chiếu, giữa sân khấu chỉ nói phần xử lý chính giao việc cho bao nhiêu bước khác
+và rằng chưa có lời giải thích đã đối chiếu. Thanh chú thích ghi *Hết hành trình — Các bước do ArchTime tự dựng lại từ
+mã. Nhóm chưa viết lời giải thích cho chức năng này.* Các nút chỉ nằm ở thanh chú thích, mỗi nút một lần: *Bằng chứng*,
+*Chi tiết kỹ thuật* (chế độ Chuyên gia liệt kê các bước theo dòng mã) và *Khám phá chức năng khác*. Nút cuối luôn đưa về
+trang *Bạn muốn hiểu điều gì?*, kể cả khi bạn vào hành trình từ danh sách *Xem tất cả … endpoint*.
 
 ### Cảnh cuối ở chế độ Chuyên gia: Các lời gọi trong {hàm}
 

@@ -48,7 +48,8 @@ export const PLAIN_MSG = defineMessages({
   c_foundation: 'builds on no other part', c_buildsOn: 'after {names}', c_cycle: 'read together (they import each other)', c_more: '+{n} more steps',
   c_ex_ui: 'Screens', c_ex_logic: 'Rules', c_ex_data: 'Data', c_ex_uses: 'uses',
   c_end: 'End of the journey',
-  c_sources: 'The steps were rebuilt from the code by ArchTime; the reading order is worked out by its dependency algorithm; the explanation above was written by the team and checked against the code.', c_proof: 'Open the lines that show it',
+  c_sources: 'The steps were rebuilt from the code by ArchTime; the reading order is worked out by its dependency algorithm; the explanation above was written by the team and checked against the code.',
+  c_sourcesNone: 'The steps were rebuilt from the code by ArchTime. The team has not written an explanation of this feature yet.',
   c_expert: 'Technical details', c_expertHelp: 'Switch to Expert: function names, conditions, the list of calls.',
   c_none: '{name} hands the work to {n} other steps', c_noneBody: 'There is no checked explanation of what they add up to for this workspace. The Expert view lists them by line.',
 }, {
@@ -97,7 +98,8 @@ export const PLAIN_MSG = defineMessages({
   c_foundation: 'không dựa vào phần nào', c_buildsOn: 'sau {names}', c_cycle: 'đọc cùng nhau (import lẫn nhau)', c_more: '+{n} bước nữa',
   c_ex_ui: 'Giao diện', c_ex_logic: 'Quy tắc', c_ex_data: 'Dữ liệu', c_ex_uses: 'dùng',
   c_end: 'Hết hành trình',
-  c_sources: 'Các bước do ArchTime tự dựng lại từ mã; thứ tự đọc do thuật toán phụ thuộc tính ra; lời giải thích phía trên do nhóm biên tập và đã đối chiếu với mã.', c_proof: 'Mở dòng mã chứng minh',
+  c_sources: 'Các bước do ArchTime tự dựng lại từ mã; thứ tự đọc do thuật toán phụ thuộc tính ra; lời giải thích phía trên do nhóm biên tập và đã đối chiếu với mã.',
+  c_sourcesNone: 'Các bước do ArchTime tự dựng lại từ mã. Nhóm chưa viết lời giải thích cho chức năng này.',
   c_expert: 'Chi tiết kỹ thuật', c_expertHelp: 'Chuyển sang Chuyên gia: tên hàm, điều kiện, danh sách lời gọi.',
   c_none: '{name} giao việc cho {n} bước khác', c_noneBody: 'Workspace này chưa có lời giải thích đã đối chiếu cho việc các bước đó cùng làm ra gì. Chế độ Chuyên gia liệt kê chúng theo dòng mã.',
 });

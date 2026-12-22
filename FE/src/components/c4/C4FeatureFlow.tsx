@@ -267,7 +267,8 @@ export default function C4FeatureFlow(props: Props) {
   const [lostJourney, setLostJourney] = useState(false);
   // A journey is told as a story (JourneyStage) until the reader asks for the whole flow on the diagram.
   const [story, setStory] = useState(true);
-  // The list of endpoints, asked for from the feature picker ("browse all").
+  // The list of endpoints, asked for from the feature picker ("browse all"). "Explore another feature" turns it off, so
+  // the way back is to the picker and not to the list it was left for.
   const [browsing, setBrowsing] = useState(false);
   // A new flow (another endpoint, screen, container or snapshot) starts unfolded, unfocused, nothing selected, no journey.
   useEffect(() => { setCollapsed(new Set()); setFocus(undefined); setSelected(null); setWalk(undefined); setLostJourney(false); setStory(true); }, [flowKey]);
@@ -629,7 +630,7 @@ export default function C4FeatureFlow(props: Props) {
       breaks={walk.breaks} baseSteps={baseSteps}
       onBack={walk.back.length ? goBack : undefined}
       presenting={presenting} onPresent={onPresent} subtitle={journeyName?.page} titleChecked={journeyName?.checked}
-      onExit={exitJourney} onOther={() => { setFocus(undefined); setWalk(undefined); onPlace({ mode: undefined }); }} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
+      onExit={exitJourney} onOther={() => { setFocus(undefined); setWalk(undefined); setBrowsing(false); onPlace({ mode: undefined }); }} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
       onEndpointStart={web && backend && endpointId ? () => onPlace({ mode: undefined, container: backend, entry: endpointId, journey: TO_DATA }) : undefined}
       onComponent={onComponent} title={journeyTitle} hash={(snapshotHash ?? data.fullHash).slice(0, 7)} limitations={limitationTexts(data, m)}
       lanes={{ web: named(web ? containerId : undefined) || (vi ? 'Ứng dụng web' : 'Web application'), server: named(backend) || (vi ? 'Server' : 'Server'), data: vi ? 'Dữ liệu & hệ thống ngoài' : 'Data & outside systems' }}

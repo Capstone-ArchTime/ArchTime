@@ -313,8 +313,8 @@ export default function JourneyStage(props: Props) {
   const outlinePlain = outline ? say(pm, plainTile(scenes[sceneOfStep(scenes, outline.at)], { screen: plainScreen, named: noteNames })) : '';
   const told = scene ? story(scene) : outline && onOutline ? (simple ? {
     // The board says the conclusion; the caption does not say it again, only where each part of it comes from.
-    headline: conclusion ? pm('c_end') : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
-    sentence: conclusion ? pm('c_sources') : pm('c_noneBody'),
+    headline: pm('c_end'),
+    sentence: pm(conclusion ? 'c_sources' : 'c_sourcesNone'),
   } : {
     headline: m('h_outline', { name: outlineName }),
     sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : m('s_outlineNeutral', { name: outlineName, n: outline.calls.length }),
@@ -450,7 +450,7 @@ export default function JourneyStage(props: Props) {
       {/* Simple: the last scene is the conclusion, drawn; the expert view keeps the calls by line. */}
       {outline && simple && onOutline && <div className="absolute inset-0 bg-[var(--at-page)]">
         <ConclusionBoard plain={plainDone} steps={boardSteps} projectId={flow.projectId} snapshotId={flow.snapshotId} commit={flow.fullHash} onProof={openEvidence}
-          onExpert={chooseMode ? () => chooseMode('expert') : undefined} none={plainDone ? undefined : { name: outlinePlain, n: outline.calls.length }} />
+          none={plainDone ? undefined : { name: outlinePlain, n: outline.calls.length }} />
       </div>}
       {/* The list of the function's calls, as real controls: Tab, Enter, Escape; the chosen call marked. */}
       {outline && listOpen && !simple && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}

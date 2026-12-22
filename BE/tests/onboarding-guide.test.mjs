@@ -48,6 +48,12 @@ test('the cycle example of the 6436dc2 review: A→B, B→C, C→A, D→B reads 
   assert.deepEqual(steps[1].buildsOn, ['A', 'B', 'C'], 'D builds on the whole group, not on B alone');
 });
 
+test('among the ready, the most imports first: three from one group outweigh one each from two (review of da15652)', () => {
+  const parts = ['P', 'Q', 'R', 'X', 'Y'].map(id => ({ id, name: id, files: [] }));
+  const steps = readingOrder(parts, [{ from: 'P', to: 'X', imports: 3 }, { from: 'Q', to: 'Y', imports: 1 }, { from: 'R', to: 'Y', imports: 1 }]);
+  assert.deepEqual(steps.slice(0, 2).map(s => [s.names[0], s.usedBy]), [['X', 3], ['Y', 2]]);
+});
+
 test('a long chain does not overflow the stack', () => {
   const many = Array.from({ length: 20000 }, (_, i) => ({ id: `c${i}`, name: `C${String(i).padStart(5, '0')}`, files: [] }));
   const deps = many.slice(1).map((c, i) => ({ from: c.id, to: `c${i}`, imports: 1 }));
