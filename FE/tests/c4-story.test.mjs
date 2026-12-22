@@ -380,8 +380,55 @@ test('Simple: the checked note draws its conclusion in steps at the cited lines,
   const p = note.conclusion.plain;
   assert.deepEqual(p.steps.map(s => [s.callee, s.line]), note.conclusion.cites.map(c => [c.callee, c.line]), 'each step at a call the note cites');
   assert.doesNotMatch(`${p.answer.en} ${p.answer.vi} ${p.question.en} ${p.question.vi}`.replaceAll("ArchTime", ""), /\(\)|\.ts\b|[a-z][A-Z]/);
-  for (const s of p.steps) for (const w of [s.title, s.body]) assert.doesNotMatch(`${w.en} ${w.vi}`, /\(\)|\.ts\b|[a-z][A-Z]/);
+  for (const s of p.steps) for (const w of [s.title, s.body]) assert.doesNotMatch(`${w.en} ${w.vi}`.replaceAll('ArchTime', ''), /\(\)|\.ts\b|[a-z][A-Z]/);
   const flow = guideFlow('flow-v0.4', 'mapped.length ? … :');
   assert.equal(conclusionFor(flow, flow.nodes[1], HOME)?.note.conclusion.plain, p);
   assert.equal(conclusionFor(flow, flow.nodes[1], FORK), undefined, 'another repository draws no conclusion');
+});
+
+import { namedFor, sameSnapshot } from '../src/features/c4/journey-notes.ts';
+
+test('Simple: a checked note names parts of the flow in plain words, only in its repository, at its commit, in its file', () => {
+  const flow = guideFlow('flow-v0.4', 'mapped.length ? … :');
+  const order = N('order', 'function', { name: 'readingOrder', file: 'BE/src/domain/onboarding/guide.ts' });
+  const model = N('AM', 'model', { name: 'ArchitectureMapping' });
+  const names = namedFor(flow, HOME);
+  assert.equal(names(order)?.what.vi, 'Xếp thứ tự đọc mã');
+  assert.equal(names(model)?.what.vi, 'ánh xạ kiến trúc');
+  assert.equal(names({ ...order, file: 'FE/src/somewhere/else.ts' }), undefined, 'the same name in another file is another function');
+  assert.equal(namedFor(flow, FORK)(order), undefined, 'another repository');
+  assert.equal(namedFor(guideFlow('flow-v0.4', 'mapped.length ? … :', { commit: OTHER_COMMIT }), HOME)(order), undefined, 'another commit');
+
+  const vi = n => { const e = names(n); return e && { what: e.what.vi, purpose: e.purpose?.vi }; };
+  const ctx = { storeOf: () => 'MongoDB', guards: 0, first: false, named: vi };
+  const code = { index: 3, role: 'code', doubts: [], steps: [{ node: order, branches: [] }] };
+  assert.deepEqual(plainStory(code, ctx).headline, { key: 'ph_named', params: { what: 'Xếp thứ tự đọc mã' } });
+  assert.equal(plainStory(code, ctx).sentence.key, 'ps_named');
+  assert.deepEqual(plainTile(code, ctx), { key: 'pt_named', params: { what: 'Xếp thứ tự đọc mã' } });
+  const data = { index: 4, role: 'data', doubts: [], steps: [{ node: model, via: E('svc', 'AM', 'DATABASE_READ'), branches: [] }] };
+  assert.deepEqual(plainStory(data, ctx).headline, { key: 'ph_readIn', params: { model: 'ánh xạ kiến trúc', store: 'MongoDB' } });
+  // Without a note in scope nothing is made up: the role's words, and the model's own name.
+  const bare = { ...ctx, named: undefined };
+  assert.deepEqual(plainStory(code, bare).headline, { key: 'ph_code' });
+  assert.equal(plainStory(code, bare).sentence.key, 'ps_code');
+  assert.deepEqual(plainStory(data, bare).headline.params.model, 'Architecture mapping');
+  for (const k of ['pt_named', 'ph_named', 'ps_named']) assert.ok(PLAIN_KEYS.has(k) && VI_KEYS.has(k), k);
+});
+
+test('Conclusion: the workspace result is the example only at the flow’s own snapshot; no snapshot id, no example', () => {
+  const result = { id: 'snap-7d3619a', hash: CHECKED };
+  assert.equal(sameSnapshot(result, 'snap-7d3619a', CHECKED), true);
+  assert.equal(sameSnapshot(result, undefined, CHECKED), false, 'a flow that names no snapshot falls back to the drawing');
+  assert.equal(sameSnapshot(result, '', CHECKED), false);
+  assert.equal(sameSnapshot(result, 'snap-e44a547', CHECKED), false, 'another snapshot');
+  assert.equal(sameSnapshot(result, 'snap-7d3619a', OTHER_COMMIT), false, 'another commit');
+});
+
+test('Conclusion: step 2 says that a cycle is read together and which ready groups come first, not that a part follows all it imports', () => {
+  const [note] = inHome;
+  const two = note.conclusion.plain.steps[1].body;
+  assert.match(two.vi, /phụ thuộc vòng được đọc cùng nhau/);
+  assert.match(two.vi, /đủ điều kiện đọc/);
+  assert.doesNotMatch(two.vi, /đứng sau mọi phần/);
+  assert.match(two.en, /read together/);
 });

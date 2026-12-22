@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng: Feature Journey (đi theo một chức năng)
 
-Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `1ce6c0f`). Ảnh chụp trên snapshot
+Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `6436dc2`). Ảnh chụp trên snapshot
 `7d3619a`, bằng tài khoản thành viên chỉ xem.
 
 Feature Journey trả lời câu hỏi của người mới vào dự án: *"Khi tôi làm việc X trên ứng dụng, mã nào chạy, theo thứ tự nào,
@@ -10,6 +10,17 @@ và dữ liệu nằm ở đâu?"* ArchTime dẫn bạn đi qua từng bước, 
 > trên đường đó, theo thứ tự chúng nằm trên đường. Đây không phải một request được quan sát khi hệ thống chạy, và thứ tự
 > giữa các lời gọi song song không được khẳng định.
 
+**Ba nguồn của lời kể.** Mỗi phần trên màn hình đến từ một nguồn, và màn hình nói rõ nguồn nào:
+
+| Phần | Nguồn | Khi nào có |
+|---|---|---|
+| Các bước của hành trình, bằng chứng, dòng mã | **Phân tích mã tự động** của ArchTime | Luôn có, với mọi workspace và snapshot |
+| Thứ tự đọc (ví dụ ở cảnh cuối) | **Thuật toán phụ thuộc** (`readingOrder`), tính trên snapshot | Khi workspace đã được nhóm thành phần |
+| Tên dễ hiểu của chức năng, của một hàm hay một model, câu hỏi và câu trả lời ở cảnh cuối | **Ghi chú do nhóm biên tập** và đã đối chiếu với mã | Chỉ ở đúng repository, commit (hiện là `7d3619a`) và tệp đã đối chiếu |
+
+Ngoài phạm vi của ghi chú (repository khác, snapshot khác như `e44a547`), hành trình chỉ nói điều phân tích tìm được, ví dụ
+*Xử lý chính giao việc cho 7 bước khác*, và không đoán mục đích nghiệp vụ.
+
 ### Đơn giản và Chuyên gia
 
 Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi cách hành trình kể. Thành viên chỉ xem mặc định thấy
@@ -17,7 +28,7 @@ Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi c�
 
 | | Đơn giản | Chuyên gia |
 |---|---|---|
-| Trên sân khấu | Hình lớn, dưới hình là việc nó làm (*Hỏi máy chủ*, *Xử lý chính*, *Đọc Architecture mapping*) | Vai trò, tên trong mã, các lời gọi được gom (`.get()`, `+ useEffect · apiRequest`) |
+| Trên sân khấu | Hình lớn, dưới hình là việc nó làm (*Hỏi máy chủ*, *Điều phối xử lý*, *Đọc ánh xạ kiến trúc*) | Vai trò, tên trong mã, các lời gọi được gom (`.get()`, `+ useEffect · apiRequest`) |
 | Câu chú thích | Việc xảy ra, bằng lời thường; middleware chỉ được đếm, không nêu tên | Tên hàm, tệp và dòng, method và đường dẫn, tên middleware |
 | Chỗ chưa chắc chắn | Một câu: *ArchTime chưa chắc chắn ở bước này. Mở Bằng chứng để xem vì sao.* | Lý do cụ thể (khớp theo địa chỉ, kết luận theo quy tắc…) |
 | Còn gọi, danh sách lời gọi, điều kiện, FACT/INFERENCE | Không hiện | Có |
@@ -27,12 +38,19 @@ Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi c�
 Cả hai chế độ dùng cùng một hành trình, cùng các bước, cùng bằng chứng; Đơn giản chỉ chọn lời khác và giấu chi tiết kỹ
 thuật, không bỏ bước nào. Ở cảnh cuối của chế độ Đơn giản, nút **Chi tiết kỹ thuật** chuyển sang Chuyên gia.
 
-Bước chạm dữ liệu được kể theo đúng điều mã cho thấy: **đọc** (*Đọc dữ liệu Architecture mapping từ MongoDB — Bước này
+Bước chạm dữ liệu được kể theo đúng điều mã cho thấy: **đọc** (*Đọc dữ liệu ánh xạ kiến trúc từ MongoDB — Bước này
 lấy dữ liệu đã lưu ra*), **ghi** (*Lưu dữ liệu Notification vào MongoDB — Bước này ghi dữ liệu xuống*), hoặc **dùng mà
 chưa rõ chiều** (*Mã không cho biết bước này đọc hay ghi*). Tên kho dữ liệu chỉ hiện khi luồng cho biết model được lưu ở
-đâu; tên model là tên thật trong mã, trừ khi có ghi chú đã đối chiếu.
+đâu. Tên model là tên thật trong mã (*Notification*), trừ khi ghi chú đã đối chiếu cho nó một tên dễ hiểu
+(`ArchitectureMapping` → *ánh xạ kiến trúc*, chỉ ở `7d3619a`).
 
-![Một bước ở chế độ Đơn giản](img/fj-11-simple-step.jpg)
+Các bước giữa đường được gọi theo vai trò: *Điều phối xử lý* (use case), *Gọi hàm xử lý được truyền vào* (callback),
+*Phần xử lý chính bắt tay vào việc* (service). Một hàm phụ mà ghi chú đã đối chiếu giải thích (ví dụ `readingOrder`) hiện
+bằng tên và mục đích trong ghi chú: *Xếp thứ tự đọc mã — Đọc một nhóm sau các nhóm nó import…*. Hàm phụ chưa có lời giải
+thích thì hiện *Chạy một bước phụ — ArchTime chưa có lời giải thích cho bước này. Mở bằng chứng để xem mã của nó*: ArchTime
+không tự suy ra mục đích từ tên hàm.
+
+![Một bước ở chế độ Đơn giản: Điều phối xử lý](img/fj-11-simple-step.jpg)
 
 | Việc | Ở đâu | Mục |
 |---|---|---|
@@ -121,22 +139,27 @@ phát thì việc rẽ sẽ dừng phát.
 Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (xem *Ghi chú đã đối chiếu* bên dưới), cảnh cuối là một bảng:
 
 - **Câu hỏi và câu trả lời ngắn** ở đầu bảng: *ArchTime chọn thứ tự đọc thế nào?* — *Đọc phần được dùng trước phần cần
-  đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.* Dòng nhỏ bên dưới ghi rõ nội dung do nhóm biên tập và đã đối
-  chiếu với mã ở các dòng được dẫn.
-- **Cách làm**, từng bước một, mỗi bước có hình nhỏ: *Bước 1 · Xác định quan hệ phụ thuộc*, *Bước 2 · Xếp thứ tự đọc
-  mã*, rồi **Kết quả**. Mỗi bước có hai liên kết khác nhau:
-  - **Nơi gọi · dòng …**: mở *Bằng chứng* ngay tại lời gọi đó (dòng 185 hoặc 195), cuộn tới, tô viền và đặt tiêu điểm
-    vào mục ấy. Hai dòng mở hai mục khác nhau.
-  - **Quy tắc · guide.ts:…**: mở mã nguồn của hàm tính, nơi quy tắc được viết (`componentDependencies` ở dòng 16,
-    `readingOrder` ở dòng 87 của `BE/src/domain/onboarding/guide.ts` tại `7d3619a`). Vị trí này lấy từ chính phân tích,
-    không gõ tay.
+  đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.*
+- **Ba ô ở giữa**, mỗi ô có hình nhỏ: *Bước 1 · Xác định quan hệ phụ thuộc*, *Bước 2 · Xếp thứ tự đọc mã* (*Các phần
+  phụ thuộc vòng được đọc cùng nhau. ArchTime ưu tiên nhóm đã đủ điều kiện đọc, tức mọi phần nó import đã được đọc, và
+  được nhiều phần khác sử dụng*), rồi **Kết quả**. Ví dụ: với A→B, B→C, C→A và D→B, bước 1 là A, B, C (đọc cùng nhau),
+  bước 2 là D.
+- Mỗi bước có một liên kết **Xem dòng mã**. Nó mở *Bằng chứng* ngay tại lời gọi của bước đó (dòng 185 hoặc 195), cuộn
+  tới, tô viền và đặt tiêu điểm. Ở đó có cả dòng nơi hàm được gọi và nơi quy tắc được viết (`componentDependencies` ở
+  dòng 16, `readingOrder` ở dòng 87 của `BE/src/domain/onboarding/guide.ts` tại `7d3619a`), kèm link mã nguồn. Tên tệp
+  và số dòng chỉ nằm trong *Bằng chứng*, không nằm trên bảng.
 - **Trên workspace này**: thứ tự đọc thật ở trang *Bắt đầu*, kèm lý do từng bước (*không dựa vào phần nào*, *sau …*,
   *đọc cùng nhau*). Dòng ghi chú nói rõ: số là thứ tự đọc đề xuất, hai ô cạnh nhau không nhất thiết phụ thuộc nhau. Bên
   dưới có một câu giải thích lấy từ dữ liệu, ví dụ vì sao một nhóm được đọc cùng nhau. Nút **Xem đủ … bước và tên**
   (dùng được bằng bàn phím) mở mọi bước và tên đầy đủ của từng nhóm.
-- Phần này đọc hướng dẫn **ở đúng snapshot của hành trình** và chỉ hiện khi snapshot và commit khớp; nếu khác, bảng vẽ
-  một hình minh họa quy tắc, ghi rõ *Ví dụ*, không phải dữ liệu của workspace.
-- **Mở dòng mã chứng minh** và **Chi tiết kỹ thuật** nằm ở chú thích bên dưới.
+- Phần này đọc hướng dẫn **ở đúng snapshot của hành trình** và chỉ hiện khi luồng có mã snapshot, kết quả trả về đúng
+  snapshot đó và cùng commit. Thiếu mã snapshot, khác snapshot hoặc khác commit thì bảng vẽ một hình minh họa quy tắc, ghi
+  rõ *Ví dụ*, không phải dữ liệu của workspace.
+- **Thanh chú thích** bên dưới không nhắc lại kết luận. Nó ghi *Hết hành trình* và ba nguồn của nội dung: các bước do
+  ArchTime tự dựng lại từ mã, thứ tự đọc do thuật toán phụ thuộc tính ra, lời giải thích do nhóm biên tập và đã đối chiếu
+  với mã. Bên dưới có nút **Chi tiết kỹ thuật** (chuyển sang Chuyên gia).
+- Chỉ có một nút **Bằng chứng**, ở thanh điều khiển như mọi cảnh. Ở cảnh cuối, nút *Tiếp* đổi thành **Khám phá chức năng
+  khác**, đưa bạn về danh sách *Bạn muốn hiểu điều gì?*.
 
 Nếu workspace không có kết luận đã đối chiếu, cảnh cuối chỉ nói phần xử lý chính giao việc cho bao nhiêu bước khác và rằng
 chưa có lời giải thích nào; chế độ Chuyên gia liệt kê các bước đó.
@@ -153,7 +176,7 @@ cạnh có sẵn trong luồng. Nó không thêm bước nào, cũng không nố
   chiếu với mã · dòng 185, dòng 195*. Ví dụ: *ArchTime xác định phần nào phụ thuộc vào phần nào, rồi dùng các quan hệ đó
   để xếp thứ tự đọc.* Câu này chỉ hiện khi luồng vẫn có đúng các lời gọi nó dẫn, ở đúng các dòng đó. Nếu mã đổi, câu tự
   ẩn và cảnh chỉ nói điều phân tích tìm được: tên hàm, số lời gọi, và rằng phân tích tĩnh không biết mục đích.
-- **Mở dòng mã chứng minh** mở ngăn *Bằng chứng*. Các dòng được dẫn nằm trên cùng, có số dòng và link *Xem mã nguồn* tới
+- Nút **Bằng chứng** ở thanh điều khiển mở ngăn *Bằng chứng*. Các dòng được dẫn nằm trên cùng, có số dòng và link *Xem mã nguồn* tới
   đúng commit của snapshot.
 - **Xem các lời gọi (n)** mở danh sách đầy đủ dạng nút: dùng được bằng chuột, Tab, Enter; Escape đóng. Thẻ trên sân khấu
   chỉ vẽ tối đa 9 dòng (luôn giữ dòng đang theo hoặc đã chọn) và ghi *+N lời gọi nữa: mở danh sách*. Bấm vào thẻ cũng mở
@@ -166,7 +189,8 @@ cạnh có sẵn trong luồng. Nó không thêm bước nào, cũng không nố
   `if`), *khi mapped.length sai* (sau `:` hoặc trong `else`), *khi … là null hoặc undefined* (`??`), *ở case …*, *khi bắt
   được lỗi*. Nếu phân tích không ghi được nhánh, ví dụ dữ liệu cũ trước `flow-v0.4` ghi cả hai vế của `?:` giống nhau,
   dòng đó ghi **Có điều kiện · xem mã**. Biểu thức gốc luôn có trong *Bằng chứng*. ArchTime không đoán nhánh từ tên hàm.
-- **Điều khiển**: *Trước*, *Phát/Dừng* (tự sang bước sau mỗi ~3 giây, dừng ở cảnh cuối), *Tiếp*, *Bằng chứng*. Có thể dùng
+- **Điều khiển**: *Trước*, *Phát/Dừng* (tự sang bước sau mỗi ~3 giây, dừng ở cảnh cuối), *Tiếp* (ở cảnh cuối là *Khám
+  phá chức năng khác*), *Bằng chứng*. Có thể dùng
   phím ←/→ và phím cách khi sân khấu đang có tiêu điểm. Bấm vào một ô hoặc một vạch tiến độ để nhảy tới bước đó.
 - Nếu hệ điều hành bật *giảm chuyển động*, camera, làn và đường nối không chuyển động.
 

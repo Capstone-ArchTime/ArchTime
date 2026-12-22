@@ -1,13 +1,13 @@
 // The last scene of a journey on the simple pages: what the work adds up to, drawn. With a checked note in scope: the
-// question it answers and the short answer, how it is done in a few steps (each one opening its own call's evidence and
-// the source of the rule it runs), what comes out, and an example: the workspace's own result when it was computed at
-// the same snapshot and commit, else a drawing of the rule marked as one. Without a note, it says so and points to the
-// expert view's list. The evidence is one click away either way.
+// question it answers and the short answer, how it is done in two steps and what comes out (three tiles; each step opens
+// the evidence on its own call, where the files and lines are), and an example: the workspace's own result when it was
+// computed at the flow's snapshot and commit, else a drawing of the rule marked as one. Without a note, it says so and
+// points to the expert view's list.
 import { useEffect, useState } from 'react';
 import { Button, Tooltip } from 'antd';
-import { ArrowRight, ExternalLink, FileSearch, ListOrdered, Wrench } from 'lucide-react';
+import { ArrowRight, FileSearch, ListOrdered, Wrench } from 'lucide-react';
 import type { PlainConclusion } from '@/features/c4/journey-notes';
-import { sameCommit } from '@/features/c4/journey-notes';
+import { sameSnapshot } from '@/features/c4/journey-notes';
 import { getOnboardingGuide, type GuideStep } from '@/features/onboarding-guide';
 import { useMessages } from '@/i18n/define';
 import { PLAIN_MSG } from './journey-plain-words';
@@ -16,30 +16,28 @@ const usePlain = () => useMessages(PLAIN_MSG);
 type PM = ReturnType<typeof usePlain>;
 
 /**
- * The workspace's reading order at the flow's own snapshot, or null when the guide answers for another snapshot or
- * commit, or cannot be read.
+ * The workspace's reading order at the flow's own snapshot, or null when the flow names no snapshot, when the guide
+ * answers for another snapshot or commit, or when it cannot be read: then the example is a drawing, said to be one.
  */
 function useReadingOrder(projectId: string | undefined, snapshotId: string | undefined, commit: string, on: boolean) {
   const [state, setState] = useState<{ key: string; steps: GuideStep[] | null } | null>(null);
   const key = `${projectId}|${snapshotId}|${commit}|${on}`;
   useEffect(() => {
-    if (!on || !projectId) return;
+    if (!on || !projectId || !snapshotId) return;
     const c = new AbortController();
     getOnboardingGuide(projectId, c.signal, snapshotId)
-      .then(g => setState({ key, steps: (!snapshotId || g.snapshot.id === snapshotId) && sameCommit(g.snapshot.hash, commit) ? g.readingOrder : null }))
+      .then(g => setState({ key, steps: sameSnapshot(g.snapshot, snapshotId, commit) ? g.readingOrder : null }))
       .catch(() => { if (!c.signal.aborted) setState({ key, steps: null }); });
     return () => c.abort();
   }, [key, on, projectId, snapshotId, commit]);
+  if (on && projectId && !snapshotId) return null;
   return state?.key === key ? state.steps : undefined;
 }
 
-/** A step of the note, where the flow shows it: the cited call, and where the rule it runs is written. */
-export interface BoardStep { edge?: string; rule?: { file: string; line?: number; href?: string | null } }
-
 export default function ConclusionBoard({ plain, steps, projectId, snapshotId, commit, onProof, onExpert, none }: {
   plain?: PlainConclusion;
-  /** Per step of `plain`, in order. */
-  steps?: BoardStep[];
+  /** Per step of `plain`, in order: the flow's edge for its cited call. */
+  steps?: (string | undefined)[];
   projectId?: string;
   snapshotId?: string;
   commit: string;
@@ -72,7 +70,6 @@ export default function ConclusionBoard({ plain, steps, projectId, snapshotId, c
       <header>
         <h3 className="text-xl font-semibold leading-snug text-[var(--at-text-strong)]">{w(plain.question)}</h3>
         <p className="mt-0.5 text-[15px] leading-snug text-[var(--at-text)]">{w(plain.answer)}</p>
-        <p className="mt-0.5 text-[11px] text-[var(--at-muted)]">{pm('c_checked')}</p>
       </header>
       {/* How it is done, then what comes out: one row, read left to right. */}
       <ol className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-stretch gap-2" aria-label={pm('c_how')}>
@@ -85,14 +82,8 @@ export default function ConclusionBoard({ plain, steps, projectId, snapshotId, c
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--at-muted)]">{pm('c_step', { n: i + 1 })}</p>
                 <p className="font-semibold leading-snug text-[var(--at-text-strong)]">{w(s.title)}</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-[var(--at-muted)]">{w(s.body)}</p>
-                <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                  {/* Where it is called: the evidence, opened on this call. */}
-                  <button type="button" onClick={() => onProof(at?.edge)} className={link}><FileSearch size={11} aria-hidden />{pm('c_callAt', { n: s.line })}</button>
-                  {/* Where the rule is written: its source at this commit, as the analysis found it. */}
-                  {at?.rule && (at.rule.href
-                    ? <a href={at.rule.href} target="_blank" rel="noreferrer" className={link}><ExternalLink size={11} aria-hidden />{pm('c_ruleAt', { file: fileOf(at.rule.file), n: at.rule.line ?? '' })}</a>
-                    : <button type="button" onClick={() => onProof(at?.edge)} className={link}><FileSearch size={11} aria-hidden />{pm('c_ruleAt', { file: fileOf(at.rule.file), n: at.rule.line ?? '' })}</button>)}
-                </p>
+                {/* The code: the evidence, opened on this step's call (where it is called and where its rule is written). */}
+                <button type="button" onClick={() => onProof(at)} className={`mt-1 ${link}`}><FileSearch size={11} aria-hidden />{pm('c_seeCode')}</button>
               </div>
             </div>
             <span className="flex items-center text-[var(--at-muted)]" aria-hidden><ArrowRight size={18} /></span>
@@ -110,8 +101,6 @@ export default function ConclusionBoard({ plain, steps, projectId, snapshotId, c
     </div>
   </div>;
 }
-
-const fileOf = (path: string) => path.split('/').pop() ?? path;
 
 /**
  * The outcome on this workspace (its own reading order), else a drawing of the rule, each said for what it is. The

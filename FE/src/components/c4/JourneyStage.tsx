@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Tag, Tooltip } from 'antd';
-import { ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, ListOrdered, Pause, Play, Presentation, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, ListOrdered, Pause, Play, Presentation, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { FeatureFlow, FlowBasis, FlowEdge, FlowNode } from '@/features/c4/flow';
 import { flowNoteText, isAsyncBoundary } from '@/features/c4/flow';
 import type { JourneyStep } from '@/features/c4/journey';
 import { buildScenes, codeTitle, conditionNote, humanize, lanesOf, outlineOf, rowsShown, sceneBranches, sceneOfStep, stepRole, type ConditionNote, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
-import { conclusionFor } from '@/features/c4/journey-notes';
+import { conclusionFor, namedFor } from '@/features/c4/journey-notes';
 import { useJourneyRepository } from './journey-scope';
 import { defineMessages, useMessages } from '@/i18n/define';
 import JourneyArt from './JourneyArt';
@@ -20,7 +20,7 @@ import ConclusionBoard from './ConclusionBoard';
 const MSG = defineMessages({
   static: 'Static reconstruction', staticHelp: 'Rebuilt from the code at commit {hash}: the calls the code makes along this way, in that order. It is not a request watched while the system ran.',
   whole: 'Full flow', wholeHelp: 'See every call of this flow on the diagram, with this journey lit', exit: 'Exit', exitHelp: 'Leave the journey',
-  prev: 'Previous', next: 'Next', play: 'Play', pause: 'Pause', evidence: 'Evidence', evidenceHelp: 'The code behind this step: files, lines, how each call was found',
+  prev: 'Previous', next: 'Next', finish: 'Done', finishHelp: 'Leave the journey and see the whole flow', other: 'Explore another feature', otherHelp: 'Back to the list of features', play: 'Play', pause: 'Pause', evidence: 'Evidence', evidenceHelp: 'The code behind this step: files, lines, how each call was found',
   of: '{i} of {n}', end: 'The journey ends here.', alsoCalls: 'Also calls', alsoHelp: 'Static analysis does not tell which of these runs first. Choose one to follow it instead.',
   more: '+{n} more', fewer: 'Fewer',
   // What each kind of step is called
@@ -63,7 +63,7 @@ const MSG = defineMessages({
   following: 'Following {name}', line: 'line {n}',
   r_outline: 'Looking back', h_outline: 'The calls in {name}',
   s_outlineNeutral: '{name} makes {n} calls. Static analysis gives their names and lines, not what they are for: open the list to follow one.',
-  checked: 'Summary checked against the code', openProof: 'Open the lines that show it', seeCalls: 'See the calls ({n})', closeList: 'Close the list',
+  checked: 'Summary checked against the code', seeCalls: 'See the calls ({n})', closeList: 'Close the list',
   listBasis: 'Static reconstruction. A call without a tag is FACT (found by the TypeScript compiler); INFERENCE is a rule-based conclusion that may be wrong.',
   byLine: 'Sorted by line in the code', byLineHelp: 'the order the code is written in, not a run that was watched',
   d_cond: '{n} of them sit in a branch (see each one).', seen: 'on this way', citedRow: 'cited in the summary', pickedRow: 'chosen', followThis: 'Follow {name}',
@@ -74,7 +74,7 @@ const MSG = defineMessages({
 }, {
   static: 'Tái dựng tĩnh', staticHelp: 'Dựng lại từ mã nguồn tại commit {hash}: các lời gọi mà mã thực hiện trên đường này, theo đúng thứ tự đó. Đây không phải một request được quan sát khi hệ thống chạy.',
   whole: 'Toàn bộ luồng', wholeHelp: 'Xem mọi lời gọi của luồng này trên sơ đồ, hành trình vẫn được tô sáng', exit: 'Thoát', exitHelp: 'Rời hành trình',
-  prev: 'Trước', next: 'Tiếp', play: 'Phát', pause: 'Dừng', evidence: 'Bằng chứng', evidenceHelp: 'Phần mã đứng sau bước này: tệp, dòng, cách tìm ra từng lời gọi',
+  prev: 'Trước', next: 'Tiếp', finish: 'Hoàn thành', finishHelp: 'Rời hành trình và xem toàn bộ luồng', other: 'Khám phá chức năng khác', otherHelp: 'Về danh sách chức năng', play: 'Phát', pause: 'Dừng', evidence: 'Bằng chứng', evidenceHelp: 'Phần mã đứng sau bước này: tệp, dòng, cách tìm ra từng lời gọi',
   of: '{i}/{n}', end: 'Hành trình kết thúc ở đây.', alsoCalls: 'Còn gọi', alsoHelp: 'Phân tích tĩnh không cho biết cái nào chạy trước. Chọn một cái để đi theo nó.',
   more: '+{n} nữa', fewer: 'Thu gọn',
   r_screen: 'Màn hình', r_trigger: 'Khởi động', r_client: 'Mã ứng dụng web', r_request: 'Request', r_handler: 'Handler', 'r_use-case': 'Use case', r_callback: 'Callback',
@@ -113,7 +113,7 @@ const MSG = defineMessages({
   following: 'Đang theo {name}', line: 'dòng {n}',
   r_outline: 'Xem lại', h_outline: 'Các lời gọi trong {name}',
   s_outlineNeutral: '{name} gọi {n} việc. Phân tích tĩnh cho biết tên và dòng của chúng, không cho biết chúng nhằm mục đích gì: mở danh sách để đi theo một việc.',
-  checked: 'Tóm tắt đã đối chiếu với mã', openProof: 'Mở dòng mã chứng minh', seeCalls: 'Xem các lời gọi ({n})', closeList: 'Đóng danh sách',
+  checked: 'Tóm tắt đã đối chiếu với mã', seeCalls: 'Xem các lời gọi ({n})', closeList: 'Đóng danh sách',
   listBasis: 'Tái dựng tĩnh. Lời gọi không có nhãn là FACT (trình biên dịch TypeScript xác định); INFERENCE là kết luận theo quy tắc, có thể sai.',
   byLine: 'Sắp theo dòng mã', byLineHelp: 'thứ tự mã được viết, không phải một lần chạy được quan sát',
   d_cond: '{n} lời gọi nằm trong một nhánh điều kiện (xem từng dòng).', seen: 'đang ở đường này', citedRow: 'được dẫn trong tóm tắt', pickedRow: 'đã chọn', followThis: 'Đi theo {name}',
@@ -152,6 +152,8 @@ interface Props {
   /** The way first taken, before any other call was chosen: its lanes stay on the stage. */
   baseSteps?: JourneyStep[];
   onExit: () => void;
+  /** Back to "what would you like to understand?", offered on the last scene. */
+  onOther?: () => void;
   onWhole: () => void;
   /** Starts the journey from the endpoint, when the page-to-server link is not confirmed. */
   onEndpointStart?: () => void;
@@ -191,7 +193,7 @@ const LANE_SMALL = 44;
  * last scene, a look back at the calls of the function that does the work (outlineOf), with their list on request.
  */
 export default function JourneyStage(props: Props) {
-  const { flow, steps, at, onStep, onList, onBranch, onBack, chosen, refocus, breaks, baseSteps, onExit, onWhole, onEndpointStart, onComponent, title, subtitle, titleChecked,
+  const { flow, steps, at, onStep, onList, onBranch, onBack, chosen, refocus, breaks, baseSteps, onExit, onOther, onWhole, onEndpointStart, onComponent, title, subtitle, titleChecked,
     presenting, onPresent, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
   const m = useMessages(MSG);
   // The simple pages tell the same scenes in plain words (journey-plain); the expert pages keep the names in the code.
@@ -288,28 +290,31 @@ export default function JourneyStage(props: Props) {
   };
   const plainScreen = screen ? { name: screen.name, kind: screen.kind, actionName: screen.actionName, labelSource: screen.labelSource } : undefined;
   const what = title ? title.charAt(0).toLocaleLowerCase(m.language) + title.slice(1) : undefined;
+  const repository = useJourneyRepository();
+  // Plain words a checked note gives parts of this flow (a model's business name, a function's purpose), in its scope only.
+  const noteNames = useMemo(() => {
+    const find = namedFor(flow, repository), lang = m.language === 'vi' ? 'vi' : 'en';
+    return (n: FlowNode) => { const e = find(n); return e && { what: e.what[lang], purpose: e.purpose?.[lang] }; };
+  }, [flow, repository, m.language]);
   const story = (s: Scene) => {
     if (!simple) return tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
-    const p = plainStory(s, { screen: plainScreen, what, storeOf, guards: guardsOf(flow, named(s).node).length, first: s.index === 0 });
+    const p = plainStory(s, { screen: plainScreen, what, storeOf, guards: guardsOf(flow, named(s).node).length, first: s.index === 0, named: noteNames });
     return { headline: say(pm, p.headline), sentence: [say(pm, p.sentence), say(pm, p.more)].filter(Boolean).join(' ') };
   };
   const outlineName = outline ? (({ title: t, member: mb }) => mb ? `${t}.${mb}` : t)(nameOf(outline.node, flow)) : '';
   const conditional = outline ? outline.calls.filter(c => c.edge.condition).length : 0;
-  const repository = useJourneyRepository();
   const conclusion = useMemo(() => outline ? conclusionFor(flow, outline.node, repository) : undefined, [flow, outline, repository]);
   const cited = useMemo(() => new Set(conclusion?.cites.map(e => e.id)), [conclusion]);
   const plainDone = conclusion?.note.conclusion?.plain;
-  // Each step of the board at its cited call, and where the rule that call runs is written (the callee's own place).
-  const boardSteps = plainDone?.steps.map(st => {
-    const e = conclusion!.cites.find(c => c.at?.line === st.line && byId.get(c.target)?.name === st.callee);
-    const to = e ? byId.get(e.target) : undefined;
-    return { edge: e?.id, rule: to?.file ? { file: to.file, line: to.startLine, href: sourceLink?.(to.file, to.startLine) } : undefined };
-  });
+  // Each step of the board at its cited call: its "see the code" opens the evidence there, where the line it is called at
+  // and the one its rule is written at are both given.
+  const boardSteps = plainDone?.steps.map(st => conclusion!.cites.find(c => c.at?.line === st.line && byId.get(c.target)?.name === st.callee)?.id);
   // Who hands the work on, in plain words: the tile of the scene the reviewed function is in.
-  const outlinePlain = outline ? say(pm, plainTile(scenes[sceneOfStep(scenes, outline.at)], { screen: plainScreen })) : '';
+  const outlinePlain = outline ? say(pm, plainTile(scenes[sceneOfStep(scenes, outline.at)], { screen: plainScreen, named: noteNames })) : '';
   const told = scene ? story(scene) : outline && onOutline ? (simple ? {
-    headline: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
-    sentence: conclusion ? '' : pm('c_noneBody'),
+    // The board says the conclusion; the caption does not say it again, only where each part of it comes from.
+    headline: conclusion ? pm('c_end') : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
+    sentence: conclusion ? pm('c_sources') : pm('c_noneBody'),
   } : {
     headline: m('h_outline', { name: outlineName }),
     sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : m('s_outlineNeutral', { name: outlineName, n: outline.calls.length }),
@@ -418,7 +423,7 @@ export default function JourneyStage(props: Props) {
                   : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
               const tint = tintOf(s.role);
               // Simple: a bigger picture and what it does, no names from the code (those are in the evidence).
-              const label = simple ? say(pm, plainTile(s, { screen: plainScreen })) : name;
+              const label = simple ? say(pm, plainTile(s, { screen: plainScreen, named: noteNames })) : name;
               const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
               return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${small ? 0.42 : d === 0 ? (simple ? 1.12 : 1.06) : 0.94})` }}
                 onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
@@ -470,7 +475,6 @@ export default function JourneyStage(props: Props) {
           <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{!outline && cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
           {onOutline && outline && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
             {conclusion && !simple && <span className="text-[var(--at-muted)]">{`${m('checked')} · ${conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}`}</span>}
-            <Button size="small" type={simple && conclusion ? 'primary' : 'default'} icon={<FileSearch size={13} aria-hidden />} onClick={() => openEvidence()}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
             {!simple && <Button size="small" type={listOpen ? 'primary' : 'default'} aria-expanded={listOpen} icon={<ListOrdered size={13} aria-hidden />}
               onClick={() => { setPlaying(false); onList(!listOpen); }}>{m('seeCalls', { n: outline.calls.length })}</Button>}
             {simple && chooseMode && <Tooltip title={pm('c_expertHelp')}><Button size="small" type="text" onClick={() => chooseMode('expert')}>{pm('c_expert')}</Button></Tooltip>}
@@ -494,7 +498,9 @@ export default function JourneyStage(props: Props) {
           <div className="flex items-center gap-1.5">
             <Tooltip title={m('prev')}><Button aria-label={m('prev')} icon={<ChevronLeft size={16} />} disabled={cur === 0} onClick={() => { setPlaying(false); goScene(cur - 1); }} /></Tooltip>
             <Tooltip title={playing ? m('pause') : m('play')}><Button aria-label={playing ? m('pause') : m('play')} aria-pressed={playing} icon={playing ? <Pause size={15} /> : <Play size={15} />} onClick={play} /></Tooltip>
-            <Button type="primary" disabled={cur === end} onClick={() => { setPlaying(false); goScene(cur + 1); }}>{m('next')}<ChevronRight size={15} aria-hidden /></Button>
+            {/* The last scene leads on: to another feature when that list is there, else out of the journey. */}
+            {cur < end ? <Button type="primary" onClick={() => { setPlaying(false); goScene(cur + 1); }}>{m('next')}<ChevronRight size={15} aria-hidden /></Button>
+              : <Tooltip title={m(onOther ? 'otherHelp' : 'finishHelp')}><Button type="primary" icon={<Check size={15} aria-hidden />} onClick={() => { setPlaying(false); (onOther ?? onExit)(); }}>{m(onOther ? 'other' : 'finish')}</Button></Tooltip>}
             <Tooltip title={m('evidenceHelp')} placement="topRight"><Button icon={<FileSearch size={15} aria-hidden />} onClick={() => openEvidence()}>{m('evidence')}</Button></Tooltip>
           </div>
           {/* Progress: one mark per scene, coloured by where it is; each takes the reader there. */}

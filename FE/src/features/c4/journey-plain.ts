@@ -19,6 +19,8 @@ export interface PlainContext {
   guards: number;
   /** The scene is the journey's first. */
   first: boolean;
+  /** Plain words a checked note in scope gives a node (its business name, a function's purpose), in the reader's language. */
+  named?: (n: FlowNode) => { what: string; purpose?: string } | undefined;
 }
 
 /** A model or a page in words: "ArchitectureMapping" → "Architecture mapping". */
@@ -30,8 +32,9 @@ const dataKind = (via?: FlowEdge) => via?.kind === 'DATABASE_WRITE' ? 'write' : 
 const lead = (s: Scene) => s.steps.find(x => !/^use[A-Z]/.test(x.node.name) && x.node.name !== '(anonymous)') ?? s.steps[0];
 
 /** What a scene's tile is called on the simple stage: two or three words. */
-export function plainTile(s: Scene, ctx: Pick<PlainContext, 'screen'>): Said {
-  const n = lead(s).node;
+export function plainTile(s: Scene, ctx: Pick<PlainContext, 'screen' | 'named'>): Said {
+  const n = lead(s).node, nm = ctx.named?.(n);
+  if (nm && byCode(s, n)) return { key: 'pt_named', params: { what: nm.what } };
   switch (s.role) {
     case 'screen': return { key: 'pt_screen', params: { page: plain(ctx.screen?.name ?? n.componentName ?? n.name) } };
     case 'trigger': {
@@ -40,15 +43,20 @@ export function plainTile(s: Scene, ctx: Pick<PlainContext, 'screen'>): Said {
       if (sc?.kind === 'navigation') return { key: 'pt_navigation' };
       return sc?.labelSource === 'text' && sc.actionName ? { key: 'pt_action', params: { label: sc.actionName } } : { key: 'pt_symbol' };
     }
-    case 'data': return { key: `pt_${dataKind(lead(s).via)}`, params: { model: plain(n.name) } };
+    case 'data': return { key: `pt_${dataKind(lead(s).via)}`, params: { model: nm?.what ?? plain(n.name) } };
     default: return { key: `pt_${s.role}` };
   }
 }
 
 /** A scene's headline and sentence on the simple pages. */
 export function plainStory(s: Scene, ctx: PlainContext): { headline: Said; sentence: Said; more?: Said } {
-  const step = lead(s), n = step.node;
+  const step = lead(s), n = step.node, nm = ctx.named?.(n);
   const more: Said | undefined = s.steps.length > 1 ? { key: 'ps_grouped', params: { n: s.steps.length } } : undefined;
+  // A function a checked note explains: its name and purpose in the note's words, never guessed.
+  if (nm && byCode(s, n)) return {
+    headline: { key: 'ph_named', params: { what: nm.what } },
+    sentence: nm.purpose ? { key: 'ps_named', params: { purpose: nm.purpose } } : { key: `ps_${s.role}` }, more,
+  };
   switch (s.role) {
     // The journey's goal, when its name is known; else only where it starts.
     case 'screen': return { headline: { key: 'ph_screen', params: { page: plain(ctx.screen?.name ?? n.componentName ?? n.name) } }, sentence: ctx.what ? { key: 'ps_screenGoal', params: { what: ctx.what } } : { key: 'ps_screen' } };
@@ -68,9 +76,9 @@ export function plainStory(s: Scene, ctx: PlainContext): { headline: Said; sente
     // Reading, writing, or a use the code does not tell the direction of: each said as what it is. The store is named
     // only when the flow says where the model is kept.
     case 'data': {
-      const kind = dataKind(step.via), store = n.kind === 'model' ? ctx.storeOf(n) : undefined;
+      const kind = dataKind(step.via), store = n.kind === 'model' ? ctx.storeOf(n) : undefined, model = nm?.what ?? plain(n.name);
       return {
-        headline: store ? { key: `ph_${kind}In`, params: { model: plain(n.name), store } } : { key: `ph_${kind}`, params: { model: plain(n.name) } },
+        headline: store ? { key: `ph_${kind}In`, params: { model, store } } : { key: `ph_${kind}`, params: { model } },
         sentence: { key: `ps_${kind}` }, more,
       };
     }
@@ -78,6 +86,9 @@ export function plainStory(s: Scene, ctx: PlainContext): { headline: Said; sente
     default: return { headline: { key: `ph_${s.role}` }, sentence: { key: `ps_${s.role}` }, more };
   }
 }
+
+/** A scene of code (not the page, the click or the data): where a note's purpose may stand in for the role's words. */
+const byCode = (s: Scene, n: FlowNode) => n.kind !== 'model' && !['screen', 'trigger', 'data', 'external', 'unresolved'].includes(s.role);
 
 /** What an arrow between two scenes says on the simple stage. */
 export function plainLink(e: FlowEdge, screen?: PlainContext['screen']): Said {

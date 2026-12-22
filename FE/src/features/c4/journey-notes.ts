@@ -6,7 +6,7 @@
 // the flow still shows what it cites (the callee of each cited call, in its file, at its line); as soon as the code
 // moves on, the journey says only what the analysis found.
 import { samePath, type Feature } from './story.ts';
-import type { FeatureFlow, FlowEdge } from './flow.ts';
+import type { FeatureFlow, FlowEdge, FlowNode } from './flow.ts';
 
 type Words = { en: string; vi: string };
 
@@ -36,6 +36,11 @@ export interface JourneyNote {
   section?: { id: 'reading-order'; screenPath: string };
   /** What the calls of one function add up to, and the calls (callee, line) that show it. */
   conclusion?: { in: string; file: string; cites: { callee: string; line: number }[]; en: string; vi: string; plain?: PlainConclusion };
+  /**
+   * Plain words for parts of the code the checker read, used only inside the note's scope: a model's business name, a
+   * function's purpose. A function is matched by name and file, a model by name.
+   */
+  named?: { kind: 'model' | 'code'; name: string; file?: string; what: Words; purpose?: Words }[];
   /** Who checked it, against what. */
   checked: { en: string; vi: string };
 }
@@ -74,12 +79,28 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
           body: { en: 'For each pair of parts, how many times files of one import files of the other.', vi: 'Với mỗi cặp phần, đếm số lần tệp của phần này import tệp của phần kia.' } },
         { callee: 'readingOrder', line: 195, art: 'order',
           title: { en: 'Order the reading', vi: 'Xếp thứ tự đọc mã' },
-          body: { en: 'A part comes after every part it imports. Among parts ready together, the most used comes first.', vi: 'Một phần đứng sau mọi phần nó import. Trong các phần sẵn sàng cùng lúc, phần được dùng nhiều nhất đứng trước.' } },
+          // readingOrder groups a cycle with stronglyConnected; a group is ready once every group it imports was read;
+          // among the ready groups the one used most by the others comes first (then by name).
+          body: { en: 'Parts that depend on each other in a circle are read together. ArchTime puts first the groups that are ready (everything they import was read) and that the other parts use most.', vi: 'Các phần phụ thuộc vòng được đọc cùng nhau. ArchTime ưu tiên nhóm đã đủ điều kiện đọc (mọi phần nó import đã được đọc) và được nhiều phần khác sử dụng.' } },
       ],
       outcome: { en: 'Each step of the reading order builds only on what was read before it.', vi: 'Mỗi bước trong thứ tự đọc chỉ dựa trên những phần đã đọc trước đó.' },
       result: 'reading-order',
     },
   },
+  // Read at 7d3619a: ArchitectureMappingModel holds the components a snapshot's files were grouped into; the three
+  // functions are in BE/src/domain/onboarding/guide.ts (lines 16, 87, 140).
+  named: [
+    { kind: 'model', name: 'ArchitectureMapping', what: { en: 'architecture mapping', vi: 'ánh xạ kiến trúc' } },
+    { kind: 'code', name: 'componentDependencies', file: 'BE/src/domain/onboarding/guide.ts',
+      what: { en: 'Find the dependencies', vi: 'Xác định quan hệ phụ thuộc' },
+      purpose: { en: 'Counts how many times files of one part import files of another.', vi: 'Đếm số lần tệp của phần này import tệp của phần kia.' } },
+    { kind: 'code', name: 'readingOrder', file: 'BE/src/domain/onboarding/guide.ts',
+      what: { en: 'Order the reading', vi: 'Xếp thứ tự đọc mã' },
+      purpose: { en: 'Reads a group after the groups it imports; among the ready ones, the most used first.', vi: 'Đọc một nhóm sau các nhóm nó import; trong các nhóm đã sẵn sàng, nhóm được dùng nhiều nhất đứng trước.' } },
+    { kind: 'code', name: 'stronglyConnected', file: 'BE/src/domain/onboarding/guide.ts',
+      what: { en: 'Group the circular dependencies', vi: 'Gom các phần phụ thuộc vòng' },
+      purpose: { en: 'Finds the parts that import each other, so each such group is read in one step.', vi: 'Tìm những phần import lẫn nhau, để mỗi nhóm như vậy được đọc trong cùng một bước.' } },
+  ],
   checked: {
     en: 'Summary written by the team, checked against the calls at the lines cited.',
     vi: 'Tóm tắt do nhóm biên tập, đã đối chiếu với các lời gọi ở những dòng được dẫn.',
@@ -98,6 +119,14 @@ export const sameCommit = (a: string, b: string) => {
   const x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
   return x.length >= 7 && y.length >= 7 && /^[0-9a-f]+$/.test(x + y) && (x.startsWith(y) || y.startsWith(x));
 };
+
+/**
+ * The workspace's own result may stand as the conclusion's example only when it was computed at the flow's snapshot:
+ * the flow names one, the result names the same, and both are at the same commit. Anything less and the example is a
+ * drawing, said to be one.
+ */
+export const sameSnapshot = (result: { id: string; hash: string }, snapshotId: string | undefined, commit: string) =>
+  !!snapshotId && result.id === snapshotId && sameCommit(result.hash, commit);
 
 /** Where a workspace's data comes from: its repository and the commit of the snapshot shown. */
 export interface NoteScope { repository?: string; commit?: string }
@@ -129,6 +158,17 @@ export function conclusionFor(flow: FeatureFlow, fn: { id: string; name: string;
   const names = new Map(flow.nodes.map(n => [n.id, n.name]));
   const cites = c.cites.map(cite => flow.edges.find(e => e.source === fn.id && e.at?.file === c.file && e.at.line === cite.line && names.get(e.target) === cite.callee));
   return cites.every(Boolean) ? { note, text: { en: c.en, vi: c.vi }, cites: cites as FlowEdge[] } : undefined;
+}
+
+/**
+ * Plain words for the parts of one flow that a note in scope names (see JourneyNote.named): nothing outside the note's
+ * repository and commits, and nothing for another node with the same name in another file.
+ */
+export function namedFor(flow: FeatureFlow, repository: string | undefined, notes: readonly JourneyNote[] = JOURNEY_NOTES):
+  (n: Pick<FlowNode, 'kind' | 'name' | 'file'>) => { what: Words; purpose?: Words } | undefined {
+  const note = noteFor(flow.entry.method, flow.entry.path, notesIn({ repository, commit: flow.fullHash }, notes));
+  const list = note?.named ?? [];
+  return n => list.find(e => e.name === n.name && (e.kind === 'model') === (n.kind === 'model') && (!e.file || e.file === n.file));
 }
 
 /**

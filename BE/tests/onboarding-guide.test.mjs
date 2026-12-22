@@ -39,6 +39,15 @@ test('components that import each other are read together, as one step', () => {
   assert.equal(steps.flatMap(s => s.componentIds).length, components.length, 'every component appears once');
 });
 
+test('the cycle example of the 6436dc2 review: A→B, B→C, C→A, D→B reads A, B, C together, then D', () => {
+  const parts = ['A', 'B', 'C', 'D'].map(id => ({ id, name: id, files: [] }));
+  const dep = (from, to) => ({ from, to, imports: 1 });
+  const steps = readingOrder(parts, [dep('A', 'B'), dep('B', 'C'), dep('C', 'A'), dep('D', 'B')]);
+  assert.deepEqual(steps.map(s => s.componentIds), [['A', 'B', 'C'], ['D']]);
+  assert.deepEqual(steps.map(s => s.reason), ['cycle', 'builds-on']);
+  assert.deepEqual(steps[1].buildsOn, ['A', 'B', 'C'], 'D builds on the whole group, not on B alone');
+});
+
 test('a long chain does not overflow the stack', () => {
   const many = Array.from({ length: 20000 }, (_, i) => ({ id: `c${i}`, name: `C${String(i).padStart(5, '0')}`, files: [] }));
   const deps = many.slice(1).map((c, i) => ({ from: c.id, to: `c${i}`, imports: 1 }));
