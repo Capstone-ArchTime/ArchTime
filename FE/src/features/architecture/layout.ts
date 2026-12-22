@@ -4,6 +4,8 @@
 // own between two rows, and straight down again (orthogonal routing with rounded bends).
 // The same input always produces the same output regardless of input order.
 
+import { bridgedPaths } from './bridges.ts';
+
 export interface LayoutNodeInput { id: string; width: number; height: number; layer?: number }
 export interface LayoutEdgeInput { id: string; source: string; target: string }
 export interface LayoutOptions {
@@ -385,6 +387,9 @@ export function layoutGraph(nodesIn: LayoutNodeInput[], edgesIn: LayoutEdgeInput
   for (const [id, x] of cx) right = Math.max(right, x + itemWidth.get(id)! / 2);
   const width = right + o.padding;
   const height = bandBottom[layerCount - 1] + o.padding;
+  // Where two lines cross, the horizontal one bridges over the other (never a junction that is not there).
+  const bridged = bridgedPaths(routed);
+  for (const r of routed) r.path = bridged.get(r.id) ?? r.path;
   return { width, height, nodes: placed, edges: routed.sort(byId), layers: bandTop.map((top, index) => ({ index, top, bottom: bandBottom[index] })) };
 }
 

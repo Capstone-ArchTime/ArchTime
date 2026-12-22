@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Button, Checkbox, Input, Popconfirm, Radio, Segmented, Select, Skeleton, Tag } from 'antd';
-import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Map as MapIcon, Plus, Trash2 } from 'lucide-react';
+import { apiC4Source } from '@/features/c4/source';
+import { autoTour } from '@/features/c4/autotour';
 import TourEditor from '@/components/onboarding/TourEditor';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
@@ -43,6 +45,8 @@ const MSG = defineMessages({
   draftSkipped: 'Left out, no file under their paths: {list}.', draftUnmapped: '{count} files of the snapshot are under no component\'s paths.', draftUnmapped_one: '1 file of the snapshot is under no component\'s paths.',
   draftDropped: '{count} more steps did not fit under the limit.', draftNoHistory: 'How often the code changed is missing: the server no longer has the clone (scan the repository again).',
   draftNeedsDiagram: 'The component diagram has no component with a path yet. Map the components to their folders first.', draftFailed: 'Could not draft the steps.',
+  makeTour: 'Tour from the diagrams', makeTourTip: 'Add C4 tour steps written from this snapshot\'s diagrams: the system at a glance, its busiest line, the main container, its most connected components and one API followed to the data. No AI is used and nothing is saved until you save.',
+  tourMade: '{n} tour steps added at the start, from commit {commit}. Each opens the diagram on its target; add your own explanation where it helps.', tourNone: 'The diagrams of this workspace are not ready yet: analyze the repository first.', tourFull: 'Only {n} of the tour steps fit under the limit of {max}.',
   noSteps: 'No steps yet. Add a component, a commit, a design decision or a question to start.', notSaved: 'Not saved yet.', revision: 'Revision {n}', unsaved: ' · unsaved changes', savedTag: ' · saved',
   discard: 'Discard changes', create: 'Create path', save: 'Save',
 }, {
@@ -70,6 +74,8 @@ const MSG = defineMessages({
   draftSkipped: 'Bỏ qua vì không có tệp nào dưới đường dẫn của chúng: {list}.', draftUnmapped: '{count} tệp của snapshot không nằm dưới đường dẫn của thành phần nào.',
   draftDropped: 'Còn {count} bước nữa vượt quá giới hạn số bước.', draftNoHistory: 'Thiếu mức độ thay đổi: máy chủ không còn bản clone (hãy quét lại repository).',
   draftNeedsDiagram: 'Sơ đồ thành phần chưa có thành phần nào có đường dẫn. Hãy gán thư mục cho các thành phần trước.', draftFailed: 'Không tạo được bản nháp.',
+  makeTour: 'Tour từ sơ đồ', makeTourTip: 'Thêm các bước tour C4 soạn từ sơ đồ của snapshot này: toàn cảnh hệ thống, đường nối bận nhất, container chính, các thành phần nối nhiều nhất và một API đi tới dữ liệu. Không dùng AI và chưa lưu gì cho đến khi bạn lưu.',
+  tourMade: 'Đã thêm {n} bước tour ở đầu lộ trình, từ commit {commit}. Mỗi bước mở sơ đồ đúng chỗ; hãy thêm giải thích của bạn nếu cần.', tourNone: 'Sơ đồ của workspace này chưa sẵn sàng: hãy phân tích repository trước.', tourFull: 'Chỉ {n} bước tour vừa giới hạn {max} bước.',
   noSteps: 'Chưa có bước nào. Hãy thêm một thành phần, commit, quyết định thiết kế hoặc câu hỏi để bắt đầu.', notSaved: 'Chưa lưu.', revision: 'Phiên bản {n}', unsaved: ' · có thay đổi chưa lưu', savedTag: ' · đã lưu',
   discard: 'Bỏ thay đổi', create: 'Tạo lộ trình', save: 'Lưu',
 });
@@ -255,6 +261,27 @@ export default function PathEditor() {
     }
   }
 
+  // A first C4 tour from the diagrams (no AI): its steps go first, the mentor's own steps stay after them.
+  const [touring, setTouring] = useState(false);
+  const [toured, setToured] = useState<{ n: number; commit: string; full: boolean } | null>(null);
+  async function makeTour() {
+    setTouring(true);
+    try {
+      const made = await autoTour(apiC4Source, projectId, m.language === 'vi' ? 'vi' : 'en', new AbortController().signal);
+      if (!made.steps.length) { message.warning(m('tourNone')); return; }
+      // The count is known before the update runs (an updater may run later), so it is taken from the steps shown now.
+      const room = Math.max(0, MAX_STEPS - (draft?.steps.length ?? 0));
+      const steps: DraftStep[] = made.steps.slice(0, room).map(s => ({ ...newStep('tour', nextKey()), title: s.title, body: s.body, tour: s.tour }));
+      setDraft(d => d && { ...d, steps: [...steps, ...d.steps].slice(0, MAX_STEPS) });
+      setToured({ n: steps.length, commit: made.commit, full: steps.length < made.steps.length });
+      setProblems(NONE);
+    } catch {
+      message.error(m('tourNone'));
+    } finally {
+      setTouring(false);
+    }
+  }
+
   async function save() {
     if (!draft) return;
     const local = problemsByStep(checkDraft(draft));
@@ -331,6 +358,7 @@ export default function PathEditor() {
               <Button icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting}>{m('makeDraft')}</Button>
             </Popconfirm>
           : <Button type="primary" icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting} onClick={() => void makeDraft()}>{m('makeDraft')}</Button>}
+        <Button icon={<MapIcon size={14} />} title={m('makeTourTip')} loading={touring} disabled={draft.steps.length >= MAX_STEPS} onClick={() => void makeTour()}>{m('makeTour')}</Button>
         {STEP_KINDS.map(k => <Button key={k.kind} icon={<Plus size={14} />} title={k.hint} disabled={draft.steps.length >= MAX_STEPS} onClick={() => addStep(k.kind)}>{k.label}</Button>)}
       </div>
     </div>
@@ -342,6 +370,8 @@ export default function PathEditor() {
       drafted.hotspotsUnavailable ? m('draftNoHistory') : null,
     ].filter(Boolean).map(line => <p key={line}>{line}</p>)} />}
 
+    {toured && <Alert type="info" showIcon closable onClose={() => setToured(null)} title={m('tourMade', { n: toured.n, commit: toured.commit })}
+      description={toured.full ? m('tourFull', { n: toured.n, max: MAX_STEPS }) : undefined} />}
     {!draft.steps.length && <div className={`${featurePanel} text-sm text-[var(--at-muted)]`}>{m('noSteps')}</div>}
     {draft.steps.map((step, i) => (
       <div key={step.key}>

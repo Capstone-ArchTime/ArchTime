@@ -28,8 +28,10 @@ export interface OnboardingGuide {
   hotspotsUnavailable?: 'no-clone' | 'git-failed';
 }
 
-export async function getOnboardingGuide(projectId: string, signal?: AbortSignal): Promise<OnboardingGuide> {
-  const body = await apiRequest<{ data?: { guide?: OnboardingGuide } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/guide`, { signal });
+/** The guide of a workspace at one snapshot (the latest when none is named). */
+export async function getOnboardingGuide(projectId: string, signal?: AbortSignal, snapshotId?: string): Promise<OnboardingGuide> {
+  const query = snapshotId ? `?snapshotId=${encodeURIComponent(snapshotId)}` : '';
+  const body = await apiRequest<{ data?: { guide?: OnboardingGuide } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/guide${query}`, { signal });
   const guide = body?.data?.guide;
   if (!guide || !Array.isArray(guide.readingOrder) || !Array.isArray(guide.components)) throw new Error('The server returned an invalid guide.');
   return guide;

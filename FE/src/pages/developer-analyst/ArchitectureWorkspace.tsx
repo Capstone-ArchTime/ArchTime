@@ -15,7 +15,7 @@ import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { ViewModeContext, resolveViewMode } from '@/features/view-mode';
+import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/features/view-mode';
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
@@ -52,6 +52,7 @@ import type { AskAiApi } from '@/features/ask-ai-context';
 import { isDockShortcut } from '@/features/ask-ai';
 import type { AskFocus } from '@/features/ask-ai';
 import { sourceUrl } from '@/features/architecture/navigation';
+import { JourneyRepository } from '@/components/c4/journey-scope';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -184,7 +185,7 @@ function TimelineChip({ timeline }: { timeline: ArchitectureOverview['timeline']
     : said.kind === 'unmined' ? [m('tlUnmined', params), m('tlUnminedHelp', params)]
     : [m('tlDate'), m('tlDateHelp')];
   return <Tooltip title={help}>
-    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 at-caption md:inline ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-[var(--at-warn)]/60 text-[var(--at-warn)]'}`}>{label}</span>
+    <span className={`hidden shrink-0 rounded border px-1.5 py-0.5 at-caption ${said.kind === 'tip' ? 'xl:inline' : 'md:inline'} ${said.kind === 'tip' ? 'border-[var(--at-line)] text-[var(--at-muted)]' : 'border-[var(--at-warn)]/60 text-[var(--at-warn)]'}`}>{label}</span>
   </Tooltip>;
 }
 
@@ -362,7 +363,8 @@ export default function ArchitectureWorkspace() {
     mode: c4Level === 'flows' && search.get('mode') === 'screens' ? 'screens' : undefined,
     screen: search.get('screen') ?? undefined, action: search.get('action') ?? undefined,
     level: c4Level, container: search.get('container') ?? undefined, component: search.get('component') ?? undefined, focus: search.get('focus') ?? undefined,
-    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined,
+    path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined, journey: search.get('journey') ?? undefined,
+    challenge: c4Level === 'components' && search.get('challenge') === '1' ? true : undefined,
   } : null;
   // "Start here" or the map (design: docs newcomer review N1/N4): someone who only reads opens on "Start here"; a link that
   // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so a reader is not sent back to "Start here".
@@ -381,6 +383,8 @@ export default function ArchitectureWorkspace() {
       if (next.focus !== undefined) params.set('focus', next.focus);
       if (next.path) params.set('path', next.path);
       if (next.entry) params.set('entry', next.entry);
+      if (next.journey) params.set('journey', next.journey);
+      if (next.challenge && next.level === 'components') params.set('challenge', '1');
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
@@ -404,8 +408,8 @@ export default function ArchitectureWorkspace() {
     void c4SourceFor({ sampleId: c4Demo ? C4_DEMO_ID : undefined }).then(source => { if (live) setC4Source({ key: c4Key, source }); });
     return () => { live = false; };
   }, [c4Key, c4Demo]);
-  const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
-  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+  const levelTab = tab === 'start' ? 'start' : c4Place?.mode === 'screens' && !c4Place.journey ? 'screens' : c4Place ? (c4Place.level === 'files' ? 'components' : c4Place.level) : 'dependencies';
+  const levelTabs = (c4Demo || projectId) ? <nav aria-label={w('levels')} className="flex h-9 shrink-0 items-end gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3 [scrollbar-width:none]">
     {([
       ...(projectId ? [['start', w('lvStart'), '', w('lvStartHelp'), openStart]] as const : []),
       ['containers', w('lvContainers'), 'C2', w('lvContainersHelp'), () => setC4Place({ level: 'containers' })],
@@ -413,12 +417,13 @@ export default function ArchitectureWorkspace() {
       // Feature Flow reads the code on the server: real workspaces only (the demo has no code to trace).
       ...(simple ? [] : [['screens', w('lvScreens'), '', w('lvScreensHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', mode: 'screens' })]] as const),
       ['flows', w('lvFlows'), '', w('lvFlowsHelp'), c4Demo ? null : () => setC4Place({ level: 'flows', container: c4Place?.mode ? undefined : c4Place?.container })],
-      ['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap],
+      // The import graph is for whoever reads code by its files: Expert, or Simple while it is open (from Start here).
+      ...(simple && levelTab !== 'dependencies' ? [] : [['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap]] as const),
     ] as const).map(([key, label, level, help, go]) => {
       const on = levelTab === key;
       return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
-          className={`-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
+          className={`-mb-px flex h-8 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
           {label}{level && <span className="rounded bg-[var(--at-panel-2)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
@@ -426,10 +431,11 @@ export default function ArchitectureWorkspace() {
     {projectId && c4Place && !simple && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
       to={projectHref(projectId, '/compare', new URLSearchParams({ view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' }))}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
-    <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
+    {/* Simple: Compare waits in the ⋯ menu of the header. */}
+    {!simple && <Tooltip title={projectId ? w('lvCompareHelp') : w('lvDemoOff')} placement="bottom">
       {projectId ? <Link to={projectHref(projectId, '/compare', new URLSearchParams(c4Place ? { view: 'c4', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' } : {}))} className="-mb-px flex h-8 items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] hover:text-[var(--at-text)]">{w('lvCompare')}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>
         : <span aria-disabled="true" className="-mb-px flex h-8 cursor-not-allowed items-center border-b-2 border-transparent px-2.5 text-sm text-[var(--at-muted)] opacity-50">{w('lvCompare')}</span>}
-    </Tooltip>
+    </Tooltip>}
   </nav> : null;
 
   const switcher = {
@@ -446,7 +452,7 @@ export default function ArchitectureWorkspace() {
   const aiControls = (inMenu = false) => {
     const llm = payload?.llm;
     const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
-      <span className={inMenu ? '' : 'hidden sm:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
+      <span className={inMenu ? '' : 'hidden xl:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
     if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
     const t = arch.target();
@@ -503,21 +509,24 @@ export default function ArchitectureWorkspace() {
 
   return (
     <ViewModeContext.Provider value={viewMode}>
+    <ViewModeChooseContext.Provider value={chooseViewMode}>
     <AskAiContext.Provider value={askAi}>
-    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--at-page)] text-[var(--at-text)]">
+    {/* The repository this workspace reads: Feature Journey's checked notes hold only for it. */}
+    <JourneyRepository value={repoUrl || undefined}>
+    <div className="flex h-dvh flex-col overflow-clip bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
-          className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
-          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden sm:inline">{w('back')}</span>
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-2.5 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
+          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden lg:inline">{w('back')}</span>
         </button>
         <Link to={home} className="ml-1 shrink-0 font-bold tracking-tight text-[var(--at-link)] hover:text-[var(--at-text-strong)]" aria-label={w('homeLabel')}>Arch<span className="text-[var(--at-text-strong)]">Time</span></Link>
         <span className="text-[var(--at-muted)]" aria-hidden="true">/</span>
         <Dropdown trigger={['click']} menu={switcher}>
-          <button type="button" className="flex min-w-0 max-w-56 items-center gap-1 whitespace-nowrap rounded px-1.5 py-1 text-sm font-medium hover:bg-[var(--at-hover)]" aria-label={w('switchLabel', { title })}>
+          <button type="button" className="flex min-w-24 max-w-56 items-center gap-1 whitespace-nowrap rounded px-1.5 py-1 text-sm font-medium hover:bg-[var(--at-hover)]" aria-label={w('switchLabel', { title })}>
             <span className="truncate">{title}</span> <ChevronDown size={14} className="shrink-0 text-[var(--at-muted)]" />
           </button>
         </Dropdown>
-        {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="w-32 shrink-0 sm:w-44" placeholder={w('latest')} allowClear value={snapshotParam}
+        {projectId && <Select size="small" variant="borderless" aria-label={w('snapshotLabel')} className="w-28 shrink-0 xl:w-44" placeholder={w('latest')} allowClear value={snapshotParam}
           options={arch.snapshots.map(s => ({ value: s.id, label: `${s.hash} · ${s.title.split('\n')[0].slice(0, 40)}` }))}
           onChange={(id?: string) => openSnapshot(id)} />}
         {projectId && !snapshotParam && <TimelineChip timeline={archOverview?.timeline} />}
@@ -530,7 +539,7 @@ export default function ArchitectureWorkspace() {
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
           <ViewModeSwitch value={viewMode} onChange={chooseViewMode} />
           {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
-            <span className="hidden sm:inline">{w('askAi')}</span></Button></Tooltip>}
+            <span className="hidden lg:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
               there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
@@ -571,7 +580,9 @@ export default function ArchitectureWorkspace() {
         {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
         {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
           mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined} names={shownNames}
-          overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent} />}
+          overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent}
+          onChallenge={() => setC4Place({ level: 'components', challenge: true })}
+          onFlow={link => setC4Place({ level: 'flows', ...link })} />}
         {tab === 'map' && <>
         {showModel && archOverview && <ModelView overview={archOverview} ai={aiContext} onOpenFolders={folderView ? () => chooseSource('folder') : undefined} />}
         {view && <ArchitectureViewer key={showFolder ? 'folder' : 'components'} view={view} base={base} hash={hash} commit={commit} overview={overview} lead={lead}
@@ -612,7 +623,9 @@ export default function ArchitectureWorkspace() {
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
+    </JourneyRepository>
     </AskAiContext.Provider>
+    </ViewModeChooseContext.Provider>
     </ViewModeContext.Provider>
   );
 }

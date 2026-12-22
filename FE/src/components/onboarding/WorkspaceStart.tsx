@@ -3,8 +3,13 @@ import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
-import { ArrowRight, BookOpen, Boxes, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, Footprints, GitCommitHorizontal, GraduationCap, Map as MapIcon, MessageCircleQuestionMark, Pickaxe, Target, Users } from 'lucide-react';
 import WhereToStart from './WhereToStart';
+import FeatureEntries, { type FlowLink } from './FeatureEntries';
+import { useFeatureCatalog } from '@/components/c4/useFeatureCatalog';
+import { featureLink } from '@/components/c4/journey-words';
+import { sectionFeature } from '@/features/c4/journey-notes';
+import { useJourneyNotes } from '@/components/c4/journey-scope';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
 import { learningHref, mentorHref } from '@/features/onboarding-context';
@@ -25,7 +30,8 @@ const MSG = defineMessages({
   path: 'Your learning path', continue: 'Continue', review: 'Review', noPath: 'No learning path has been given to you here yet. The reading order below is a good place to start meanwhile.', noPathYet: 'No learning path has been given to you here yet.', or: ' or ',
   s1: 'What the system looks like', s1Style: 'It reads as {style} ({level}).', s1NoStyle: 'No familiar architecture style was recognised: the drawings show its main parts and how they depend on each other.',
   s1Body: 'Start from the big picture (the applications, data stores and external systems), then open the components.',
-  containers: 'Big picture (C2)', map: 'Component map',
+  containers: 'Big picture (C2)', map: 'Component map', challenge: 'Test yourself', challengeTip: 'Three short questions answered by clicking the component diagram: who owns a route, who breaks if a part changes, which parts use each other.',
+  s2Why: 'How ArchTime works this order out', s2WhyHelp: 'Follow, step by step, the code that computes this order, with the lines that show it',
   s2: 'Read it in this order', s2Body: 'A component comes after the ones it uses, so each one makes sense when you reach it.',
   s3: 'Decisions to know', s3Body: 'Accepted design decisions, newest first.', s3None: 'No accepted design decision is recorded for this workspace yet.',
   s4: 'What changed lately', s4Body: 'Since the previous snapshot, on the map.', s4None: 'No component was added, split, merged, renamed or removed since the previous snapshot.', s4Unknown: 'The changes between snapshots are not available here yet: Compare versions shows them.',
@@ -35,13 +41,15 @@ const MSG = defineMessages({
   unmined: 'Not mined yet', unminedBody: 'The repository of {name} has not been read yet, so there is no map, reading order or history to show. Once it is mined, this page fills in.',
   unminedAsk: 'Ask {names} to mine it. Meanwhile, your learning path and the people to ask are where to start.', unminedAskAnyone: 'A project manager of this workspace can mine it. Meanwhile, your learning path is where to start.',
   mine: 'Collect data',
+  sFlow: 'Follow a feature, step by step', sFlowBody: 'Walk the calls a feature makes, from where it starts to its data, with the evidence of each step.',
 }, {
   title: 'Bắt đầu', intro: 'Những gì người mới cần để định hướng trong {name}, lấy từ dữ liệu đã ghi nhận. Không phần nào ở đây do AI viết.',
   youAre: 'Vai trò của bạn ở đây: {role}.', ask: 'Hỏi', askTip: 'Những người phụ trách không gian làm việc này',
   path: 'Lộ trình học của bạn', continue: 'Học tiếp', review: 'Xem lại', noPath: 'Bạn chưa được giao lộ trình học nào ở đây. Trong lúc chờ, thứ tự đọc bên dưới là chỗ tốt để bắt đầu.', noPathYet: 'Bạn chưa được giao lộ trình học nào ở đây.', or: ' hoặc ',
   s1: 'Hệ thống trông thế nào', s1Style: 'Hệ thống có dạng {style} ({level}).', s1NoStyle: 'Chưa nhận ra kiểu kiến trúc quen thuộc nào: các sơ đồ cho thấy những phần chính và cách chúng phụ thuộc nhau.',
   s1Body: 'Bắt đầu từ bức tranh tổng thể (các ứng dụng, kho dữ liệu và hệ thống ngoài), rồi mở các thành phần.',
-  containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần',
+  containers: 'Tổng quan (C2)', map: 'Bản đồ thành phần', challenge: 'Tự kiểm tra', challengeTip: 'Ba câu hỏi ngắn, trả lời bằng cách bấm lên sơ đồ thành phần: route nào thuộc phần nào, sửa một phần thì phần nào hỏng theo, phần nào dùng lẫn nhau.',
+  s2Why: 'ArchTime tính thứ tự này thế nào', s2WhyHelp: 'Đi theo từng bước phần mã tính ra thứ tự này, kèm các dòng mã chứng minh',
   s2: 'Đọc theo thứ tự này', s2Body: 'Một thành phần đứng sau những thành phần nó dùng, nên khi tới lượt bạn sẽ hiểu được nó.',
   s3: 'Các quyết định cần biết', s3Body: 'Các quyết định thiết kế đã được chấp nhận, mới nhất trước.', s3None: 'Không gian làm việc này chưa có quyết định thiết kế nào được chấp nhận.',
   s4: 'Thay đổi gần đây', s4Body: 'So với phiên bản trước, trên bản đồ.', s4None: 'Không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá so với phiên bản trước.', s4Unknown: 'Chưa xem được thay đổi giữa các phiên bản ở đây: mục So sánh phiên bản cho thấy chúng.',
@@ -51,6 +59,7 @@ const MSG = defineMessages({
   unmined: 'Chưa được mine', unminedBody: 'Repository của {name} chưa được đọc, nên chưa có bản đồ, thứ tự đọc hay lịch sử để hiển thị. Khi được mine, trang này sẽ có đủ.',
   unminedAsk: 'Hãy nhờ {names} mine repository. Trong lúc chờ, lộ trình học và những người có thể hỏi là chỗ để bắt đầu.', unminedAskAnyone: 'Quản lý dự án của không gian làm việc này có thể mine repository. Trong lúc chờ, lộ trình học là chỗ để bắt đầu.',
   mine: 'Thu thập dữ liệu',
+  sFlow: 'Đi theo một chức năng, từng bước', sFlowBody: 'Đi qua các lời gọi của một chức năng, từ nơi nó bắt đầu tới dữ liệu, kèm bằng chứng của từng bước.',
 });
 
 const askClass = 'flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--at-line)] px-5 text-sm text-[var(--at-link)] hover:bg-[var(--at-panel-2)]';
@@ -85,7 +94,7 @@ function Decisions({ decisions }: { decisions: WorkspaceDecision[] }) {
  * order and where the code changes often, the decisions to know and what changed lately, and a question for the AI.
  * Each part loads on its own; one that cannot be read is left out rather than blocking the rest.
  */
-export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, names }: {
+export default function WorkspaceStart({ projectId, projectName, role, mined, onMine, overview, evolution, onContainers, onMap, onComponent, onFlow, onChallenge, names }: {
   projectId: string;
   /** The names the map shows for its components, so the reading order says the same. */
   names?: ReadonlyMap<string, string>;
@@ -101,6 +110,10 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   onContainers: () => void;
   onMap: () => void;
   onComponent: (componentId: string) => void;
+  /** Opens Feature Flow, on a journey when the link names one. */
+  onFlow?: (link: FlowLink) => void;
+  /** Opens the component diagram with its light challenges. */
+  onChallenge?: () => void;
 }) {
   const m = useMessages(MSG);
   const a = useMessages(ARCH_MSG);
@@ -109,6 +122,10 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
   const [path, setPath] = useState<MyPath | null | undefined>(undefined);
   const [decisions, setDecisions] = useState<WorkspaceDecision[] | null>(null);
   const [allChanges, setAllChanges] = useState(false);
+  // Feature Journey: the features to start from, and the journey of the section below when a checked note links one.
+  const catalog = useFeatureCatalog(projectId, { enabled: !!onFlow && mined !== false });
+  const notes = useJourneyNotes(catalog.status === 'ready' ? catalog.hash : undefined);
+  const why = catalog.status === 'ready' ? sectionFeature(catalog.features, 'reading-order', notes) : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -172,27 +189,34 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         {!!decisions?.length && <Section n={1} icon={BookOpen} title={m('s3')} body={m('s3Body')}><Decisions decisions={decisions} /></Section>}
       </> : <>
       <Section n={1} icon={Boxes} title={m('s1')} body={m('s1Body')}>
-        <p className="mb-4 text-sm text-[var(--at-text)]">{style
+        {/* Nothing is said about the style until the overview has been read: "none recognised" is a finding, not a wait. */}
+        {scope && <p className="mb-4 text-sm text-[var(--at-text)]">{style
           ? m('s1Style', { style: a(`s_${style.style}` as Parameters<typeof a>[0]), level: a(`level_${style.level}` as Parameters<typeof a>[0]).toLowerCase() })
-          : m('s1NoStyle')}</p>
+          : m('s1NoStyle')}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="primary" icon={<Boxes size={14} aria-hidden="true" />} onClick={onContainers}>{m('containers')}</Button>
           <Button icon={<MapIcon size={14} aria-hidden="true" />} onClick={onMap}>{m('map')}</Button>
+          {onChallenge && <Button type="text" icon={<Target size={14} aria-hidden="true" />} title={m('challengeTip')} onClick={onChallenge}>{m('challenge')}</Button>}
         </div>
       </Section>
 
-      <Section n={2} icon={BookOpen} title={m('s2')} body={m('s2Body')}>
+      {onFlow && <Section n={2} icon={Footprints} title={m('sFlow')} body={m('sFlowBody')}>
+        <FeatureEntries catalog={catalog} onFlow={onFlow} />
+      </Section>}
+
+      <Section n={onFlow ? 3 : 2} icon={BookOpen} title={m('s2')} body={m('s2Body')}
+        aside={why && onFlow && <Button icon={<Footprints size={14} aria-hidden="true" />} title={m('s2WhyHelp')} onClick={() => onFlow(featureLink(why))}>{m('s2Why')}</Button>}>
         <WhereToStart projectId={projectId} onOpen={onComponent} names={names} />
       </Section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Section n={3} icon={BookOpen} title={m('s3')} body={m('s3Body')}>
+        <Section n={onFlow ? 4 : 3} icon={BookOpen} title={m('s3')} body={m('s3Body')}>
           {!decisions?.length
             ? <p className="text-sm text-[var(--at-muted)]">{m('s3None')}</p>
             : <Decisions decisions={decisions} />}
         </Section>
 
-        <Section n={4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
+        <Section n={onFlow ? 5 : 4} icon={GitCommitHorizontal} title={m('s4')} body={m('s4Body')}
           aside={<Link to={projectHref(projectId, '/compare')} className="text-sm text-[var(--at-link)] hover:underline">{m('compare')}</Link>}>
           {changes.length === 0 ? <p className="text-sm text-[var(--at-muted)]">{evolution ? m('s4None') : m('s4Unknown')}</p> : <>
             <ul className="space-y-1.5">{shownChanges.map((item, i) => {

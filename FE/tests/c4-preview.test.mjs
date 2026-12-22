@@ -371,6 +371,23 @@ test('adaptive layout keeps boundary membership, evidence IDs and labels across 
   assert.ok(fitDrawing({ width: 10000, height: 4000 }, size).k < 0.1);
 });
 
+test('a timeline step drawn ahead is not laid out again, in the orientation the sequence keeps', async () => {
+  const { layoutPicker, keepSequence, prepareSequence } = await import('../src/features/c4/viewport.ts');
+  const c3 = layoutComponents(data(await demoC4Source.getComponents(C4_DEMO_ID, 'api')), words, SUB.c3);
+  const size = { w: 900, h: 450 };
+  // The orientation reported is the one drawn, so a sequence can keep it.
+  const across = layoutPicker(c3, false)(size, 'horizontal', 'full');
+  assert.equal(across.horizontal, true);
+  assert.equal(layoutPicker(c3, false)(size, 'vertical', 'full').horizontal, false);
+  // Prepared ahead, the next picker of the same drawing gets the very same layout back (no second reflow).
+  keepSequence({ horizontal: true, compact: true });
+  const next = layoutComponents(data(await demoC4Source.getComponents(C4_DEMO_ID, 'api')), words, SUB.c3);
+  prepareSequence(next, false);
+  const first = layoutPicker(next, false)(size, 'horizontal', 'compact').layout;
+  assert.equal(layoutPicker(next, false)(size, 'horizontal', 'compact').layout, first);
+  assert.notEqual(first, next);
+});
+
 test('an empty C4 view tells a reader who can fix it, not to run a scan they cannot run', async () => {
   const { readerReason } = await import('../src/features/c4/unavailable.ts');
   assert.equal(readerReason('source-not-available', true), 'source-not-available');

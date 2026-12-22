@@ -24,3 +24,6 @@ export const ViewModeContext = createContext<ViewMode>('expert');
 export const useViewMode = () => useContext(ViewModeContext);
 /** True on the simple pages: the analyst detail stays out of sight. */
 export const useSimple = () => useContext(ViewModeContext) === 'simple';
+/** Changes the mode from inside a page ("Technical details"); absent where the page offers no choice. */
+export const ViewModeChooseContext = createContext<((mode: ViewMode) => void) | undefined>(undefined);
+export const useChooseViewMode = () => useContext(ViewModeChooseContext);

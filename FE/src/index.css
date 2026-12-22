@@ -119,6 +119,9 @@
   html {
     scroll-behavior: smooth;
     color-scheme: dark;
+    /* A tooltip or menu near the right edge must not widen the page: a horizontal scrollbar would bring a vertical one,
+       shift everything 15px, move the button from under the pointer and close the tooltip, again and again. */
+    overflow-x: clip;
   }
   body {
     @apply bg-background text-foreground;
@@ -323,6 +326,10 @@ html[data-theme] .at-home video { mix-blend-mode: var(--at-film-blend); filter: 
 .at-ember { opacity: 0; animation: at-ember-rise 1.8s ease-out infinite; }
 @keyframes at-ember-rise { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(3px, -20px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .at-flame, .at-ember { animation: none; } }
+/* The ring of a hotspot card on the C4 drawings (C4Diagram): it breathes slowly; with reduced motion it stays lit. */
+.at-hot-ring { stroke-opacity: 0.55; animation: at-hot-breathe 2.8s ease-in-out infinite; }
+@keyframes at-hot-breathe { 0%, 100% { stroke-opacity: 0.25; } 50% { stroke-opacity: 0.85; } }
+@media (prefers-reduced-motion: reduce) { .at-hot-ring { animation: none; } }
 
 /* A consistent keyboard focus indicator, including controls using outline-none. */
 :where(a, button, input, textarea, select, [role="button"]):focus-visible {
@@ -368,4 +375,28 @@ input, select, textarea { max-width: 100%; }
   /* The sidebar still folds with a short, plain slide instead of snapping: it moves only when clicked, and a jump
      loses track of where the links went. */
   .at-sidebar-motion { transition-duration: 220ms !important; transition-delay: 0s !important; }
+}
+
+/* C4 drawings that change in place (the timeline): boxes glide, new boxes and moved lines fade in after them. */
+.at-glide { transition: transform 650ms cubic-bezier(0.2, 0.7, 0.2, 1); animation: at-fade-in 450ms ease both; }
+.at-line-in { animation: at-fade-in 380ms ease 520ms both; }
+.at-stage-ease { transition: transform 650ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes at-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .at-glide, .at-stage-ease { transition: none; }
+  .at-glide, .at-line-in { animation: none; }
+}
+
+/* Feature Journey stage: the camera follows the reader, scenes settle, the active call shows its direction. */
+.at-camera { transition: transform 750ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.at-scene { transition: transform 500ms cubic-bezier(0.22, 0.8, 0.24, 1), opacity 500ms ease; transform-box: fill-box; }
+/* A lane grows when the journey reaches it (its place and its height). */
+.at-lane { transition: transform 600ms cubic-bezier(0.22, 0.8, 0.24, 1), height 600ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.at-flow-dots { animation: at-flow 0.9s linear infinite; }
+.at-fade-up { animation: at-fade-in 400ms ease 250ms both; }
+.at-outline-row:hover > rect { fill: var(--at-hover); fill-opacity: 1; }
+@keyframes at-flow { from { stroke-dashoffset: 18.1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .at-camera, .at-scene, .at-lane { transition: none; }
+  .at-flow-dots, .at-fade-up { animation: none; }
 }

@@ -19,7 +19,7 @@ export default function ViewModeSwitch({ value, onChange }: { value: ViewMode; o
   const option = (mode: ViewMode, Icon: typeof Glasses) => ({
     value: mode,
     label: <Tooltip title={m(mode === 'simple' ? 'simpleTip' : 'expertTip')}>
-      <span className="flex items-center gap-1 text-xs"><Icon size={12} aria-hidden="true" /><span className="hidden md:inline">{m(mode)}</span></span>
+      <span className="flex items-center gap-1 text-xs"><Icon size={12} aria-hidden="true" /><span className="hidden lg:inline">{m(mode)}</span></span>
     </Tooltip>,
   });
   return <Segmented size="small" aria-label={m('label')} value={value} onChange={v => onChange(v as ViewMode)}

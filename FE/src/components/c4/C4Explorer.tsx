@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Select, Spin, Switch, Tag, Tooltip } from 'antd';
-import { Boxes, ChevronRight, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, Route, ScanSearch, X } from 'lucide-react';
+import { Alert, Button, Dropdown, Popover, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Boxes, ChevronDown, ChevronRight, Ellipsis, Eye, Target, FlaskConical, PanelRightClose, PanelRightOpen, RefreshCw, Route, ScanSearch, X } from 'lucide-react';
 import { OfflineExport } from './OfflineExport';
+import { ChallengeCard } from './C4Challenge';
+import { useChallenges } from './useChallenges';
 import C4Canvas from './C4Canvas';
 import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
 import C4PathExplorer, { type PathOutcome } from './C4PathExplorer';
 import C4FeatureFlow from './C4FeatureFlow';
 import { entryLocator } from '@/features/c4/flow';
+import { mainContainer } from '@/features/c4/autotour';
 import type { Lit } from './C4Diagram';
 import { healthBadge } from '@/features/c4/health';
 import { useSimple } from '@/features/view-mode';
@@ -66,6 +69,7 @@ const MSG = defineMessages({
   'reason_reanalyze-too-soon': 'This view was just analysed; wait a few seconds before analysing again.',
   reason_other: 'This view has no data ({reason}).',
   analyze: 'Analyze again', analyzeHelp: 'Read the source of this snapshot again and replace the stored result (owners and maintainers).', analyzed: 'Analysed again.',
+  challenge: 'Test yourself', view: 'View', viewHelp: 'What the drawing shows besides the boxes', more: 'More',
   staticPill: 'STATIC ANALYSIS', staticHelp: 'Inferred by static analysis of the source at commit {hash}: what the code can do, not what runs in production. Environment files and credentials are never read.',
   emptyTitle: 'Nothing to draw', useDeps: 'Open Dependencies',
   focus: 'Focus', focusAll: 'All components', snapshot: 'Snapshot', branch: 'Branch',
@@ -117,6 +121,7 @@ const MSG = defineMessages({
   'reason_reanalyze-too-soon': 'Góc nhìn này vừa được phân tích; hãy chờ vài giây rồi phân tích lại.',
   reason_other: 'Góc nhìn này chưa có dữ liệu ({reason}).',
   analyze: 'Phân tích lại', analyzeHelp: 'Đọc lại mã nguồn của snapshot này và thay kết quả đã lưu (chủ dự án và người bảo trì).', analyzed: 'Đã phân tích lại.',
+  challenge: 'Tự kiểm tra', view: 'Hiển thị', viewHelp: 'Sơ đồ hiện thêm gì ngoài các ô', more: 'Thêm',
   staticPill: 'PHÂN TÍCH TĨNH', staticHelp: 'Suy ra bằng phân tích tĩnh mã nguồn tại commit {hash}: cho biết mã có thể làm gì, không phải điều thực sự chạy trên production. Không đọc tệp môi trường hay thông tin xác thực.',
   emptyTitle: 'Không có gì để vẽ', useDeps: 'Mở Phụ thuộc',
   focus: 'Tập trung', focusAll: 'Tất cả thành phần', snapshot: 'Snapshot', branch: 'Nhánh',
@@ -134,7 +139,7 @@ const MSG = defineMessages({
 export type C4Level = 'containers' | 'components' | 'files' | 'flows';
 /** `path`: the Path Explorer's query (readPathQuery), kept in the address with the view. `entry`: the Feature Flow's
  * endpoint (its id, or a route's locator from the C3 Interface). */
-export interface C4Place { mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string }
+export interface C4Place { mode?: 'screens'; screen?: string; action?: string; level: C4Level; container?: string; component?: string; focus?: string; path?: string; entry?: string; journey?: string; challenge?: boolean }
 /** The most other containers whose components a C3 path search loads (the others are named as not searched). */
 const ACROSS_LIMIT = 8;
 /** The longest path the Path Explorer lists. */
@@ -211,7 +216,12 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   }, [onPresent]);
   useEffect(() => {
     if (!presenting) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) present(false); };
+    // Escape closes the topmost thing only: a drawer, dialog or menu it was pressed in closes, the presentation stays.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.fullscreenElement) return;
+      if ((e.target as Element | null)?.closest?.('.ant-drawer, .ant-modal-wrap, .ant-popover, .ant-dropdown, [role="dialog"]')) return;
+      present(false);
+    };
     const onFull = () => { if (!document.fullscreenElement && enteredFullscreen.current) { enteredFullscreen.current = false; onPresent(false); } };
     window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFull);
@@ -269,6 +279,16 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   const [issue,chooseIssue] = useState<string>();
   const canCheck = place.level==='components' && !!source?.getHealth && !!analysedSnapshot && hasData(components);
   const checking = canCheck && healthOn && !pathQuery;
+  // Simple: the details panel comes with a choice (a box, a line, the health list or a path search) and leaves with it,
+  // so the drawing has the whole width until something is picked. Expert keeps the panel where the person left it.
+  const panelHasWork = !!selected || checking || !!pathQuery;
+  const choice = selected ? `${selected.type}:${selected.id}` : checking ? '@health' : pathQuery ? '@path' : '';
+  // Closing it in Simple closes it for this choice only: the next box picked opens it again.
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  // While the challenges run the panel stays shut: it would give the answers away.
+  const challenging = !!place.challenge && place.level === 'components';
+  const panel = !challenging && (simple ? panelHasWork && closedFor !== choice : inspector);
+  const togglePanel = () => simple ? setClosedFor(panel ? choice : null) : setInspector(!inspector);
   const check = useLoad<HealthView>(checking?componentsKey+':health':null,
     s=>source!.getHealth!(projectId,place.container!,analysedSnapshot,s),reloads);
   useEffect(()=>chooseIssue(undefined),[componentsKey,placeKey,checking,reloads]);
@@ -436,6 +456,12 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     ? source.getRelationshipEvidence(projectId, relId, analysedSnapshot, signal, query ?? { limit: 3 })
     : Promise.resolve<C4Result<RelationshipEvidence[]>>({ status: 'unavailable', reason: 'no-source' }), [source, projectId, analysedSnapshot]);
   const drawnEdge = useCallback((e: PathEdge): DrawnStep | undefined => placePath({ nodes: [e.source, e.target], edges: [e] }).steps.get(e.id), [placePath]);
+  // The challenges ask about what is drawn now, so a focus that hides a box also leaves it out of the questions.
+  const shown = useMemo(() => drawn && place.level === 'components' ? { nodes: new Set(drawn.layout.nodes.map(n => n.id)), edges: new Set(drawn.layout.edges.map(e => e.id)) } : null, [drawn, place.level]);
+  const game = useChallenges(place.level === 'components' && hasData(components) ? components.data : null, shown, challenging);
+  const startChallenges = () => { setHealthOn(false); setSelected(null); game.reset(); onPlace({ ...place, path: undefined, focus: place.focus?.startsWith('@path') ? undefined : place.focus, challenge: true }); };
+  const stopChallenges = () => { game.reset(); onPlace({ ...place, challenge: undefined }); };
+  const choose = (next: C4Selection) => { setSelected(next); if (challenging && next) game.pick(next); };
   const pathLit = useMemo((): Lit | null => {
     if (!pathOutcome) return null;
     // A path drawn alone lights that path only; otherwise every path found (or everything reached).
@@ -460,15 +486,16 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   const evidence = useMemo((): Loaded<RelationshipEvidence[]> | undefined => hasData(loadedEvidence)
     ? { ...loadedEvidence, data: localizeEvidence(loadedEvidence.data, m.language) } : loadedEvidence, [loadedEvidence, m.language]);
 
-  // The Components tab opened without a container: show the first container that has components.
+  // The Components tab opened without a container: show the busiest container that has components (the challenges too).
   useEffect(() => {
     if (place.level === 'components' && !place.container && hasData(containers)) {
-      const first = containers.data.elements.find(e => e.drillable);
-      if (first) onPlace({ level: 'components', container: first.id });
+      const first = mainContainer(containers.data) ?? containers.data.elements.find(e => e.drillable);
+      if (first) onPlace({ level: 'components', container: first.id, challenge: place.challenge });
     }
-  }, [place.level, place.container, containers, onPlace]);
+  }, [place.level, place.container, place.challenge, containers, onPlace]);
 
-  const flowPlace = useCallback((next: { container?: string; entry?: string; screen?: string; action?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: place.mode, screen: next.screen, action: next.action }), [onPlace, place.mode]);
+  // A place that names its mode (a feature picked from the flows page opens on its screen) moves there; others keep it.
+  const flowPlace = useCallback((next: { mode?: 'screens'; container?: string; entry?: string; screen?: string; action?: string; journey?: string }) => onPlace({ level: 'flows', container: next.container, entry: next.entry, mode: 'mode' in next ? next.mode : place.mode, screen: next.screen, action: next.action, journey: next.journey }), [onPlace, place.mode]);
   const open = (id: string) => {
     if (place.level === 'containers') onPlace({ level: 'components', container: id });
     else if (place.level === 'components' && hasData(components) && components.data.components.some(c => c.id === id)) onPlace({ level: 'files', container: place.container, component: id });
@@ -587,7 +614,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const statics = isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('staticPill')}</Tag></Tooltip> : null;
     body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
-      containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action }} onPlace={flowPlace}
+      containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action, journey: place.journey }} onPlace={flowPlace}
       onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
       theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} inspector={inspector}
       exportBase={exportBase} sourceLink={sourceLink}
@@ -602,6 +629,29 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     const coverage = hasData(components) ? components.data.coverage : undefined;
     const mappingLabel = mapping && m(mapping.stale ? 'stale' : mapping.confirmed ? 'confirmed' : mapping.source);
     const method = mapping?.signals ? m(mapping.generator === 'feature-imports' ? 'featureGrouping' : 'graphGrouping') : mapping?.generator;
+    /* How the components were grouped: for Expert, folded under the view's source and limitations, never above a
+       selected box (a newcomer's first look is the drawing and what they picked). */
+    const grouping = !simple && (coverage && mapping || canDescribe && responsibilities) ? <>
+        {coverage && mapping && <section className="text-xs text-[var(--at-muted)]">
+          <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
+          <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
+          <p className="mt-1 break-all">{method} · {mapping.algorithmVersion}</p>
+          {mapping.signals && <>
+            <p className="mt-1">{m('signalStats', { n: mapping.signals.repeated, total: mapping.signals.files, top: mapping.signals.dominant })}</p>
+            {mapping.generator === 'feature-imports' && <p className="mt-1">{m('signalUse', { n: mapping.signals.apiFiles, folders: mapping.signals.preservedFolders })}</p>}
+          </>}
+          {coverage.unassigned > 0 && <details className="mt-2"><summary className="cursor-pointer">{m('unassigned', { n: coverage.unassigned })}</summary>
+            <ul className="max-h-40 overflow-auto break-all font-mono">{coverage.unassignedFiles.map(f => <li key={f}>{f}</li>)}</ul></details>}
+        </section>}
+        {canDescribe && responsibilities && <div className="text-xs text-[var(--at-muted)]">
+          {report ? <>
+            <p>{report.version} · {report.profiles.filter(p=>p.basis==='INFERENCE').length}/{report.profiles.length} {vi?'nhóm có bằng chứng':'groups with evidence'}</p>
+            {(report.partial || report.stale) && <p className="mt-1 text-[var(--at-warn)]">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
+          </> : details?.status==='loading' || details?.status==='analyzing' ? <span><Spin size="small"/> {vi?'Đang phân tích trách nhiệm…':'Analysing responsibilities…'}</span>
+            : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
+              <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}
+        </div>}
+    </> : undefined;
     const demoPill = isDemo && provenance ? <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
       <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider shadow" tabIndex={0}>{m('demo')}</Tag>
     </Tooltip> : isAnalysis && provenance ? <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
@@ -631,6 +681,8 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     body = <div className="flex h-full min-h-0">
       <div className="relative min-w-0 flex-1">
         {current.status === 'degraded' && <Alert type="warning" showIcon banner title={m('degraded')} className="!absolute inset-x-0 top-0 z-10" />}
+        {challenging && hasData(components) && <ChallengeCard game={{ ...game, next: () => { setSelected(null); game.next(); }, again: () => { setSelected(null); game.again(); } }} view={components.data} sourceLink={sourceLink} onClose={stopChallenges}
+          names={id => components.data.components.find(c => c.id === id)?.name ?? components.data.neighbors.find(n => n.id === id)?.name ?? id} />}
         <C4Canvas tourFocus={tourFocus} offline={{
           title:drawn.title,hash:drawn.provenance.snapshot.hash,version:drawn.provenance.analysisVersion,
           demo:isDemo,partial:current.status==='degraded'||!!focusId||!!marked||!!pathQuery||!context && place.level==='components',
@@ -648,11 +700,11 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
             ...files.data.files.map(f=>({local:f.path,target:f.path,type:'node' as const})),
             ...files.data.edges.map((e,i)=>({local:'f'+i,type:'edge' as const,target:JSON.stringify([e.from,e.to,e.line,e.typeOnly])})),
           ] : undefined,
-        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={setSelected} onOpen={open} highlight={healthLit ?? pathLit}
+        } : undefined} layout={layout} level={place.level} theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} nodes={drawn.nodes} edges={drawn.edges} selected={selected} onSelect={choose} onOpen={open} highlight={challenging ? game.lit : healthLit ?? pathLit}
           quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
-      {inspector && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+      {panel && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
         {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId} light={!dark}
           manage={canAnalyze} source={sourceLink} active={issue} node={selected?.type==='node'?selected.id:undefined}
           choose={key=>{chooseIssue(key);setSelected(key?.startsWith('node:')?{type:'node',id:key.slice(5)}:null);}}/>
@@ -665,33 +717,16 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           elsewhere={key => { const n = pathGraph.nodes.get(key); return !!n?.container && n.container !== place.container; }}
           onFocusPath={place.level === 'components' ? i => onPlace({ ...place, focus: `@path:${i}` }) : undefined}
           loadEvidence={stepEvidence} />}
-        {coverage && mapping && <section className="mb-4 border-b border-[var(--at-line)] pb-3 text-xs text-[var(--at-muted)]">
-          <Tag color={mapping.stale ? 'orange' : mapping.confirmed ? 'green' : 'blue'}>{mappingLabel}</Tag>
-          <p className="mt-2">{m('coverage', { assigned: coverage.assigned, files: coverage.files, shared: coverage.shared })}</p>
-          <p className="mt-1 break-all">{method} · {mapping.algorithmVersion}</p>
-          {mapping.signals && <>
-            <p className="mt-1">{m('signalStats', { n: mapping.signals.repeated, total: mapping.signals.files, top: mapping.signals.dominant })}</p>
-            {mapping.generator === 'feature-imports' && <p className="mt-1">{m('signalUse', { n: mapping.signals.apiFiles, folders: mapping.signals.preservedFolders })}</p>}
-          </>}
-          {coverage.unassigned > 0 && <details className="mt-2"><summary className="cursor-pointer">{m('unassigned', { n: coverage.unassigned })}</summary>
-            <ul className="max-h-40 overflow-auto break-all font-mono">{coverage.unassignedFiles.map(f => <li key={f}>{f}</li>)}</ul></details>}
-        </section>}
-        {canDescribe && responsibilities && <div className="mb-3 text-xs text-[var(--at-muted)]">
-          {report ? <>
-            <p>{report.version} · {report.profiles.filter(p=>p.basis==='INFERENCE').length}/{report.profiles.length} {vi?'nhóm có bằng chứng':'groups with evidence'}</p>
-            {(report.partial || report.stale) && <p className="mt-1 text-[var(--at-warn)]">{report.stale ? (vi?'Mapping đã cũ':'Stale mapping'):(vi?'Bằng chứng một phần':'Partial evidence')}</p>}
-          </> : details?.status==='loading' || details?.status==='analyzing' ? <span><Spin size="small"/> {vi?'Đang phân tích trách nhiệm…':'Analysing responsibilities…'}</span>
-            : <span>{vi?'Chưa đọc được trách nhiệm':'Responsibilities unavailable'} · {details && 'reason' in details && details.reason}
-              <Button size="small" className="ml-2" onClick={()=>setAttempt(a=>a+1)}>{vi?'Thử lại':'Retry'}</Button></span>}
-        </div>}
-        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
+        {target && <C4Inspector key={target.type==='component'?target.component.id+String(!!target.profile):target.type} target={target} extra={target.type === 'view' ? grouping : undefined} sourceLink={sourceLink} onSelectEdge={id => setSelected({ type: 'edge', id })} onSelectNode={id => setSelected({ type: 'node', id })} />}
       </aside>}
     </div>;
   }
 
   return <div className="flex h-full min-h-0 flex-col">
     {!presenting && <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
-      <nav aria-label={m('breadcrumb')} className="min-w-0 flex-1">
+      {/* Sized by its own words (not squeezed to nothing beside the controls): when the row runs out of room, the
+          controls wrap below the breadcrumb instead of the breadcrumb wrapping one word per line under them. */}
+      <nav aria-label={m('breadcrumb')} className="min-w-0 flex-[1_1_auto]">
         <ol className="flex min-w-0 flex-wrap items-center gap-0.5 text-xs">
           {crumbs.map((c, i) => <li key={`${c.label}-${i}`} className="flex items-center gap-0.5">
             {i > 0 && <ChevronRight size={12} aria-hidden className="text-[var(--at-muted)]" />}
@@ -700,19 +735,27 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           </li>)}
         </ol>
       </nav>
-      {canCheck && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={checking} onChange={enabled=>{
-          setHealthOn(enabled);
-          if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
-        }}/>{vi?'Tình trạng':'Health'}</label>}
-      {canDescribe && !simple && <Tooltip title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}>
-        <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]"><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
-          {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>
-      </Tooltip>}
-      {place.level === 'components' && hasData(components) && !simple && <Tooltip title={m('contextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label></Tooltip>}
-      {place.level === 'components' && focusId.startsWith('@path:') && !simple && <Tooltip title={m('pathContextHelp')}><label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label></Tooltip>}
+      {(() => {
+        // The drawing's own switches live together under "View" (Expert); Simple has only Health, so it stays in sight.
+        const health = canCheck && <label key="health" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
+          <Switch size="small" checked={checking} onChange={enabled=>{
+            setHealthOn(enabled);
+            if (enabled) { if(pathQuery) setPath(null); setInspector(true); setSelected(null); }
+          }}/>{vi?'Tình trạng':'Health'}</label>;
+        const rest = [
+          canDescribe && <label key="resp" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={vi?'Tóm tắt từ mã nguồn, không ghi đè mapping':'Summarize code evidence without changing the mapping'}><Switch size="small" checked={responsibilities} onChange={setResponsibilities}/>
+            {vi?'Trách nhiệm':'Responsibilities'}{responsibilities && details?.status==='loading' && <Spin size="small"/>}</label>,
+          place.level === 'components' && hasData(components) && <label key="context" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={m('contextHelp')}>
+            <Switch size="small" checked={context} onChange={setContext} aria-label={m('contextHelp')} />{m('context')}</label>,
+          place.level === 'components' && focusId.startsWith('@path:') && <label key="pathctx" className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]" title={m('pathContextHelp')}>
+            <Switch size="small" checked={pathContext} onChange={setPathContext} aria-label={m('pathContextHelp')} />{m('pathContext')}</label>,
+        ].filter(Boolean);
+        if (simple || !rest.length) return health || null;
+        const on = [canCheck && checking, canDescribe && responsibilities, place.level === 'components' && context, focusId.startsWith('@path:') && pathContext].filter(Boolean).length;
+        return <Popover trigger="click" placement="bottomLeft" content={<div className="flex flex-col gap-2.5 py-0.5">{health}{rest}</div>}>
+          <Button size="small" icon={<Eye size={13} />} title={m('viewHelp')}>{m('view')}{on > 0 && <span className="rounded bg-[var(--at-panel-2)] px-1 at-caption">{on}</span>}<ChevronDown size={12} aria-hidden /></Button>
+        </Popover>;
+      })()}
       {!!lookup.length && <Select size="small" className="w-48" value={undefined} popupMatchSelectWidth={390}
         aria-label={vi?'Tìm theo trách nhiệm':'Search by responsibility'} placeholder={vi?'Tìm nghiệp vụ, API, model':'Find a task, API or model'}
         showSearch={{filterOption:(q,o)=>q.toLowerCase().split(/\s+/).every(w=>o?.terms.includes(w))}} options={lookup}
@@ -720,19 +763,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
         onChange={(id:string)=>{setInspector(true);setSelected({type:'node',id});onPlace({level:'components',container:place.container,component:id,focus:id});}}/>}
       {focusOptions && <label className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">{m('focus')}
         <Select showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={420} size="small" className="w-56" value={focusId} options={focusOptions} onChange={(v: string) => onPlace({ ...place, ...(place.level==='components'?{component:undefined}:{}), focus: v })} aria-label={m('focus')} /></label>}
-      {provenance && !simple && <span className="flex items-center gap-1.5 text-xs text-[var(--at-muted)]">
-        {provenance.snapshot.branch && <span title={m('branch')} className="hidden xl:inline">{provenance.snapshot.branch}</span>}
-        <Tooltip title={provenance.snapshot.title}><code className="rounded bg-[var(--at-panel-2)] px-1.5 py-0.5 text-[var(--at-link)]" aria-label={`${m('snapshot')} ${provenance.snapshot.hash}`}>{provenance.snapshot.hash}</code></Tooltip>
-      </span>}
-      {isDemo && provenance && <Tooltip title={m('demoHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="purple" icon={<FlaskConical size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('demo')}</Tag>
-      </Tooltip>}
-      {isAnalysis && provenance && !simple && <Tooltip title={m('staticHelp', { hash: provenance.snapshot.hash })}>
-        <Tag color="blue" icon={<ScanSearch size={12} className="mr-1 inline" aria-hidden />} className="!m-0 font-mono !at-caption font-semibold tracking-wider" tabIndex={0}>{m('staticPill')}</Tag>
-      </Tooltip>}
-      {canAnalyze && source?.analyze && hasData(containers) && <Tooltip title={analysis.note ?? m('analyzeHelp')}>
-        <Button size="small" icon={<RefreshCw size={13} />} loading={analysis.running} onClick={() => void analyzeAgain()}>{m('analyze')}</Button>
-      </Tooltip>}
+      {/* The commit is in the header's snapshot picker, and the DEMO / STATIC ANALYSIS tag on the drawing itself. */}
       {drawn && place.level !== 'files' && source && !simple && <Tooltip title={m('pathsHelp')}>
         <Button size="small" type={pathQuery ? 'primary' : 'default'} icon={<Route size={13} />} aria-pressed={!!pathQuery} onClick={() => {
           if (pathQuery) return setPath(null);
@@ -742,8 +773,20 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           setPath({ mode: 'route', from, across: place.level === 'components', kinds: DEFAULT_KINDS });
         }}>{m('paths')}</Button>
       </Tooltip>}
-      {(drawn || place.level === 'flows') && <Tooltip title={inspector ? m('inspectorHide') : m('inspectorShow')}>
-        <Button size="small" type="text" icon={inspector ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={inspector ? m('inspectorHide') : m('inspectorShow')} aria-pressed={inspector} onClick={() => setInspector(!inspector)} />
+      {/* Analyzing again is a maintainer's step, not a reader's: it waits in the menu (and shows while it runs). */}
+      {(() => {
+        const reanalyze = canAnalyze && !!source?.analyze && hasData(containers);
+        if (reanalyze && analysis.running) return <Button size="small" icon={<RefreshCw size={13} />} loading>{m('analyze')}</Button>;
+        const items = [
+          ...(place.level === 'components' && drawn && !challenging ? [{ key: 'challenge', icon: <Target size={13} />, label: m('challenge'), onClick: startChallenges }] : []),
+          ...(reanalyze ? [{ key: 'analyze', icon: <RefreshCw size={13} />, label: <Tooltip title={analysis.note ?? m('analyzeHelp')} placement="left">{m('analyze')}</Tooltip>, onClick: () => void analyzeAgain() }] : []),
+        ];
+        return items.length ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
+          <Button size="small" type="text" icon={<Ellipsis size={15} />} aria-label={m('more')} title={m('more')} />
+        </Dropdown> : null;
+      })()}
+      {(drawn && (!simple || panelHasWork) || place.level === 'flows') && <Tooltip placement="bottomRight" title={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')}>
+        <Button size="small" type="text" icon={(place.level === 'flows' ? inspector : panel) ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />} aria-label={(place.level === 'flows' ? inspector : panel) ? m('inspectorHide') : m('inspectorShow')} aria-pressed={place.level === 'flows' ? inspector : panel} onClick={() => place.level === 'flows' ? setInspector(!inspector) : togglePanel()} />
       </Tooltip>}
     </div>}
     <div className="min-h-0 flex-1"><OfflineExport key={JSON.stringify([pinnedKey,reloads])} vi={vi}>{body}</OfflineExport></div>

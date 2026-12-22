@@ -190,3 +190,33 @@ Mỗi người đúng **6:00** (Bảo: 3:30 + 2:30).
 - [ ] Chạy liền cả 24 phút ít nhất 1 lần, có người cầm đồng hồ.
 - [ ] Sau mỗi lần tổng duyệt, đưa dữ liệu về như cũ: Acme về Free với 3 thành viên, commit vi phạm chưa fetch, chưa có token, path chưa giao.
 - [ ] Kiểm tra video dự phòng của từng người dài đúng 6:00.
+
+---
+
+## Phụ lục: Feature Journey (khi có thời gian, hoặc khi hội đồng hỏi về onboarding)
+
+Chưa nằm trong 24:00 ở trên; nhóm quyết định chèn vào lượt nào (gợi ý: WF-05 của Đức, thay bước 5:15–5:45 khi cần).
+
+**Dữ liệu:** workspace *archtime (self)*, **snapshot `7d3619a`** (giữ nguyên snapshot này cho kịch bản), tài khoản thành viên
+chỉ xem, chế độ *Đơn giản*. Đường đi: *Bắt đầu* → mục thứ tự đọc → **ArchTime tính thứ tự này thế nào?** → *Tiếp* cho tới
+cảnh **Kết luận** → *Xem dòng mã* ở Bước 2 → *Khám phá chức năng khác*.
+
+**Câu nói về nguồn (bắt buộc, một lần):** "Các bước của hành trình do ArchTime tự dựng lại từ mã. Thứ tự đọc do thuật toán
+phụ thuộc tính trên snapshot. Còn lời giải thích bằng lời thường do nhóm biên tập và đã đối chiếu với mã ở đúng commit
+này; sang snapshot khác như `e44a547`, phần đó tự tắt và hành trình chỉ nói điều phân tích tìm được."
+
+**Chưa xong trước buổi bảo vệ:** chủ workspace xác nhận nội dung ghi chú (tên *Tính thứ tự đọc mã*, câu hỏi, câu trả lời,
+hai bước, tên *ánh xạ kiến trúc*). Không ghi là đã duyệt khi chưa có xác nhận.
+
+**Dự phòng:** video quay sẵn của đoạn này, theo §0 *Dự phòng*.
+
+### Thử với một người chưa từng dùng ArchTime (trước tổng duyệt)
+
+1. Người thử chưa từng mở ArchTime và không có trong nhóm. Đưa họ màn hình *Bắt đầu*, không giải thích gì thêm.
+2. Bấm giờ **3 phút**. Người hướng dẫn chỉ được nói "bạn cứ bấm thử", không chỉ chỗ.
+3. Hết giờ, hỏi ba câu. Ghi nguyên văn câu trả lời:
+   - ArchTime tính thứ tự đọc như thế nào?
+   - Vì sao một số phần được đọc cùng nhau?
+   - Đoạn mã nào chứng minh điều đó? (đạt nếu họ mở được *Bằng chứng* ở dòng 195, `readingOrder`)
+4. Ghi lại chỗ họ dừng lâu hơn 10 giây, chỗ bấm nhầm, và chữ nào họ hỏi nghĩa.
+5. Đạt khi trả lời đúng cả ba câu trong 3 phút. Chưa đạt thì sửa đúng chỗ họ vướng, rồi thử với một người khác.

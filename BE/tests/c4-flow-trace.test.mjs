@@ -643,3 +643,23 @@ router.post("/x", async () => { await svc.add(); });`,
   assert.ok(r.edges.some((e) => e.via === "Mongoose: deleteOne()"), "an optional field called with ! is the same field");
   assert.deepEqual(r.nodes.filter((n) => n.basis === "UNKNOWN").map((n) => n.name), [], "a callback the project's own code runs is not UNKNOWN");
 });
+
+test("Feature Flow: both branches of ?: say which they are (the one after the colon runs when the condition does not hold)", () => {
+  const r = trace(files({
+    "routes/guide.js": `const express = require("express");\nconst { guide } = require("../controllers/guide");\nconst router = express.Router();\nrouter.get("/api/guide", guide);\nmodule.exports = router;`,
+    "controllers/guide.js": `
+const mapped = (x) => x;
+const fromFolders = (x) => x;
+const depthFor = (x) => 1;
+const fromMapping = (x) => x;
+exports.guide = (req, res) => {
+  const found = mapped(req.query);
+  const parts = found.length ? fromMapping(found) : fromFolders(depthFor(found));
+  res.json(parts);
+};`,
+  }), { method: "GET", path: "/api/guide", file: "routes/guide.js", line: 4 });
+  assert.equal(edge(r, "guide", "mapped").condition, undefined);
+  assert.equal(edge(r, "guide", "fromMapping").condition, "found.length ?", "the branch before the colon");
+  assert.equal(edge(r, "guide", "fromFolders").condition, "found.length ? … :", "the branch after the colon");
+  assert.equal(edge(r, "guide", "depthFor").condition, "found.length ? … :", "an argument of a call in that branch");
+});

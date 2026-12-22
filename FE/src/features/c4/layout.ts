@@ -5,6 +5,7 @@
 //  - C3 and files (layoutComponents, layoutFiles): the layered layout of the Architecture Map (layoutGraph), with callers
 //    pinned to the top row and data stores and external systems to the bottom row; its lines never cross a box.
 import { layoutGraph, orthogonalPath } from '../architecture/layout.ts';
+import { bridgedPaths } from '../architecture/bridges.ts';
 import type { C4Element, C4ElementKind, C4Relationship, ComponentView, ContainerView, FileView } from './types.ts';
 
 export interface Box { x: number; y: number; width: number; height: number }
@@ -332,7 +333,9 @@ function layered(items: Layered[], links: Link[], boundary: { title: string; sub
   const icon = new Map(links.filter(l => l.icon).map(l => [l.id, l.icon!]));
   const routed = [...graph.edges].sort((a, b) => b.points.length - a.points.length || (a.id < b.id ? -1 : 1));
   const spots = placeLabels(routed.map(e => ({ id: e.id, text: text.get(e.id) ?? '', lead: labelLead({ icon: icon.get(e.id) }), preferred: { x: e.labelAt.x, y: e.labelAt.y + 4, anchor: 'middle' as const }, points: e.points })), frame ? [...nodes, boundaryTitleBox(frame)] : nodes);
-  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: e.path, label: spots.get(e.id)!, text: text.get(e.id) ?? '', ...(icon.has(e.id) ? { icon: icon.get(e.id) } : {}) }));
+  // Where two lines cross, the horizontal one bridges over the other (never a junction that is not there).
+  const paths = bridgedPaths(graph.edges.map(e => ({ id: e.id, points: e.points })));
+  const edges: PlacedEdge[] = graph.edges.map(e => ({ id: e.id, source: e.source, target: e.target, path: paths.get(e.id) ?? e.path, label: spots.get(e.id)!, text: text.get(e.id) ?? '', ...(icon.has(e.id) ? { icon: icon.get(e.id) } : {}) }));
   return normalize({ width: 0, height: 0, boundary: frame, nodes, edges });
 }
 
