@@ -59,3 +59,10 @@ test('a draft replaces the steps, fills only empty title and description, and ke
   const kept = applyPathDraft({ title: 'My path', description: 'Mine', status: 'draft', steps: [] }, serverDraft, key);
   assert.deepEqual([kept.title, kept.description], ['My path', 'Mine']);
 });
+
+test('a drafted change step keeps the full hash of its commit', () => {
+  const hash = '0d0d4440000000000000000000000000000000aa';
+  const withChange = { ...serverDraft, steps: [...serverDraft.steps, { kind: 'commit', commit: hash, title: 'Change in 0d0d444: Sales merged into One', body: 'Commit 0d0d444.' }] };
+  const filled = applyPathDraft({ title: '', description: '', status: 'draft', steps: [] }, withChange, () => 'k');
+  assert.deepEqual(filled.steps.map(s => [s.kind, s.commit]), [['component', ''], ['adr', ''], ['commit', hash]]);
+});

@@ -6,6 +6,8 @@ export const PROJECT = "66f000000000000000000001";
 export function memoryStores() {
   const paths = new Map();
   const assignments = new Map();
+  const versions = new Map();
+  const attempts = [];
   let seq = 0;
   const key = (pathId, userId) => `${pathId}:${userId}`;
   const copy = row => structuredClone(row);
@@ -27,23 +29,46 @@ export function memoryStores() {
       Object.assign(p, copy(content), { revision: p.revision + 1, updatedAt: tick() });
       return copy(p);
     },
-    remove: async (projectId, pathId) => { const p = paths.get(pathId); if (!p || p.projectId !== projectId) return false; paths.delete(pathId); return true; },
+    remove: async (projectId, pathId) => {
+      const p = paths.get(pathId);
+      if (!p || p.projectId !== projectId) return false;
+      paths.delete(pathId);
+      for (const k of versions.keys()) if (k.startsWith(`${pathId}#`)) versions.delete(k);
+      return true;
+    },
+    publishVersion: async version => {
+      const k = `${version.pathId}#${version.version}`;
+      if (versions.has(k)) throw Object.assign(new Error("duplicate version"), { code: 11000 });
+      const row = { ...copy(version), id: `v-${++seq}` };
+      versions.set(k, row);
+      const p = paths.get(version.pathId);
+      if (p && (p.publishedVersion ?? 0) < version.version) p.publishedVersion = version.version;
+      return copy(row);
+    },
+    findVersion: async (pathId, version) => { const v = versions.get(`${pathId}#${version}`); return v ? copy(v) : null; },
     markAlerted: async (projectId, pathId, stepIds) => { const p = paths.get(pathId); if (p && p.projectId === projectId) p.alertedSteps = [...stepIds]; },
+    findVersions: async pathIds => [...versions.values()].filter(v => pathIds.includes(v.pathId)).map(copy),
   };
 
   const assignmentStore = {
     listByPaths: async (projectId, pathIds) => [...assignments.values()].filter(a => a.projectId === projectId && pathIds.includes(a.pathId)).map(copy),
     listByUser: async (userId, limit) => [...assignments.values()].filter(a => a.userId === userId).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit).map(copy),
     find: async (pathId, userId) => { const a = assignments.get(key(pathId, userId)); return a ? copy(a) : null; },
-    assign: async (projectId, pathId, userId, assignedBy) => {
-      if (!assignments.has(key(pathId, userId))) assignments.set(key(pathId, userId), { id: `a-${++seq}`, projectId, pathId, userId, assignedBy, assignedAt: tick(), progress: {}, updatedAt: tick() });
+    assign: async (projectId, pathId, userId, assignedBy, version) => {
+      if (!assignments.has(key(pathId, userId))) {
+        assignments.set(key(pathId, userId), {
+          id: `a-${++seq}`, projectId, pathId, userId, assignedBy, assignedAt: tick(), progress: {}, updatedAt: tick(),
+          ...(version != null ? { version, state: "assigned" } : {}),
+        });
+      }
     },
     unassign: async (pathId, userId) => assignments.delete(key(pathId, userId)),
     removeByPath: async pathId => { for (const [k, a] of assignments) if (a.pathId === pathId) assignments.delete(k); },
-    complete: async (pathId, userId, stepId, at) => {
+    complete: async (pathId, userId, stepId, at, version) => {
       const a = assignments.get(key(pathId, userId));
       if (!a) return null;
       const entry = (a.progress[stepId] ??= {});
+      if (!entry.completedAt && version != null) entry.version = version;
       entry.completedAt ??= at;
       a.updatedAt = at;
       return copy(a);
@@ -51,22 +76,41 @@ export function memoryStores() {
     reopen: async (pathId, userId, stepId) => {
       const a = assignments.get(key(pathId, userId));
       if (!a) return null;
-      if (a.progress[stepId]) { delete a.progress[stepId].completedAt; delete a.progress[stepId].lastChoice; }
+      if (a.progress[stepId]) { delete a.progress[stepId].completedAt; delete a.progress[stepId].lastChoice; delete a.progress[stepId].correct; }
       a.updatedAt = tick();
       return copy(a);
     },
-    recordAnswer: async (pathId, userId, stepId, choice, correct, at) => {
+    recordAnswer: async (pathId, userId, stepId, choice, correct, at, options = {}) => {
       const a = assignments.get(key(pathId, userId));
       if (!a) return null;
       const entry = (a.progress[stepId] ??= {});
+      if (options.maxAttempts != null && (entry.attempts ?? 0) >= options.maxAttempts) return { ...copy(a), refused: true };
       entry.attempts = (entry.attempts ?? 0) + 1;
       entry.lastChoice = choice;
-      if (correct) entry.completedAt ??= at;
+      if (options.version != null) entry.version = options.version;
+      if (!entry.completedAt && (correct || (options.maxAttempts != null && entry.attempts >= options.maxAttempts))) {
+        entry.completedAt = at;
+        entry.correct = correct;
+      }
       a.updatedAt = at;
       return copy(a);
     },
+    setState: async (pathId, userId, state, from) => {
+      const a = assignments.get(key(pathId, userId));
+      if (!a || (a.state && !from.includes(a.state))) return null;
+      a.state = state;
+      return copy(a);
+    },
+    migrate: async (pathId, userId, fromVersion, toVersion, progress, state) => {
+      const a = assignments.get(key(pathId, userId));
+      if (!a || (a.version ?? null) !== fromVersion) return null;
+      Object.assign(a, { version: toVersion, progress: copy(progress), state, updatedAt: tick() });
+      return copy(a);
+    },
+    recordAttempt: async attempt => { attempts.push(copy(attempt)); },
+    listAttempts: async (projectId, pathId, userId) => attempts.filter(x => x.projectId === projectId && x.pathId === pathId && (!userId || x.userId === userId)).map(copy),
   };
-  return { paths, assignments, pathStore, assignmentStore };
+  return { paths, assignments, versions, attempts, pathStore, assignmentStore };
 }
 
 /** A workspace with two components (orders calls billing), one decision about billing, and one rule. */

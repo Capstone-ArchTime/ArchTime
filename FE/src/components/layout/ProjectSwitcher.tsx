@@ -4,15 +4,18 @@ import { Select, Tag } from 'antd';
 import { FolderGit2 } from 'lucide-react';
 import { getWorkspaces, type Workspace } from '@/features/workspace-summary';
 import { listOrganizations } from '@/features/organizations-api';
-import { currentProjectId, groupWorkspaces, lastProjectKey, switchTarget, type RoleBadge } from '@/features/project-switcher';
+import { currentProjectId, groupWorkspaces, lastProjectKey, newcomerProjects, switchTarget, type RoleBadge } from '@/features/project-switcher';
+import { getMyPaths } from '@/features/onboarding-api';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const SW = defineMessages({
   label: 'Workspace', choose: 'Open a workspace…', personal: 'Personal', unknownOrg: 'Organization', none: 'No workspaces yet',
   pm: 'PM', member: 'Member', viewer: 'Viewer', youAre: 'You are {role} here',
+  newcomer: 'Newcomer', newcomerTip: 'You have a learning path to finish here',
 }, {
   label: 'Không gian làm việc', choose: 'Mở một không gian làm việc…', personal: 'Cá nhân', unknownOrg: 'Tổ chức', none: 'Chưa có không gian làm việc',
   pm: 'PM', member: 'Thành viên', viewer: 'Người xem', youAre: 'Bạn là {role} ở đây',
+  newcomer: 'Người mới', newcomerTip: 'Bạn còn lộ trình học chưa xong ở đây',
 });
 
 const BADGE_COLOR: Record<RoleBadge, string | undefined> = { pm: 'blue', member: 'green', viewer: undefined };
@@ -52,6 +55,18 @@ export default function ProjectSwitcher({ userId }: { userId: string }) {
     try { localStorage.setItem(lastProjectKey(userId), current); } catch { /* private mode: nothing to remember */ }
   }, [current, userId]);
 
+  // C3: where the account still has a learning path to finish. Read again on entering, leaving or moving between
+  // learning pages, so finishing the last step and moving on takes the badge away without a reload.
+  const learningPage = location.pathname.startsWith('/learning') ? location.pathname : '';
+  const [newcomer, setNewcomer] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const controller = new AbortController();
+    getMyPaths(controller.signal)
+      .then(paths => setNewcomer(newcomerProjects(paths)))
+      .catch(() => { if (!controller.signal.aborted) setNewcomer(new Set()); });
+    return () => controller.abort();
+  }, [userId, learningPage]);
+
   const groups = useMemo(() => groupWorkspaces(workspaces ?? [], orgNames, m('personal'), m('unknownOrg')), [workspaces, orgNames, m]);
   const open = workspaces?.find(w => w.id === current);
 
@@ -76,7 +91,10 @@ export default function ProjectSwitcher({ userId }: { userId: string }) {
           label: (
             <span className="flex items-center justify-between gap-2" title={m('youAre', { role: m(item.badge) })}>
               <span className="truncate">{item.name}</span>
-              <Tag className="m-0 shrink-0" color={BADGE_COLOR[item.badge]}>{m(item.badge)}</Tag>
+              <span className="flex shrink-0 gap-1">
+                {newcomer.has(item.id) && <Tag className="m-0" color="gold" title={m('newcomerTip')}>{m('newcomer')}</Tag>}
+                <Tag className="m-0" color={BADGE_COLOR[item.badge]}>{m(item.badge)}</Tag>
+              </span>
             </span>
           ),
         })),

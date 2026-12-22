@@ -43,6 +43,25 @@ export interface IOnboardingStep {
   revision: StepRevision;
 }
 
+/** When a learner is shown the right answer of a question (F2). */
+export const REVEAL_ANSWERS = ["after_correct", "after_final", "never"] as const;
+export type RevealAnswers = (typeof REVEAL_ANSWERS)[number];
+
+/**
+ * F2: how the check questions of a path are scored. The defaults are what paths did before scoring existed: answer as
+ * often as you like, see the answer once you got it right, no pass mark.
+ */
+export interface IAssessmentSettings {
+  /** Percent of the questions to get right (first time or within the attempts) to pass; null: no pass mark. */
+  passingScore: number | null;
+  /** Answers allowed per question; null: no limit. Once used up, the question is finished, answered wrong. */
+  maxAttempts: number | null;
+  /** after_correct: once answered right. after_final: once finished, right or out of attempts. never: not to learners. */
+  revealAnswers: RevealAnswers;
+}
+
+export const DEFAULT_ASSESSMENT: IAssessmentSettings = { passingScore: null, maxAttempts: null, revealAnswers: "after_correct" };
+
 /** A learning path a mentor wrote for one project: ordered steps about components, commits, decisions and check questions. */
 export interface IOnboardingPath {
   id: string;
@@ -52,6 +71,10 @@ export interface IOnboardingPath {
   /** Learners see published paths only. */
   status: OnboardingPathStatus;
   steps: IOnboardingStep[];
+  /** F2: scoring of the path's questions; absent on paths saved before it existed (DEFAULT_ASSESSMENT then). */
+  assessment?: IAssessmentSettings;
+  /** F1: the number of the latest plan version (published copy); absent until the path is first published. */
+  publishedVersion?: number | null;
   /** Counts saves, so two mentors editing at the same time cannot overwrite each other. */
   revision: number;
   createdBy: string;
@@ -66,11 +89,54 @@ export interface IOnboardingPath {
   alertedSteps?: string[];
 }
 
+/**
+ * F1: what a learner is given when a path is published: a copy of the path that is never changed afterwards. Learners
+ * learn the version they were given until a mentor moves them to a newer one.
+ */
+export interface IPlanVersion {
+  id: string;
+  projectId: string;
+  pathId: string;
+  /** 1, 2, 3, … per path. */
+  version: number;
+  title: string;
+  description: string;
+  steps: IOnboardingStep[];
+  assessment: IAssessmentSettings;
+  publishedBy: string;
+  publishedAt: Date;
+}
+
 /** One learner's state on one step; the step is done once `completedAt` is set. */
 export interface IStepProgress {
   attempts?: number;
   lastChoice?: number;
   completedAt?: Date;
+  /** F2, question steps: whether the question was finished with the right answer (false: out of attempts). */
+  correct?: boolean;
+  /** F1: the plan version the progress was recorded on. */
+  version?: number;
+}
+
+/**
+ * F1: the states of an assignment (see domain/onboarding/assignmentState.ts). ASSUMPTION until the PO gives the list:
+ * assigned, in_progress, completed, and paused (by a mentor).
+ */
+export const ASSIGNMENT_STATES = ["assigned", "in_progress", "completed", "paused"] as const;
+export type AssignmentState = (typeof ASSIGNMENT_STATES)[number];
+
+/** F2: one answer to one question, kept apart from the progress so mentors can see every attempt. */
+export interface IAssessmentAttempt {
+  projectId: string;
+  pathId: string;
+  version: number | null;
+  userId: string;
+  stepId: string;
+  choice: number;
+  correct: boolean;
+  /** 1 for the first answer to this question, and so on. */
+  attempt: number;
+  at: Date;
 }
 
 /** A path given to one person. Only that person (and the project's mentors) can read the progress on it. */
@@ -83,5 +149,9 @@ export interface IOnboardingAssignment {
   assignedAt: Date;
   /** Progress by step id. */
   progress: Record<string, IStepProgress>;
+  /** F1: the plan version this person learns; absent on assignments made before versions (they follow the path itself). */
+  version?: number | null;
+  /** F1: absent on assignments made before states; worked out from the progress then. */
+  state?: AssignmentState;
   updatedAt: Date;
 }

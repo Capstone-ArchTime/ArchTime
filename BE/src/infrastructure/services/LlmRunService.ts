@@ -356,6 +356,6 @@ function present(r: any) {
   return {
     id: String(r._id), project, snapshotId: r.snapshotId, jobId: r.jobId, modelId: r.modelId ?? null, modelKey: r.modelKey, provider: r.provider, model: r.model,
     purpose: r.purpose, mode: r.mode, conversationId: r.conversationId, filesSent: r.filesSent, status: r.status, errorKind: r.errorKind, fallbackReason: r.fallbackReason,
-    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" || r.mode === "identify" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
+    usage: r.usage, latencyMs: r.latencyMs, wallMs: r.wallMs, cost: r.cost, quality: r.mode === "chat" || r.mode === "identify" || r.mode === "path-draft" ? null : r.quality ?? null, attempts: r.attempts, feedback: r.feedback ?? null, createdAt: r.createdAt,
   };
 }

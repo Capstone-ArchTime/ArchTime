@@ -33,3 +33,16 @@ export interface SnapshotChanges {
 }
 
 export type OnboardingGuideDraft = PathDraftOut & { hotspotsUnavailable?: HotspotsUnavailable; unmappedFiles: number; snapshot: OnboardingGuide["snapshot"] };
+
+/** J2: what the AI added to a draft (OnboardingAiDraft): its model, how its sentences are labelled, and what was dropped. */
+export interface AiDraftInfo {
+  model: string;
+  /** The model runs outside the organization's network. */
+  external: boolean;
+  labels: { FACT: number; INFERENCE: number; UNKNOWN: number };
+  questions: number;
+  /** Sentences and questions dropped for naming something the workspace does not have (codes P001-P007). */
+  dropped: { code: string; componentId: string | null; text: string | null; reason: string }[];
+}
+
+export type OnboardingAiDraft = OnboardingGuideDraft & { ai: AiDraftInfo };

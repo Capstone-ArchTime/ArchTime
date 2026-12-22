@@ -20,6 +20,9 @@ export type ErrorCode =
   | "CONFLICT"
   | "DIAGRAM_LOCKED" // a confirmed diagram is edited directly: unconfirm it or propose an architecture change (HTTP 409)
   | "USERNAME_LOCKED" // a username is set once; changing or clearing it afterwards is refused (HTTP 409)
+  | "ASSIGNMENT_PAUSED" // a mentor paused the learning path: nothing can be recorded on it until it is resumed (HTTP 409)
+  | "INVALID_TRANSITION" // the assignment's state machine has no such move, e.g. pausing a finished path (HTTP 409)
+  | "NO_ATTEMPTS_LEFT" // a check question was answered as often as the path allows (HTTP 409)
   // Permission
   | "UNAUTHORIZED"
   | "FORBIDDEN"

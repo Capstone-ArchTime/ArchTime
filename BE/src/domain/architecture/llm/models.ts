@@ -33,8 +33,8 @@ export interface ResolvedModel {
 /** One request to a model that answers a question (the mentor, or an AI reading of a snapshot), as it is accounted. */
 export interface RecordChatRunInput {
   projectId: string;
-  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern. */
-  mode?: "chat" | "identify";
+  /** "chat" (default): a question to the mentor; "identify": an AI reading of a snapshot's architectural pattern; "path-draft": J2. */
+  mode?: "chat" | "identify" | "path-draft";
   snapshotId?: string;
   userId: string;
   /** The saved conversation the question went into; absent when the question failed before one existed. */

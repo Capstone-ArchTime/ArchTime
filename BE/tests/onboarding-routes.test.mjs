@@ -265,3 +265,45 @@ test("only published paths can be given, and only to members of the project", as
   assert.equal((await call("maintainer", "DELETE", `${paths}/${live.id}/assignments/alice`)).status, 404);
   assert.equal((await call("alice", "GET", `${paths}/${live.id}/mine`)).status, 404);
 });
+
+test("F1/F2 over HTTP: mentors preview and move a learner to a new version, pause them and read their attempts; members cannot", async t => {
+  const { call, paths, published } = await world(t);
+  const path = await published();
+  const base = `${paths}/${path.id}`;
+
+  const loaded = (await call("maintainer", "GET", base)).body.data.path;
+  const resave = { title: "Week 1, revised", description: loaded.description, status: "published", expectedRevision: loaded.revision,
+    steps: loaded.steps.map(s => ({ id: s.id, kind: s.kind, title: s.title, body: s.body, componentId: s.componentId, adrId: s.adrId, question: s.question })) };
+  const saved = await call("maintainer", "PUT", base, resave);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.data.path.publishedVersion, 2);
+
+  // A member is refused (403); someone with no access at all is told the workspace does not exist (N-05).
+  for (const who of ["alice", "outsider"]) {
+    const refused = who === "alice" ? 403 : 404;
+    assert.equal((await call(who, "GET", `${base}/assignments/bob/migration`)).status, refused, who);
+    assert.equal((await call(who, "POST", `${base}/assignments/bob/migration`, {})).status, refused, who);
+    assert.equal((await call(who, "POST", `${base}/assignments/bob/state`, { action: "pause" })).status, refused, who);
+    assert.equal((await call(who, "GET", `${base}/attempts`)).status, refused, who);
+  }
+
+  const preview = await call("maintainer", "GET", `${base}/assignments/alice/migration`);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual([preview.body.data.preview.fromVersion, preview.body.data.preview.toVersion], [1, 2]);
+  const moved = await call("maintainer", "POST", `${base}/assignments/alice/migration`, { fromVersion: 1, toVersion: 2 });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal((await call("alice", "GET", `${base}/mine`)).body.data.path.title, "Week 1, revised");
+  assert.equal((await call("bob", "GET", `${base}/mine`)).body.data.path.title, "Week 1: the billing core", "Bob stays on version 1");
+
+  const paused = await call("maintainer", "POST", `${base}/assignments/bob/state`, { action: "pause" });
+  assert.deepEqual(paused.body.data, { userId: "bob", state: "paused" });
+  const question = loaded.steps.find(s => s.kind === "question");
+  const blocked = await call("bob", "POST", `${base}/steps/${question.id}/answer`, { choice: 0 });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error?.code ?? blocked.body.code, "ASSIGNMENT_PAUSED");
+
+  await call("alice", "POST", `${base}/steps/${question.id}/answer`, { choice: 0 });
+  const attempts = await call("maintainer", "GET", `${base}/attempts?userId=alice`);
+  assert.equal(attempts.status, 200);
+  assert.deepEqual(attempts.body.data.attempts.map(a => [a.userId, a.version, a.correct]), [["alice", 2, false]]);
+});

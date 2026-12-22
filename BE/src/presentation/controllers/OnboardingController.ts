@@ -4,6 +4,7 @@ import type { OnboardingLearningUseCases } from "../../application/use-cases/onb
 import { OnboardingGuideUseCase } from "../../application/use-cases/onboarding/OnboardingGuideUseCase.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
 import { OnboardingGuideService } from "../../infrastructure/services/OnboardingGuideService.js";
+import { OnboardingProseService } from "../../infrastructure/services/OnboardingProseService.js";
 import { NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 
 export class OnboardingController {
@@ -14,6 +15,7 @@ export class OnboardingController {
       (...args) => OnboardingGuideService.get(...args),
       (...args) => OnboardingGuideService.draft(...args),
       (...args) => OnboardingGuideService.changes(...args),
+      (...args) => OnboardingProseService.write(...args),
     ),
   ) {}
 
@@ -52,6 +54,14 @@ export class OnboardingController {
   public pathDraft = this.handle(async (req, res) => {
     const { projectId } = this.scope(req);
     sendSuccess(res, { draft: await this.guide.draft(projectId, { language: req.query.language }) });
+  });
+
+  /** J2: the draft written by an AI; the request to the model stops if the mentor leaves. */
+  public aiPathDraft = this.handle(async (req, res) => {
+    const { userId, projectId } = this.scope(req);
+    const abort = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) abort.abort(); });
+    sendSuccess(res, { draft: await this.guide.aiDraft(projectId, userId, req.body ?? {}, abort.signal) });
   });
 
   public list = this.handle(async (req, res) => {
@@ -96,6 +106,30 @@ export class OnboardingController {
     const { projectId } = this.scope(req);
     await this.mentors.unassign(projectId, req.params.pathId, req.params.userId);
     sendSuccess(res, { unassigned: true });
+  });
+
+  /** F1: what moving a person to a newer plan version would do, before it is done. */
+  public migrationPreview = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { preview: await this.mentors.migrationPreview(projectId, req.params.pathId, req.params.userId, req.query.to) });
+  });
+
+  /** F1: moves a person to a newer plan version, as previewed. */
+  public migrate = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, await this.mentors.migrate(projectId, req.params.pathId, req.params.userId, req.body));
+  });
+
+  /** F1: pauses or resumes a person's path. */
+  public setState = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, await this.mentors.setState(projectId, req.params.pathId, req.params.userId, req.body?.action));
+  });
+
+  /** F2: every answer given on the path, for the mentors. */
+  public attempts = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, await this.mentors.attempts(projectId, req.params.pathId, typeof req.query.userId === "string" ? req.query.userId : undefined));
   });
 
   // ── Learners: only ever their own paths and progress ──

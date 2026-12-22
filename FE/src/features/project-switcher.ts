@@ -14,6 +14,15 @@ export function roleBadge(w: Pick<Workspace, 'role' | 'canMaintain'>): RoleBadge
 }
 
 /**
+ * C3: the workspaces where the account is still a newcomer, that is, has a learning path assigned there that is not
+ * finished. The list comes from GET /onboarding/me, which already keeps only published paths of workspaces the account
+ * is still a member of; a finished path has no next step. The badge therefore goes once every path there is learnt.
+ */
+export function newcomerProjects(paths: readonly { projectId: string; nextStep: unknown }[]): Set<string> {
+  return new Set(paths.filter(p => p.nextStep != null).map(p => p.projectId));
+}
+
+/**
  * Pages about one workspace (N10): `/p/:id/...` (features/project-routes.ts). Their old paths still open without a
  * workspace, to choose one; with `?projectId=` they redirect to the new path. The architecture lives at /workspace/:id.
  */
