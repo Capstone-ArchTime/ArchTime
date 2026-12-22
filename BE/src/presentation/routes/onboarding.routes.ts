@@ -144,6 +144,25 @@ export function createOnboardingRouter(
 
   /**
    * @openapi
+   * /api/projects/{id}/onboarding/architecture:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: Lộ trình học của workspace này dựa trên kiến trúc nào
+   *     description: >
+   *       Sơ đồ thành phần do quản lý vẽ (source "diagram"); nếu chưa vẽ thì kiến trúc đã mining của snapshot đang hiển thị,
+   *       hoặc của lần mining gần nhất (source "mined", kèm snapshot); chưa có gì thì source "none". Các bước "Thành phần"
+   *       của lộ trình trỏ vào đúng các thành phần này.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ architecture: { source, workspace: { id, name }, snapshot, components: [{ id, name, kind, description, files }], dependencies } }"
+   */
+  router.get("/:id/onboarding/architecture", ...read, controller.architecture);
+
+  /**
+   * @openapi
    * /api/projects/{id}/onboarding/guide/draft:
    *   get:
    *     tags: [Onboarding]
@@ -162,7 +181,7 @@ export function createOnboardingRouter(
    *       404:
    *         description: Workspace chưa có snapshot
    *       409:
-   *         description: Sơ đồ chưa có component nào có path prefix
+   *         description: Chưa có sơ đồ thành phần (có path prefix) và cũng chưa có kiến trúc mining
    */
   router.get("/:id/onboarding/guide/draft", ...write, controller.pathDraft);
 

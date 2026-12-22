@@ -5,6 +5,7 @@ import { OnboardingGuideUseCase } from "../../application/use-cases/onboarding/O
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
 import { OnboardingGuideService } from "../../infrastructure/services/OnboardingGuideService.js";
 import { OnboardingProseService } from "../../infrastructure/services/OnboardingProseService.js";
+import { pathArchitecture } from "../../infrastructure/services/OnboardingArchitecture.js";
 import { NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 
 export class OnboardingController {
@@ -16,6 +17,7 @@ export class OnboardingController {
       (...args) => OnboardingGuideService.draft(...args),
       (...args) => OnboardingGuideService.changes(...args),
       (...args) => OnboardingProseService.write(...args),
+      projectId => pathArchitecture(projectId),
     ),
   ) {}
 
@@ -42,6 +44,11 @@ export class OnboardingController {
   public guideFacts = this.handle(async (req, res) => {
     const { projectId } = this.scope(req);
     sendSuccess(res, { guide: await this.guide.get(projectId, { snapshotId: req.query.snapshotId, days: req.query.days }) });
+  });
+
+  public architecture = this.handle(async (req, res) => {
+    const { projectId } = this.scope(req);
+    sendSuccess(res, { architecture: await this.guide.architecture(projectId) });
   });
 
   public snapshotChanges = this.handle(async (req, res) => {

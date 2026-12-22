@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import type { OnboardingGuideDrafter, OnboardingGuideLoader, OnboardingProseWriter, SnapshotChangesLoader } from "../../../domain/interfaces/IOnboardingGuideSource.js";
+import type { OnboardingGuideDrafter, OnboardingGuideLoader, OnboardingProseWriter, PathArchitectureLoader, SnapshotChangesLoader } from "../../../domain/interfaces/IOnboardingGuideSource.js";
 import type { OnboardingGuide, SnapshotChanges } from "../../../domain/onboarding/guideView.js";
 
 /** Reading order and hotspots for a newcomer (read access, checked by the route). Facts only: no AI is asked. */
@@ -10,7 +10,14 @@ export class OnboardingGuideUseCase {
     private readonly drafter: OnboardingGuideDrafter,
     private readonly changesOf?: SnapshotChangesLoader,
     private readonly writer?: OnboardingProseWriter,
+    private readonly architectureOf?: PathArchitectureLoader,
   ) {}
+
+  /** Which workspace and which architecture (drawn diagram, else mined) the learning paths are written against (read access). */
+  architecture(projectId: string) {
+    if (!this.architectureOf) throw new Error("No architecture loader was given");
+    return this.architectureOf(projectId);
+  }
 
   /**
    * J2: the draft with an AI's explanations and suggested questions, each sentence labelled and checked (write access,

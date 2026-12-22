@@ -17,8 +17,8 @@ import { draftPath, type DraftChange, type DraftLanguage } from "../../domain/on
 import type { ChangeKindName } from "../../domain/architecture/versions.js";
 import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/ArchitectureReviewModels.js";
 import { ArchitectureService } from "./ArchitectureService.js";
-import { ProjectModel } from "../database/models/ProjectModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
+import { basisOf, chooseArchitecture } from "./OnboardingArchitecture.js";
 import { MiningService } from "./MiningService.js";
 import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft, SnapshotChanges } from "../../domain/onboarding/guideView.js";
 
@@ -139,30 +139,45 @@ export class OnboardingGuideService {
    * ConflictError when the diagram has no component with a path prefix.
    */
   static async draftFacts(projectId: string) {
-    const [workspace, project] = await Promise.all([
-      WorkspaceModel.findOne({ projectId }).select("diagram.components decisions.id decisions.title decisions.status decisions.componentIds").lean() as Promise<any>,
-      ProjectModel.findById(projectId).select("name").lean() as Promise<any>,
+    const [choice, workspace] = await Promise.all([
+      chooseArchitecture(projectId),
+      WorkspaceModel.findOne({ projectId }).select("decisions.id decisions.title decisions.status decisions.componentIds").lean() as Promise<any>,
     ]);
-    const diagram: { id: string; name: string; pathPrefixes?: string[] }[] = workspace?.diagram?.components ?? [];
-    if (!diagram.some(c => (c.pathPrefixes ?? []).length)) {
-      throw new ConflictError("The component diagram has no component with a path prefix yet; draw it (or map its folders) before drafting a path.");
+    if (choice.source === "none") {
+      throw new ConflictError("This workspace has neither a component diagram nor a mined architecture yet; analyze the repository (or draw the diagram) before drafting a path.");
     }
-    const { snapshot, files, edges } = await this.snapshotFiles(projectId);
-    const owned = new Map<string, string[]>(diagram.map(c => [c.id, []]));
+    // Which component a file belongs to: under a drawn component's path prefixes, or a member of a mined component.
+    let ownerOf: (file: string) => string | null;
+    if (choice.source === "diagram") {
+      const diagram = choice.components;
+      if (!diagram.some(c => (c.pathPrefixes ?? []).length)) {
+        throw new ConflictError("The component diagram has no component with a path prefix yet; draw it (or map its folders) before drafting a path.");
+      }
+      ownerOf = file => componentOf(file, diagram);
+    } else {
+      const members = new Map<string, string>();
+      for (const c of choice.components) for (const file of c.memberIds) members.set(file, c.id);
+      ownerOf = file => members.get(file) ?? null;
+    }
+    // A mined architecture is read on the snapshot it was mined from; a drawn one on the snapshot the pages show.
+    const { snapshot, files, edges } = await this.snapshotFiles(projectId, choice.source === "mined" ? choice.snapshot.id : undefined);
+    const owned = new Map<string, string[]>(choice.components.map(c => [c.id, []]));
     let unmappedFiles = 0;
     for (const file of files) {
-      const id = componentOf(file, diagram);
-      if (id) owned.get(id)!.push(file); else unmappedFiles++;
+      const id = ownerOf(file);
+      if (id && owned.has(id)) owned.get(id)!.push(file); else unmappedFiles++;
     }
-    const components: GuideComponent[] = diagram.map(c => ({ id: c.id, name: c.name, files: owned.get(c.id) ?? [] }));
+    const components: GuideComponent[] = choice.components.map(c => ({ id: c.id, name: c.name, files: owned.get(c.id) ?? [] }));
     const dependencies = componentDependencies(components, edges);
     const { report, unavailable } = await this.hotspotsFor(projectId, snapshot, components.filter(c => c.files.length), HOTSPOT_WINDOW_DAYS);
+    const snapshotOut = { id: String(snapshot._id), hash: snapshot.hash as string, version: (snapshot.version ?? snapshot.hash) as string, date: new Date(snapshot.date).toISOString() };
     return {
-      workspaceName: (project?.name as string | undefined) ?? "this workspace",
+      workspaceName: choice.workspaceName,
+      architecture: basisOf(projectId, choice, snapshotOut),
       components, dependencies, hotspots: report, hotspotsUnavailable: unavailable, unmappedFiles,
       decisions: ((workspace?.decisions ?? []) as any[]).map((d): { id: string; title: string; status: string; componentIds: string[] } => ({ id: d.id, title: d.title, status: d.status ?? "", componentIds: d.componentIds ?? [] })),
-      changes: await this.confirmedChanges(projectId, diagram),
-      snapshot: { id: String(snapshot._id), hash: snapshot.hash as string, version: (snapshot.version ?? snapshot.hash) as string, date: new Date(snapshot.date).toISOString() },
+      changes: await this.confirmedChanges(projectId, ownerOf),
+      snapshot: snapshotOut,
     };
   }
 
@@ -178,7 +193,7 @@ export class OnboardingGuideService {
       language,
     });
     return {
-      ...out, unmappedFiles: facts.unmappedFiles, snapshot: facts.snapshot,
+      ...out, unmappedFiles: facts.unmappedFiles, snapshot: facts.snapshot, architecture: facts.architecture,
       ...(facts.hotspotsUnavailable ? { hotspotsUnavailable: facts.hotspotsUnavailable } : {}),
     };
   }
@@ -195,7 +210,7 @@ export class OnboardingGuideService {
    * J3: the changes a manager confirmed, with their sizes and names from Compare and the diagram components their files
    * fall under. A pair of snapshots that can no longer be compared (its components were removed) is left out.
    */
-  private static async confirmedChanges(projectId: string, diagram: { id: string; name: string; pathPrefixes?: string[] }[]): Promise<DraftChange[]> {
+  private static async confirmedChanges(projectId: string, ownerOf: (file: string) => string | null): Promise<DraftChange[]> {
     const reviews = await ChangeReviewModel.find({ projectId, status: "confirmed" }).sort({ updatedAt: -1 }).limit(this.MAX_REVIEWED_CHANGES).lean();
     if (!reviews.length) return [];
     const afterIds = [...new Set(reviews.map(r => r.afterSnapshotId))];
@@ -228,7 +243,7 @@ export class OnboardingGuideService {
       const touched = new Map<string, number>();
       const count = (snapshotId: string, ids: string[]) => {
         for (const id of ids) for (const file of members.get(`${snapshotId}|${id}`) ?? []) {
-          const component = componentOf(file, diagram);
+          const component = ownerOf(file);
           if (component) touched.set(component, (touched.get(component) ?? 0) + 1);
         }
       };

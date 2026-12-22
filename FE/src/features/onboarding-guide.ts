@@ -1,6 +1,7 @@
 import { apiRequest } from '@/api/client';
 import { newStep } from './onboarding-view.ts';
 import type { PathDraft } from './onboarding-view.ts';
+import type { ArchitectureBasis } from './onboarding-api.ts';
 
 // Facts for a newcomer, computed by the server without an AI: the order to read the components in and where the code
 // changed most before the snapshot (GET /projects/:id/onboarding/guide).
@@ -111,6 +112,8 @@ export interface ServerPathDraft {
   unmappedFiles: number;
   snapshot: { id: string; hash: string; version: string; date: string };
   hotspotsUnavailable?: 'no-clone' | 'git-failed';
+  /** What the draft was made from (older servers leave it out). */
+  architecture?: ArchitectureBasis;
   /** Only on a draft written by an AI. */
   ai?: AiDraftInfo;
 }

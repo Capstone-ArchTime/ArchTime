@@ -18,6 +18,7 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 const MSG = defineMessages({
   loadFailed: 'Could not load this learning path.', saveFailed: 'Could not save your progress. Please retry.', checkFailed: 'Could not check your answer. Please retry.',
   myLearning: 'My learning', learningPath: 'Learning path', retry: 'Retry', openStep: 'Open step {n}', openMap: 'Open the architecture map',
+  workspaceOf: 'Workspace: {workspace}', minedTag: 'Mined architecture', minedArch: 'The components in these steps come from the architecture mined from the repository at commit {commit}.',
   componentGone: 'This component is no longer in the diagram.', aComponent: 'A component of the architecture', noDescription: 'No description yet.',
   dependsOn: 'Depends on', dependsNone: 'Nothing: it calls no other component.', usedBy: 'Used by', usedNone: 'No other component depends on it.',
   decisionsAbout: 'Accepted design decisions about it', noneYet: 'None recorded yet.', seeCommit: 'See what this commit changed',
@@ -35,6 +36,7 @@ const MSG = defineMessages({
 }, {
   loadFailed: 'Không tải được lộ trình học này.', saveFailed: 'Không lưu được tiến độ. Vui lòng thử lại.', checkFailed: 'Không kiểm tra được câu trả lời. Vui lòng thử lại.',
   myLearning: 'Việc học của tôi', learningPath: 'Lộ trình học', retry: 'Thử lại', openStep: 'Mở bước {n}', openMap: 'Mở bản đồ kiến trúc',
+  workspaceOf: 'Workspace: {workspace}', minedTag: 'Kiến trúc đã mining', minedArch: 'Các thành phần trong lộ trình này lấy từ kiến trúc đã mining của repository ở commit {commit}.',
   componentGone: 'Thành phần này không còn trong sơ đồ.', aComponent: 'Một thành phần của kiến trúc', noDescription: 'Chưa có mô tả.',
   dependsOn: 'Phụ thuộc vào', dependsNone: 'Không có: nó không gọi thành phần nào khác.', usedBy: 'Được dùng bởi', usedNone: 'Không thành phần nào khác phụ thuộc vào nó.',
   decisionsAbout: 'Các quyết định thiết kế đã chấp nhận về nó', noneYet: 'Chưa ghi nhận.', seeCommit: 'Xem commit này đã thay đổi gì',
@@ -330,7 +332,13 @@ export default function LearningPath() {
       {path.version != null && <p className="text-xs text-[var(--at-muted)]">{m('versionOf', { version: versionLabel(path.version) })}</p>}
     </div>
     {paused && <Alert type="warning" showIcon title={m('pausedTitle')} description={m('pausedBody')} />}
-    {refs?.canonical && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--at-muted)]" aria-label={m('whichArch')}>
+    {refs?.architecture?.source === 'mined' ? <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--at-muted)]" aria-label={m('whichArch')}>
+      <Tag color="blue">{m('minedTag')}</Tag>
+      <span className="font-medium text-[var(--at-text-strong)]">{m('workspaceOf', { workspace: refs.architecture.workspace.name })}</span>
+      <span>{m('minedArch', { commit: refs.architecture.snapshot?.hash ?? '?' })}</span>
+    </div>
+    : refs?.canonical && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--at-muted)]" aria-label={m('whichArch')}>
+      {refs.architecture && <span className="font-medium text-[var(--at-text-strong)]">{m('workspaceOf', { workspace: refs.architecture.workspace.name })}</span>}
       <Tooltip title={MAP_KIND.canonical.description}>
         <Tag color={refs.canonical.confirmed ? MAP_KIND.canonical.color : 'gold'}>{refs.canonical.confirmed ? MAP_KIND.canonical.label : m('draftDiagram')}</Tag>
       </Tooltip>

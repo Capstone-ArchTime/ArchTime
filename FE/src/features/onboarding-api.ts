@@ -219,6 +219,27 @@ export type WorkspaceDecision = {
   id: string; number: number; title: string; status: string; context: string; decision: string; alternatives: string; consequences: string;
   componentIds: string[]; sources: DecisionSource[];
 };
+/**
+ * Which architecture a workspace's learning paths are written against: the component diagram a manager drew, else the
+ * architecture mined from the repository (one snapshot's mapping), else none yet.
+ */
+export interface ArchitectureBasis {
+  source: 'diagram' | 'mined' | 'none';
+  workspace: { id: string; name: string };
+  snapshot: { id: string; hash: string; version: string; date: string } | null;
+}
+export interface PathArchitecture extends ArchitectureBasis {
+  components: { id: string; name: string; kind: string; description: string; files: number }[];
+  dependencies: { id: string; source: string; target: string; label: string }[];
+}
+
+export async function getPathArchitecture(projectId: string, signal?: AbortSignal): Promise<PathArchitecture> {
+  const body = await apiRequest<{ data?: { architecture?: PathArchitecture } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/architecture`, { signal });
+  const a = body?.data?.architecture;
+  if (!a || !Array.isArray(a.components)) throw new Error('The server returned an invalid architecture.');
+  return a;
+}
+
 /** What a step can point at, read from the workspace the path belongs to (anyone who can read the workspace may). */
 export type WorkspaceRefs = {
   components: { id: string; name: string; kind: string; description: string }[];
@@ -226,19 +247,28 @@ export type WorkspaceRefs = {
   decisions: WorkspaceDecision[];
   /** Whether these components are the canonical map (confirmed by a project manager) or still a draft. */
   canonical?: CanonicalStatus;
+  /** Which workspace and which architecture the components come from (absent when the server could not say). */
+  architecture?: ArchitectureBasis;
 };
 type RawWorkspace = { diagram?: { components?: WorkspaceRefs['components']; dependencies?: WorkspaceRefs['dependencies'] } & Record<string, unknown>; decisions?: Partial<WorkspaceDecision>[] };
 export async function getWorkspaceRefs(projectId: string, signal?: AbortSignal): Promise<WorkspaceRefs> {
-  const d = data(await apiRequest<Envelope<{ workspace?: RawWorkspace }>>(`/projects/${encodeURIComponent(projectId)}/workspace`, { signal }), 'workspace');
+  const [d, architecture] = await Promise.all([
+    apiRequest<Envelope<{ workspace?: RawWorkspace }>>(`/projects/${encodeURIComponent(projectId)}/workspace`, { signal }).then(body => data(body, 'workspace')),
+    // Older servers have no such route: the drawn diagram is then all there is.
+    getPathArchitecture(projectId, signal).catch(() => null),
+  ]);
+  // Without a drawn diagram, steps point at the architecture mined from the repository.
+  const mined = architecture?.source === 'mined';
   return {
-    components: d.workspace?.diagram?.components ?? [],
-    dependencies: d.workspace?.diagram?.dependencies ?? [],
+    components: mined ? architecture.components.map(({ id, name, kind, description }) => ({ id, name, kind, description })) : d.workspace?.diagram?.components ?? [],
+    dependencies: mined ? architecture.dependencies : d.workspace?.diagram?.dependencies ?? [],
     // Older decisions may lack the newer fields; the pages read them as empty.
     decisions: (d.workspace?.decisions ?? []).map(raw => ({
       id: raw.id ?? '', number: raw.number ?? 0, title: raw.title ?? '', status: raw.status ?? '', context: raw.context ?? '', decision: raw.decision ?? '',
       alternatives: raw.alternatives ?? '', consequences: raw.consequences ?? '', componentIds: raw.componentIds ?? [], sources: raw.sources ?? [],
     })),
     canonical: canonicalStatus(d.workspace?.diagram),
+    ...(architecture ? { architecture: { source: architecture.source, workspace: architecture.workspace, snapshot: architecture.snapshot } } : {}),
   };
 }
 
