@@ -17,7 +17,10 @@ type Words = { en: string; vi: string };
  */
 export interface PlainConclusion {
   question: Words;
-  steps: { line: number; art: 'links' | 'order'; title: Words; body: Words }[];
+  /** The short answer, said above the steps. */
+  answer: Words;
+  /** Each step at a cited call (its callee and line): the board opens that call's evidence and its rule's source. */
+  steps: { callee: string; line: number; art: 'links' | 'order'; title: Words; body: Words }[];
   outcome: Words;
   result?: 'reading-order';
 }
@@ -59,12 +62,18 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
     // among those ready together, the most used first.
     plain: {
       question: { en: 'How does ArchTime choose the reading order?', vi: 'ArchTime chọn thứ tự đọc thế nào?' },
+      // readingOrder: "a component after everything it imports"; "components that import each other (a cycle) are one
+      // step". The most-used rule only orders groups that are ready at the same time (said in step 2).
+      answer: {
+        en: 'Read a part before the parts that need it. Parts that depend on each other in a circle are read together.',
+        vi: 'Đọc phần được dùng trước phần cần đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.',
+      },
       steps: [
-        { line: 185, art: 'links',
-          title: { en: 'Count who uses whom', vi: 'Đếm phần nào dùng phần nào' },
+        { callee: 'componentDependencies', line: 185, art: 'links',
+          title: { en: 'Find the dependencies', vi: 'Xác định quan hệ phụ thuộc' },
           body: { en: 'For each pair of parts, how many times files of one import files of the other.', vi: 'Với mỗi cặp phần, đếm số lần tệp của phần này import tệp của phần kia.' } },
-        { line: 195, art: 'order',
-          title: { en: 'Put the used parts first', vi: 'Xếp phần được dùng lên trước' },
+        { callee: 'readingOrder', line: 195, art: 'order',
+          title: { en: 'Order the reading', vi: 'Xếp thứ tự đọc mã' },
           body: { en: 'A part comes after every part it imports. Among parts ready together, the most used comes first.', vi: 'Một phần đứng sau mọi phần nó import. Trong các phần sẵn sàng cùng lúc, phần được dùng nhiều nhất đứng trước.' } },
       ],
       outcome: { en: 'Each step of the reading order builds only on what was read before it.', vi: 'Mỗi bước trong thứ tự đọc chỉ dựa trên những phần đã đọc trước đó.' },

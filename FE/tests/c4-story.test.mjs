@@ -368,7 +368,7 @@ test('Simple: every scene of the Start here way is said in plain words, with no 
     for (const [k, v] of Object.entries(x.params ?? {})) if (k !== 'store' && k !== 'name') assert.doesNotMatch(String(v), CODE, `${x.key}: ${v}`);
   }
   assert.deepEqual(plainTile(scenes[0], { screen }), { key: 'pt_screen', params: { page: 'Architecture workspace' } });
-  assert.deepEqual(plainStory(scenes.at(-1), { screen, storeOf: () => 'MongoDB', guards: 0, first: false }).headline, { key: 'ph_read', params: { model: 'Architecture mapping' } });
+  assert.deepEqual(plainStory(scenes.at(-1), { screen, storeOf: () => 'MongoDB', guards: 0, first: false }).headline, { key: 'ph_readIn', params: { model: 'Architecture mapping', store: 'MongoDB' } });
   // A doubt is still said, in plain words: the reading of the request's target is not certain.
   assert.ok(said.some(x => x.key === 'pd_unsure'));
   // The middleware are counted, not named.
@@ -378,7 +378,8 @@ test('Simple: every scene of the Start here way is said in plain words, with no 
 test('Simple: the checked note draws its conclusion in steps at the cited lines, and nothing outside its scope', () => {
   const [note] = inHome;
   const p = note.conclusion.plain;
-  assert.deepEqual(p.steps.map(s => s.line), note.conclusion.cites.map(c => c.line), 'each step at a line the note cites');
+  assert.deepEqual(p.steps.map(s => [s.callee, s.line]), note.conclusion.cites.map(c => [c.callee, c.line]), 'each step at a call the note cites');
+  assert.doesNotMatch(`${p.answer.en} ${p.answer.vi} ${p.question.en} ${p.question.vi}`.replaceAll("ArchTime", ""), /\(\)|\.ts\b|[a-z][A-Z]/);
   for (const s of p.steps) for (const w of [s.title, s.body]) assert.doesNotMatch(`${w.en} ${w.vi}`, /\(\)|\.ts\b|[a-z][A-Z]/);
   const flow = guideFlow('flow-v0.4', 'mapped.length ? … :');
   assert.equal(conclusionFor(flow, flow.nodes[1], HOME)?.note.conclusion.plain, p);

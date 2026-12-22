@@ -50,7 +50,8 @@ export function plainStory(s: Scene, ctx: PlainContext): { headline: Said; sente
   const step = lead(s), n = step.node;
   const more: Said | undefined = s.steps.length > 1 ? { key: 'ps_grouped', params: { n: s.steps.length } } : undefined;
   switch (s.role) {
-    case 'screen': return { headline: { key: 'ph_screen', params: { page: plain(ctx.screen?.name ?? n.componentName ?? n.name) } }, sentence: { key: 'ps_screen' } };
+    // The journey's goal, when its name is known; else only where it starts.
+    case 'screen': return { headline: { key: 'ph_screen', params: { page: plain(ctx.screen?.name ?? n.componentName ?? n.name) } }, sentence: ctx.what ? { key: 'ps_screenGoal', params: { what: ctx.what } } : { key: 'ps_screen' } };
     case 'trigger': {
       const sc = ctx.screen;
       if (sc?.kind === 'effect') return { headline: { key: 'ph_open' }, sentence: { key: 'ps_open' } };
@@ -64,11 +65,13 @@ export function plainStory(s: Scene, ctx: PlainContext): { headline: Said; sente
       const what: Said = ctx.what ? { key: 'ps_request', params: { what: ctx.what } } : { key: 'ps_requestBare' };
       return { headline: head, sentence: what, more: ctx.guards ? { key: 'ps_guards', params: { n: ctx.guards } } : undefined };
     }
+    // Reading, writing, or a use the code does not tell the direction of: each said as what it is. The store is named
+    // only when the flow says where the model is kept.
     case 'data': {
       const kind = dataKind(step.via), store = n.kind === 'model' ? ctx.storeOf(n) : undefined;
       return {
-        headline: { key: `ph_${kind}`, params: { model: plain(n.name) } },
-        sentence: store ? { key: 'ps_store', params: { store } } : { key: 'ps_data' }, more,
+        headline: store ? { key: `ph_${kind}In`, params: { model: plain(n.name), store } } : { key: `ph_${kind}`, params: { model: plain(n.name) } },
+        sentence: { key: `ps_${kind}` }, more,
       };
     }
     case 'external': return { headline: { key: 'ph_external' }, sentence: { key: 'ps_external', params: { name: n.name } } };

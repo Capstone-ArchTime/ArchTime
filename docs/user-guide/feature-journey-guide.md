@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng: Feature Journey (đi theo một chức năng)
 
-Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `fd27f10`). Ảnh chụp trên snapshot
+Áp dụng cho bản trên nhánh `feat/feature-journey` từ ngày 22/12/2026 (sau review `1ce6c0f`). Ảnh chụp trên snapshot
 `7d3619a`, bằng tài khoản thành viên chỉ xem.
 
 Feature Journey trả lời câu hỏi của người mới vào dự án: *"Khi tôi làm việc X trên ứng dụng, mã nào chạy, theo thứ tự nào,
@@ -26,6 +26,11 @@ Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi c�
 
 Cả hai chế độ dùng cùng một hành trình, cùng các bước, cùng bằng chứng; Đơn giản chỉ chọn lời khác và giấu chi tiết kỹ
 thuật, không bỏ bước nào. Ở cảnh cuối của chế độ Đơn giản, nút **Chi tiết kỹ thuật** chuyển sang Chuyên gia.
+
+Bước chạm dữ liệu được kể theo đúng điều mã cho thấy: **đọc** (*Đọc dữ liệu Architecture mapping từ MongoDB — Bước này
+lấy dữ liệu đã lưu ra*), **ghi** (*Lưu dữ liệu Notification vào MongoDB — Bước này ghi dữ liệu xuống*), hoặc **dùng mà
+chưa rõ chiều** (*Mã không cho biết bước này đọc hay ghi*). Tên kho dữ liệu chỉ hiện khi luồng cho biết model được lưu ở
+đâu; tên model là tên thật trong mã, trừ khi có ghi chú đã đối chiếu.
 
 ![Một bước ở chế độ Đơn giản](img/fj-11-simple-step.jpg)
 
@@ -95,6 +100,8 @@ và dòng trang), tên tệp, nhãn nút và đường dẫn. Có dấu hay khô
   Nếu còn nữa, nút **+N nữa** mở hết ngay tại chỗ (chuột hoặc Tab rồi Enter); *Thu gọn* đóng lại. Phương thức của chính
   class đó được ghi gọn bằng tên method (`hotspotsFor()`).
 - Bấm một lời gọi để đi theo nó. Cạnh số bước hiện **Đang theo {tên} · dòng N** để bạn luôn biết mình đang ở nhánh nào.
+  Nếu sau đó bạn chuyển sang Đơn giản, nhãn này thành **Đang ở một nhánh khác** (không có tên hàm, số dòng), và *Về điểm
+  rẽ* vẫn ở đó.
 
 ### Về điểm rẽ (Chuyên gia)
 
@@ -113,14 +120,23 @@ phát thì việc rẽ sẽ dừng phát.
 
 Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (xem *Ghi chú đã đối chiếu* bên dưới), cảnh cuối là một bảng:
 
-- **Câu hỏi và câu trả lời** ở phần chú thích: *ArchTime chọn thứ tự đọc thế nào?* — *ArchTime xác định phần nào phụ thuộc
-  vào phần nào, rồi dùng các quan hệ đó để xếp thứ tự đọc.*
-- **Cách làm**, từng bước một, mỗi bước có hình nhỏ và dẫn tới dòng mã của nó: *Bước 1 · Đếm phần nào dùng phần nào*
-  (dòng 185), *Bước 2 · Xếp phần được dùng lên trước* (dòng 195), rồi **Kết quả**. Bấm *dòng …* để mở *Bằng chứng*.
-- **Trên workspace này**: bốn bước đầu của thứ tự đọc thật ở trang *Bắt đầu*, kèm lý do từng bước (*không dựa vào phần
-  nào*, *sau …*, *đọc cùng nhau*). Phần này chỉ hiện khi thứ tự đó được tính ở **cùng commit** với hành trình; nếu khác,
-  bảng vẽ một hình minh họa quy tắc, ghi rõ *Ví dụ*, không phải dữ liệu của workspace.
-- **Mở dòng mã chứng minh** và **Chi tiết kỹ thuật** nằm dưới câu trả lời.
+- **Câu hỏi và câu trả lời ngắn** ở đầu bảng: *ArchTime chọn thứ tự đọc thế nào?* — *Đọc phần được dùng trước phần cần
+  đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.* Dòng nhỏ bên dưới ghi rõ nội dung do nhóm biên tập và đã đối
+  chiếu với mã ở các dòng được dẫn.
+- **Cách làm**, từng bước một, mỗi bước có hình nhỏ: *Bước 1 · Xác định quan hệ phụ thuộc*, *Bước 2 · Xếp thứ tự đọc
+  mã*, rồi **Kết quả**. Mỗi bước có hai liên kết khác nhau:
+  - **Nơi gọi · dòng …**: mở *Bằng chứng* ngay tại lời gọi đó (dòng 185 hoặc 195), cuộn tới, tô viền và đặt tiêu điểm
+    vào mục ấy. Hai dòng mở hai mục khác nhau.
+  - **Quy tắc · guide.ts:…**: mở mã nguồn của hàm tính, nơi quy tắc được viết (`componentDependencies` ở dòng 16,
+    `readingOrder` ở dòng 87 của `BE/src/domain/onboarding/guide.ts` tại `7d3619a`). Vị trí này lấy từ chính phân tích,
+    không gõ tay.
+- **Trên workspace này**: thứ tự đọc thật ở trang *Bắt đầu*, kèm lý do từng bước (*không dựa vào phần nào*, *sau …*,
+  *đọc cùng nhau*). Dòng ghi chú nói rõ: số là thứ tự đọc đề xuất, hai ô cạnh nhau không nhất thiết phụ thuộc nhau. Bên
+  dưới có một câu giải thích lấy từ dữ liệu, ví dụ vì sao một nhóm được đọc cùng nhau. Nút **Xem đủ … bước và tên**
+  (dùng được bằng bàn phím) mở mọi bước và tên đầy đủ của từng nhóm.
+- Phần này đọc hướng dẫn **ở đúng snapshot của hành trình** và chỉ hiện khi snapshot và commit khớp; nếu khác, bảng vẽ
+  một hình minh họa quy tắc, ghi rõ *Ví dụ*, không phải dữ liệu của workspace.
+- **Mở dòng mã chứng minh** và **Chi tiết kỹ thuật** nằm ở chú thích bên dưới.
 
 Nếu workspace không có kết luận đã đối chiếu, cảnh cuối chỉ nói phần xử lý chính giao việc cho bao nhiêu bước khác và rằng
 chưa có lời giải thích nào; chế độ Chuyên gia liệt kê các bước đó.

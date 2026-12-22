@@ -67,7 +67,7 @@ const MSG = defineMessages({
   listBasis: 'Static reconstruction. A call without a tag is FACT (found by the TypeScript compiler); INFERENCE is a rule-based conclusion that may be wrong.',
   byLine: 'Sorted by line in the code', byLineHelp: 'the order the code is written in, not a run that was watched',
   d_cond: '{n} of them sit in a branch (see each one).', seen: 'on this way', citedRow: 'cited in the summary', pickedRow: 'chosen', followThis: 'Follow {name}',
-  o_title: 'The calls in {name}', o_more: '+{n} more calls: open the list', proofLine: '{name} is called at', rawCond: 'Branch as written',
+  ruleAt: '{name} is written in', o_title: 'The calls in {name}', o_more: '+{n} more calls: open the list', proofLine: '{name} is called at', rawCond: 'Branch as written',
   c_when: 'when {test} holds', c_unless: 'when {test} does not hold', c_nullish: 'when {test} is null or undefined', c_case: 'in case {test}', c_default: 'in the default case',
   c_catch: 'when an error is caught', c_unknown: 'Conditional · see the code',
   present: 'Present', presentHelp: 'Hide the workspace’s bars to present the journey', presentOff: 'Stop presenting (Esc)', checkedName: 'name checked by the team',
@@ -117,7 +117,7 @@ const MSG = defineMessages({
   listBasis: 'Tái dựng tĩnh. Lời gọi không có nhãn là FACT (trình biên dịch TypeScript xác định); INFERENCE là kết luận theo quy tắc, có thể sai.',
   byLine: 'Sắp theo dòng mã', byLineHelp: 'thứ tự mã được viết, không phải một lần chạy được quan sát',
   d_cond: '{n} lời gọi nằm trong một nhánh điều kiện (xem từng dòng).', seen: 'đang ở đường này', citedRow: 'được dẫn trong tóm tắt', pickedRow: 'đã chọn', followThis: 'Đi theo {name}',
-  o_title: 'Các lời gọi trong {name}', o_more: '+{n} lời gọi nữa: mở danh sách', proofLine: '{name} được gọi ở', rawCond: 'Nhánh như viết trong mã',
+  ruleAt: '{name} được viết ở', o_title: 'Các lời gọi trong {name}', o_more: '+{n} lời gọi nữa: mở danh sách', proofLine: '{name} được gọi ở', rawCond: 'Nhánh như viết trong mã',
   c_when: 'khi {test} đúng', c_unless: 'khi {test} sai', c_nullish: 'khi {test} là null hoặc undefined', c_case: 'ở case {test}', c_default: 'ở nhánh default',
   c_catch: 'khi bắt được lỗi', c_unknown: 'Có điều kiện · xem mã',
   present: 'Trình chiếu', presentHelp: 'Ẩn các thanh của không gian làm việc để trình chiếu hành trình', presentOff: 'Thôi trình chiếu (Esc)', checkedName: 'tên do nhóm đối chiếu',
@@ -217,6 +217,9 @@ export default function JourneyStage(props: Props) {
   // Playing stops by itself at the end.
   const playing = play_ && cur < end;
   const [evidence, setEvidence] = useState(false);
+  // The call whose line was asked for ("line 195"): the evidence opens on it.
+  const [evidenceAt, setEvidenceAt] = useState<string>();
+  const openEvidence = (edge?: string) => { setPlaying(false); setEvidenceAt(edge); setEvidence(true); };
   // The scene whose other calls are all shown (the chips past the fourth); ~scene: folded by the reader.
   const [allAt, setAllAt] = useState<number>();
 
@@ -296,11 +299,17 @@ export default function JourneyStage(props: Props) {
   const conclusion = useMemo(() => outline ? conclusionFor(flow, outline.node, repository) : undefined, [flow, outline, repository]);
   const cited = useMemo(() => new Set(conclusion?.cites.map(e => e.id)), [conclusion]);
   const plainDone = conclusion?.note.conclusion?.plain;
+  // Each step of the board at its cited call, and where the rule that call runs is written (the callee's own place).
+  const boardSteps = plainDone?.steps.map(st => {
+    const e = conclusion!.cites.find(c => c.at?.line === st.line && byId.get(c.target)?.name === st.callee);
+    const to = e ? byId.get(e.target) : undefined;
+    return { edge: e?.id, rule: to?.file ? { file: to.file, line: to.startLine, href: sourceLink?.(to.file, to.startLine) } : undefined };
+  });
   // Who hands the work on, in plain words: the tile of the scene the reviewed function is in.
   const outlinePlain = outline ? say(pm, plainTile(scenes[sceneOfStep(scenes, outline.at)], { screen: plainScreen })) : '';
   const told = scene ? story(scene) : outline && onOutline ? (simple ? {
-    headline: plainDone ? plainDone.question[m.language === 'vi' ? 'vi' : 'en'] : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
-    sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : pm('c_noneBody'),
+    headline: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : pm('c_none', { name: outlinePlain, n: outline.calls.length }),
+    sentence: conclusion ? '' : pm('c_noneBody'),
   } : {
     headline: m('h_outline', { name: outlineName }),
     sentence: conclusion ? conclusion.text[m.language === 'vi' ? 'vi' : 'en'] : m('s_outlineNeutral', { name: outlineName, n: outline.calls.length }),
@@ -435,7 +444,7 @@ export default function JourneyStage(props: Props) {
       </div>
       {/* Simple: the last scene is the conclusion, drawn; the expert view keeps the calls by line. */}
       {outline && simple && onOutline && <div className="absolute inset-0 bg-[var(--at-page)]">
-        <ConclusionBoard plain={plainDone} projectId={flow.projectId} commit={flow.fullHash} onProof={() => { setPlaying(false); setEvidence(true); }}
+        <ConclusionBoard plain={plainDone} steps={boardSteps} projectId={flow.projectId} snapshotId={flow.snapshotId} commit={flow.fullHash} onProof={openEvidence}
           onExpert={chooseMode ? () => chooseMode('expert') : undefined} none={plainDone ? undefined : { name: outlinePlain, n: outline.calls.length }} />
       </div>}
       {/* The list of the function's calls, as real controls: Tab, Enter, Escape; the chosen call marked. */}
@@ -452,16 +461,16 @@ export default function JourneyStage(props: Props) {
               {simple ? <span className="tabular-nums">{scene ? pm('step', { i: cur + 1, n: total }) : pm('c_eyebrow')}</span>
                 : <><span className="tabular-nums text-[var(--at-muted)]">{m('of', { i: cur + 1, n: total })}</span>· {scene ? m(`r_${scene.role}`) : m('r_outline')}</>}
             </p>
-            {chosenEdge && <span className="max-w-72 truncate rounded-full bg-[var(--at-panel-2)] px-2 py-0.5 text-[11px] text-[var(--at-text)]" title={byId.get(chosenEdge.target)?.name}>
-              {m('following', { name: callName(chosenEdge) })}{chosenEdge.at ? ` · ${m('line', { n: chosenEdge.at.line })}` : ''}</span>}
+            {chosenEdge && <span className="max-w-72 truncate rounded-full bg-[var(--at-panel-2)] px-2 py-0.5 text-[11px] text-[var(--at-text)]" title={simple ? undefined : byId.get(chosenEdge.target)?.name}>
+              {simple ? pm('following') : <>{m('following', { name: callName(chosenEdge) })}{chosenEdge.at ? ` · ${m('line', { n: chosenEdge.at.line })}` : ''}</>}</span>}
             {onBack && <Tooltip title={m('backHelp')}><Button size="small" type="link" className="!h-5 !px-1 !text-xs" icon={<CornerUpLeft size={13} aria-hidden />}
               onClick={() => { setPlaying(false); onBack(); }}>{m('back')}</Button></Tooltip>}
           </div>
           <h3 className="mt-0.5 text-lg font-semibold leading-snug text-[var(--at-text-strong)] [overflow-wrap:anywhere]">{told.headline}</h3>
           <p className="mt-0.5 text-sm text-[var(--at-muted)] [overflow-wrap:anywhere]">{told.sentence}{!outline && cur === end && <> <span className="font-medium text-[var(--at-text)]">{m('end')}</span></>}</p>
           {onOutline && outline && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            {conclusion && <span className="text-[var(--at-muted)]">{simple ? pm('c_checked') : `${m('checked')} · ${conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}`}</span>}
-            <Button size="small" type={simple && conclusion ? 'primary' : 'default'} icon={<FileSearch size={13} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
+            {conclusion && !simple && <span className="text-[var(--at-muted)]">{`${m('checked')} · ${conclusion.cites.map(e => m('line', { n: e.at!.line })).join(', ')}`}</span>}
+            <Button size="small" type={simple && conclusion ? 'primary' : 'default'} icon={<FileSearch size={13} aria-hidden />} onClick={() => openEvidence()}>{m(conclusion ? 'openProof' : 'evidence')}</Button>
             {!simple && <Button size="small" type={listOpen ? 'primary' : 'default'} aria-expanded={listOpen} icon={<ListOrdered size={13} aria-hidden />}
               onClick={() => { setPlaying(false); onList(!listOpen); }}>{m('seeCalls', { n: outline.calls.length })}</Button>}
             {simple && chooseMode && <Tooltip title={pm('c_expertHelp')}><Button size="small" type="text" onClick={() => chooseMode('expert')}>{pm('c_expert')}</Button></Tooltip>}
@@ -486,7 +495,7 @@ export default function JourneyStage(props: Props) {
             <Tooltip title={m('prev')}><Button aria-label={m('prev')} icon={<ChevronLeft size={16} />} disabled={cur === 0} onClick={() => { setPlaying(false); goScene(cur - 1); }} /></Tooltip>
             <Tooltip title={playing ? m('pause') : m('play')}><Button aria-label={playing ? m('pause') : m('play')} aria-pressed={playing} icon={playing ? <Pause size={15} /> : <Play size={15} />} onClick={play} /></Tooltip>
             <Button type="primary" disabled={cur === end} onClick={() => { setPlaying(false); goScene(cur + 1); }}>{m('next')}<ChevronRight size={15} aria-hidden /></Button>
-            <Tooltip title={m('evidenceHelp')} placement="topRight"><Button icon={<FileSearch size={15} aria-hidden />} onClick={() => { setPlaying(false); setEvidence(true); }}>{m('evidence')}</Button></Tooltip>
+            <Tooltip title={m('evidenceHelp')} placement="topRight"><Button icon={<FileSearch size={15} aria-hidden />} onClick={() => openEvidence()}>{m('evidence')}</Button></Tooltip>
           </div>
           {/* Progress: one mark per scene, coloured by where it is; each takes the reader there. */}
           <div className="flex items-center gap-1" role="list">
@@ -502,7 +511,7 @@ export default function JourneyStage(props: Props) {
     </section>
 
     <Drawer open={evidence} onClose={() => setEvidence(false)} width={440} title={<span className="text-sm">{m('eTitle')}</span>} destroyOnHidden>
-      {outline && onOutline ? <OutlineEvidence outline={outline} name={outlineName} headline={told.headline} m={m} sourceLink={sourceLink} cond={cond} conclusion={conclusion} hash={hash} flow={flow} />
+      {outline && onOutline ? <OutlineEvidence outline={outline} name={outlineName} headline={told.headline} m={m} sourceLink={sourceLink} cond={cond} conclusion={conclusion} hash={hash} flow={flow} focus={evidenceAt} />
         : scene && <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations} cond={cond}
         onComponent={onComponent} onEndpointStart={entering?.kind === 'HTTP_MATCH' && entering.basis !== 'FACT' ? onEndpointStart : undefined} />}
     </Drawer>
@@ -599,13 +608,25 @@ function OutlineList({ outline, name, m, chosen, cited, cond, focusFirst, onFoll
 }
 
 /** Level 3 of the review: the conclusion's lines first (the proof), then each call with its line, basis and branch. */
-function OutlineEvidence({ outline, name, headline, m, sourceLink, cond, conclusion, hash, flow }: {
+function OutlineEvidence({ outline, name, headline, m, sourceLink, cond, conclusion, hash, flow, focus }: {
   outline: Outline; name: string; headline: string; m: M; sourceLink?: SourceLink; cond: (raw: string) => string; hash: string; flow: FeatureFlow;
   conclusion?: { text: { en: string; vi: string }; cites: FlowEdge[]; note: { checked: { en: string; vi: string } } };
+  /** The call asked for: scrolled to, marked and focused. */
+  focus?: string;
 }) {
   const lang = m.language === 'vi' ? 'vi' : 'en';
   const byId = new Map(flow.nodes.map(n => [n.id, n]));
-  return <div className="space-y-4 text-sm">
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    // After the drawer has slid in; reduced motion or not, the item is there by then.
+    const t = window.setTimeout(() => {
+      const el = rootRef.current?.querySelector<HTMLElement>(`[data-call="${CSS.escape(focus)}"]`);
+      el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true });
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [focus]);
+  return <div ref={rootRef} className="space-y-4 text-sm">
     <div>
       <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--at-muted)]">{m('r_outline')}</p>
       <h3 className="font-semibold text-[var(--at-text-strong)]">{headline}</h3>
@@ -613,13 +634,19 @@ function OutlineEvidence({ outline, name, headline, m, sourceLink, cond, conclus
     {conclusion && <section className="space-y-2 rounded-lg border border-[var(--at-accent)] p-3">
       <p className="text-[var(--at-text)]">{conclusion.text[lang]}</p>
       <p className="text-[11px] text-[var(--at-muted)]">{conclusion.note.checked[lang]}</p>
-      {conclusion.cites.map(e => e.at && <SourceLine key={e.id} label={m('proofLine', { name: byId.get(e.target)?.name ?? e.target })} file={e.at.file} line={e.at.line} link={sourceLink} m={m} />)}
+      {/* Each cited call: where it is called, and where the rule it runs is written (as the analysis found it). */}
+      {conclusion.cites.map(e => { const to = byId.get(e.target); return e.at && <div key={e.id} data-call={e.id} tabIndex={-1}
+        className={`space-y-1 rounded-md border-2 p-1.5 outline-none ${focus === e.id ? 'border-[var(--at-accent)] bg-[var(--at-panel-2)]' : 'border-transparent'}`}>
+        <SourceLine label={m('proofLine', { name: to?.name ?? e.target })} file={e.at.file} line={e.at.line} link={sourceLink} m={m} />
+        {to?.file && <SourceLine label={m('ruleAt', { name: to.name })} file={to.file} line={to.startLine} link={sourceLink} m={m} />}
+      </div>; })}
     </section>}
     <div>
       <h4 className="text-xs font-semibold text-[var(--at-text)]">{m('o_title', { name })}</h4>
       <p className="text-xs text-[var(--at-muted)]">{m('byLine')} · {m('byLineHelp')}</p>
     </div>
-    <ol className="space-y-2">{outline.calls.map(c => <li key={c.edge.id} className="space-y-1 rounded-lg border border-[var(--at-line)] p-3">
+    <ol className="space-y-2">{outline.calls.map(c => <li key={c.edge.id} data-call={conclusion?.cites.some(e => e.id === c.edge.id) ? undefined : c.edge.id} tabIndex={-1}
+      className={`space-y-1 rounded-lg p-3 outline-none ${focus === c.edge.id ? 'border-2 border-[var(--at-accent)]' : 'border border-[var(--at-line)]'}`}>
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-all font-mono text-xs font-semibold text-[var(--at-text-strong)]">{c.node.name}{c.onWay ? ` · ${m('seen')}` : ''}</p>
         <BasisTag basis={c.edge.basis} m={m} />
