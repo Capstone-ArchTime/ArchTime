@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { AppError, BadRequestError, ConflictError, NotFoundError, ValidationError } from "../../../shared/errors/AppError.js";
 import type { IOnboardingPath, IOnboardingStep } from "../../../domain/entities/OnboardingPath.js";
-import { stepProgressList, summarizeProgress } from "../../../domain/onboarding/path.js";
+import { scoreOf, stepProgressList, summarizeProgress } from "../../../domain/onboarding/path.js";
+import { migrationPreview, samePlan } from "../../../domain/onboarding/planVersion.js";
 import { referenceFingerprint } from "../../../domain/onboarding/stepReference.js";
 import type { AssignmentStore, OnboardingDeps, PathStore } from "./OnboardingPorts.js";
 import { parsePathInput, parseUserIds, type StepInput } from "./pathInput.js";
 import type { OnboardingEvents } from "./onboardingAnnouncer.js";
+import { assessmentOf, planOf, plansOf, stateOf, transition } from "./plans.js";
 
 export const MAX_PATHS_PER_PROJECT = 100;
 
@@ -42,7 +44,22 @@ export class OnboardingPathUseCases {
   /** A path as the mentors see it, with the answer keys and whether each step still holds. */
   private async detail(path: IOnboardingPath) {
     const assessments = await this.deps.assess(path.projectId, path.steps);
-    return { ...path, steps: path.steps.map((step, i) => ({ ...step, assessment: assessments[i] })) };
+    return { ...path, assessment: assessmentOf(path), steps: path.steps.map((step, i) => ({ ...step, assessment: assessments[i] })) };
+  }
+
+  /**
+   * F1: once a save leaves the path published, learners get a new plan version, unless nothing they would see changed.
+   * The version is a copy that is never changed afterwards; people already learning stay on theirs until a mentor moves
+   * them (migrate). Returns the path with its latest version number.
+   */
+  private async publish(path: IOnboardingPath, userId: string): Promise<IOnboardingPath> {
+    if (path.status !== "published") return path;
+    const latest = path.publishedVersion ? await this.paths.findVersion(path.id, path.publishedVersion) : null;
+    const content = { title: path.title, description: path.description, steps: path.steps, assessment: assessmentOf(path) };
+    if (samePlan(latest, content)) return path;
+    const version = (path.publishedVersion ?? 0) + 1;
+    await this.paths.publishVersion({ projectId: path.projectId, pathId: path.id, version, ...content, publishedBy: userId, publishedAt: this.deps.now() });
+    return { ...path, publishedVersion: version };
   }
 
   /**
@@ -128,9 +145,9 @@ export class OnboardingPathUseCases {
     const steps = await this.buildSteps(projectId, input.steps, []);
     const created = await this.paths.create({
       projectId, title: input.title, description: input.description, status: input.status ?? "draft", steps,
-      revision: 1, createdBy: userId, updatedBy: userId,
+      assessment: input.assessment ?? assessmentOf({}), revision: 1, createdBy: userId, updatedBy: userId,
     });
-    return this.detail(created);
+    return this.detail(await this.publish(created, userId));
   }
 
   async update(projectId: string, userId: string, pathId: string, body: unknown) {
@@ -143,6 +160,7 @@ export class OnboardingPathUseCases {
     const steps = await this.buildSteps(projectId, input.steps, current.steps);
     const saved = await this.paths.replace(projectId, pathId, input.expectedRevision!, {
       title: input.title, description: input.description, status, steps, updatedBy: userId,
+      assessment: input.assessment ?? assessmentOf(current),
     });
     if (!saved) {
       const now = await this.paths.find(projectId, pathId);
@@ -152,7 +170,7 @@ export class OnboardingPathUseCases {
         "CONFLICT",
       );
     }
-    return this.detail(saved);
+    return this.detail(await this.publish(saved, userId));
   }
 
   async remove(projectId: string, pathId: string): Promise<void> {
@@ -168,6 +186,7 @@ export class OnboardingPathUseCases {
   async list(projectId: string) {
     const paths = await this.paths.list(projectId, MAX_PATHS_PER_PROJECT);
     const assignments = await this.assignments.listByPaths(projectId, paths.map(path => path.id));
+    const plan = await plansOf(this.paths, new Map(paths.map(p => [p.id, p])), assignments);
     const assessments = await this.deps.assess(projectId, paths.flatMap(path => path.steps));
     let offset = 0;
     return paths.map(path => {
@@ -176,9 +195,11 @@ export class OnboardingPathUseCases {
       const given = assignments.filter(a => a.pathId === path.id);
       return {
         id: path.id, title: path.title, description: path.description, status: path.status, revision: path.revision,
-        stepCount: path.steps.length, updatedAt: path.updatedAt,
+        stepCount: path.steps.length, updatedAt: path.updatedAt, publishedVersion: path.publishedVersion ?? null,
         assigned: given.length,
-        finished: given.filter(a => { const { done, total } = summarizeProgress(path, a.progress); return total > 0 && done === total; }).length,
+        // F1: people still learning an older version than the latest published one.
+        onOlderVersion: path.publishedVersion ? given.filter(a => (a.version ?? 0) < path.publishedVersion!).length : 0,
+        finished: given.filter(a => { const { done, total } = summarizeProgress(plan(path, a), a.progress); return total > 0 && done === total; }).length,
         outdatedSteps: own.filter(a => a.status === "outdated").length,
         missingSteps: own.filter(a => a.status === "missing").length,
       };
@@ -195,10 +216,12 @@ export class OnboardingPathUseCases {
     if (outsiders.length) {
       throw new ValidationError("Some of these people are not members of this workspace.", { userIds: `Not members: ${outsiders.join(", ")}` });
     }
+    // F1: a path published before plan versions existed gets its first version now, so the people given it from here on are pinned.
+    const versioned = path.publishedVersion ? path : await this.publish(path, assignedBy);
     const fresh: string[] = [];
     for (const id of ids) {
       if (!(await this.assignments.find(pathId, id))) fresh.push(id);
-      await this.assignments.assign(projectId, pathId, id, assignedBy);
+      await this.assignments.assign(projectId, pathId, id, assignedBy, versioned.publishedVersion ?? null);
     }
     // Only the people who did not have it hear about it; a notice that fails is logged, the path is still given.
     if (fresh.length && this.events) {
@@ -218,18 +241,98 @@ export class OnboardingPathUseCases {
     const path = await this.requirePath(projectId, pathId);
     const assignments = await this.assignments.listByPaths(projectId, [pathId]);
     const people = await this.deps.people(assignments.map(a => a.userId));
+    const plan = await plansOf(this.paths, new Map([[path.id, path]]), assignments);
     return {
-      path: { id: path.id, title: path.title, status: path.status, steps: path.steps.map(s => ({ id: s.id, kind: s.kind, title: s.title })) },
-      learners: assignments.map(a => ({
-        userId: a.userId,
-        name: people.get(a.userId)?.name ?? null,
-        email: people.get(a.userId)?.email ?? null,
-        assignedAt: a.assignedAt,
-        lastActivityAt: a.updatedAt,
-        ...summarizeProgress(path, a.progress),
-        steps: stepProgressList(path, a.progress),
-      })),
+      path: {
+        id: path.id, title: path.title, status: path.status, publishedVersion: path.publishedVersion ?? null, assessment: assessmentOf(path),
+        steps: path.steps.map(s => ({ id: s.id, kind: s.kind, title: s.title })),
+      },
+      learners: assignments.map(a => {
+        const learned = plan(path, a);
+        return {
+          userId: a.userId,
+          name: people.get(a.userId)?.name ?? null,
+          email: people.get(a.userId)?.email ?? null,
+          assignedAt: a.assignedAt,
+          lastActivityAt: a.updatedAt,
+          version: learned.version,
+          state: stateOf(learned, a),
+          ...summarizeProgress(learned, a.progress),
+          score: scoreOf(learned.steps, a.progress, learned.assessment),
+          steps: stepProgressList(learned, a.progress),
+        };
+      }),
     };
+  }
+
+  private async requireAssignment(projectId: string, pathId: string, userId: string) {
+    const path = await this.requirePath(projectId, pathId);
+    const assignment = await this.assignments.find(pathId, userId);
+    if (!assignment || assignment.projectId !== projectId) throw new NotFoundError("This path was not given to that person.");
+    return { path, assignment };
+  }
+
+  /** The version to move to: the one asked for, or the latest; it must exist and be newer than the person's. */
+  private async targetVersion(path: IOnboardingPath, from: number | null, to: unknown) {
+    const number = to === undefined || to === null || to === "" ? path.publishedVersion : Number(to);
+    if (!Number.isInteger(number) || (number as number) < 1) throw new BadRequestError("Publish the path before moving anyone to a new version.");
+    if (from != null && (number as number) <= from) throw new BadRequestError(`This person already learns version ${from}; choose a newer one.`);
+    const version = await this.paths.findVersion(path.id, number as number);
+    if (!version) throw new NotFoundError(`This path has no version ${number}.`);
+    return version;
+  }
+
+  /**
+   * F1: what moving a person to a newer version would do, before a mentor confirms it: which steps stay done, which must
+   * be learned again (they changed), which are new and whose progress no longer counts (removed).
+   */
+  async migrationPreview(projectId: string, pathId: string, userId: string, to: unknown) {
+    const { path, assignment } = await this.requireAssignment(projectId, pathId, userId);
+    const from = await planOf(this.paths, path, assignment);
+    const target = await this.targetVersion(path, from.version, to);
+    const { progress, ...preview } = migrationPreview(from.steps, target.steps, assignment.progress, target.version);
+    const after = summarizeProgress(target, progress);
+    return { userId, fromVersion: from.version, toVersion: target.version, ...preview, progressBefore: summarizeProgress(from, assignment.progress), progressAfter: after };
+  }
+
+  /**
+   * F1: moves a person to a newer version, as previewed. `fromVersion` is the version the preview was made from: if the
+   * person was moved by someone else meanwhile, nothing is written and it is a conflict.
+   */
+  async migrate(projectId: string, pathId: string, userId: string, body: unknown) {
+    const input = (body && typeof body === "object" ? body : {}) as { toVersion?: unknown; fromVersion?: unknown };
+    const { path, assignment } = await this.requireAssignment(projectId, pathId, userId);
+    const from = await planOf(this.paths, path, assignment);
+    const expected = input.fromVersion === undefined ? from.version : input.fromVersion;
+    if (expected !== from.version) {
+      throw new ConflictError(`This person now learns version ${from.version ?? "(before versions)"}, not ${expected}. Preview the move again.`, "CONFLICT");
+    }
+    const target = await this.targetVersion(path, from.version, input.toVersion);
+    const { progress } = migrationPreview(from.steps, target.steps, assignment.progress, target.version);
+    const plan = { version: target.version, title: target.title, description: target.description, steps: target.steps, assessment: target.assessment };
+    const state = transition(stateOf(from, assignment), "migrate", plan, { progress });
+    const moved = await this.assignments.migrate(pathId, userId, from.version, target.version, progress, state);
+    if (!moved) throw new ConflictError("This person was moved to another version meanwhile. Preview the move again.", "CONFLICT");
+    return { userId, version: target.version, state, ...summarizeProgress(plan, moved.progress) };
+  }
+
+  /** F1: a mentor pauses (nothing can be recorded) or resumes a person's path. */
+  async setState(projectId: string, pathId: string, userId: string, action: unknown) {
+    if (action !== "pause" && action !== "resume") throw new ValidationError("The action is not valid.", { action: "Must be pause or resume." });
+    const { path, assignment } = await this.requireAssignment(projectId, pathId, userId);
+    const plan = await planOf(this.paths, path, assignment);
+    const from = stateOf(plan, assignment);
+    const to = transition(from, action, plan, assignment);
+    const saved = await this.assignments.setState(pathId, userId, to, [from]);
+    if (!saved) throw new ConflictError("This person's progress changed meanwhile. Load it again.", "CONFLICT");
+    return { userId, state: to };
+  }
+
+  /** F2: every answer given on the path (one person's, when `userId` is given): for the project's mentors only. */
+  async attempts(projectId: string, pathId: string, userId?: string) {
+    await this.requirePath(projectId, pathId);
+    const rows = await this.assignments.listAttempts(projectId, pathId, typeof userId === "string" && userId ? userId : undefined);
+    return { attempts: rows.map(({ projectId: _p, pathId: _q, ...row }) => row) };
   }
 
   /**
@@ -244,8 +347,9 @@ export class OnboardingPathUseCases {
       const paths = await this.paths.list(project.id, MAX_PATHS_PER_PROJECT);
       if (!paths.length) continue;
       const assignments = await this.assignments.listByPaths(project.id, paths.map(p => p.id));
+      const plan = await plansOf(this.paths, new Map(paths.map(p => [p.id, p])), assignments);
       const summary = paths.map(path => {
-        const mine = assignments.filter(a => a.pathId === path.id).map(a => ({ a, s: summarizeProgress(path, a.progress) }));
+        const mine = assignments.filter(a => a.pathId === path.id).map(a => ({ a, s: summarizeProgress(plan(path, a), a.progress) }));
         for (const { a, s } of mine) {
           rows.push({ userId: a.userId, projectId: project.id, projectName: project.name, pathId: path.id, pathTitle: path.title, assignedAt: a.assignedAt, lastActivityAt: a.updatedAt, ...s });
         }

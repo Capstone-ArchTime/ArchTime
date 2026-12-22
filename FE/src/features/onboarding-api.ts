@@ -32,9 +32,18 @@ export type PathStep = {
   componentId?: string; adrId?: string; commitTitle?: string; question?: Question;
   revision: StepRevision; assessment?: StepAssessment;
 };
-export type StepProgress = { completed: boolean; completedAt: string | null; attempts: number };
+/** Question steps also say how many answers are left (null: no limit) and, once finished, whether it was got right. */
+export type StepProgress = { completed: boolean; completedAt: string | null; attempts: number; attemptsLeft?: number | null; correct?: boolean | null };
 export type LearnerStep = PathStep & { progress: StepProgress };
 export type Progress = { done: number; total: number; percent: number };
+
+/** F2: how a path's questions are scored. null: no pass mark, or no limit on answers. */
+export type RevealAnswers = 'after_correct' | 'after_final' | 'never';
+export type AssessmentSettings = { passingScore: number | null; maxAttempts: number | null; revealAnswers: RevealAnswers };
+/** F2: how a learner did on the questions; passed is null until every question is finished, or without a pass mark. */
+export type Score = { questions: number; finished: number; correct: number; score: number | null; passed: boolean | null };
+/** F1: the state of a person's path (the list is an assumption until the PO confirms it). */
+export type AssignmentState = 'assigned' | 'in_progress' | 'completed' | 'paused';
 
 // ── Learners ──
 
@@ -43,22 +52,49 @@ export type NextStep = { id: string; title: string; kind: StepKind; index: numbe
 export type MyPath = Progress & {
   pathId: string; projectId: string; projectName: string | null; title: string; description: string; assignedAt: string; lastActivityAt: string;
   nextStep: NextStep | null;
+  /** F1: the plan version learned (null: given before versions); its state. */
+  version?: number | null; state?: AssignmentState;
 };
-export type LearnerPath = { id: string; projectId: string; title: string; description: string; steps: LearnerStep[] };
-export type AnswerResult = { correct: boolean; attempts: number; completed: boolean; correctIndex?: number; explanation?: string; progress: Progress };
+export type LearnerPath = {
+  id: string; projectId: string; title: string; description: string; steps: LearnerStep[];
+  version?: number | null; state?: AssignmentState; assessment?: AssessmentSettings;
+};
+export type AnswerResult = {
+  correct: boolean; attempts: number; completed: boolean; correctIndex?: number; explanation?: string; progress: Progress;
+  attemptsLeft?: number | null; score?: Score; state?: AssignmentState;
+};
 
 // ── Mentors ──
 
 export type PathSummary = {
   id: string; title: string; description: string; status: PathStatus; revision: number; stepCount: number; updatedAt: string;
   assigned: number; finished: number; outdatedSteps: number; missingSteps: number;
+  /** F1: the latest published version, and how many people still learn an older one. */
+  publishedVersion?: number | null; onOlderVersion?: number;
 };
-export type MentorPath = { id: string; projectId: string; title: string; description: string; status: PathStatus; steps: PathStep[]; revision: number; updatedAt: string };
+export type MentorPath = {
+  id: string; projectId: string; title: string; description: string; status: PathStatus; steps: PathStep[]; revision: number; updatedAt: string;
+  assessment?: AssessmentSettings; publishedVersion?: number | null;
+};
 export type LearnerProgress = Progress & {
   userId: string; name: string | null; email: string | null; assignedAt: string; lastActivityAt: string;
   steps: { stepId: string; completed: boolean; completedAt: string | null; attempts: number }[];
+  version?: number | null; state?: AssignmentState; score?: Score;
 };
-export type PathProgress = { path: { id: string; title: string; status: PathStatus; steps: { id: string; kind: StepKind; title: string }[] }; learners: LearnerProgress[] };
+export type PathProgress = {
+  path: { id: string; title: string; status: PathStatus; steps: { id: string; kind: StepKind; title: string }[]; publishedVersion?: number | null; assessment?: AssessmentSettings };
+  learners: LearnerProgress[];
+};
+
+/** F1: what moving a person to a newer version would do to their progress. */
+export type MigrationStep = { stepId: string; title: string };
+export type MigrationPreview = {
+  userId: string; fromVersion: number | null; toVersion: number;
+  kept: MigrationStep[]; relearn: MigrationStep[]; added: MigrationStep[]; removed: MigrationStep[];
+  progressBefore: Progress; progressAfter: Progress;
+};
+/** F2: one answer to one question. */
+export type AssessmentAttempt = { userId: string; stepId: string; version: number | null; choice: number; correct: boolean; attempt: number; at: string };
 
 /** The body of a create or save request; see payloadFromDraft in onboarding-view.ts. */
 export type PathPayload = Record<string, unknown>;
@@ -84,7 +120,7 @@ export async function getMyPaths(signal?: AbortSignal): Promise<MyPath[]> {
 }
 
 export async function getLearnerPath(projectId: string, pathId: string, signal?: AbortSignal) {
-  const d = data(await apiRequest<Envelope<{ path: LearnerPath; progress: Progress }>>(`${one(projectId, pathId)}/mine`, { signal }), 'learning path');
+  const d = data(await apiRequest<Envelope<{ path: LearnerPath; progress: Progress; score?: Score }>>(`${one(projectId, pathId)}/mine`, { signal }), 'learning path');
   if (!d.path || !Array.isArray(d.path.steps)) throw new Error('The server returned an invalid learning path.');
   return d;
 }
@@ -144,6 +180,32 @@ export async function unassignPath(projectId: string, pathId: string, userId: st
   await apiRequest(`${one(projectId, pathId)}/assignments/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 
+const person = (projectId: string, pathId: string, userId: string) => `${one(projectId, pathId)}/assignments/${encodeURIComponent(userId)}`;
+
+/** F1: what moving the person to the latest version (or `to`) would do; nothing changes yet. */
+export async function getMigrationPreview(projectId: string, pathId: string, userId: string, to?: number, signal?: AbortSignal): Promise<MigrationPreview> {
+  const query = to ? `?to=${to}` : '';
+  return data(await apiRequest<Envelope<{ preview: MigrationPreview }>>(`${person(projectId, pathId, userId)}/migration${query}`, { signal }), 'preview').preview;
+}
+
+/** F1: moves the person as previewed; refused (409) if they were moved from `fromVersion` meanwhile. */
+export async function migrateLearner(projectId: string, pathId: string, userId: string, fromVersion: number | null, toVersion: number): Promise<void> {
+  await apiRequest(`${person(projectId, pathId, userId)}/migration`, json('POST', { fromVersion, toVersion }));
+}
+
+/** F1: pauses or resumes the person's path. */
+export async function setLearnerState(projectId: string, pathId: string, userId: string, action: 'pause' | 'resume'): Promise<AssignmentState> {
+  return data(await apiRequest<Envelope<{ state: AssignmentState }>>(`${person(projectId, pathId, userId)}/state`, json('POST', { action })), 'state').state;
+}
+
+/** F2: every answer given on the path, one person's when `userId` is given. */
+export async function getAttempts(projectId: string, pathId: string, userId?: string, signal?: AbortSignal): Promise<AssessmentAttempt[]> {
+  const query = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+  const d = data(await apiRequest<Envelope<{ attempts: AssessmentAttempt[] }>>(`${one(projectId, pathId)}/attempts${query}`, { signal }), 'list of attempts');
+  if (!Array.isArray(d.attempts)) throw new Error('The server returned an invalid list of attempts.');
+  return d.attempts;
+}
+
 /** The people who can be given a path: the active members of the workspace, its owner included. */
 export async function getAssignableMembers(projectId: string, signal?: AbortSignal): Promise<ProjectMember[]> {
   const d = data(await apiRequest<Envelope<{ members: ProjectMember[] }>>(`/projects/${encodeURIComponent(projectId)}/members`, { signal }), 'list of members');
@@ -157,6 +219,27 @@ export type WorkspaceDecision = {
   id: string; number: number; title: string; status: string; context: string; decision: string; alternatives: string; consequences: string;
   componentIds: string[]; sources: DecisionSource[];
 };
+/**
+ * Which architecture a workspace's learning paths are written against: the component diagram a manager drew, else the
+ * architecture mined from the repository (one snapshot's mapping), else none yet.
+ */
+export interface ArchitectureBasis {
+  source: 'diagram' | 'mined' | 'none';
+  workspace: { id: string; name: string };
+  snapshot: { id: string; hash: string; version: string; date: string } | null;
+}
+export interface PathArchitecture extends ArchitectureBasis {
+  components: { id: string; name: string; kind: string; description: string; files: number }[];
+  dependencies: { id: string; source: string; target: string; label: string }[];
+}
+
+export async function getPathArchitecture(projectId: string, signal?: AbortSignal): Promise<PathArchitecture> {
+  const body = await apiRequest<{ data?: { architecture?: PathArchitecture } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/architecture`, { signal });
+  const a = body?.data?.architecture;
+  if (!a || !Array.isArray(a.components)) throw new Error('The server returned an invalid architecture.');
+  return a;
+}
+
 /** What a step can point at, read from the workspace the path belongs to (anyone who can read the workspace may). */
 export type WorkspaceRefs = {
   components: { id: string; name: string; kind: string; description: string }[];
@@ -164,19 +247,28 @@ export type WorkspaceRefs = {
   decisions: WorkspaceDecision[];
   /** Whether these components are the canonical map (confirmed by a project manager) or still a draft. */
   canonical?: CanonicalStatus;
+  /** Which workspace and which architecture the components come from (absent when the server could not say). */
+  architecture?: ArchitectureBasis;
 };
 type RawWorkspace = { diagram?: { components?: WorkspaceRefs['components']; dependencies?: WorkspaceRefs['dependencies'] } & Record<string, unknown>; decisions?: Partial<WorkspaceDecision>[] };
 export async function getWorkspaceRefs(projectId: string, signal?: AbortSignal): Promise<WorkspaceRefs> {
-  const d = data(await apiRequest<Envelope<{ workspace?: RawWorkspace }>>(`/projects/${encodeURIComponent(projectId)}/workspace`, { signal }), 'workspace');
+  const [d, architecture] = await Promise.all([
+    apiRequest<Envelope<{ workspace?: RawWorkspace }>>(`/projects/${encodeURIComponent(projectId)}/workspace`, { signal }).then(body => data(body, 'workspace')),
+    // Older servers have no such route: the drawn diagram is then all there is.
+    getPathArchitecture(projectId, signal).catch(() => null),
+  ]);
+  // Without a drawn diagram, steps point at the architecture mined from the repository.
+  const mined = architecture?.source === 'mined';
   return {
-    components: d.workspace?.diagram?.components ?? [],
-    dependencies: d.workspace?.diagram?.dependencies ?? [],
+    components: mined ? architecture.components.map(({ id, name, kind, description }) => ({ id, name, kind, description })) : d.workspace?.diagram?.components ?? [],
+    dependencies: mined ? architecture.dependencies : d.workspace?.diagram?.dependencies ?? [],
     // Older decisions may lack the newer fields; the pages read them as empty.
     decisions: (d.workspace?.decisions ?? []).map(raw => ({
       id: raw.id ?? '', number: raw.number ?? 0, title: raw.title ?? '', status: raw.status ?? '', context: raw.context ?? '', decision: raw.decision ?? '',
       alternatives: raw.alternatives ?? '', consequences: raw.consequences ?? '', componentIds: raw.componentIds ?? [], sources: raw.sources ?? [],
     })),
     canonical: canonicalStatus(d.workspace?.diagram),
+    ...(architecture ? { architecture: { source: architecture.source, workspace: architecture.workspace, snapshot: architecture.snapshot } } : {}),
   };
 }
 

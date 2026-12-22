@@ -73,3 +73,51 @@ jobs:
         run: npx oxlint src tests
       - name: Type check and build
         run: npm run build
+
+  e2e:
+    # L1: a newcomer opens "Where to start"; a mentor drafts a path from the code, edits it and saves it. A real back end on
+    # its own MongoDB database (seeded by BE/scripts/seed-e2e.ts) and a production build of the front end, in Chromium.
+    # No AI provider and no payment gateway is configured, so nothing paid is called.
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongodb:
+        image: mongo:8
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      E2E_MONGODB_URI: mongodb://127.0.0.1:27017/archtime_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            BE/package-lock.json
+            FE/package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+        working-directory: BE
+      - run: npm ci
+        working-directory: FE
+      - run: npm ci
+        working-directory: e2e
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - name: Tests
+        run: npx playwright test
+        working-directory: e2e
+      - name: Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

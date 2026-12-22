@@ -1,6 +1,9 @@
-import type { AnswerResult, LearnerProgress, MentorPath, PathPayload, PathStatus, PathSummary, Progress, StepAssessment, StepKind } from './onboarding-api';
+import type { AnswerResult, AssessmentSettings, AssignmentState, LearnerProgress, MentorPath, MigrationPreview, PathPayload, PathStatus, PathSummary, Progress, Score, StepAssessment, StepKind } from './onboarding-api';
 
 import { lx } from './onboarding-messages.ts';
+
+/** F2: the scoring of a path that sets none: as before scoring existed (BE DEFAULT_ASSESSMENT). */
+export const DEFAULT_ASSESSMENT: AssessmentSettings = { passingScore: null, maxAttempts: null, revealAnswers: 'after_correct' };
 
 // What the learning-path pages show and send, kept out of the components so it can be tested without rendering them.
 
@@ -35,10 +38,55 @@ export const refGone = (assessment: StepAssessment | undefined): boolean => !!as
 
 export const progressText = (progress: Progress): string => lx('progress', { done: progress.done, count: progress.total });
 
-/** What a learner is told after answering a question. */
-export function answerFeedback(result: Pick<AnswerResult, 'correct' | 'attempts'>): { type: 'success' | 'error'; text: string } {
+/** What a learner is told after answering a question; with a limit on answers, how many are left. */
+export function answerFeedback(result: Pick<AnswerResult, 'correct' | 'attempts'> & Partial<Pick<AnswerResult, 'attemptsLeft' | 'completed'>>): { type: 'success' | 'error'; text: string } {
   if (result.correct) return { type: 'success', text: result.attempts === 1 ? lx('correctFirst') : lx('correctAfter', { n: result.attempts }) };
+  if (typeof result.attemptsLeft === 'number') return { type: 'error', text: result.attemptsLeft > 0 ? lx('triesLeft', { count: result.attemptsLeft }) : lx('outOfTries') };
   return { type: 'error', text: lx('notQuite') };
+}
+
+// ── F1 / F2 ──
+
+const SERVER_STATE = { assigned: 'stateAssigned', in_progress: 'stateInProgress', completed: 'stateCompleted', paused: 'statePaused' } as const;
+/** A path's state, as the server says it, in words. */
+export const assignmentStateLabel = (state: AssignmentState): string => lx(SERVER_STATE[state]);
+export const assignmentStateColor = (state: AssignmentState): string => ({ assigned: 'default', in_progress: 'blue', completed: 'green', paused: 'orange' })[state];
+/** What a mentor may do to a person's path now (the server's state machine has the last word). */
+export const canPause = (state: AssignmentState | undefined): boolean => state === 'assigned' || state === 'in_progress';
+export const canResume = (state: AssignmentState | undefined): boolean => state === 'paused';
+
+export const versionLabel = (version: number | null | undefined): string => (version == null ? lx('beforeVersions') : lx('version', { n: version }));
+/** Whether the person learns an older version than the latest published one. */
+export const behindVersion = (version: number | null | undefined, latest: number | null | undefined): boolean => !!latest && (version ?? 0) < latest;
+
+/** The scoring settings in one line. */
+export function assessmentText(settings: AssessmentSettings | undefined): string {
+  const a = settings ?? DEFAULT_ASSESSMENT;
+  const reveal = { after_correct: lx('revealAfterCorrect'), after_final: lx('revealAfterFinal'), never: lx('revealNever') }[a.revealAnswers];
+  return [
+    a.passingScore == null ? lx('noPassMark') : lx('passMark', { n: a.passingScore }),
+    a.maxAttempts == null ? lx('anyTries') : lx('triesEach', { count: a.maxAttempts }),
+    reveal,
+  ].join(' · ');
+}
+
+/** How someone did on the questions, in words; empty for a path without questions. */
+export function scoreText(score: Score | undefined): string {
+  if (!score || score.score == null) return '';
+  const base = lx('scoreOf', { correct: score.correct, questions: score.questions, score: score.score });
+  return score.passed == null ? base : `${base} · ${score.passed ? lx('scorePassed') : lx('scoreFailed')}`;
+}
+
+/** What moving someone to a new version does, one line per kind of change (empty kinds left out). */
+export function migrationLines(preview: MigrationPreview): string[] {
+  const list = (steps: { title: string }[]) => steps.map(s => s.title).join(', ');
+  return [
+    preview.kept.length ? lx('keptSteps', { list: list(preview.kept) }) : '',
+    preview.relearn.length ? lx('relearnSteps', { list: list(preview.relearn) }) : '',
+    preview.added.length ? lx('addedSteps', { list: list(preview.added) }) : '',
+    preview.removed.length ? lx('removedSteps', { list: list(preview.removed) }) : '',
+    lx('progressMove', { before: progressText(preview.progressBefore), after: progressText(preview.progressAfter) }),
+  ].filter(Boolean);
 }
 
 /** The first step that is not done yet, or -1 when the path is finished. */
@@ -86,11 +134,11 @@ export type DraftStep = {
   /** Pin the step to the current revision again when saving. */
   repin: boolean;
 };
-export type PathDraft = { title: string; description: string; status: PathStatus; steps: DraftStep[]; expectedRevision?: number };
+export type PathDraft = { title: string; description: string; status: PathStatus; steps: DraftStep[]; expectedRevision?: number; assessment?: AssessmentSettings };
 
 const blankQuestion = (): DraftQuestion => ({ prompt: '', options: ['', ''], correctIndex: 0, explanation: '' });
 
-export const newDraft = (): PathDraft => ({ title: '', description: '', status: 'draft', steps: [] });
+export const newDraft = (): PathDraft => ({ title: '', description: '', status: 'draft', steps: [], assessment: { ...DEFAULT_ASSESSMENT } });
 
 export function newStep(kind: StepKind, key: string): DraftStep {
   return { key, kind, title: '', body: '', componentId: '', adrId: '', commit: '', question: blankQuestion(), repin: false };
@@ -103,6 +151,7 @@ export function draftFromPath(path: MentorPath, keyOf: (index: number) => string
     description: path.description,
     status: path.status,
     expectedRevision: path.revision,
+    assessment: { ...(path.assessment ?? DEFAULT_ASSESSMENT) },
     steps: path.steps.map((step, i) => ({
       key: keyOf(i), id: step.id, kind: step.kind, title: step.title, body: step.body,
       ...(step.tour ? {tour:step.tour}:{}),
@@ -123,6 +172,7 @@ export function payloadFromDraft(draft: PathDraft): PathPayload {
     description: draft.description.trim(),
     status: draft.status,
     ...(draft.expectedRevision !== undefined ? { expectedRevision: draft.expectedRevision } : {}),
+    ...(draft.assessment ? { assessment: draft.assessment } : {}),
     steps: draft.steps.map(step => ({
       ...(step.id ? { id: step.id } : {}),
       kind: step.kind,

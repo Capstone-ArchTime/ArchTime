@@ -3,7 +3,10 @@ import {
   ONBOARDING_PATH_STATUSES,
   ONBOARDING_STEP_KINDS,
   type TourTarget,
+  REVEAL_ANSWERS,
+  type IAssessmentSettings,
   type IOnboardingQuestion,
+  type RevealAnswers,
   type OnboardingPathStatus,
   type OnboardingStepKind,
 } from "../../../domain/entities/OnboardingPath.js";
@@ -20,6 +23,7 @@ export const PATH_LIMITS = {
   optionsMax: 6,
   explanation: 1000,
   refId: 100,
+  maxAttempts: 10,
 } as const;
 
 export interface StepInput {
@@ -45,6 +49,31 @@ export interface PathInput {
   steps: StepInput[];
   /** The revision the editor loaded; required when saving an existing path. */
   expectedRevision?: number;
+  /** F2: how its questions are scored. Left out means the defaults on a new path and "keep what it is now" on an update. */
+  assessment?: IAssessmentSettings;
+}
+
+/** F2: the scoring settings, each checked; null for a pass mark or an attempt limit means "none". */
+function parseAssessment(fields: Fields, value: unknown): IAssessmentSettings | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fields.assessment = "Must be an object.";
+    return undefined;
+  }
+  const a = value as Record<string, unknown>;
+  const passingScore = a.passingScore ?? null;
+  const maxAttempts = a.maxAttempts ?? null;
+  const revealAnswers = a.revealAnswers ?? "after_correct";
+  if (passingScore !== null && !(Number.isInteger(passingScore) && (passingScore as number) >= 0 && (passingScore as number) <= 100)) {
+    fields["assessment.passingScore"] = "A whole percent from 0 to 100, or none.";
+  }
+  if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && (maxAttempts as number) >= 1 && (maxAttempts as number) <= PATH_LIMITS.maxAttempts)) {
+    fields["assessment.maxAttempts"] = `From 1 to ${PATH_LIMITS.maxAttempts} answers, or no limit.`;
+  }
+  if (!REVEAL_ANSWERS.includes(revealAnswers as RevealAnswers)) {
+    fields["assessment.revealAnswers"] = `Must be one of: ${REVEAL_ANSWERS.join(", ")}.`;
+  }
+  return { passingScore: passingScore as number | null, maxAttempts: maxAttempts as number | null, revealAnswers: revealAnswers as RevealAnswers };
 }
 
 const STEP_ID = /^[a-z0-9-]{1,40}$/;
@@ -184,8 +213,13 @@ export function parsePathInput(body: unknown, { update }: { update: boolean }): 
     else fields.expectedRevision = "Required: the revision of the path you loaded.";
   }
 
+  const assessment = parseAssessment(fields, input.assessment);
+
   if (Object.keys(fields).length) throw new ValidationError("The learning path is not valid.", fields);
-  return { title, description, ...(status ? { status } : {}), steps, ...(expectedRevision !== undefined ? { expectedRevision } : {}) };
+  return {
+    title, description, ...(status ? { status } : {}), steps,
+    ...(expectedRevision !== undefined ? { expectedRevision } : {}), ...(assessment ? { assessment } : {}),
+  };
 }
 
 export const MAX_ASSIGNEES_PER_REQUEST = 50;

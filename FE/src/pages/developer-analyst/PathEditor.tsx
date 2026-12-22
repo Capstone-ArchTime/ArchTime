@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Alert, App, Button, Checkbox, Input, Popconfirm, Radio, Segmented, Select, Skeleton, Tag } from 'antd';
-import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Map as MapIcon, Plus, Trash2 } from 'lucide-react';
+import { Alert, App, Button, Checkbox, Input, InputNumber, Popconfirm, Radio, Segmented, Select, Skeleton, Tag } from 'antd';
+import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Map as MapIcon, Network, PenLine, Plus, Trash2 } from 'lucide-react';
 import { apiC4Source } from '@/features/c4/source';
 import { autoTour } from '@/features/c4/autotour';
 import TourEditor from '@/components/onboarding/TourEditor';
@@ -9,12 +9,12 @@ import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { createPath, getCommitChoices, getPath, getWorkspaceRefs, savePath } from '@/features/onboarding-api';
-import { applyPathDraft, getPathDraft } from '@/features/onboarding-guide';
+import { applyPathDraft, getAiPathDraft, getPathDraft, sentenceLabel } from '@/features/onboarding-guide';
 import type { ServerPathDraft } from '@/features/onboarding-guide';
-import type { CommitChoice, MentorPath, StepAssessment, WorkspaceRefs } from '@/features/onboarding-api';
+import type { ArchitectureBasis, AssessmentSettings, CommitChoice, MentorPath, RevealAnswers, StepAssessment, WorkspaceRefs } from '@/features/onboarding-api';
 import {
-  MAX_STEPS, STEP_KINDS, addOption, assessmentNote, checkDraft, draftFromPath, kindLabel, moveStep, newDraft, newStep, payloadFromDraft,
-  problemsByStep, refGone, removeOption,
+  DEFAULT_ASSESSMENT, MAX_STEPS, STEP_KINDS, addOption, assessmentNote, checkDraft, draftFromPath, kindLabel, moveStep, newDraft, newStep, payloadFromDraft,
+  problemsByStep, refGone, removeOption, versionLabel,
 } from '@/features/onboarding-view';
 import type { DraftStep, FieldProblems, PathDraft } from '@/features/onboarding-view';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
@@ -44,11 +44,21 @@ const MSG = defineMessages({
   draftMade: '{n} steps drafted from snapshot {version}. Read them, add your own explanations and questions, then publish.',
   draftSkipped: 'Left out, no file under their paths: {list}.', draftUnmapped: '{count} files of the snapshot are under no component\'s paths.', draftUnmapped_one: '1 file of the snapshot is under no component\'s paths.',
   draftDropped: '{count} more steps did not fit under the limit.', draftNoHistory: 'How often the code changed is missing: the server no longer has the clone (scan the repository again).',
-  draftNeedsDiagram: 'The component diagram has no component with a path yet. Map the components to their folders first.', draftFailed: 'Could not draft the steps.',
+  draftNeedsDiagram: 'This workspace has no architecture to draft from yet: analyze the repository, or map the components of the drawn diagram to their folders.',
+  basisDiagram: 'Written against the component diagram drawn for the workspace {workspace}.', basisMined: 'Written against the architecture mined from the workspace {workspace} at commit {commit}: {count} components. Component steps, the draft and the AI\'s questions are about these components.', basisMined_one: 'Written against the architecture mined from the workspace {workspace} at commit {commit}: 1 component.', basisNone: 'The workspace {workspace} has no architecture yet: analyze the repository (or draw its component diagram) before drafting from the code or with AI.', draftFailed: 'Could not draft the steps.',
   makeTour: 'Tour from the diagrams', makeTourTip: 'Add C4 tour steps written from this snapshot\'s diagrams: the system at a glance, its busiest line, the main container, its most connected components and one API followed to the data. No AI is used and nothing is saved until you save.',
   tourMade: '{n} tour steps added at the start, from commit {commit}. Each opens the diagram on its target; add your own explanation where it helps.', tourNone: 'The diagrams of this workspace are not ready yet: analyze the repository first.', tourFull: 'Only {n} of the tour steps fit under the limit of {max}.',
   noSteps: 'No steps yet. Add a component, a commit, a design decision or a question to start.', notSaved: 'Not saved yet.', revision: 'Revision {n}', unsaved: ' · unsaved changes', savedTag: ' · saved',
   discard: 'Discard changes', create: 'Create path', save: 'Save',
+  scoring: 'Check questions', passMark: 'Pass mark (%)', noPassMark: 'No pass mark', maxTries: 'Answers allowed per question', anyTries: 'No limit',
+  reveal: 'Show the right answer', revealAfterCorrect: 'Once answered right', revealAfterFinal: 'Once finished (right, or out of answers)', revealNever: 'Never, to learners',
+  scoringTip: 'A limit on answers stops learners from trying every option until one is right.',
+  aiDraft: 'Write with AI', aiDraftTip: 'The same draft, plus explanations and a check question for each component written by the AI model your organization allows. Only names, file paths and counts are sent, no source code. Uses AI credit; nothing is saved until you save.',
+  aiReplaceTitle: 'Replace the {n} steps with an AI-written draft?', aiMade: 'The AI ({model}) wrote {facts} FACT, {inferences} INFERENCE and {unknowns} UNKNOWN sentences and {questions} questions.',
+  aiLegend: 'FACT: from the code facts. INFERENCE: a guess, check it. UNKNOWN: the facts do not say; ask the team. Edit or delete every sentence before you publish.',
+  aiDropped: '{count} sentences or questions were left out because they named a file, commit or component this workspace does not have:', aiDropped_one: '1 sentence or question was left out because it named a file, commit or component this workspace does not have:',
+  aiFailed: 'The AI could not write the draft.', aiExternal: 'This model runs outside your organization\'s network.',
+  inferences: '{count} sentences are INFERENCE or UNKNOWN', inferences_one: '1 sentence is INFERENCE or UNKNOWN', publishedVersion: ' · learners get {version}',
 }, {
   notInDiagram: '{id} (không còn trong sơ đồ)', notInWorkspace: '{id} (không còn trong không gian làm việc)', notInHistory: '{hash} (không còn trong lịch sử)',
   step: 'Bước {n}', kindOf: 'Loại của bước {n}', new: 'Mới', moveUp: 'Đưa bước {n} lên', moveDown: 'Đưa bước {n} xuống', removeTitle: 'Xoá bước {n}?',
@@ -73,12 +83,29 @@ const MSG = defineMessages({
   draftMade: 'Đã tạo {n} bước từ snapshot {version}. Hãy đọc lại, thêm giải thích và câu hỏi của bạn rồi mới xuất bản.',
   draftSkipped: 'Bỏ qua vì không có tệp nào dưới đường dẫn của chúng: {list}.', draftUnmapped: '{count} tệp của snapshot không nằm dưới đường dẫn của thành phần nào.',
   draftDropped: 'Còn {count} bước nữa vượt quá giới hạn số bước.', draftNoHistory: 'Thiếu mức độ thay đổi: máy chủ không còn bản clone (hãy quét lại repository).',
-  draftNeedsDiagram: 'Sơ đồ thành phần chưa có thành phần nào có đường dẫn. Hãy gán thư mục cho các thành phần trước.', draftFailed: 'Không tạo được bản nháp.',
+  draftNeedsDiagram: 'Workspace này chưa có kiến trúc để soạn: hãy phân tích repository, hoặc gán thư mục cho các thành phần của sơ đồ đã vẽ.',
+  basisDiagram: 'Dựa trên sơ đồ thành phần đã vẽ của workspace {workspace}.', basisMined: 'Dựa trên kiến trúc đã mining của workspace {workspace} ở commit {commit}: {count} thành phần. Các bước thành phần, bản nháp và câu hỏi do AI gợi ý đều xoay quanh những thành phần này.', basisNone: 'Workspace {workspace} chưa có kiến trúc: hãy phân tích repository (hoặc vẽ sơ đồ thành phần) trước khi soạn từ mã nguồn hay bằng AI.', draftFailed: 'Không tạo được bản nháp.',
   makeTour: 'Tour từ sơ đồ', makeTourTip: 'Thêm các bước tour C4 soạn từ sơ đồ của snapshot này: toàn cảnh hệ thống, đường nối bận nhất, container chính, các thành phần nối nhiều nhất và một API đi tới dữ liệu. Không dùng AI và chưa lưu gì cho đến khi bạn lưu.',
   tourMade: 'Đã thêm {n} bước tour ở đầu lộ trình, từ commit {commit}. Mỗi bước mở sơ đồ đúng chỗ; hãy thêm giải thích của bạn nếu cần.', tourNone: 'Sơ đồ của workspace này chưa sẵn sàng: hãy phân tích repository trước.', tourFull: 'Chỉ {n} bước tour vừa giới hạn {max} bước.',
   noSteps: 'Chưa có bước nào. Hãy thêm một thành phần, commit, quyết định thiết kế hoặc câu hỏi để bắt đầu.', notSaved: 'Chưa lưu.', revision: 'Phiên bản {n}', unsaved: ' · có thay đổi chưa lưu', savedTag: ' · đã lưu',
   discard: 'Bỏ thay đổi', create: 'Tạo lộ trình', save: 'Lưu',
+  scoring: 'Câu hỏi kiểm tra', passMark: 'Điểm đạt (%)', noPassMark: 'Không có điểm đạt', maxTries: 'Số lần trả lời mỗi câu', anyTries: 'Không giới hạn',
+  reveal: 'Hiện đáp án đúng', revealAfterCorrect: 'Khi đã trả lời đúng', revealAfterFinal: 'Khi câu hỏi đã xong (đúng, hoặc hết lượt)', revealNever: 'Không bao giờ, với người học',
+  scoringTip: 'Giới hạn số lần trả lời để người học không thử lần lượt từng đáp án tới khi đúng.',
+  aiDraft: 'Viết bằng AI', aiDraftTip: 'Cùng bản nháp đó, thêm lời giải thích và một câu hỏi kiểm tra cho mỗi thành phần, do model AI mà tổ chức cho phép viết. Chỉ gửi tên, đường dẫn tệp và số liệu, không gửi mã nguồn. Tốn AI credit; chưa lưu gì cho tới khi bạn lưu.',
+  aiReplaceTitle: 'Thay {n} bước hiện có bằng bản nháp do AI viết?', aiMade: 'AI ({model}) đã viết {facts} câu FACT, {inferences} câu INFERENCE, {unknowns} câu UNKNOWN và {questions} câu hỏi.',
+  aiLegend: 'FACT: lấy từ dữ kiện của mã nguồn. INFERENCE: suy luận, cần kiểm tra. UNKNOWN: dữ kiện không nói tới, hãy hỏi nhóm. Sửa hoặc xoá từng câu trước khi xuất bản.',
+  aiDropped: 'Đã loại {count} câu hoặc câu hỏi vì nhắc tới tệp, commit hay thành phần mà không gian làm việc này không có:',
+  aiFailed: 'AI không viết được bản nháp.', aiExternal: 'Model này chạy ngoài mạng của tổ chức bạn.',
+  inferences: '{count} câu là INFERENCE hoặc UNKNOWN', publishedVersion: ' · người học nhận {version}',
 });
+
+const LABEL_COLOR = { FACT: 'green', INFERENCE: 'gold', UNKNOWN: 'default' } as const;
+
+/** J2: how many lines of a step's notes are an AI's guesses, so the mentor sees at once which steps need checking. */
+function guessCount(body: string): number {
+  return body.split('\n').filter(line => { const label = sentenceLabel(line); return label === 'INFERENCE' || label === 'UNKNOWN'; }).length;
+}
 const tx = (key: Parameters<typeof translate<typeof MSG.en>>[1], params?: Params) => translate(MSG, key, params);
 
 const NONE: FieldProblems = { path: {}, steps: {} };
@@ -120,6 +147,7 @@ function StepEditor({ index, count, step, problems, assessment, refs, commits, o
           ? <Tag>{kindLabel(step.kind)}</Tag>
           : <Select size="small" aria-label={tx('kindOf', { n })} value={step.kind} onChange={kind => onChange({ kind })} options={STEP_KINDS.map(k => ({ value: k.kind, label: k.label }))} className="w-40" />}
         {!step.id && <Tag color="blue">{tx('new')}</Tag>}
+        {guessCount(step.body) > 0 && <Tag color={LABEL_COLOR.INFERENCE}>{tx('inferences', { count: guessCount(step.body) })}</Tag>}
       </div>
       <div className="flex gap-1">
         <Button size="small" icon={<ArrowUp size={14} />} aria-label={tx('moveUp', { n })} disabled={index === 0} onClick={() => onMove(index - 1)} />
@@ -282,6 +310,33 @@ export default function PathEditor() {
     }
   }
 
+  // J2: the same draft written by an AI, every sentence labelled; still only the mentor saves it.
+  const [writing, setWriting] = useState(false);
+  async function makeAiDraft() {
+    setWriting(true);
+    try {
+      const made = await getAiPathDraft(projectId, m.language === 'vi' ? 'vi' : 'en');
+      setDraft(d => d && applyPathDraft(d, made, nextKey));
+      setDrafted(made);
+      setProblems(NONE);
+    } catch (cause) {
+      message.error(cause instanceof ApiError && cause.status === 409 && /path prefix|mined architecture/.test(cause.message) ? m('draftNeedsDiagram') : cause instanceof Error && cause.message ? cause.message : m('aiFailed'));
+    } finally {
+      setWriting(false);
+    }
+  }
+
+  // Which workspace and which architecture this path is written against; a fresh draft says what it was made from.
+  const basis: ArchitectureBasis | undefined = drafted?.architecture ?? refs?.architecture;
+  const basisText = (b: ArchitectureBasis, count: number) => {
+    const workspace = b.workspace.name;
+    if (b.source === 'mined') return m('basisMined', { workspace, commit: b.snapshot?.hash ?? '?', count });
+    return b.source === 'diagram' ? m('basisDiagram', { workspace }) : m('basisNone', { workspace });
+  };
+
+  const assessment: AssessmentSettings = draft?.assessment ?? DEFAULT_ASSESSMENT;
+  const setAssessment = (patch: Partial<AssessmentSettings>) => change({ assessment: { ...assessment, ...patch } });
+
   async function save() {
     if (!draft) return;
     const local = problemsByStep(checkDraft(draft));
@@ -348,17 +403,43 @@ export default function PathEditor() {
         <Segmented value={draft.status} onChange={v => change({ status: v as PathDraft['status'] })} options={[{ value: 'draft', label: m('draftOnly') }, { value: 'published', label: m('publishedGiven') }]} />
         {fieldError(problems.path.status)}
       </div>
+      <fieldset className="space-y-2" aria-label={m('scoring')}>
+        <legend className="mb-1 text-xs text-[var(--at-muted)]">{m('scoring')}</legend>
+        <p className="text-xs text-[var(--at-muted)]">{m('scoringTip')}</p>
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex flex-col gap-1 text-xs text-[var(--at-muted)]">{m('passMark')}
+            <InputNumber min={0} max={100} precision={0} placeholder={m('noPassMark')} value={assessment.passingScore ?? undefined} aria-label={m('passMark')}
+              onChange={v => setAssessment({ passingScore: typeof v === 'number' ? v : null })} className="w-40" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-[var(--at-muted)]">{m('maxTries')}
+            <InputNumber min={1} max={10} precision={0} placeholder={m('anyTries')} value={assessment.maxAttempts ?? undefined} aria-label={m('maxTries')}
+              onChange={v => setAssessment({ maxAttempts: typeof v === 'number' ? v : null })} className="w-40" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-[var(--at-muted)]">{m('reveal')}
+            <Select<RevealAnswers> value={assessment.revealAnswers} aria-label={m('reveal')} className="w-72" onChange={revealAnswers => setAssessment({ revealAnswers })}
+              options={[{ value: 'after_correct', label: m('revealAfterCorrect') }, { value: 'after_final', label: m('revealAfterFinal') }, { value: 'never', label: m('revealNever') }]} />
+          </label>
+        </div>
+        {fieldError(Object.entries(problems.path).find(([key]) => key.startsWith('assessment'))?.[1])}
+      </fieldset>
     </section>
+
+    {basis && <Alert type={basis.source === 'none' ? 'warning' : 'info'} showIcon icon={<Network size={16} aria-hidden="true" />} title={basisText(basis, refs?.components.length ?? 0)} />}
 
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-lg font-semibold">{m('steps')} <span className="text-sm font-normal text-[var(--at-muted)]">{m('stepsOf', { n: draft.steps.length, max: MAX_STEPS })}</span></h3>
       <div className="flex flex-wrap gap-2" role="group" aria-label={m('addStep')}>
         {draft.steps.length
           ? <Popconfirm title={m('replaceTitle', { n: draft.steps.length })} description={<span className="block max-w-xs">{m('replaceText')}</span>} okText={m('replace')} cancelText={m('cancel')} onConfirm={() => void makeDraft()}>
-              <Button icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting}>{m('makeDraft')}</Button>
+              <Button icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting} disabled={writing}>{m('makeDraft')}</Button>
             </Popconfirm>
-          : <Button type="primary" icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting} onClick={() => void makeDraft()}>{m('makeDraft')}</Button>}
-        <Button icon={<MapIcon size={14} />} title={m('makeTourTip')} loading={touring} disabled={draft.steps.length >= MAX_STEPS} onClick={() => void makeTour()}>{m('makeTour')}</Button>
+          : <Button type="primary" icon={<ListOrdered size={14} />} title={m('makeDraftTip')} loading={drafting} disabled={writing} onClick={() => void makeDraft()}>{m('makeDraft')}</Button>}
+        <Button icon={<MapIcon size={14} />} title={m('makeTourTip')} loading={touring} disabled={draft.steps.length >= MAX_STEPS || writing} onClick={() => void makeTour()}>{m('makeTour')}</Button>
+        {draft.steps.length
+          ? <Popconfirm title={m('aiReplaceTitle', { n: draft.steps.length })} description={<span className="block max-w-xs">{m('replaceText')}</span>} okText={m('replace')} cancelText={m('cancel')} onConfirm={() => void makeAiDraft()}>
+              <Button icon={<PenLine size={14} />} title={m('aiDraftTip')} loading={writing} disabled={drafting}>{m('aiDraft')}</Button>
+            </Popconfirm>
+          : <Button icon={<PenLine size={14} />} title={m('aiDraftTip')} loading={writing} disabled={drafting} onClick={() => void makeAiDraft()}>{m('aiDraft')}</Button>}
         {STEP_KINDS.map(k => <Button key={k.kind} icon={<Plus size={14} />} title={k.hint} disabled={draft.steps.length >= MAX_STEPS} onClick={() => addStep(k.kind)}>{k.label}</Button>)}
       </div>
     </div>
@@ -369,6 +450,16 @@ export default function PathEditor() {
       drafted.droppedSteps ? m('draftDropped', { count: drafted.droppedSteps }) : null,
       drafted.hotspotsUnavailable ? m('draftNoHistory') : null,
     ].filter(Boolean).map(line => <p key={line}>{line}</p>)} />}
+    {drafted?.ai && <Alert type="warning" showIcon title={m('aiMade', { model: drafted.ai.model, facts: drafted.ai.labels.FACT, inferences: drafted.ai.labels.INFERENCE, unknowns: drafted.ai.labels.UNKNOWN, questions: drafted.ai.questions })}
+      description={<div className="space-y-1">
+        <p className="flex flex-wrap gap-1">{(['FACT', 'INFERENCE', 'UNKNOWN'] as const).map(label => <Tag key={label} color={LABEL_COLOR[label]}>{label}</Tag>)}</p>
+        <p>{m('aiLegend')}</p>
+        {drafted.ai.external && <p>{m('aiExternal')}</p>}
+        {drafted.ai.dropped.length > 0 && <>
+          <p>{m('aiDropped', { count: drafted.ai.dropped.length })}</p>
+          <ul className="list-disc pl-5 text-xs">{drafted.ai.dropped.slice(0, 10).map((d, i) => <li key={i}>{d.reason}{d.text ? ` "${d.text}"` : ''}</li>)}</ul>
+        </>}
+      </div>} />}
 
     {toured && <Alert type="info" showIcon closable onClose={() => setToured(null)} title={m('tourMade', { n: toured.n, commit: toured.commit })}
       description={toured.full ? m('tourFull', { n: toured.n, max: MAX_STEPS }) : undefined} />}
@@ -383,7 +474,7 @@ export default function PathEditor() {
     ))}
 
     <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3">
-      <p className="text-xs text-[var(--at-muted)]">{isNew ? m('notSaved') : `${m('revision', { n: serverPath?.revision ?? '' })}${dirty ? m('unsaved') : m('savedTag')}`}</p>
+      <p className="text-xs text-[var(--at-muted)]">{isNew ? m('notSaved') : `${m('revision', { n: serverPath?.revision ?? '' })}${serverPath?.publishedVersion ? m('publishedVersion', { version: versionLabel(serverPath.publishedVersion) }) : ''}${dirty ? m('unsaved') : m('savedTag')}`}</p>
       <div className="flex gap-2">
         {!isNew && <Button disabled={!dirty || saving} onClick={() => serverPath && adopt(serverPath)}>{m('discard')}</Button>}
         <Button type="primary" loading={saving} disabled={!isNew && !dirty} onClick={() => void save()}>{isNew ? m('create') : m('save')}</Button>

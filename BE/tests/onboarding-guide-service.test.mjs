@@ -47,10 +47,11 @@ const snapshot = {
   nodes: ['src/api/a.ts', 'src/svc/s.ts', 'src/dom/d.ts'].map(id => ({ id, name: path.basename(id), type: 'module' })),
   edges: [{ source: 'src/api/a.ts', target: 'src/svc/s.ts', type: 'imports' }, { source: 'src/svc/s.ts', target: 'src/dom/d.ts', type: 'imports' }],
 };
-const q = value => ({ sort: () => q(value), lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) });
+const q = value => ({ sort: () => q(value), select: () => q(value), lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) });
 let mapping = null;
 SnapshotModel.findOne = filter => q([PROJECT, NO_CLONE].includes(filter.projectId) && (!filter._id || filter._id === SNAP) ? { ...snapshot, projectId: filter.projectId } : null);
 ArchitectureMappingModel.findOne = () => q(mapping);
+SnapshotModel.findById = () => q(snapshot);
 let workspace = null;
 const sel = value => ({ select: () => q(value) });
 WorkspaceModel.findOne = () => sel(workspace);
@@ -58,6 +59,17 @@ ProjectModel.findById = () => sel({ name: 'acme-api' });
 // No changed files recorded (a history read before J1): the hotspots are read from the clone, as this file checks.
 // onboarding-hotspot-history.test.mjs checks the recorded history.
 CommitChangeModel.find = () => sel([]);
+
+// J3: the changes managers confirmed, none unless a test sets some.
+const { ChangeReviewModel, ArchitectureVersionModel } = await import('../src/infrastructure/database/models/ArchitectureReviewModels.ts');
+const { ArchitectureService } = await import('../src/infrastructure/services/ArchitectureService.ts');
+let reviews = [];
+let confirmedVersions = [];
+let mappings = [];
+const list = value => ({ sort: () => list(value), limit: () => list(value), lean: async () => value });
+ChangeReviewModel.find = () => list(reviews);
+ArchitectureVersionModel.find = () => list(confirmedVersions);
+ArchitectureMappingModel.find = () => list(mappings);
 
 test('with a mapping: the reading order follows the imports, and the hotspots count the window before the snapshot', async () => {
   mapping = { components: [
@@ -122,8 +134,36 @@ test('a path draft runs over the diagram components, by their path prefixes, and
 
   workspace = { diagram: { components: [{ id: 'x', name: 'X', pathPrefixes: [] }] }, decisions: [] };
   await assert.rejects(OnboardingGuideService.draft(PROJECT, 'en'), /no component with a path prefix/);
+  // No diagram and nothing mined either: there is nothing to draft from.
   workspace = null;
-  await assert.rejects(OnboardingGuideService.draft(PROJECT, 'en'), /no component with a path prefix/);
+  await assert.rejects(OnboardingGuideService.draft(PROJECT, 'en'), /neither a component diagram nor a mined architecture/);
+});
+
+test('without a drawn diagram the draft runs over the mined architecture of its snapshot, and says so', async () => {
+  workspace = { decisions: [] };
+  mapping = { snapshotId: SNAP, components: [
+    { id: 'api', name: 'API', role: 'controller', description: 'Routes.', memberIds: ['src/api/a.ts'] },
+    { id: 'svc', name: 'Services', role: 'service', description: '', memberIds: ['src/svc/s.ts', 'src/dom/d.ts'] },
+  ] };
+  try {
+    const draft = await OnboardingGuideService.draft(PROJECT, 'en');
+    assert.deepEqual(draft.steps.map(s => s.componentId), ['svc', 'api'], 'the mined components, in reading order');
+    assert.equal(draft.unmappedFiles, 0);
+    assert.deepEqual(draft.architecture, { source: 'mined', workspace: { id: PROJECT, name: 'acme-api' }, snapshot: { id: SNAP, hash: head.slice(0, 7), version: 'v1.0', date: '2026-03-05T00:00:00.000Z' } });
+
+    const { pathArchitecture } = await import('../src/infrastructure/services/OnboardingArchitecture.ts');
+    const arch = await pathArchitecture(PROJECT);
+    assert.equal(arch.source, 'mined');
+    assert.deepEqual(arch.components.map(c => [c.id, c.kind, c.files]), [['api', 'controller', 1], ['svc', 'service', 2]]);
+    assert.deepEqual(arch.dependencies, [{ id: 'api>svc', source: 'api', target: 'svc', label: '1 import' }]);
+
+    // A drawn diagram, once there is one, comes first.
+    workspace = { diagram: { components: [{ id: 'web', name: 'Web API', pathPrefixes: ['src/api'] }] }, decisions: [] };
+    assert.equal((await pathArchitecture(PROJECT)).source, 'diagram');
+    assert.equal((await OnboardingGuideService.draft(PROJECT, 'en')).architecture.source, 'diagram');
+  } finally {
+    workspace = null; mapping = null;
+  }
 });
 
 test('the draft use case passes the language, English unless Vietnamese is asked for', async () => {
@@ -133,4 +173,34 @@ test('the draft use case passes the language, English unless Vietnamese is asked
   await useCase.draft(PROJECT, { language: 'fr' });
   await useCase.draft(PROJECT, {});
   assert.deepEqual(calls, [[PROJECT, 'vi'], [PROJECT, 'en'], [PROJECT, 'en']]);
+});
+
+test('J3: a change a manager confirmed becomes a commit step beside the component its files fall under', async t => {
+  workspace = { diagram: { components: [
+    { id: 'web', name: 'Web API', pathPrefixes: ['src/api'] },
+    { id: 'core', name: 'Core', pathPrefixes: ['src/svc', 'src/dom'] },
+  ] }, decisions: [] };
+  reviews = [{ projectId: PROJECT, beforeSnapshotId: 'BEFORE', afterSnapshotId: SNAP, changeKey: 'merged:c1,c2>c3', status: 'confirmed' }];
+  confirmedVersions = [{ snapshotId: SNAP }];
+  const files = n => Array.from({ length: n }, (_, i) => `src/svc/f${i}.ts`);
+  mappings = [
+    { snapshotId: 'BEFORE', components: [{ id: 'c1', memberIds: files(6) }, { id: 'c2', memberIds: ['src/dom/d.ts', ...files(5)] }] },
+    { snapshotId: SNAP, components: [{ id: 'c3', memberIds: [...files(11), 'src/dom/d.ts'] }] },
+  ];
+  t.mock.method(ArchitectureService, 'match', async () => ({
+    before: { snapshot: { id: 'BEFORE' }, components: [{ id: 'c1', name: 'Sales', files: 6 }, { id: 'c2', name: 'Orders', files: 6 }] },
+    after: { snapshot: { id: SNAP }, components: [{ id: 'c3', name: 'Commerce', files: 12 }] },
+  }));
+  try {
+    const draft = await OnboardingGuideService.draft(PROJECT, 'en');
+    const change = draft.steps.find(s => s.kind === 'commit');
+    assert.ok(change, 'the confirmed change is a step');
+    assert.equal(change.commit, head);
+    assert.match(change.title, /Sales, Orders merged into Commerce/);
+    assert.match(change.body, /confirmed the version it belongs to/);
+    const at = draft.steps.indexOf(change);
+    assert.equal(draft.steps[at - 1].componentId, 'core', 'right after the component its files are in');
+  } finally {
+    reviews = []; confirmedVersions = []; mappings = [];
+  }
 });

@@ -144,6 +144,25 @@ export function createOnboardingRouter(
 
   /**
    * @openapi
+   * /api/projects/{id}/onboarding/architecture:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: Lộ trình học của workspace này dựa trên kiến trúc nào
+   *     description: >
+   *       Sơ đồ thành phần do quản lý vẽ (source "diagram"); nếu chưa vẽ thì kiến trúc đã mining của snapshot đang hiển thị,
+   *       hoặc của lần mining gần nhất (source "mined", kèm snapshot); chưa có gì thì source "none". Các bước "Thành phần"
+   *       của lộ trình trỏ vào đúng các thành phần này.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ architecture: { source, workspace: { id, name }, snapshot, components: [{ id, name, kind, description, files }], dependencies } }"
+   */
+  router.get("/:id/onboarding/architecture", ...read, controller.architecture);
+
+  /**
+   * @openapi
    * /api/projects/{id}/onboarding/guide/draft:
    *   get:
    *     tags: [Onboarding]
@@ -162,9 +181,38 @@ export function createOnboardingRouter(
    *       404:
    *         description: Workspace chưa có snapshot
    *       409:
-   *         description: Sơ đồ chưa có component nào có path prefix
+   *         description: Chưa có sơ đồ thành phần (có path prefix) và cũng chưa có kiến trúc mining
    */
   router.get("/:id/onboarding/guide/draft", ...write, controller.pathDraft);
+
+  /**
+   * @openapi
+   * /api/projects/{id}/onboarding/guide/draft/ai:
+   *   post:
+   *     tags: [Onboarding]
+   *     summary: "J2: bản nháp lộ trình có lời giải thích và câu hỏi do AI viết (không lưu, trừ AI credit)"
+   *     description: >
+   *       Như bản nháp thường, cộng thêm 2–4 câu giải thích cho mỗi component và một câu hỏi gợi ý. Mỗi câu gắn nhãn
+   *       FACT / INFERENCE / UNKNOWN; câu nào nhắc tới tệp, commit hay component không có thật bị loại và liệt kê trong
+   *       ai.dropped. Model chọn qua chính sách AI của tổ chức; chỉ gửi metadata (tên, đường dẫn tệp, số liệu), không gửi mã nguồn.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema: { type: object, properties: { language: { type: string, enum: [en, vi] }, modelId: { type: string } } }
+   *     responses:
+   *       200:
+   *         description: "{ draft: { ...bản nháp, steps có thêm bước question, ai: { model, external, labels, questions, dropped } } }"
+   *       400:
+   *         description: Model không trả lời được, hoặc AI chưa được cấu hình
+   *       402:
+   *         description: Hết AI credit
+   *       409:
+   *         description: Đang viết một bản nháp khác cho workspace này
+   */
+  router.post("/:id/onboarding/guide/draft/ai", ...write, controller.aiPathDraft);
 
   router.get("/:id/onboarding-paths", ...write, controller.list);
   router.post("/:id/onboarding-paths", ...write, controller.create);
@@ -285,6 +333,82 @@ export function createOnboardingRouter(
    *         description: Lộ trình này chưa được giao cho người đó
    */
   router.delete("/:id/onboarding-paths/:pathId/assignments/:userId", ...write, controller.unassign);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/onboarding-paths/{pathId}/assignments/{userId}/migration:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: "F1: xem trước việc chuyển một người sang phiên bản mới (bước giữ tiến độ, bước học lại, bước mới, bước bị bỏ)"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: pathId, required: true, schema: { type: string } }
+   *       - { in: path, name: userId, required: true, schema: { type: string } }
+   *       - { in: query, name: to, required: false, schema: { type: integer }, description: "Phiên bản đích; mặc định là bản mới nhất" }
+   *     responses:
+   *       200:
+   *         description: "{ preview: { fromVersion, toVersion, kept, relearn, added, removed, progressBefore, progressAfter } }"
+   *   post:
+   *     tags: [Onboarding]
+   *     summary: "F1: chuyển một người sang phiên bản mới như đã xem trước"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: pathId, required: true, schema: { type: string } }
+   *       - { in: path, name: userId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema: { type: object, properties: { toVersion: { type: integer }, fromVersion: { type: integer, nullable: true } } }
+   *     responses:
+   *       200:
+   *         description: "{ userId, version, state, done, total, percent }"
+   *       409:
+   *         description: Người này đã được chuyển phiên bản trong lúc đó
+   */
+  router.get("/:id/onboarding-paths/:pathId/assignments/:userId/migration", ...write, controller.migrationPreview);
+  router.post("/:id/onboarding-paths/:pathId/assignments/:userId/migration", ...write, controller.migrate);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/onboarding-paths/{pathId}/assignments/{userId}/state:
+   *   post:
+   *     tags: [Onboarding]
+   *     summary: "F1: tạm dừng hoặc tiếp tục lộ trình của một người"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: pathId, required: true, schema: { type: string } }
+   *       - { in: path, name: userId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema: { type: object, required: [action], properties: { action: { type: string, enum: [pause, resume] } } }
+   *     responses:
+   *       200:
+   *         description: "{ userId, state }"
+   *       409:
+   *         description: "INVALID_TRANSITION: trạng thái hiện tại không cho phép thao tác này"
+   */
+  router.post("/:id/onboarding-paths/:pathId/assignments/:userId/state", ...write, controller.setState);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/onboarding-paths/{pathId}/attempts:
+   *   get:
+   *     tags: [Onboarding]
+   *     summary: "F2: mọi lần trả lời câu hỏi kiểm tra của lộ trình (của một người nếu có userId)"
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: pathId, required: true, schema: { type: string } }
+   *       - { in: query, name: userId, required: false, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ attempts: [{ userId, stepId, version, choice, correct, attempt, at }] }"
+   */
+  router.get("/:id/onboarding-paths/:pathId/attempts", ...write, controller.attempts);
 
   /**
    * @swagger

@@ -1,5 +1,5 @@
 import mongoose, { type Model, Schema } from "mongoose";
-import { ONBOARDING_PATH_STATUSES, ONBOARDING_STEP_KINDS, type IOnboardingPath } from "../../../domain/entities/OnboardingPath.js";
+import { ONBOARDING_PATH_STATUSES, ONBOARDING_STEP_KINDS, REVEAL_ANSWERS, type IOnboardingPath } from "../../../domain/entities/OnboardingPath.js";
 
 export type IOnboardingPathDocument = Omit<IOnboardingPath, "id">;
 
@@ -25,7 +25,7 @@ const QuestionSchema = new Schema(
   { _id: false },
 );
 
-const StepSchema = new Schema(
+export const StepSchema = new Schema(
   {
     id: { type: String, required: true },
     kind: { type: String, enum: ONBOARDING_STEP_KINDS, required: true },
@@ -43,6 +43,16 @@ const StepSchema = new Schema(
   { _id: false },
 );
 
+// F2: how the questions are scored. Paths saved before it have none, which means the defaults (DEFAULT_ASSESSMENT).
+export const AssessmentSchema = new Schema(
+  {
+    passingScore: { type: Number, default: null },
+    maxAttempts: { type: Number, default: null },
+    revealAnswers: { type: String, enum: REVEAL_ANSWERS, default: "after_correct" },
+  },
+  { _id: false },
+);
+
 const OnboardingPathSchema = new Schema<IOnboardingPathDocument>(
   {
     projectId: { type: String, required: true, ref: "Project" },
@@ -50,6 +60,9 @@ const OnboardingPathSchema = new Schema<IOnboardingPathDocument>(
     description: { type: String, default: "" },
     status: { type: String, enum: ONBOARDING_PATH_STATUSES, default: "draft" },
     steps: { type: [StepSchema], default: [] },
+    assessment: { type: AssessmentSchema, default: undefined },
+    // F1: the latest plan version; null until first published.
+    publishedVersion: { type: Number, default: null },
     revision: { type: Number, default: 1 },
     createdBy: { type: String, required: true },
     updatedBy: { type: String, required: true },

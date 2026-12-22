@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { BadRequestError } from "../../../shared/errors/AppError.js";
-import type { OnboardingGuideDrafter, OnboardingGuideLoader, SnapshotChangesLoader } from "../../../domain/interfaces/IOnboardingGuideSource.js";
+import type { OnboardingGuideDrafter, OnboardingGuideLoader, OnboardingProseWriter, PathArchitectureLoader, SnapshotChangesLoader } from "../../../domain/interfaces/IOnboardingGuideSource.js";
 import type { OnboardingGuide, SnapshotChanges } from "../../../domain/onboarding/guideView.js";
 
 /** Reading order and hotspots for a newcomer (read access, checked by the route). Facts only: no AI is asked. */
@@ -9,7 +9,25 @@ export class OnboardingGuideUseCase {
     private readonly load: OnboardingGuideLoader,
     private readonly drafter: OnboardingGuideDrafter,
     private readonly changesOf?: SnapshotChangesLoader,
+    private readonly writer?: OnboardingProseWriter,
+    private readonly architectureOf?: PathArchitectureLoader,
   ) {}
+
+  /** Which workspace and which architecture (drawn diagram, else mined) the learning paths are written against (read access). */
+  architecture(projectId: string) {
+    if (!this.architectureOf) throw new Error("No architecture loader was given");
+    return this.architectureOf(projectId);
+  }
+
+  /**
+   * J2: the draft with an AI's explanations and suggested questions, each sentence labelled and checked (write access,
+   * checked by the route). Charged to the workspace's AI credit; nothing is saved.
+   */
+  aiDraft(projectId: string, userId: string, body: { language?: unknown; modelId?: unknown }, signal?: AbortSignal) {
+    if (!this.writer) throw new Error("No writer for AI drafts was given");
+    const modelId = typeof body?.modelId === "string" && body.modelId.trim() ? body.modelId.trim() : undefined;
+    return this.writer(projectId, userId, { language: body?.language === "vi" ? "vi" : "en", modelId, signal });
+  }
 
   /** A first draft of a learning path for a mentor to edit (write access, checked by the route); nothing is saved. */
   draft(projectId: string, query: { language?: unknown }) {

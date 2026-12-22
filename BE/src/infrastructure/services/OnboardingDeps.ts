@@ -10,6 +10,7 @@ import { ProjectModel } from "../database/models/ProjectModel.js";
 import { UserModel } from "../database/models/UserModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { StepRevisionService } from "./StepRevisionService.js";
+import { latestMinedArchitecture } from "./OnboardingArchitecture.js";
 
 const validIds = (ids: string[]) => [...new Set(ids)].filter(id => mongoose.isValidObjectId(id));
 
@@ -21,9 +22,15 @@ const WORKSPACE_FIELDS = [
 
 async function loadWorkspace(projectId: string): Promise<WorkspaceFacts> {
   const ws = await WorkspaceModel.findOne({ projectId }).select(WORKSPACE_FIELDS).lean();
+  const drawn = ws?.diagram?.components ?? [];
+  // Without a drawn diagram, steps point at the mined architecture (OnboardingArchitecture). Its fingerprint reads the
+  // component itself, not its imports, so it stays put until the component is renamed, re-described or mined away.
+  const mined = drawn.length ? null : await latestMinedArchitecture(projectId);
   const refs: ReferenceWorkspace = {
-    components: ws?.diagram?.components ?? [],
-    dependencies: ws?.diagram?.dependencies ?? [],
+    components: mined
+      ? mined.mapping.components.map(c => ({ id: c.id, name: c.name, kind: c.role ?? "", description: c.description ?? "" }))
+      : drawn,
+    dependencies: mined ? [] : ws?.diagram?.dependencies ?? [],
     decisions: ws?.decisions ?? [],
     confirmedAt: ws?.diagram?.confirmedAt ?? null,
   };
