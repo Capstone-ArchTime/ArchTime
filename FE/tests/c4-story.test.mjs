@@ -431,4 +431,7 @@ test('Conclusion: step 2 says that a cycle is read together and which ready grou
   assert.match(two.vi, /đủ điều kiện đọc/);
   assert.doesNotMatch(two.vi, /đứng sau mọi phần/);
   assert.match(two.en, /read together/);
+  // readingOrder adds the imports (usedBy += d.imports): the count of imports from other groups, not of the groups.
+  assert.match(two.vi, /tổng số lượt import từ các nhóm khác/);
+  assert.match(two.en, /imported most times by the other groups/);
 });

@@ -1,11 +1,12 @@
 // The last scene of a journey on the simple pages: what the work adds up to, drawn. With a checked note in scope: the
 // question it answers and the short answer, how it is done in two steps and what comes out (three tiles; each step opens
 // the evidence on its own call, where the files and lines are), and an example: the workspace's own result when it was
-// computed at the flow's snapshot and commit, else a drawing of the rule marked as one. Without a note, it says so and
-// points to the expert view's list.
+// computed at the flow's snapshot and commit, else a drawing of the rule marked as one. Without a note, it says what the
+// analysis found and that nothing explains it yet. Either way the buttons are the caption's, once: Evidence and
+// Technical details are not repeated here.
 import { useEffect, useState } from 'react';
-import { Button, Tooltip } from 'antd';
-import { ArrowRight, FileSearch, ListOrdered, Wrench } from 'lucide-react';
+import { Tooltip } from 'antd';
+import { ArrowRight, FileSearch, ListOrdered } from 'lucide-react';
 import type { PlainConclusion } from '@/features/c4/journey-notes';
 import { sameSnapshot } from '@/features/c4/journey-notes';
 import { getOnboardingGuide, type GuideStep } from '@/features/onboarding-guide';
@@ -34,7 +35,7 @@ function useReadingOrder(projectId: string | undefined, snapshotId: string | und
   return state?.key === key ? state.steps : undefined;
 }
 
-export default function ConclusionBoard({ plain, steps, projectId, snapshotId, commit, onProof, onExpert, none }: {
+export default function ConclusionBoard({ plain, steps, projectId, snapshotId, commit, onProof, none }: {
   plain?: PlainConclusion;
   /** Per step of `plain`, in order: the flow's edge for its cited call. */
   steps?: (string | undefined)[];
@@ -43,7 +44,6 @@ export default function ConclusionBoard({ plain, steps, projectId, snapshotId, c
   commit: string;
   /** Opens the evidence, on one call when given. */
   onProof: (edge?: string) => void;
-  onExpert?: () => void;
   /** No checked note: who hands the work on, and to how many steps. */
   none?: { name: string; n: number };
 }) {
@@ -54,11 +54,8 @@ export default function ConclusionBoard({ plain, steps, projectId, snapshotId, c
   if (!plain) return <div className="flex h-full items-center justify-center p-6">
     <div className="max-w-xl text-center">
       <span className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--at-panel-2)] text-[var(--at-link)]"><ListOrdered size={30} aria-hidden /></span>
-      <p className="text-sm text-[var(--at-muted)]">{none ? pm('c_none', none) : ''}</p>
-      <div className="mt-4 flex justify-center gap-2">
-        <Button icon={<FileSearch size={14} aria-hidden />} onClick={() => onProof()}>{pm('c_proof')}</Button>
-        {onExpert && <Tooltip title={pm('c_expertHelp')}><Button icon={<Wrench size={14} aria-hidden />} onClick={onExpert}>{pm('c_expert')}</Button></Tooltip>}
-      </div>
+      {none && <h3 className="text-lg font-semibold leading-snug text-[var(--at-text-strong)]">{pm('c_none', none)}</h3>}
+      <p className="mt-1 text-sm text-[var(--at-muted)]">{pm('c_noneBody')}</p>
     </div>
   </div>;
 

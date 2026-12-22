@@ -64,11 +64,12 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
     vi: 'ArchTime xác định phần nào phụ thuộc vào phần nào, rồi dùng các quan hệ đó để xếp thứ tự đọc.',
     // Checked against domain/onboarding/guide.ts at 7d3619a: componentDependencies counts the file imports between two
     // components (imports inside one are left out); readingOrder puts a component after everything it imports and,
-    // among those ready together, the most used first.
+    // among those ready together, the one with the most imports from the other groups first (usedBy adds d.imports, so
+    // three imports from one group outweigh one import each from two).
     plain: {
       question: { en: 'How does ArchTime choose the reading order?', vi: 'ArchTime chọn thứ tự đọc thế nào?' },
       // readingOrder: "a component after everything it imports"; "components that import each other (a cycle) are one
-      // step". The most-used rule only orders groups that are ready at the same time (said in step 2).
+      // step". The most-imported rule only orders groups that are ready at the same time (said in step 2).
       answer: {
         en: 'Read a part before the parts that need it. Parts that depend on each other in a circle are read together.',
         vi: 'Đọc phần được dùng trước phần cần đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.',
@@ -81,7 +82,7 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
           title: { en: 'Order the reading', vi: 'Xếp thứ tự đọc mã' },
           // readingOrder groups a cycle with stronglyConnected; a group is ready once every group it imports was read;
           // among the ready groups the one used most by the others comes first (then by name).
-          body: { en: 'Parts that depend on each other in a circle are read together. ArchTime puts first the groups that are ready (everything they import was read) and that the other parts use most.', vi: 'Các phần phụ thuộc vòng được đọc cùng nhau. ArchTime ưu tiên nhóm đã đủ điều kiện đọc (mọi phần nó import đã được đọc) và được nhiều phần khác sử dụng.' } },
+          body: { en: 'Parts that depend on each other in a circle are read together. Among the groups that are ready (everything they import was read), ArchTime puts first the one imported most times by the other groups.', vi: 'Các phần phụ thuộc vòng được đọc cùng nhau. Trong các nhóm đã đủ điều kiện đọc (mọi phần nó import đã được đọc), ArchTime ưu tiên nhóm có tổng số lượt import từ các nhóm khác cao hơn.' } },
       ],
       outcome: { en: 'Each step of the reading order builds only on what was read before it.', vi: 'Mỗi bước trong thứ tự đọc chỉ dựa trên những phần đã đọc trước đó.' },
       result: 'reading-order',
@@ -96,7 +97,7 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
       purpose: { en: 'Counts how many times files of one part import files of another.', vi: 'Đếm số lần tệp của phần này import tệp của phần kia.' } },
     { kind: 'code', name: 'readingOrder', file: 'BE/src/domain/onboarding/guide.ts',
       what: { en: 'Order the reading', vi: 'Xếp thứ tự đọc mã' },
-      purpose: { en: 'Reads a group after the groups it imports; among the ready ones, the most used first.', vi: 'Đọc một nhóm sau các nhóm nó import; trong các nhóm đã sẵn sàng, nhóm được dùng nhiều nhất đứng trước.' } },
+      purpose: { en: 'Reads a group after the groups it imports; among the ready ones, the one imported most times by the others first.', vi: 'Đọc một nhóm sau các nhóm nó import; trong các nhóm đã sẵn sàng, nhóm có tổng số lượt import từ các nhóm khác cao hơn đứng trước.' } },
     { kind: 'code', name: 'stronglyConnected', file: 'BE/src/domain/onboarding/guide.ts',
       what: { en: 'Group the circular dependencies', vi: 'Gom các phần phụ thuộc vòng' },
       purpose: { en: 'Finds the parts that import each other, so each such group is read in one step.', vi: 'Tìm những phần import lẫn nhau, để mỗi nhóm như vậy được đọc trong cùng một bước.' } },
