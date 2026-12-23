@@ -1,5 +1,6 @@
 import { fromScreen, initialFolds, type ScreenView } from '@/features/c4/screens';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { Alert, Button, Empty, Input, Select, Spin, Switch, Tag, Tooltip } from 'antd';
 import { Boxes, ChevronLeft, ChevronRight, ChevronsDownUp, CornerUpLeft, ChevronsUpDown, Crosshair, ExternalLink, Footprints, Search, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
@@ -17,8 +18,10 @@ import {
 import { journeyKey, journeyLit, journeyPaths, journeySteps, journeyTargets, journeyView, resolveJourney, TO_DATA } from '@/features/c4/journey';
 import { useSimple } from '@/features/view-mode';
 import { featureCatalog, resourceOf, verbOf, type Feature } from '@/features/c4/story';
-import { backWalk, branchWalk, startWalk, stepWalk, type Walk } from '@/features/c4/journey-walk';
-import JourneyStage, { type StageScreen } from './JourneyStage';
+import { backWalk, branchWalk, keptWalk, startWalk, stepWalk, type Walk } from '@/features/c4/journey-walk';
+import type { StageScreen } from './JourneyStage';
+import JourneyView from './JourneyView';
+import { journeyWaiting } from './journey-waiting';
 import JourneyPicker from './JourneyPicker';
 import { useFeatureCatalog } from './useFeatureCatalog';
 import { featureLink, featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
@@ -205,6 +208,8 @@ interface Props {
   onDark: (dark: boolean) => void;
   presenting: boolean;
   onPresent: (on: boolean) => void;
+  /** A journey in the new look names itself: the page's trail of links steps aside while it is shown. */
+  onBare?: (on: boolean) => void;
   inspector: boolean;
   exportBase: string;
   sourceLink?: SourceLink;
@@ -218,8 +223,9 @@ const drawnKind = (n: FlowNode): StepItem['kind'] => n.kind === 'screen' ? 'web-
 const where = (n: Pick<FlowNode, 'file' | 'startLine'>) => n.file ? `${n.file.split('/').slice(-2).join('/')}${n.startLine ? `:${n.startLine}` : ''}` : '';
 
 export default function C4FeatureFlow(props: Props) {
-  const { source, projectId, projectName, snapshotId, snapshotHash, containers, place, onPlace, onComponent, theme, lightTheme, dark, onDark, presenting, onPresent, inspector, exportBase, sourceLink, badge } = props;
+  const { source, projectId, projectName, snapshotId, snapshotHash, containers, place, onPlace, onComponent, theme, lightTheme, dark, onDark, presenting, onPresent, onBare, inspector, exportBase, sourceLink, badge } = props;
   const m = useMessages(MSG);
+  const { state: entered } = useLocation();
   const [reloads, setReloads] = useState(0);
   const apps = containers.filter(c => place.mode === 'screens' ? c.kind === 'web-app' : c.kind === 'api' || c.kind === 'worker');
   const containerId = place.container && apps.some(c => c.id === place.container) ? place.container : (apps.find(c => c.kind === 'api') ?? apps[0])?.id;
@@ -263,7 +269,7 @@ export default function C4FeatureFlow(props: Props) {
   // come back to, and whether the whole flow is drawn around it (see journey-walk).
   const [walk, setWalk] = useState<Walk>();
   // After going back: the control to give the focus to (the call that had been chosen there).
-  const [refocus, setRefocus] = useState<{ id: string; n: number }>();
+  const [refocus, setRefocus] = useState<{ id: string; way?: string; n: number }>();
   const [lostJourney, setLostJourney] = useState(false);
   // A journey is told as a story (JourneyStage) until the reader asks for the whole flow on the diagram.
   const [story, setStory] = useState(true);
@@ -278,7 +284,9 @@ export default function C4FeatureFlow(props: Props) {
   // Where the features cannot be read (a sample, an older server), the list of endpoints stays the way in.
   const landing = asking && catalog.status !== 'unavailable';
   const w = useMessages(QUESTION_MSG);
-  const pick = (f: Feature) => onPlace(featureLink(f));
+  // The feature chosen here, for its question while its journey is being read.
+  const [picked, setPicked] = useState<{ feature: Feature; hash?: string }>();
+  const pick = (f: Feature) => { setPicked({ feature: f, hash: catalog.status === 'ready' ? catalog.hash : undefined }); setStory(true); onPlace(featureLink(f)); };
 
   const listed = ready(entries) ? searchEntries(entries.data.entries, query) : [];
   const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
@@ -330,15 +338,17 @@ export default function C4FeatureFlow(props: Props) {
   };
   const goBack = () => {
     if (!walk?.back.length) return;
-    const { walk: prev, focus } = backWalk(walk);
+    const { walk: prev, focus, way } = backWalk(walk);
     setWalk(prev);
-    setRefocus(focus ? { id: focus, n: (refocus?.n ?? 0) + 1 } : undefined);
+    setRefocus(focus ? { id: focus, way, n: (refocus?.n ?? 0) + 1 } : undefined);
   };
   const exitJourney = () => {
     // Leaving keeps what the journey unfolded and shows the whole flow.
     if (jView) setCollapsed(jView.collapsed);
     setFocus(undefined);
     setWalk(undefined);
+    // Left on purpose: the page shows the flow, not the journey being opened again.
+    setStory(false);
     if (place.journey) onPlace({ ...place, journey: undefined });
   };
   // The address names the journey's box: a journey named there starts once the flow is drawn, and a journey started or
@@ -353,8 +363,11 @@ export default function C4FeatureFlow(props: Props) {
     }
     if (!data || asked.current === `${flowKey}:${place.journey}`) return;
     asked.current = `${flowKey}:${place.journey}`;
-    const id = resolveJourney(data, place.journey);
+    const id = resolveJourney(data, place.journey), left = id ? keptWalk(entered, data) : undefined;
+    // Back from another page: the place left, not the first step.
+    if (left) { setLostJourney(false); setStory(true); setWalk(left); setRefocus(r => ({ id: '@map', way: '@map', n: (r?.n ?? 0) + 1 })); return; }
     setLostJourney(!id || !walkTo(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- what the entry kept is read once, when its journey opens
   }, [data, place.journey, flowKey, walkTo]);
   const journeyTarget = journey?.target;
   useEffect(() => {
@@ -623,21 +636,22 @@ export default function C4FeatureFlow(props: Props) {
   if (journey && walk && data && story) {
     const named = (id?: string) => containers.find(c => c.id === id)?.name ?? id ?? '';
     const stageScreen: StageScreen | undefined = screen && action ? { name: screen.name, path: screen.path, actionName: action.name, event: action.event, kind: action.kind, labelSource: action.labelSource, file: action.file } : undefined;
-    return <JourneyStage flow={data} steps={journey.steps} at={at} onStep={go}
-      outline={walk.outline} list={walk.list} chosen={walk.chosen} refocus={refocus}
+    return <JourneyView onBare={onBare} flow={data} steps={journey.steps} at={at} onStep={go}
+      outline={walk.outline} list={walk.list} chosen={walk.chosen} refocus={refocus} went={walk.went} walk={walk} elements={containers}
       onList={open => setWalk({ ...walk, list: open })}
-      onBranch={(e, from) => { setWalk(branchWalk(walk, e, from)); setSelected({ type: 'node', id: e.target }); setRefocus(undefined); }}
+      onBranch={(e, from, rest) => { setWalk(branchWalk(walk, e, from, rest)); setSelected({ type: 'node', id: e.target }); setRefocus(undefined); }}
       breaks={walk.breaks} baseSteps={baseSteps}
       onBack={walk.back.length ? goBack : undefined}
       presenting={presenting} onPresent={onPresent} subtitle={journeyName?.page} titleChecked={journeyName?.checked}
-      onExit={exitJourney} onOther={() => { setFocus(undefined); setWalk(undefined); setBrowsing(false); onPlace({ mode: undefined }); }} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
+      onExit={exitJourney} onOther={() => { setFocus(undefined); setWalk(undefined); setStory(false); setBrowsing(false); onPlace({ mode: undefined }); }} onWhole={() => { setStory(false); setWalk({ ...walk, whole: true }); }}
       onEndpointStart={web && backend && endpointId ? () => onPlace({ mode: undefined, container: backend, entry: endpointId, journey: TO_DATA }) : undefined}
       onComponent={onComponent} title={journeyTitle} hash={(snapshotHash ?? data.fullHash).slice(0, 7)} limitations={limitationTexts(data, m)}
       lanes={{ web: named(web ? containerId : undefined) || (vi ? 'Ứng dụng web' : 'Web application'), server: named(backend) || (vi ? 'Server' : 'Server'), data: vi ? 'Dữ liệu & hệ thống ngoài' : 'Data & outside systems' }}
       screen={stageScreen} sourceLink={sourceLink} theme={theme} />;
   }
 
-  return <div className="flex h-full min-h-0">
+  // The page with the list and the diagram, asked for ("the whole flow", "browse") or where a journey cannot be shown.
+  const usual = <div className="flex h-full min-h-0">
     {list}
     <div className="relative min-w-0 flex-1">{center}</div>
     {inspector && !presenting && data && <aside aria-label={m('details')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
@@ -645,6 +659,16 @@ export default function C4FeatureFlow(props: Props) {
         onComponent={id => backend && onComponent(selNode?.containerId ?? backend, id)} />
     </aside>}
   </div>;
+
+  // A journey was asked for and is not drawn yet: it is being read, or it cannot be, which is said there too.
+  if (place.journey && place.entry && story && !journey) {
+    const failed = (r: Loaded<unknown> | undefined) => r?.status === 'error' ? r.message : r?.status === 'unavailable' || r?.status === 'empty' ? reasonText(r.reason) : undefined;
+    const gone = (web && ready(browser) && !target) || (!web && ready(entries) && !entry) ? reasonText('entry-point-not-found') : !containerId ? m('noEntries') : undefined;
+    const trouble = (web ? failed(browser) : failed(entries)) ?? gone ?? failed(flow) ?? (lostJourney ? m('jNotFound') : ready(flow) && !data ? m('unavailable') : undefined);
+    const waiting = journeyWaiting({ onBare, instead: usual, web, picked, trouble, onRetry: () => setReloads(n => n + 1), onList: () => { setStory(false); onPlace({ ...place, journey: undefined }); } });
+    if (waiting) return waiting;
+  }
+  return usual;
 }
 
 function Basis({ basis, m }: { basis: FlowBasis; m: M }) {

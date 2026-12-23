@@ -48,7 +48,7 @@ const MSG = defineMessages({
   exportFile: 'Tệp xuất Jira', linkTip: 'Liên kết commit đã mining với task được nhắc trong message (KAN-12).', linkAgain: 'Liên kết commit lại', importJira: 'Nhập bản xuất Jira',
   emptyMaintainer: 'Hãy kết nối Jira, hoặc nhập bản xuất JSON của Jira, để xem task và sprint của không gian làm việc này.', emptyReader: 'Chưa có task nào. Quản lý dự án của không gian làm việc này sẽ nhập chúng từ Jira.', sprints: 'Sprint',
   allTasks: 'Mọi task', pickSprint: 'Chọn một sprint ở trên', searchPlaceholder: 'Mã, tóm tắt hoặc người nhận', searchLabel: 'Tìm task', showRemoved: 'Hiện task đã xoá', noMatch: 'Không có task nào khớp.',
-  workspacesFailed: 'Không tải được các không gian làm việc.', title: 'Task & Sprint', intro: 'Task Jira, các commit nhắc tới chúng, và tiến độ sprint.',
+  workspacesFailed: 'Không tải được các không gian làm việc.', title: 'Công việc & Sprint', intro: 'Task Jira, các commit nhắc tới chúng, và tiến độ sprint.',
   workspace: 'Không gian làm việc', noWorkspace: 'Chưa có không gian làm việc nào.',
   deleteImport: 'Xoá dữ liệu đã nhập', deleteTitle: 'Xoá mọi task đã nhập?',
   deleteBody: 'Xoá {count} task cùng sprint và liên kết commit. Commit đã mining vẫn giữ nguyên.',

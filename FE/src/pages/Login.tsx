@@ -187,9 +187,9 @@ const AuthPage: React.FC = () => {
                 transition={{ duration: 0.2, ease: "easeOut" }}
               >
                 <div className="mb-8">
-                  <h2 className="text-3xl font-bold tracking-tight text-[var(--at-text-strong)] mb-2">
+                  <h1 className="text-3xl font-bold tracking-tight text-[var(--at-text-strong)] mb-2">
                     {isRegister ? t('auth.heading.register') : t('auth.heading.signIn')}
-                  </h2>
+                  </h1>
                   <p className="text-[var(--at-muted)] text-sm font-light">
                     {isRegister
                       ? t('auth.sub.register')

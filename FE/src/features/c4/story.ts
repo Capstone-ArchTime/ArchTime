@@ -40,6 +40,11 @@ const weakest = (a: FlowBasis, b: FlowBasis) => (RANK[b] > RANK[a] ? b : a);
 const ALONE = new Set<SceneRole>(['screen', 'trigger', 'request', 'data', 'external', 'async', 'unresolved', 'callback']);
 const MAX_GROUPED = 3;
 
+/** How long each scene stays when a journey plays by itself. */
+export const SCENE_MS = 3400;
+/** How long a journey of `n` scenes plays, in seconds: the last one is where it stops, not a wait. Said in fives. */
+export const playSeconds = (n: number) => Math.max(5, Math.round((n - 1) * SCENE_MS / 5000) * 5);
+
 /** The role of one step: its node's kind first; for code, a function handed in, then the role its folder suggests. */
 export function stepRole(step: JourneyStep): SceneRole {
   const n = step.node;
@@ -111,6 +116,9 @@ export function buildScenes(steps: JourneyStep[], breaks: readonly number[] = []
   });
   return scenes.map(s => ({ ...s, ...doubtsOf(s.steps) }));
 }
+
+/** Several calls told as one thing (a branch and its evidence): what the last one is, and every doubt on the way to it. */
+export const sceneOf = (steps: JourneyStep[]): Scene => { const role = stepRole(steps[steps.length - 1]); return { index: 0, role, lane: laneOf(role), steps, first: 0, last: steps.length - 1, ...doubtsOf(steps) }; };
 
 /** The scene a journey step belongs to. */
 export const sceneOfStep = (scenes: Scene[], step: number) => Math.max(0, scenes.findIndex(s => step >= s.first && step <= s.last));

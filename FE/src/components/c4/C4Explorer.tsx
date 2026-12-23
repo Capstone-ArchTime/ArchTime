@@ -9,6 +9,7 @@ import type { C4Selection, EdgeMeta, NodeMeta } from './C4Canvas';
 import C4Inspector from './C4Inspector';
 import C4PathExplorer, { type PathOutcome } from './C4PathExplorer';
 import C4FeatureFlow from './C4FeatureFlow';
+import { journeyWaiting } from './journey-waiting';
 import { entryLocator } from '@/features/c4/flow';
 import { mainContainer } from '@/features/c4/autotour';
 import type { Lit } from './C4Diagram';
@@ -197,6 +198,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   const setDark = (on: boolean) => { setDarkState(on); writeDiagramTheme(on ? 'dark' : 'light'); };
   const theme = palettes[dark ? 'dark' : 'light'];
   // The Inspector can fold away to give the drawing the width; the choice is kept in this browser.
+  const [bare, setBare] = useState(false);
   const [inspector, setInspectorState] = useState(() => { if(tourFocus)return true; try { return localStorage.getItem('archtime.c4.inspector') !== 'closed'; } catch { return true; } });
   const setInspector = (open: boolean) => { setInspectorState(open); try { localStorage.setItem('archtime.c4.inspector', open ? 'open' : 'closed'); } catch { /* this page only */ } };
   const [context, setContext] = useState(true);
@@ -587,9 +589,11 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   let body;
   // The first opening of a snapshot may read its source on the server: say so while it runs.
   const firstRead = source?.kind === 'api' && place.level === 'containers';
-  if (!source || !current || current.status === 'loading') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><Spin />
+  const reading = <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><Spin />
     <p className="text-sm text-[var(--at-muted)]">{firstRead ? m('analyzingTitle') : m('loading')}</p>
     {firstRead && <p className="max-w-md text-xs leading-relaxed text-[var(--at-muted)]">{m('analyzingHelp')}</p>}</div>;
+  if (!source || !current || current.status === 'loading') body = (place.level === 'flows' && place.journey && place.entry
+    && journeyWaiting({ onBare: setBare, instead: reading, web: place.mode === 'screens', onList: () => onPlace({ ...place, journey: undefined }) })) || reading;
   else if (current.status === 'analyzing') body = <div role="status" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><ScanSearch size={24} aria-hidden className="text-[var(--at-link)]" />
     <p className="text-sm font-medium text-[var(--at-text)]">{m('analyzingTitle')}</p>
     <p className="max-w-md text-xs leading-relaxed text-[var(--at-muted)]">{m('analyzingLong')}</p>
@@ -616,7 +620,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     body = <C4FeatureFlow source={source} projectId={projectId} projectName={projectName} snapshotId={analysedSnapshot} snapshotHash={provenance?.snapshot.hash}
       containers={containers.data.elements} place={{ container: place.container, entry: place.entry, mode: place.mode, screen: place.screen, action: place.action, journey: place.journey }} onPlace={flowPlace}
       onComponent={(container, component) => onPlace({ level: 'components', container, focus: component })}
-      theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} inspector={inspector}
+      theme={theme} lightTheme={palettes.light} dark={dark} onDark={setDark} presenting={presenting} onPresent={present} onBare={setBare} inspector={inspector}
       exportBase={exportBase} sourceLink={sourceLink}
       badge={presenting ? <><span className="rounded-full border border-[var(--at-line)] bg-[var(--at-solid)] px-3 py-1 text-sm font-semibold text-[var(--at-text-strong)] shadow">{projectName} · {m('flows')}</span>{statics}
         <Button size="small" className="ml-auto shadow" icon={<X size={13} />} onClick={() => present(false)}>{m('exitPresent')}</Button></> : statics} />;
@@ -723,7 +727,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
   }
 
   return <div className="flex h-full min-h-0 flex-col">
-    {!presenting && <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
+    {!presenting && !bare && <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5">
       {/* Sized by its own words (not squeezed to nothing beside the controls): when the row runs out of room, the
           controls wrap below the breadcrumb instead of the breadcrumb wrapping one word per line under them. */}
       <nav aria-label={m('breadcrumb')} className="min-w-0 flex-[1_1_auto]">

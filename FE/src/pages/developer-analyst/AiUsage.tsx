@@ -28,9 +28,9 @@ const MSG = defineMessages({
   qualityOnly: 'Chất lượng chỉ được chấm khi mô hình vẽ kiến trúc.', notScored: 'Không chấm: chất lượng chỉ được chấm khi mô hình vẽ kiến trúc.',
   qualityTip: 'Số lần thử {attempts} · hợp lệ {v} · gắn kết {m} · vai trò {r}', qualityMore: ' · tên có căn cứ {g} · không có vòng {c} · phân tầng {l} · cân bằng {bal}', qualityRef: ' · khớp tham chiếu {a}',
   title: 'Mức dùng AI', description: 'Các lần chạy AI của bạn: mô hình, token, thời gian và chi phí.',
-  details: 'Mỗi lần chạy là một lần bạn nhờ mô hình AI vẽ kiến trúc hoặc đặt câu hỏi trong Phân tích AI. Chi phí tính theo giá quản trị viên đặt.',
+  details: 'Mỗi lần chạy là một lần bạn nhờ mô hình AI vẽ kiến trúc hoặc đặt câu hỏi ở trang Hỏi AI. Chi phí tính theo giá quản trị viên đặt.',
   allWorkspaces: 'Mọi không gian làm việc', filter: 'Lọc theo không gian làm việc', refresh: 'Làm mới', retry: 'Thử lại', runs: 'Số lần chạy', atPrices: 'Theo giá quản trị viên đặt',
-  empty: 'Chưa có lần chạy AI nào. Hãy dùng {refine} trên {map} hoặc đặt câu hỏi trong {insights}.', refine: 'Tinh chỉnh bằng AI', map: 'Bản đồ kiến trúc', insights: 'Phân tích AI',
+  empty: 'Chưa có lần chạy AI nào. Hãy dùng {refine} trên {map} hoặc đặt câu hỏi trong {insights}.', refine: 'Tinh chỉnh bằng AI', map: 'Bản đồ kiến trúc', insights: 'Hỏi AI',
   attempt: 'Lần thử {n}: {outcome} · {input} vào / {output} ra · {time}', answered: 'đã trả lời', accepted: 'được chấp nhận', failedOther: 'thất bại (không phải lỗi nhà cung cấp)', providerError: 'lỗi nhà cung cấp ({kind})',
   rejected: 'bị từ chối ({codes})', noAnswer: 'không có câu trả lời',
 });

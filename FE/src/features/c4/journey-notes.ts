@@ -71,8 +71,8 @@ export const JOURNEY_NOTES: readonly JourneyNote[] = [{
       // readingOrder: "a component after everything it imports"; "components that import each other (a cycle) are one
       // step". The most-imported rule only orders groups that are ready at the same time (said in step 2).
       answer: {
-        en: 'Read a part before the parts that need it. Parts that depend on each other in a circle are read together.',
-        vi: 'Đọc phần được dùng trước phần cần đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.',
+        en: 'Read the foundations first. Parts that depend on each other in a circle are read together as one group.',
+        vi: 'Đọc phần nền trước. Các phần phụ thuộc vòng vào nhau được đọc cùng một nhóm.',
       },
       steps: [
         { callee: 'componentDependencies', line: 185, art: 'links',

@@ -71,7 +71,7 @@ export default function JourneyPicker({ catalog, onPick, onBrowseScreens, onBrow
   return <div className="h-full overflow-y-auto bg-[var(--at-page)]">
     <div className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 xl:py-10">
       <header className="space-y-2">
-        <h2 className="text-[26px] font-bold tracking-tight text-[var(--at-text-strong)]">{m('title')}</h2>
+        <h1 className="text-[26px] font-bold tracking-tight text-[var(--at-text-strong)]">{m('title')}</h1>
         <p className="max-w-2xl text-sm text-[var(--at-muted)]">{m('lead')}</p>
       </header>
       {catalog.status === 'loading' ? <div role="status" className="flex items-center gap-3 py-10 text-sm text-[var(--at-muted)]"><Spin />{m('loading')}</div>

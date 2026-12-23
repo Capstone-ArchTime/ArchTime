@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Alert, App, Button, Segmented, Switch } from 'antd';
 import { Globe, LayoutPanelLeft, UserRound } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import LookSetting from '@/components/LookSetting';
 import PageHeader from '@/components/PageHeader';
 import { LANGUAGES, setLanguage, translate, useLanguage, useT, type Language } from '@/i18n';
 import { readDiagramTheme, readSidebarCollapsed, resetDiagramPanels, writeDiagramTheme, writeSidebarCollapsed, type DiagramTheme } from '@/features/display-prefs';
@@ -65,6 +66,7 @@ export default function Settings() {
       </Section>
 
       <Section id="settings-display" icon={<LayoutPanelLeft size={17} aria-hidden="true" className="text-[var(--at-link)]" />} title={t('settings.display.title')}>
+        <LookSetting row={(label, help, control) => <Row label={label} help={help}>{control}</Row>} />
         <Row label={t('settings.display.sidebar')} help={t('settings.display.sidebarHelp')} htmlFor="settings-sidebar">
           <Switch id="settings-sidebar" checked={sidebarCollapsed} onChange={checked => { writeSidebarCollapsed(checked); setSidebarCollapsed(checked); }} />
         </Row>

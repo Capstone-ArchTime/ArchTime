@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { App } from 'antd';
 import { generateArchitecture, getArchitecture, getSnapshotSummaries, refineArchitecture } from './api';
 import type { ArchitecturePayload, SnapshotSummary } from './api';
@@ -36,6 +37,9 @@ export function useHash() {
     window.addEventListener('hashchange', sync);
     return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
   }, []);
+  // A link inside the application that names another snapshot: the router writes the address without either event.
+  const { key } = useLocation(), [routed, setRouted] = useState(key);
+  if (routed !== key) { setRouted(key); setHash(window.location.hash); }
   const commit = useCallback((state: ViewerState, push = false) => {
     const next = serializeHash(state);
     const url = `${window.location.pathname}${window.location.search}${next}`;

@@ -56,7 +56,7 @@ const MSG = defineMessages({
   commitLabel: 'Commit', findingsCount: '{count} phát hiện', recheck: ' · cần kiểm tra lại', which: 'Phát hiện nào', open: 'Mở', decided: 'Đã quyết', all: 'Tất cả',
   summary: '{files} tệp được kiểm tra, {unmapped} nằm ngoài mọi thành phần · {errors} · {warnings} · kiểm tra lúc {date}', errors: '{count} lỗi', warnings: '{count} cảnh báo',
   unresolved: ' · {count} quy tắc nhắc tới thành phần không còn trong sơ đồ', noOpen: 'Commit này không có phát hiện mở nào.', noFindings: 'Không có phát hiện để hiển thị.',
-  title: 'Phát hiện tuân thủ', intro: 'Những chỗ commit mới vi phạm sơ đồ thành phần đã xác nhận.',
+  title: 'Kết quả kiểm tra tuân thủ', intro: 'Những chỗ commit mới vi phạm sơ đồ thành phần đã xác nhận.',
   details: 'Mỗi commit mới được kiểm tra các phụ thuộc bị cấm, thiếu hoặc chưa khai báo, và các thông điệp vi phạm quy ước commit ({format}, {task}, {arch}). Mỗi phát hiện liệt kê các tệp đứng sau nó.',
 });
 

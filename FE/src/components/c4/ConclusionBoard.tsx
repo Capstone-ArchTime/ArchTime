@@ -35,6 +35,11 @@ function useReadingOrder(projectId: string | undefined, snapshotId: string | und
   return state?.key === key ? state.steps : undefined;
 }
 
+/** What a conclusion about the reading order comes to on this workspace, on its own. */
+export function ResultExample({ projectId, snapshotId, commit }: { projectId?: string; snapshotId?: string; commit: string }) {
+  return <Example order={useReadingOrder(projectId, snapshotId, commit, true)} commit={commit} pm={usePlain()} />;
+}
+
 export default function ConclusionBoard({ plain, steps, projectId, snapshotId, commit, onProof, none }: {
   plain?: PlainConclusion;
   /** Per step of `plain`, in order: the flow's edge for its cited call. */

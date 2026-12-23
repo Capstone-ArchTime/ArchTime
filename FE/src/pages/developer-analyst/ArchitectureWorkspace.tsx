@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { displayNames } from '@/features/architecture/display-names';
 import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
@@ -19,7 +19,7 @@ import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/featu
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
-import C4Explorer from '@/components/c4/C4Explorer';
+import MapView from '@/components/c4/MapView';
 import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
 import { C4_DEMO_ID, c4DemoEnabled, c4SourceFor } from '@/features/c4/source';
 import type { ArchitectureC4DataSource } from '@/features/c4/source';
@@ -43,9 +43,12 @@ import { useHash, useProjectArchitecture } from '@/features/architecture/useProj
 import { getProjects } from '@/features/project-data';
 import type { ProjectSummary } from '@/features/project-data';
 import { getWorkspace } from '@/features/workspace-summary';
+import { ApiError } from '@/api/client';
 import { workspaceTab } from '@/features/workspace-start';
 import type { WorkspaceAccess } from '@/features/workspace-start';
-import WorkspaceStart from '@/components/onboarding/WorkspaceStart';
+import { readStartLook, resolveStartLook } from '@/features/start-look';
+import { loadMapPilot, START_PILOT_DEFAULT } from '@/hybrid/load';
+import StartTab from '@/components/onboarding/StartTab';
 import AskAiDock from '@/components/ask/AskAiDock';
 import { AskAiContext } from '@/features/ask-ai-context';
 import type { AskAiApi } from '@/features/ask-ai-context';
@@ -123,6 +126,7 @@ const MSG = defineMessages({
 });
 
 const SAMPLE_IDS = new Set(FIXTURES.map(f => f.id));
+const AccessDenied = lazy(() => import('@/components/AccessDenied'));
 const sectionTitle = 'at-label uppercase text-[var(--at-muted)]';
 
 /** A section that starts folded to its title: detail for whoever wants it, out of the way of the issues and the evolution. */
@@ -204,17 +208,22 @@ export default function ArchitectureWorkspace() {
   const sample = sampleId && sampleId !== C4_DEMO_ID ? getFixture(sampleId) : undefined;
   const projectId = sample || sampleId ? undefined : routeProject;
   const snapshotParam = parsed.snapshot;
-  const arch = useProjectArchitecture(projectId, snapshotParam);
+  // While the map replays one snapshot after another, the rest of the page keeps to the one it began with.
+  const [held, setHeld] = useState<{ snapshot?: string } | null>(null), latestParam = useRef(snapshotParam);
+  useEffect(() => { latestParam.current = snapshotParam; });
+  const onHold = useCallback((on: boolean) => setHeld(h => (on ? h ?? { snapshot: latestParam.current } : null)), []);
+  const pageSnapshot = held ? held.snapshot : snapshotParam;
+  const arch = useProjectArchitecture(projectId, pageSnapshot);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are project manager work; the server refuses them to members who only read. Hidden until known.
-  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string; role: string; failed?: boolean } | null>(null);
+  const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string; role: string; failed?: boolean; /** The server does not show it to this account. */ closed?: boolean } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
     getWorkspace(projectId, controller.signal).then(w => setMaintains({ projectId, yes: w.canMaintain, repoUrl: w.repoUrl, role: w.role }))
-      .catch(() => { if (!controller.signal.aborted) setMaintains({ projectId, yes: false, repoUrl: '', role: '', failed: true }); /* stays read-only; the page reports its own load errors */ });
+      .catch(e => { if (!controller.signal.aborted) setMaintains({ projectId, yes: false, repoUrl: '', role: '', failed: true, closed: e instanceof ApiError && (e.status === 403 || e.status === 404) }); /* stays read-only; the page reports its own load errors */ });
     return () => controller.abort();
   }, [projectId]);
   const known = maintains && maintains.projectId === projectId ? maintains : null;
@@ -239,7 +248,7 @@ export default function ArchitectureWorkspace() {
 
   // What architecture this is, and the Folder view (FACT), for the snapshot shown (council feedback CF-02/CF-03).
   const [overviewLoad, setOverviewLoad] = useState<{ key: string; data: ArchitectureOverview | null } | null>(null);
-  const overviewKey = projectId ? `${projectId}:${snapshotParam ?? 'latest'}` : '';
+  const overviewKey = projectId ? `${projectId}:${pageSnapshot ?? 'latest'}` : '';
   // The Folder view's depth, chosen for one snapshot; none is Auto, the server's own choice (UX-20261216-02, DENSE-08).
   const [depthChoice, setDepthChoice] = useState<{ key: string; depth: number } | null>(null);
   const folderDepth = depthChoice && depthChoice.key === overviewKey ? depthChoice.depth : undefined;
@@ -248,8 +257,8 @@ export default function ArchitectureWorkspace() {
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
-    const key = `${projectId}:${snapshotParam ?? 'latest'}`;
-    getArchitectureOverview(projectId, snapshotParam, controller.signal, folderDepth)
+    const key = `${projectId}:${pageSnapshot ?? 'latest'}`;
+    getArchitectureOverview(projectId, pageSnapshot, controller.signal, folderDepth)
       .then(data => setOverviewLoad({ key, data }))
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -257,7 +266,7 @@ export default function ArchitectureWorkspace() {
         if (folderDepth !== undefined) setDepthChoice(null); else setOverviewLoad({ key, data: null });
       });
     return () => controller.abort();
-  }, [projectId, snapshotParam, mappingVersion, arch.reloads, folderDepth]);
+  }, [projectId, pageSnapshot, mappingVersion, arch.reloads, folderDepth]);
   const archOverview = shownOverview(overviewLoad, overviewKey, arch.payload?.snapshot?.id);
   const overviewFailed = !!projectId && overviewLoad?.key === overviewKey && overviewLoad.data === null;
 
@@ -421,14 +430,15 @@ export default function ArchitectureWorkspace() {
       ...(simple && levelTab !== 'dependencies' ? [] : [['dependencies', w('lvDependencies'), '', w('lvDependenciesHelp'), c4Demo ? null : c4Place ? () => setC4Place(null) : openMap]] as const),
     ] as const).map(([key, label, level, help, go]) => {
       const on = levelTab === key;
-      return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom">
+      return <Tooltip key={key} title={go ? help : w('lvDemoOff')} placement="bottom" styles={{ root: { pointerEvents: 'none' } }}>
         <button type="button" aria-current={on ? 'page' : undefined} disabled={!go} onClick={go ?? undefined}
           className={`-mb-px flex h-8 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-sm ${on ? 'border-[var(--at-accent)] font-semibold text-[var(--at-text-strong)]' : 'border-transparent text-[var(--at-muted)] hover:text-[var(--at-text)]'} disabled:cursor-not-allowed disabled:opacity-50`}>
           {label}{level && <span className="rounded bg-[var(--at-panel-2)] px-1 font-mono at-caption text-[var(--at-muted)]">{level}</span>}
         </button>
       </Tooltip>;
     })}
-    {projectId && c4Place && !simple && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
+    {/* In the new look the timeline is on the map itself, and Compare opens the same page: one way there, not two. */}
+    {projectId && c4Place && !simple && resolveStartLook({ built: !!loadMapPilot, byDefault: START_PILOT_DEFAULT, saved: readStartLook() }) === 'old' && <Link className="-mb-px flex h-8 items-center whitespace-nowrap px-2 text-sm text-[var(--at-link)]"
       to={projectHref(projectId, '/compare', new URLSearchParams({ view: 'timeline', target: viewedSnapshot ?? '', container: c4Place.level === 'containers' ? '' : c4Place.container ?? '' }))}>
       {w.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
     {/* Simple: Compare waits in the ⋯ menu of the header. */}
@@ -507,6 +517,9 @@ export default function ArchitectureWorkspace() {
     <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
+  // Nothing here can be read: said once, for the whole page, instead of each part saying it found nothing in the code.
+  if (known?.closed) return <main className="min-h-dvh bg-[var(--at-page)] p-8"><Suspense fallback={null}><AccessDenied workspace home="/projects" /></Suspense></main>;
+
   return (
     <ViewModeContext.Provider value={viewMode}>
     <ViewModeChooseContext.Provider value={chooseViewMode}>
@@ -514,7 +527,7 @@ export default function ArchitectureWorkspace() {
     {/* The repository this workspace reads: Feature Journey's checked notes hold only for it. */}
     <JourneyRepository value={repoUrl || undefined}>
     <div className="flex h-dvh flex-col overflow-clip bg-[var(--at-page)] text-[var(--at-text)]">
-      {!focusMode && !c4Present && <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
+      {!focusMode && !c4Present && <header className="flex min-h-12 shrink-0 items-center gap-2 max-md:flex-wrap max-md:py-1.5 md:h-12 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
         <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-2.5 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
           <ArrowLeft size={15} aria-hidden="true" /><span className="hidden lg:inline">{w('back')}</span>
@@ -538,9 +551,9 @@ export default function ArchitectureWorkspace() {
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
           <ViewModeSwitch value={viewMode} onChange={chooseViewMode} />
-          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
+          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-label={w('askAi')} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
             <span className="hidden lg:inline">{w('askAi')}</span></Button></Tooltip>}
-          {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)]">{w('readOnly')}</span></Tooltip>}
+          {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)] max-md:hidden">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
               there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
           {canMaintain && payload?.status === 'ready' && <Popover trigger="click" placement="bottomRight" content={manageMenu()}>
@@ -567,18 +580,19 @@ export default function ArchitectureWorkspace() {
       {!focusMode && !c4Present && levelTabs}
 
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
+      {tab === 'map' && <h1 className="sr-only">{w('lvDependencies')}</h1>}
       {tab === 'map' && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
       {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <div className="flex min-h-0 flex-1">
       <main className="relative min-h-0 min-w-0 flex-1">
-        {c4Place && <C4Explorer source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
+        {c4Place && <MapView source={c4Source && c4Source.key === c4Key ? c4Source.source : null} projectId={projectId ?? C4_DEMO_ID} projectName={title}
           place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
-          presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} canAnalyze={canMaintain}
+          presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} onHold={onHold} canAnalyze={canMaintain}
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
         {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
-        {tab === 'start' && projectId && <WorkspaceStart projectId={projectId} projectName={title} role={known && !known.failed ? known.role : null}
+        {tab === 'start' && projectId && <StartTab projectId={projectId} snapshotId={viewedSnapshot} hash={hash} projectName={title} role={known && !known.failed ? known.role : null}
           mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined} names={shownNames}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent}
           onChallenge={() => setC4Place({ level: 'components', challenge: true })}
