@@ -44,7 +44,7 @@ export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRule
 /** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
 export interface ConfidenceReason {
   code: 'matched-calls' | 'distinct-endpoints' | 'ambiguous-calls' | 'conflicting-target'
-    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only' | 'configured';
+    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only' | 'configured' | 'gateway-route' | 'named-target';
   value?: number;
 }
 
@@ -75,7 +75,7 @@ export interface C4Relationship {
 }
 
 /** What a call's host and port agreement rests on. */
-export type TargetBasis = 'listen-literal' | 'listen-default' | 'compose-container-port' | 'compose-published-port' | 'compose-service-name';
+export type TargetBasis = 'listen-literal' | 'listen-default' | 'compose-container-port' | 'compose-published-port' | 'compose-service-name' | 'application-name';
 export interface TargetCheck {
   status: 'agrees' | 'partial' | 'unverified' | 'not-read' | 'conflicting';
   agrees: number; unverified: number; notRead: number; conflicts: number;

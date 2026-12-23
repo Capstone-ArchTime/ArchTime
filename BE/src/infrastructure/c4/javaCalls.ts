@@ -107,7 +107,7 @@ export function javaCallReader(facts: RepositoryFacts, java: JavaFacts, texts: M
         return read ?? (at === 0 ? BASE : `{${/^[\w$.]+$/.test(name) ? name.split(".").pop() : "p"}}`);
       }).trim();
     }
-    const inner = (open: number, i = 0): Span | undefined => partsOf(f.code, [open + 1, f.closing.get(open) ?? to])[i];
+    const inner = (open: number, i = 0): Span | undefined => partsOf(f.code, [open + 1, f.closing.get(open) ?? to], f.text)[i];
     const wrapped = /^(?:new\s+)?(?:[\w.]+\.)?(?:URI|URL|Url|HttpUrl|GenericUrl)(?:\s*\.\s*(?:create|parse|get))?\s*\(/.exec(code);
     if (wrapped) { const arg = inner(from + wrapped[0].length - 1); return arg ? urlOf(f, arg, depth + 1) : "*"; }
     const format = /^String\s*\.\s*format\s*\(/.exec(code);
@@ -119,7 +119,7 @@ export function javaCallReader(facts: RepositoryFacts, java: JavaFacts, texts: M
       let out = "", read = false;
       for (const m of code.matchAll(/\b(fromHttpUrl|fromUriString|fromUri|fromPath|host|path|pathSegment|replacePath)\s*\(/g)) {
         const open = from + m.index + m[0].length - 1;
-        const args = partsOf(f.code, [open + 1, f.closing.get(open) ?? to]).map(a => urlOf(f, a, depth + 1));
+        const args = partsOf(f.code, [open + 1, f.closing.get(open) ?? to], f.text).map(a => urlOf(f, a, depth + 1));
         if (!args.length) continue;
         read = true;
         const piece = args.map(a => (a === "*" ? (out ? "{p}" : BASE) : a));
@@ -174,7 +174,7 @@ export function javaCallReader(facts: RepositoryFacts, java: JavaFacts, texts: M
   /** The base URLs clients are built with in a file: WebClient.create("..."), .baseUrl("..."), .rootUri("..."). */
   const basesIn = (f: JvmFile): string[] => [...f.code.matchAll(/\b(?:(?:WebClient|RestClient)\s*\.\s*create|baseUrl|rootUri)\s*\(\s*(?!\))/g)].map(m => {
     const open = m.index + m[0].indexOf("(");
-    const url = urlOf(f, partsOf(f.code, [open + 1, f.closing.get(open) ?? open + 1])[0] ?? [0, 0]);
+    const url = urlOf(f, partsOf(f.code, [open + 1, f.closing.get(open) ?? open + 1], f.text)[0] ?? [0, 0]);
     return url === "*" || /^\{(?!BASE)/.test(url) ? BASE : url.replace(/\/$/, "");
   });
 
@@ -188,7 +188,7 @@ export function javaCallReader(facts: RepositoryFacts, java: JavaFacts, texts: M
       const has = (re: RegExp) => f.imports.some(i => re.test(i.wildcard ? `${i.name}.*` : i.name));
       const lines = f.text.split("\n");
       const add = (at: number, method: string, pattern: string, via: string) => { const line = f.lineAt(at); calls.push({ offset: at, file: f.file, line, method, pattern, via, code: (lines[line - 1] ?? "").trim() }); };
-      const args = (open: number) => partsOf(f.code, [open + 1, f.closing.get(open) ?? open + 1]);
+      const args = (open: number) => partsOf(f.code, [open + 1, f.closing.get(open) ?? open + 1], f.text);
       /** A path on its own goes after the client's base URL: the only one built in this file, else in the container. */
       const based = (url: string, all: string[]) => {
         if (url === "*" || /^(https?:|\{BASE\})/.test(url) || /^\{[^}]*\}(\/|$)/.test(url)) return url;

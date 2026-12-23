@@ -163,7 +163,7 @@ test("two servers of one kind, one Java and one Node, are told apart by name and
   assert.deepEqual(run.detection.containers.map((c) => [c.id, c.name]), [["api-root", "Backend API (gateway)"], ["api-root-java", "Backend API (shop-server)"]]);
   assert.equal(owner(run, "index.js"), "api-root");
   assert.equal(owner(run, "src/main/java/com/shop/ShopApplication.java"), "api-root-java");
-  assert.ok(run.view.limitations.some((l) => l.startsWith("java-http-calls-not-read")));
+  assert.ok(run.view.limitations.some((l) => l.startsWith("java-http-clients-known")));
 });
 
 test("Java files leave the reading of a JavaScript project as it was", () => {
@@ -173,13 +173,63 @@ test("Java files leave the reading of a JavaScript project as it was", () => {
   assert.deepEqual(beside.view.relationships, alone.view.relationships);
 });
 
-test("a Java route is listed as an entry; its flow says the language is not read instead of drawing nothing", async () => {
-  const route = { method: "GET", path: "/api/orders", file: `${S}order/OrderController.java`, line: 9, handler: "OrderController.list" };
+test("a route in a language that is not followed is listed as an entry; its flow says so instead of drawing nothing", async () => {
+  const route = { method: "GET", path: "/api/orders", file: "server/OrderController.scala", line: 9, handler: "OrderController.list" };
   const source = { snapshotId: "s", fullHash: "a".repeat(40), dir: ".", files: [route.file], routes: [route], componentOf: new Map(), neighbours: [] };
   const flows = new FeatureFlowService({ flowSource: async () => source });
   const { data } = await flows.entrypoints("p", "api-server", "s");
   assert.deepEqual(data.entries.map((e) => `${e.method} ${e.path}`), ["GET /api/orders"]);
   assert.deepEqual(await flows.flow("p", "api-server", data.entries[0].id, "s"), { status: "unavailable", reason: "flow-language-not-read" });
+});
+
+// ── Kotlin, and servers calling servers ─────────────────────────────────────────────────────────────────────────────
+
+const boot = (name, ...deps) => pom(name, [dep("org.springframework.boot", "spring-boot-starter-web"), ...deps].join("\n"));
+const start = (pkg, marks = "") => src(`package ${pkg};`, "import org.springframework.boot.SpringApplication;", "import org.springframework.boot.autoconfigure.SpringBootApplication;", `@SpringBootApplication ${marks}`, "public class App { public static void main(String[] a) { SpringApplication.run(App.class, a); } }");
+
+test("Kotlin: a Spring server and a Ktor server, their routes and their stores", () => {
+  const spring = analyse({
+    "build.gradle.kts": src("plugins { kotlin(\"jvm\") }", "dependencies {", '  implementation("org.springframework.boot:spring-boot-starter-web")', '  implementation("org.springframework.boot:spring-boot-starter-data-mongodb")', "}"),
+    "src/main/resources/application.properties": "spring.data.mongodb.uri=mongodb://db/x",
+    "src/main/kotlin/a/App.kt": src("package a", "import org.springframework.boot.autoconfigure.SpringBootApplication", "import org.springframework.boot.runApplication", "@SpringBootApplication", "class App", "fun main(args: Array<String>) { runApplication<App>(*args) }"),
+    "src/main/kotlin/a/Items.kt": src("package a", "import org.springframework.web.bind.annotation.*", "import org.springframework.data.mongodb.repository.MongoRepository", "interface ItemRepository : MongoRepository<Item, String>", "data class Item(val id: String)",
+      '@RestController @RequestMapping("/items")', "class Items(private val repo: ItemRepository) {", '  @GetMapping("/{id}") fun one(@PathVariable id: String) = repo.findById(id)', "  @PostMapping fun add(@RequestBody item: Item): Item = repo.save(item)", '  // @GetMapping("/no")', "}"),
+  });
+  assert.deepEqual(apps(spring), ["api-root api high"]);
+  assert.deepEqual(routes(spring, "api-root"), ["POST /items Items.add", "GET /items/:id Items.one"]);
+  assert.equal(rel(spring, "api-root", "store-mongodb").confidence, "high");
+  const ktor = analyse({
+    "build.gradle.kts": src("dependencies {", '  implementation("io.ktor:ktor-server-netty:2.3")', "}"),
+    "src/main/kotlin/k/Main.kt": src("package k", "import io.ktor.server.engine.*", "import io.ktor.server.netty.*", "import io.ktor.server.routing.*", "import io.ktor.server.application.*",
+      'const val API = "/api"', "fun main() { embeddedServer(Netty, port = 8081) { routing { route(API) { users() } ; get(\"/health\") { } } }.start(wait = true) }",
+      'fun Route.users() { route("/users") { get { } ; authenticate { delete("/{id}") { } } } }'),
+  });
+  assert.deepEqual(routes(ktor, "api-root").sort(), ["DELETE /api/users/:id (inline handler)", "GET /api/users (inline handler)", "GET /health (inline handler)"]);
+});
+
+test("services that call each other by application name: Feign, RestTemplate, and a gateway's routes", () => {
+  const web = "import org.springframework.web.bind.annotation.*;";
+  const run = analyse({
+    "users/pom.xml": boot("users"), "users/src/main/java/u/App.java": start("u"),
+    "users/src/main/resources/application.yml": src("spring:", "  application:", "    name: users-service"),
+    "users/src/main/java/u/Users.java": src("package u;", web, '@RestController @RequestMapping("/users") class Users {', '  @GetMapping("/{id}") public String one(@PathVariable String id) { return id; }', "  @PostMapping public void add() {} }"),
+    "orders/pom.xml": boot("orders", dep("org.springframework.cloud", "spring-cloud-starter-openfeign")), "orders/src/main/java/o/App.java": start("o"),
+    "orders/src/main/resources/application.yml": src("spring:", "  application:", "    name: orders-service"),
+    "orders/src/main/java/o/UsersClient.java": src("package o;", web, "import org.springframework.cloud.openfeign.FeignClient;", '@FeignClient(name = "users-service")', "interface UsersClient {", '  @GetMapping("/users/{id}") String one(@PathVariable("id") String id);', "}"),
+    "orders/src/main/java/o/Orders.java": src("package o;", web, "import org.springframework.web.client.RestTemplate;", '@RestController @RequestMapping("/orders") class Orders {', "  RestTemplate http; UsersClient users;",
+      '  @GetMapping public String all() { http.postForObject("http://users-service/users", null, String.class); return users.one("1"); }', '  @GetMapping("/x") public void x() { http.getForObject("https://api.example.com/v1", String.class); } }'),
+    "gateway/pom.xml": pom("gateway", dep("org.springframework.cloud", "spring-cloud-starter-gateway")), "gateway/src/main/java/g/App.java": start("g"),
+    "gateway/src/main/resources/application.yml": src("spring:", "  cloud:", "    gateway:", "      routes:", "        - id: users", "          uri: lb://users-service", "          predicates:", "            - Path=/api/users/**", "        - id: orders", "          uri: lb://orders-service", "          predicates:", "            - Path=/api/orders/**"),
+  });
+  const line = rel(run, "api-orders", "api-users");
+  assert.ok(line, "orders calls users");
+  assert.equal(line.metrics.find((m) => m.key === "endpoints").value, 2, "one through Feign, one through RestTemplate");
+  assert.equal(line.targetCheck.status, "agrees");
+  assert.equal(rel(run, "api-users", "api-orders"), undefined);
+  for (const to of ["api-users", "api-orders"]) {
+    const forward = rel(run, "api-gateway", to);
+    assert.deepEqual([forward.detection, forward.confidenceReasons], ["gateway-route", [{ code: "gateway-route", value: 1 }]]);
+  }
 });
 
 // ── Build files, and texts made to be slow ──────────────────────────────────────────────────────────────────────────

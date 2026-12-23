@@ -218,3 +218,27 @@ test("a source line that looks like a secret is not shown as evidence", () => {
   assert.equal(excerpt('http.get("/api/users");'), 'http.get("/api/users");');
   assert.ok((excerpt(`x(${"a, ".repeat(100)})`) ?? "").length <= 161);
 });
+
+test("a wrapper that takes an options object ({ url, method }) is read at its call sites", () => {
+  const run = analyse({
+    "web/package.json": json({ name: "web", dependencies: { react: "^19", "react-dom": "^19" } }),
+    "web/src/index.js": 'import ReactDOM from "react-dom";\nimport { polls, vote, login } from "./api";\nReactDOM.render(null, document.getElementById("root"));\npolls(); vote(1); login();\n',
+    "web/src/api.js": [
+      'const API = "http://localhost:4000/api";',
+      "const request = (options) => {",
+      "  options = Object.assign({}, { headers: {} }, options);",
+      "  return fetch(options.url, options).then((r) => r.json());",
+      "};",
+      'export function polls() { return request({ url: API + "/polls", method: "GET" }); }',
+      'export function vote(id) { return request({ url: API + "/polls/" + id + "/votes", method: "POST" }); }',
+      'export function login(method) { return request({ url: API + "/login", method }); }',
+      "",
+    ].join("\n"),
+    "api/package.json": json({ name: "api", dependencies: { express: "^5" } }),
+    "api/index.js": 'const express = require("express");\nconst app = express();\napp.get("/api/polls", (q, r) => r.json([]));\napp.post("/api/polls/:id/votes", (q, r) => r.json({}));\napp.listen(4000);\n',
+  });
+  const line = rel(run, "web-app-web", "api-api") ?? run.view.relationships.find((r) => r.type === "http-request");
+  assert.ok(line, "the web app reaches the API");
+  assert.equal(metric(line, "endpoints"), 2);
+  assert.equal(metric(line, "uniqueMatches"), 2);
+});

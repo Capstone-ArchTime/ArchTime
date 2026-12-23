@@ -70,7 +70,7 @@ export type ConfidenceReasonCode =
   // HTTP lines
   | "matched-calls" | "distinct-endpoints" | "ambiguous-calls" | "conflicting-target"
   // data stores and external systems
-  | "named-target" | "driver-call" | "shared-library" | "import-only" | "url-only" | "configured";
+  | "named-target" | "driver-call" | "shared-library" | "import-only" | "url-only" | "configured" | "gateway-route";
 
 /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
  * route fits only where a placeholder of the call lands on a literal of the route; conflict: a route fits but the host

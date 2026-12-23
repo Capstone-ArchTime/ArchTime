@@ -79,8 +79,9 @@ export function annotationsIn(code: string, [from, to]: Span): Annotation[] {
   return out;
 }
 
-/** The parts of a list between brackets, split at its own commas ("a, f(b, c), Map<K, V> d" has three). */
-export function partsOf(code: string, [from, to]: Span): Span[] {
+/** The parts of a list between brackets, split at its own commas ("a, f(b, c), Map<K, V> d" has three). `text`: the same
+ * source with its strings, for lists whose last part may be a string (blank in the code). */
+export function partsOf(code: string, [from, to]: Span, text = code): Span[] {
   const out: Span[] = [];
   let depth = 0, angle = 0, start = from;
   for (let i = from; i < to; i++) {
@@ -92,7 +93,7 @@ export function partsOf(code: string, [from, to]: Span): Span[] {
     else if (c === ">" && angle && code[i - 1] !== "-") angle--;
     else if (c === "," && !depth && !angle) { out.push([start, i]); start = i + 1; }
   }
-  if (code.slice(start, to).trim()) out.push([start, to]);
+  if (text.slice(start, to).trim()) out.push([start, to]);
   return out;
 }
 

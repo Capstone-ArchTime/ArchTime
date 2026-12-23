@@ -163,7 +163,7 @@ export function javaRoutes(facts: RepositoryFacts, texts: Map<string, string>, f
     if (facts.signals.get(f)?.imports.some(i => !i.resolved && /^(io\.javalin|spark)\./.test(i.spec))) {
       for (const m of code.matchAll(/\b(get|post|put|patch|delete)\s*\(\s*(?=\s)/g)) {
         const path = /^\s*"(\/[^"\n]*)"\s*,/.exec(text.slice(m.index + m[0].indexOf("(") + 1))?.[1];
-        if (path) routes.push({ method: m[1].toUpperCase(), path: join(pathOf(path)), file: f, line: lines(m.index), handler: "(inline handler)" });
+        if (path) routes.push({ method: m[1].toUpperCase(), path: join(pathOf(path)), file: f, line: lines(m.index), offset: m.index, handler: "(inline handler)" });
       }
     }
   }

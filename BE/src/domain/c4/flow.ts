@@ -1,12 +1,13 @@
 // Feature Flow (v0): what the code of an HTTP endpoint calls, traced statically from the route's handler through the
-// functions and methods the TypeScript compiler resolves, down to the data access and external calls it can show.
+// functions and methods the TypeScript compiler resolves (JavaScript, TypeScript) or the types written in the source
+// name (Java, Kotlin), down to the data access and external calls it can show.
 // A flow is read from the code at one commit; it is never an execution observed at run time. Each step says how it was
-// found (FACT: resolved by the compiler; INFERENCE: one implementation of an interface, a model's operation, a rule;
+// found (FACT: resolved by the compiler, or by the types written in the code; INFERENCE: one implementation of an interface, a model's operation, a rule;
 // AMBIGUOUS: several candidates; UNKNOWN: not resolved) and where (file, line, the code of that line).
 import type { ComponentRole } from "../architecture/types.js";
 
 /** Bumped whenever what a flow says changes: flows cached under another version are never served. */
-export const C4_FLOW_VERSION = "flow-v0.4";
+export const C4_FLOW_VERSION = "flow-v0.5";
 
 export type FlowBasis = "FACT" | "INFERENCE" | "AMBIGUOUS" | "UNKNOWN";
 
@@ -154,7 +155,7 @@ export function flowCoverage(nodes: FlowNode[], edges: FlowEdge[], truncated: bo
     dataAccess, external: edges.some(e => e.kind === "EXTERNAL_API"),
     data: dataAccess ? "reached" : open.length ? "not-determined" : "none-found",
     complete: !open.length, open,
-    notFollowed: [...(nodes.some(n => n.kind === "middleware") ? ["route-middleware"] : []), ...(limitations.some(l => l.startsWith("router-middleware-not-shown")) ? ["mounted-middleware"] : [])],
+    notFollowed: [...(nodes.some(n => n.kind === "middleware") ? ["route-middleware"] : []), ...(limitations.some(l => /^(router-middleware|server-filters)-not-shown/.test(l)) ? ["mounted-middleware"] : [])],
     ambiguous, unresolved, truncated: cut,
     nodes: nodes.length, edges: edges.length,
   };

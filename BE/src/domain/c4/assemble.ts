@@ -288,8 +288,8 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       const items = routes.map(r => ({ kind: "config" as const, source: ref(r.file, r.line, r.code), status: "observed" as const, detection: FORWARD_DETECTION }));
       const line = relationships.find(r => r.id === id);
       evidence[id] = ev(id, [...(evidence[id] ?? []).map(({ id: _i, snapshot: _s, analysisVersion: _v, ...e }) => e), ...items]);
-      if (line) { line.confidenceReasons = [...(line.confidenceReasons ?? []), { code: "configured", value: routes.length }]; line.confidence = "high"; line.evidenceCount = evidence[id].length; }
-      else relationships.push({ id, source: h.client, target: server.id, label: "HTTP", type: "http-request", protocol: "HTTP", detection: "gateway-route", basis: "INFERENCE", confidence: "high", confidenceReasons: [{ code: "configured", value: routes.length }], metrics: [], evidenceCount: items.length });
+      if (line) { line.confidenceReasons = [...(line.confidenceReasons ?? []), { code: "gateway-route", value: routes.length }]; line.confidence = "high"; line.evidenceCount = evidence[id].length; }
+      else relationships.push({ id, source: h.client, target: server.id, label: "HTTP", type: "http-request", protocol: "HTTP", detection: "gateway-route", basis: "INFERENCE", confidence: "high", confidenceReasons: [{ code: "gateway-route", value: routes.length }], metrics: [], evidenceCount: items.length });
     }
     // Calls no line carries stay visible: ambiguous between servers, conflicting, external, unmatched, unresolved.
     const rest = all.filter(m => !placed.has(m)).sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);

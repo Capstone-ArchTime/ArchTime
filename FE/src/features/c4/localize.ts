@@ -58,6 +58,7 @@ const PHRASES: Words = {
   'Payment API': { en: 'Payment API', vi: 'API thanh toán' },
   'Object storage': { en: 'Object storage', vi: 'Lưu trữ đối tượng' },
   'static-http-matching': { en: 'Static analysis: HTTP calls of the client matched to the routes the server declares', vi: 'Phân tích tĩnh: lời gọi HTTP phía client được khớp với các route server khai báo' },
+  'gateway-route': { en: 'Static analysis: a gateway route forwards requests to this server', vi: 'Phân tích tĩnh: một route của gateway chuyển request tới server này' },
   'static-driver-usage': { en: 'Static analysis: code that imports and opens the driver', vi: 'Phân tích tĩnh: mã import và khởi tạo driver' },
   'static-integration-usage': { en: 'Static analysis: SDK imports, client calls and service addresses in the code', vi: 'Phân tích tĩnh: import SDK, lời gọi client và địa chỉ dịch vụ trong mã' },
   // Provenance notes.
@@ -89,7 +90,8 @@ const LIMITATIONS: Words = {
   'evidence-truncated': { en: 'Evidence lists were shortened to keep the stored result small', vi: 'Danh sách bằng chứng được rút gọn để kết quả lưu trữ không quá lớn' },
   'ports-from-code-defaults': { en: 'Server ports are the values written in the code (or their defaults); an environment variable may change them', vi: 'Cổng của server là giá trị viết trong mã (hoặc giá trị mặc định); biến môi trường có thể đổi chúng' },
   'http-calls-in-unreached-code': { en: 'HTTP calls in shared code that no container\'s imports reach (for example code run in a web worker or over IPC) are not attributed to any line', vi: 'Lời gọi HTTP trong mã dùng chung mà không container nào import tới (ví dụ mã chạy trong web worker hoặc qua IPC) không được gán cho đường nào' },
-  'java-http-calls-not-read': { en: 'HTTP calls made by Java code are not read, so a line from a Java application to another server may be missing', vi: 'Chưa đọc lời gọi HTTP trong mã Java, nên có thể thiếu đường nối từ ứng dụng Java tới server khác' },
+  'java-http-clients-known': { en: 'HTTP calls of Java and Kotlin code are read for the usual clients only; a call through another client is not seen', vi: 'Lời gọi HTTP trong mã Java và Kotlin chỉ được đọc với các client phổ biến; lời gọi qua client khác không thấy được' },
+  'gateway-target-unknown': { en: 'Gateway routes to a host no container of the repository is known by', vi: 'Route của gateway trỏ tới host không ứng với container nào trong repository' },
   'browser-scripts-not-assigned': { en: 'JavaScript files a Java server serves belong to no container', vi: 'Các tệp JavaScript do server Java phục vụ không thuộc container nào' },
   'manifest-unreadable': { en: 'A manifest could not be read', vi: 'Không đọc được một manifest' },
   'proxy-rewrite-not-read': { en: 'The development proxy rewrites paths in a way the analysis does not read; its calls are left unresolved', vi: 'Proxy phát triển viết lại đường dẫn theo cách phân tích không đọc được; các lời gọi qua nó để ở trạng thái chưa đọc được địa chỉ' },
@@ -171,6 +173,8 @@ export function localizeComponentView(view: ComponentView, lang: Lang): Componen
 }
 
 const EVIDENCE: [RegExp, { en: string; vi: string }][] = [
+  [/^Static analysis \(Java or Kotlin source text\): client call compared with the routes servers declare/, { en: 'Static analysis (Java or Kotlin source text): client call compared with the routes servers declare', vi: 'Phân tích tĩnh (mã nguồn Java hoặc Kotlin): lời gọi client được so với các route mà server khai báo' }],
+  [/^A gateway route forwards requests to this server$/, { en: 'A gateway route forwards requests to this server', vi: 'Một route của gateway chuyển request tới server này' }],
   [/^Static analysis \(TypeScript compiler API\): client call matched to a declared server route/, { en: 'Static analysis (TypeScript compiler API): client call matched to a declared server route', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được khớp với route server khai báo' }],
   [/^Static analysis \(TypeScript compiler API\): client call compared with the routes servers declare/, { en: 'Static analysis (TypeScript compiler API): client call compared with the routes servers declare', vi: 'Phân tích tĩnh (TypeScript compiler API): lời gọi client được so với các route mà server khai báo' }],
 ];

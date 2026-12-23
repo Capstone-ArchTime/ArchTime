@@ -98,6 +98,20 @@ test("extractDependencies reads Java by type only with javaTypes; without it the
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("Kotlin links with Java by type and by top-level function, only with javaTypes", () => {
+  assert.deepEqual(deps({
+    "a/App.kt": "package a\nimport b.Repo\nimport b.helper as h\nclass App(val repo: Repo) { fun go() = h(Same()) /* Other */ }\nval s = \"Other ${1}\"",
+    "a/Same.kt": "package a\nclass Same",
+    "a/Other.kt": "package a\nclass Other",
+    "b/Repo.java": "package b;\nimport a.Same;\npublic class Repo { Same s; }",
+    "b/Tools.kt": "package b\nfun helper(x: Any) = x",
+  }), ["a/App.kt -> a/Same.kt", "a/App.kt -> b/Repo.java", "a/App.kt -> b/Tools.kt", "b/Repo.java -> a/Same.kt"]);
+  const kt = { nodes: [{ id: "a/A.kt" }] }, as = (extractor) => ({ ...kt, extractor });
+  assert.equal(extractorLabel("current", kt.nodes), "java-types");
+  assert.equal(sameExtraction(as("current"), as("java-types")), false);
+  assert.equal(sameExtraction(as("java-types"), as("java-types")), true);
+});
+
 test("only graphs with Java files get the new label, and the two Java readings are never diffed", () => {
   const java = { nodes: [{ id: "a/A.java" }] }, ts = { nodes: [{ id: "a.ts" }] }, go = { nodes: [{ id: "a.go" }] };
   assert.equal(extractorLabel("current", java.nodes), "java-types");

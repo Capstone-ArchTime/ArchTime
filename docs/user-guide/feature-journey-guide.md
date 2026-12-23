@@ -209,7 +209,7 @@ Nút **Bằng chứng** mở một ngăn bên phải nhưng không đổi bướ
 
 Với mỗi lời gọi gom trong bước, ngăn này cho biết:
 
-- căn cứ của nút và của lời gọi: **FACT** (trình biên dịch TypeScript xác định từ mã), **INFERENCE** (kết luận theo
+- căn cứ của nút và của lời gọi: **FACT** (xác định được từ mã: bằng trình biên dịch TypeScript, hoặc theo kiểu viết trong mã Java, Kotlin), **INFERENCE** (kết luận theo
   quy tắc, có thể sai), **AMBIGUOUS** (nhiều ứng viên, không chọn), **UNKNOWN** (không xác định được);
 - tệp và dòng khai báo, nơi gọi, kiểu gọi (gọi trực tiếp, await, không await, chạy sau, trong callback), kèm link *Xem
   mã nguồn*. Đường dẫn dài có thể bị rút gọn, nhưng số dòng luôn hiện;
