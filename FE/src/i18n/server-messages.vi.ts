@@ -245,6 +245,8 @@ export const serverPatternsVi: [RegExp, string][] = [
   [/^Batch (\d+)\/(\d+) saved$/, 'Đã lưu đợt $1/$2'],
   [/^Scanned (\d+) commits$/, 'Đã quét $1 commit'],
   [/^Completed with (\d+) unreadable commits$/, 'Hoàn tất, $1 commit không đọc được'],
+  [/^Completed, (\d+) unreadable$/, 'Hoàn tất, $1 commit không đọc được'],
+  [/^None of the (\d+) commits could be read\. First error, at (.+)$/s, 'Không đọc được commit nào trong $1 commit. Lỗi đầu tiên, ở $2'],
   [/^(\d+) new commits? mined$/, 'Đã mining $1 commit mới'],
   [/^(\d+) new commits? mined, (\d+) unreadable$/, 'Đã mining $1 commit mới, $2 không đọc được'],
   [/^Checked (\d+) of (\d+) commits$/, 'Đã kiểm tra $1 / $2 commit'],

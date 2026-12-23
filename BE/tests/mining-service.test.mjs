@@ -397,6 +397,42 @@ test('N-03: a project status that cannot be written is logged, and the job still
   assert.equal(await MiningService.startScanJob(project._id, 'u1').then(settled).then((j) => j.status), 'completed', 'the next job can start');
 });
 
+test('a run that could read no commit fails with the reason; one that could read some completes and counts the rest', async () => {
+  const measure = MiningService.measure;
+  const [warn, log] = [console.warn, console.error];
+  const warnings = [];
+  const total = project.history.totalCommits;
+  console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
+  console.error = () => {};
+  const mine = async () => settled(await MiningService.startMiningJob(project._id, 'u1'));
+  try {
+    fakes.snap.rows.length = 0;
+    MiningService.measure = () => { throw new Error('error: unable to create file a/b.java: Filename too long'); };
+    const none = await mine();
+    assert.equal(none.status, 'failed');
+    assert.match(none.error, /^None of the \d+ commits could be read\. First error, at [0-9a-f]{7}: error: unable to create file a\/b\.java: Filename too long$/);
+    assert.equal(none.stage, `Failed: ${none.error}`);
+    assert.deepEqual([none.processed, none.failedCommits], [total, total], 'the counts are those of the whole run');
+    assert.equal(fakes.snap.rows.length, 0);
+    assert.equal(project.status, 'FAILED');
+    assert.equal(warnings.filter((w) => /could not be read: .*Filename too long/.test(w)).length, total, 'every reason is in the server log');
+
+    let calls = 0;
+    MiningService.measure = (...args) => { if (++calls === 1) throw new Error('one bad commit'); return measure.apply(MiningService, args); };
+    const some = await mine();
+    assert.equal(some.status, 'completed', some.error);
+    assert.deepEqual([some.stage, some.processed, some.failedCommits], ['Completed, 1 unreadable', total, 1]);
+    assert.equal(fakes.snap.rows.length, total - 1);
+    assert.equal(project.status, 'PARTIAL');
+  } finally {
+    MiningService.measure = measure;
+    [console.warn, console.error] = [warn, log];
+  }
+  // The commit left out is read by the next run.
+  assert.equal((await mine()).status, 'completed');
+  assert.equal(fakes.snap.rows.length, total);
+});
+
 test('a project registered with a local path is refused at mining time too', async () => {
   delete process.env.ARCHTIME_ALLOW_LOCAL_REPOS;
   try {

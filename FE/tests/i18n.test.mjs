@@ -103,6 +103,8 @@ test('job stages and server sentences with a number in them are translated; Engl
   // A failure keeps the error, translated on its own when it can be.
   assert.equal(localizeStage('Failed: Workspace not found.', 'vi'), 'Thất bại: Không tìm thấy không gian làm việc.');
   assert.equal(localizeStage('Failed: git exited with 128', 'vi'), 'Thất bại: git exited with 128');
+  assert.equal(localizeStage('Completed, 3 unreadable', 'vi'), 'Hoàn tất, 3 commit không đọc được');
+  assert.equal(localizeStage('Failed: None of the 6 commits could be read. First error, at 1a2b3c4: Filename too long', 'vi'), 'Thất bại: Không đọc được commit nào trong 6 commit. Lỗi đầu tiên, ở 1a2b3c4: Filename too long');
   assert.equal(localizeServerMessage('Invalid OTP code. 2 tries left.', 'OTP_INVALID', 'vi'), 'Mã OTP không đúng. Còn 2 lần thử.');
   assert.equal(localizeServerMessage('A model with key "groq-llama" already exists.', undefined, 'vi'), 'Đã có mô hình với khoá "groq-llama".');
   assert.equal(localizeServerMessage('Something the map does not know', undefined, 'vi'), 'Something the map does not know');

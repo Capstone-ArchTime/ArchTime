@@ -44,6 +44,8 @@ import { graphHash } from '../../domain/architecture/buildView.js';
 import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
 const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
+/** How much of a commit's error a failed job shows; the server log has all of it. */
+const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
@@ -483,6 +485,7 @@ export class MiningService {
       const processedHashes = new Set<string>();
       let processed = 0;
       let failed = 0;
+      let firstFailure = '';
       let lastWrite = 0;
 
       for (let b = 0; b < batches.length; b++) {
@@ -529,6 +532,9 @@ export class MiningService {
           } catch (error) {
             if (error instanceof CancelledError) throw error;
             failed++; // keep going: one unparsable commit must not abort a long run
+            const reason = redactSecret(String((error as Error)?.message ?? error), secret).trim();
+            firstFailure ||= `${shortHash}: ${reason}`;
+            console.warn(`[mining] project ${project._id}: commit ${shortHash} could not be read:`, reason);
           }
           processed++;
         }
@@ -541,6 +547,12 @@ export class MiningService {
         batchGraphs.clear();
         lastWrite = Date.now();
         await set({ stage: `Batch ${b + 1}/${batches.length} saved`, batchIndex: b + 1, processed, failedCommits: failed, progress: analysisProgress(processed, pending.length) });
+      }
+
+      // Every commit failed: nothing was mined, so the run did not complete. The first reason is shown (they are usually
+      // all the same: a full disk, a path too long for Windows...). Some commits failing stays a completed run.
+      if (processed && failed === processed) {
+        throw new Error(`None of the ${processed} commits could be read. First error, at ${firstFailure.slice(0, FAILURE_CHARS)}`);
       }
 
       // Snapshots mined before (in a gap this run filled, or under the old rule) may now have a nearer base.
