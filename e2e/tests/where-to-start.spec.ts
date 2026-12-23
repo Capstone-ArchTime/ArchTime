@@ -16,9 +16,11 @@ test('a newcomer opens "Where to start" and sees the reading order from the code
   // src/db is used by src/core, which is used by src/api: read them in that order (folders, as no map is confirmed).
   const items = order.getByRole('listitem');
   await expect(items).toHaveCount(3);
-  await expect(items.nth(0)).toContainText('db');
-  await expect(items.nth(0)).toContainText('Start here');
-  await expect(items.nth(2)).toContainText('api');
-  // The seeded workspace has no clone on the server, so how often the code changes is explained instead.
-  await expect(page.getByText(/no longer has this workspace's clone/)).toBeVisible();
+  for (const [i, folder] of ['src/db', 'src/core', 'src/api'].entries()) await expect(items.nth(i)).toContainText(folder);
+  // Only the first is a foundation: it is said to use no other component, and what the next ones build on is named.
+  await expect(items.filter({ hasText: 'Uses nothing else' })).toHaveCount(1);
+  await expect(items.nth(0)).toContainText('Uses nothing else');
+  await expect(items.nth(1)).toContainText('Builds on: src/db');
+  // The seeded workspace has no clone on the server, so a notice explains why how often the code changes is missing.
+  await expect(page.getByRole('alert').filter({ hasText: 'How often the code changes is not shown yet' })).toContainText(/no longer has (its|this workspace's) clone/);
 });
