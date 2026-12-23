@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:map": "playwright test -c playwright.map.config.ts",
     "report": "playwright show-report"
   },
   "devDependencies": {
