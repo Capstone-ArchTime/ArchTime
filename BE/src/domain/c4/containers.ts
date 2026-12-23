@@ -246,7 +246,7 @@ export function detectContainers(facts: RepositoryFacts): ContainerDetection {
   const containers = [...scripts.containers, ...java.containers.map(c => ({ ...c, id: idOf.get(c.id)! }))];
   const limitations = [...scripts.limitations.filter(l => l !== "no-manifest" && l !== "no-application-container"), ...java.limitations.map(l => l.replace(/^([\w-]+):/, (all, id: string) => (idOf.has(id) ? `${idOf.get(id)}:` : all)))];
   if (!containers.length) limitations.push("no-application-container");
-  if (java.containers.length && containers.length > 1) limitations.push("java-http-calls-not-read (HTTP calls made by Java code are not read: a line from a Java application to another server may exist but is not drawn)");
+  if (java.containers.length && containers.length > 1) limitations.push("java-http-clients-known (HTTP calls of Java and Kotlin code are read for the usual clients: RestTemplate, WebClient, RestClient, Feign, Retrofit, java.net.http, OkHttp, Apache HttpClient, Ktor; a call through another client is not seen)");
   // Pages' own scripts, packed with a server and served by it, are nobody's: they are not the server's code.
   const served = [...scripts.owners].filter(([f, o]) => "none" in o && o.none === "unassigned" && /(^|\/)(src\/main\/(webapp|resources)|WebContent|WebRoot)\//.test(f) && java.containers.some(c => c.kind === "api" && within(c.root, f)));
   if (served.length) limitations.push(`browser-scripts-not-assigned (${served.length} JavaScript files a Java server serves)`);

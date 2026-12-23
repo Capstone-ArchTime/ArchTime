@@ -37,7 +37,7 @@ function useOf(fact: JavaFileFact, module: JavaModuleFact, standard: Set<string>
 const FRAMEWORKS: [RegExp, string][] = [
   [/spring-boot/, "Spring Boot"], [/io\.quarkus/, "Quarkus"], [/io\.micronaut/, "Micronaut"], [/^org\.springframework:|libs:spring/, "Spring"], [/^io\.dropwizard:/, "Dropwizard"],
 ];
-const WEB_DEPENDENCY = /spring-boot-starter-(web|webflux|webmvc|jersey|data-rest|websocket|graphql|web-services)\b|spring-cloud-config-server|eureka-server|spring-boot-admin-(starter-)?server|spring-cloud-(starter-)?gateway/;
+const WEB_DEPENDENCY = /spring-boot-starter-(web|webflux|webmvc|jersey|data-rest|websocket|graphql|web-services)\b|spring-cloud-config-server|eureka-server|spring-boot-admin-(starter-)?server|spring-cloud-(starter-)?gateway|spring-cloud-starter-(netflix-)?(zuul|hystrix-dashboard|turbine[\w-]*)/;
 
 interface Reading {
   module: JavaModuleFact;
@@ -52,6 +52,13 @@ interface Reading {
   confidence: C4Confidence;
   /** The framework finds classes by itself (component scan, web.xml): everything packaged may run. */
   scans: boolean;
+}
+
+/** The configuration of the application in a folder: its own files, and those a configuration server keeps for its name. */
+export function configsOf(java: JavaFacts, owns: (file: string) => boolean): JavaFacts["config"] {
+  const own = java.config.filter(c => !c.application && owns(c.file));
+  const names = own.map(c => c.name);
+  return [...own, ...java.config.filter(c => c.application && names.includes(c.application))];
 }
 
 export const JAVA_NAMES: Record<string, string> = { api: "Backend API", worker: "Worker", "server-app": "Server Application", "desktop-app": "Desktop Application", "cli-app": "Command-line Application", "mobile-app": "Mobile Application" };
@@ -181,7 +188,7 @@ export function detectJavaContainers(facts: RepositoryFacts, java: JavaFacts): C
     const qualifier = same(r) > 1 ? m.name ?? (m.dir || "root") : undefined;
     // Stores named by the configuration or by the JDBC drivers the module is run with (nothing imports a driver).
     const around = [m, ...dependsOn(m)];
-    const configured = java.config.filter(c => around.some(x => moduleOf(c.file) === x)).flatMap(c => c.stores.map(s => ({ key: DIALECTS[s.dialect] ?? "sql", tech: JDBC_NAMES[s.dialect] ?? "MongoDB driver", configured: true, evidence: { file: c.file, line: s.line, code: s.dialect === "mongodb" ? "mongodb://..." : `jdbc:${s.dialect}:...` } })));
+    const configured = configsOf(java, f => around.some(x => moduleOf(f) === x)).flatMap(c => c.stores.map(s => ({ key: DIALECTS[s.dialect] ?? "sql", tech: JDBC_NAMES[s.dialect] ?? "MongoDB driver", configured: true, evidence: { file: c.file, line: s.line, code: s.dialect === "mongodb" ? "mongodb://..." : `jdbc:${s.dialect}:...` } })));
     const drivers = around.flatMap(x => x.dependencies.flatMap(d => JDBC_DRIVERS.filter(([re]) => re.test(d)).map(([, key, tech]) => ({ key, tech, configured: false, evidence: { file: x.path, ...(x.lines[d] ? { line: x.lines[d] } : {}), code: d } }))));
     // What the configuration names is what is used; an embedded database beside a server one is there for tests.
     const relational = configured.some(s => s.key !== "mongodb") ? configured : [...configured, ...(drivers.some(d => d.key !== "sql") ? drivers.filter(d => d.key !== "sql") : drivers)];

@@ -59,7 +59,7 @@ export interface C4Relationship {
 
 export interface ConfidenceReason { code: ConfidenceReasonCode; value?: number }
 /** What a call's host and port agreement rests on (see endpoints.ts AgreementBasis). */
-export type TargetBasis = "listen-literal" | "listen-default" | "compose-container-port" | "compose-published-port" | "compose-service-name";
+export type TargetBasis = "listen-literal" | "listen-default" | "compose-container-port" | "compose-published-port" | "compose-service-name" | "application-name";
 export interface TargetCheck {
   status: "agrees" | "partial" | "unverified" | "not-read" | "conflicting";
   /** Matched calls whose host and port agree / are named but not tied to the server / name no host; conflicting calls. */
@@ -70,7 +70,7 @@ export type ConfidenceReasonCode =
   // HTTP lines
   | "matched-calls" | "distinct-endpoints" | "ambiguous-calls" | "conflicting-target"
   // data stores and external systems
-  | "driver-call" | "shared-library" | "import-only" | "url-only" | "configured";
+  | "named-target" | "driver-call" | "shared-library" | "import-only" | "url-only" | "configured";
 
 /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
  * route fits only where a placeholder of the call lands on a literal of the route; conflict: a route fits but the host
@@ -372,8 +372,16 @@ export interface JavaFacts {
   files: Map<string, JavaFileFact>;
   /** Classes a web.xml names, and its URL patterns by class. */
   webXml: { file: string; classes: { name: string; line: number }[]; servlets: { name: string; pattern: string; line: number }[] }[];
-  /** Spring configuration: the kind of store its URLs name, the port and the path prefix. No other value is kept. */
-  config: { file: string; stores: { dialect: string; line: number }[]; port?: { value: number; fromDefault: boolean; line: number }; contextPath?: string }[];
+  /**
+   * Spring configuration: the kind of store its URLs name, the port, the path prefix, the application's name, the URLs of
+   * services named without a public host (localhost, "orders") and where a gateway sends requests. No other value is kept.
+   */
+  config: {
+    file: string; stores: { dialect: string; line: number }[]; port?: { value: number; fromDefault: boolean; line: number }; contextPath?: string;
+    /** A file a configuration server hands to the application of this name (its own name, "orders.yml"). */
+    application?: string;
+    name?: string; urls?: { key: string; url: string }[]; gateway?: { host: string; port?: number; paths: string[]; line: number }[];
+  }[];
 }
 
 // ---------- results of the detection ----------

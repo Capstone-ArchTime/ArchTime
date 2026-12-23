@@ -30,7 +30,8 @@ export interface ServerSpec {
   container: string;
   routes: ServerRoute[];
   ports?: { port: number; fromDefault?: boolean }[];
-  services?: { name: string; containerPorts: number[]; publishedPorts: number[] }[];
+  /** `application`: the name is the one the application gives itself (spring.application.name), which its clients find it by. */
+  services?: { name: string; containerPorts: number[]; publishedPorts: number[]; application?: boolean }[];
 }
 /** A development proxy of a web application (vite server.proxy): requests under `prefix` go to `url`, their path
  * rewritten when `rewrite` says how ("unknown": a rewrite the analysis could not read). */
@@ -213,6 +214,8 @@ export function matchCalls(calls: ClientCall[], servers: ServerSpec[], basePath:
       if (!local) {
         const svc = serviceOf(s);
         if (!svc) return { agreement: servers.some(x => serviceOf(x)) ? "differs" : "unverified" };
+        // http://orders: found by the application's own name through a registry, whatever port it listens on.
+        if (svc.application && t.portImplied) return { agreement: "agrees", basis: "application-name" };
         // Inside the compose network a service is reached on its container port: the application's listen port or
         // a container port the compose file declares. No port written (80/443 assumed) is never a contradiction.
         if (t.port === undefined) return { agreement: "unverified", basis: "compose-service-name" };
@@ -232,7 +235,11 @@ export function matchCalls(calls: ClientCall[], servers: ServerSpec[], basePath:
     if (self && named && agreementOf(self).agreement === "agrees" && fitting(self).length) return { call, path, kind: "unmatched", rule: "self-call", target: { ...target, ...agreementOf(self) } };
 
     const byServer = others.map(s => ({ container: s.container, cand: fitting(s), ...agreementOf(s) })).filter(s => s.cand.length);
-    if (!byServer.length) return { call, path, kind: "unmatched", target };
+    if (!byServer.length) {
+      // The application is named, though none of the routes read fits: which server it calls is known.
+      const app = others.filter(s => serviceOf(s)?.application);
+      return { call, path, kind: "unmatched", ...(app.length === 1 ? { candidateServers: [app[0].container] } : {}), target: app.length === 1 ? { ...target, ...agreementOf(app[0]) } : target };
+    }
     const agreeing = byServer.filter(s => s.agreement === "agrees");
     const open = byServer.filter(s => s.agreement === "unverified" || s.agreement === "none");
     const pool = agreeing.length ? agreeing : open;

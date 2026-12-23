@@ -20,7 +20,8 @@ import type {
  * the component view (C3) is projected without reading the clone again; containers are drillable.
  * v5: the evidence of a matched call names the route's method and full path (a declaration line can make several
  * routes); the record keeps call statistics counted before the evidence is shortened (C3 interfaces).
- * v8: Java modules (Maven, Gradle, Ant) are read: servers, workers, desktop, command-line and Android applications.
+ * v8: Java and Kotlin modules (Maven, Gradle, Ant) are read: servers, workers, desktop, command-line and Android
+ * applications, their routes, HTTP calls and gateway routes; client wrappers that take an options object are followed.
  */
 export const C4_ANALYSIS_VERSION = "c4-static-v8";
 
@@ -30,6 +31,8 @@ export interface HttpReading {
   matches: CallMatch[];
   /** Whether its calls run in a browser (a web application). */
   browser?: boolean;
+  /** Requests it forwards to a server by configuration: the routes of a gateway. */
+  forwards?: { file: string; line: number; code: string; server: string }[];
 }
 
 export interface AssembleInput {
@@ -60,6 +63,8 @@ export interface AnalysisStats {
 export interface AssembleResult { view: ContainerView; evidence: Record<string, RelationshipEvidence[]>; stats: AnalysisStats }
 
 const STATUS_DETECTION = "Static analysis (TypeScript compiler API): client call compared with the routes servers declare";
+const JVM_DETECTION = "Static analysis (Java or Kotlin source text): client call compared with the routes servers declare";
+const FORWARD_DETECTION = "A gateway route forwards requests to this server";
 const SECRET_HINT = /(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|authorization|bearer|credential)/i;
 /** A code excerpt safe to show: one line, at most 160 characters, never a line that names a secret. */
 export function excerpt(code: string | undefined): string | undefined {
@@ -225,7 +230,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       fit: m.target.fit, ...(m.target.host ? { host: m.target.host } : {}), ...(m.target.port !== undefined ? { port: m.target.port } : {}),
       agreement: m.target.agreement, ...(m.target.basis ? { basis: m.target.basis } : {}), ...(m.target.rewritten ? { rewritten: m.target.rewritten } : {}),
     },
-    detection: m.rule ? `${STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : STATUS_DETECTION,
+    detection: m.rule ? `${isJvmFile(m.call.file) ? JVM_DETECTION : STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : isJvmFile(m.call.file) ? JVM_DETECTION : STATUS_DETECTION,
   })));
   for (const h of input.http) {
     const all = h.matches;
@@ -240,7 +245,9 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     const placed = new Set<CallMatch>();
     for (const server of targets) {
       const mine = all.filter(m => m.container === server.id);
-      if (!mine.length) continue;
+      // Calls that name the application itself and fit no route read: the line is certain, its endpoints are not.
+      const naming = mine.length ? [] : all.filter(m => m.kind === "unmatched" && m.candidateServers?.includes(server.id));
+      if (!mine.length && !naming.length) continue;
       // Calls that name this server among others (ambiguous, weak, conflicting); with a single server, a browser's
       // calls that reach no route are this line's too (shown as unmatched / unresolved).
       const related = all.filter(m => !m.container && (m.candidateServers?.includes(server.id)
@@ -250,7 +257,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       const id = `rel-${h.client}-${server.id}`;
       const count = (k: CallMatch["kind"][]) => items.filter(m => k.includes(m.kind)).length;
       const endpoints = new Set(mine.filter(m => m.route).map(m => `${m.route!.method} ${m.route!.path}`));
-      const { confidence, reasons } = httpConfidence(mine, related, endpoints.size);
+      const { confidence, reasons } = naming.length ? { confidence: "medium" as const, reasons: [{ code: "named-target" as const, value: naming.length }] } : httpConfidence(mine, related, endpoints.size);
       // Only what these calls and the handlers of the routes they reach show; a server-wide JSON body parser counts for
       // the requests that send a body. Nothing else in the same files does.
       const appFiles = (members.get(server.id) ?? []).filter(f => facts.signals.get(f)?.serverApp);
@@ -263,7 +270,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
         label: `${protocols.join(" / ")}${sse ? ", SSE" : ""}`,
         type: "http-request", protocol: [...protocols, ...(sse ? ["SSE"] : [])].join(", "),
         detection: "static-http-matching", basis: "INFERENCE", confidence, confidenceReasons: reasons,
-        targetCheck: targetCheck(mine, related),
+        targetCheck: targetCheck(mine.length ? mine : naming, related),
         metrics: [
           metric("callSites", items.length), metric("uniqueMatches", count(["unique"])), metric("resolvedByRules", count(["specific", "order"])),
           metric("ambiguous", count(["ambiguous"])), metric("weak", count(["weak"])), metric("conflicts", count(["conflict"])),
@@ -272,6 +279,17 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
         ],
         evidenceCount: evidence[id].length,
       });
+    }
+    // A gateway's routes: on the line of its calls to that server, or a line of their own.
+    for (const server of targets) {
+      const routes = (h.forwards ?? []).filter(f => f.server === server.id);
+      if (!routes.length) continue;
+      const id = `rel-${h.client}-${server.id}`;
+      const items = routes.map(r => ({ kind: "config" as const, source: ref(r.file, r.line, r.code), status: "observed" as const, detection: FORWARD_DETECTION }));
+      const line = relationships.find(r => r.id === id);
+      evidence[id] = ev(id, [...(evidence[id] ?? []).map(({ id: _i, snapshot: _s, analysisVersion: _v, ...e }) => e), ...items]);
+      if (line) { line.confidenceReasons = [...(line.confidenceReasons ?? []), { code: "configured", value: routes.length }]; line.confidence = "high"; line.evidenceCount = evidence[id].length; }
+      else relationships.push({ id, source: h.client, target: server.id, label: "HTTP", type: "http-request", protocol: "HTTP", detection: "gateway-route", basis: "INFERENCE", confidence: "high", confidenceReasons: [{ code: "configured", value: routes.length }], metrics: [], evidenceCount: items.length });
     }
     // Calls no line carries stay visible: ambiguous between servers, conflicting, external, unmatched, unresolved.
     const rest = all.filter(m => !placed.has(m)).sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);

@@ -1,6 +1,7 @@
 // The Java and Kotlin part of a repository for the C4 container analysis, read as text (nothing is compiled, built or resolved from
 // the network): the modules its build files declare, what each source file starts, imports and connects to, the classes a
-// web.xml names, and from Spring configuration only the kind of store, the port and the path prefix.
+// web.xml names, and from Spring configuration only the kind of store, the port, the path prefix,
+// the application's name and the addresses of the services beside it.
 import path from "node:path";
 import { SERVICE_PATHS } from "../../domain/c4/integrations.js";
 import type { FileSignals, JavaFacts, JavaFileFact, JavaModuleFact, SourceRef } from "../../domain/c4/types.js";
@@ -15,8 +16,11 @@ export const isJavaSource = (f: string) => isJvmSource(f) && !/(^|\/)(package|mo
 export const isJavaBuild = (f: string) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|build\.xml)$/.test(f) && !/(^|\/)src\/(main|test)\/resources\//.test(f);
 const isWebXml = (f: string) => /(^|\/)WEB-INF\/web\.xml$/.test(f) && !/(^|\/)(src\/test|tests?)\//.test(f);
 const isSpringConfig = (f: string) => /(^|\/)src\/main\/resources\/(config\/)?(application|bootstrap)(-[\w.-]+)?\.(properties|ya?ml)$/.test(f);
+/** What a configuration server keeps for the others: one file an application, named after it. */
+const SERVED = /(^|\/)src\/main\/resources\/(?:shared|configs?|config-repo|configurations?)\/([\w-]+)\.(properties|ya?ml)$/;
+const isServedConfig = (f: string) => SERVED.test(f) && !isSpringConfig(f);
 /** Files of the Java part other than its sources. */
-export const isJavaConfig = (f: string) => isJavaBuild(f) || isWebXml(f) || isSpringConfig(f);
+export const isJavaConfig = (f: string) => isJavaBuild(f) || isWebXml(f) || isSpringConfig(f) || isServedConfig(f);
 
 // ---------- build files ----------
 
@@ -217,10 +221,52 @@ const dialectOf = (value: string): string | null => {
   return m ? m[1].toLowerCase() : null;
 };
 
+/** Where a gateway sends requests: the routes of Spring Cloud Gateway (uri: lb://orders, - Path=/api/orders/**) and Zuul. */
+function gatewayTargets(file: string, text: string, entries: ReturnType<typeof configEntries>): NonNullable<JavaFacts["config"][number]["gateway"]> {
+  const out: NonNullable<JavaFacts["config"][number]["gateway"]> = [];
+  const target = (value: string, line: number, paths: string[]) => {
+    const m = value.match(/^["']?(?:lb(?::https?)?|https?):\/\/([\w.-]+)(?::(\d+))?/i);
+    if (m) out.push({ host: m[1].toLowerCase(), ...(m[2] ? { port: Number(m[2]) } : {}), paths, line });
+  };
+  if (file.endsWith(".properties")) {
+    for (const e of entries) {
+      const at = e.key.match(/^(spring\.cloud\.gateway\.(?:[\w.]+\.)?routes\[\d+\])\.uri$/)?.[1];
+      if (at) target(e.value, e.line, entries.filter(x => x.key.startsWith(`${at}.predicates`)).flatMap(x => [...x.value.matchAll(/Path=([^\s"']+)/g)].flatMap(m => m[1].split(","))));
+    }
+  } else if (/^\s*gateway\s*:|spring\.cloud\.gateway/m.test(text) && /^\s*(?:[\w.]+\.)?routes\s*:/m.test(text)) {
+    let open: { uri?: string; line: number; paths: string[] } = { line: 0, paths: [] };
+    const close = () => { if (open.uri) target(open.uri, open.line, open.paths); open = { line: 0, paths: [] }; };
+    text.split(/\r?\n/).forEach((l, i) => {
+      if (/^\s*#/.test(l)) return;
+      if (/^\s*-\s+(id|uri|predicates|filters)\s*:/.test(l) || l.startsWith("---")) close();
+      const uri = l.match(/^\s*(?:-\s+)?uri\s*:\s*(\S+)/)?.[1];
+      if (uri) { open.uri = uri; open.line = i + 1; }
+      const path = l.match(/\bPath=([^\s"'#]+)/)?.[1];
+      if (path) open.paths.push(...path.split(","));
+    });
+    close();
+  }
+  const zuul = new Map<string, { to?: string; line: number; path?: string }>();
+  for (const e of entries) {
+    const m = e.key.match(/^zuul\.routes\.([\w-]+)\.(serviceId|service-id|url|path)$/);
+    if (!m) continue;
+    const r = zuul.get(m[1]) ?? { line: e.line };
+    if (m[2] === "path") r.path = e.value; else { r.to = m[2] === "url" ? e.value : `lb://${e.value}`; r.line = e.line; }
+    zuul.set(m[1], r);
+  }
+  for (const r of zuul.values()) if (r.to) target(r.to, r.line, r.path ? [r.path] : []);
+  return out;
+}
+
 function readSpringConfig(file: string, text: string): JavaFacts["config"][number] {
   const out: JavaFacts["config"][number] = { file, stores: [] };
-  const main = /(application|bootstrap)\.[a-z]+$/.test(file); // a profile's port and prefix hold only when it is active
-  for (const e of configEntries(file, text)) {
+  const served = isServedConfig(file) ? SERVED.exec(file)![2] : undefined;
+  if (served) out.application = served;
+  const main = !!served || /(application|bootstrap)\.[a-z]+$/.test(file); // a profile's port and prefix hold only when it is active
+  const entries = configEntries(file, text);
+  const gateway = gatewayTargets(file, text, entries);
+  if (gateway.length) out.gateway = gateway;
+  for (const e of entries) {
     const dialect = /(url|uri)$/i.test(e.key) ? dialectOf(e.value) : null;
     if (dialect) out.stores.push({ dialect, line: e.line });
     if (!main) continue;
@@ -229,6 +275,9 @@ function readSpringConfig(file: string, text: string): JavaFacts["config"][numbe
       if (port) out.port = { value: Number(port[1]), fromDefault: e.value.startsWith("$"), line: e.line };
     }
     if (/^(server\.(servlet\.)?context-?path|spring\.webflux\.base-path)$/i.test(e.key) && /^\/[\w./-]*$/.test(e.value)) out.contextPath = e.value;
+    if (e.key === "spring.application.name" && /^[\w.-]+$/.test(e.value)) out.name = e.value;
+    // The address of a service beside this one: a host without a dot. Any other address is not kept.
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|[a-z][a-z0-9_-]*)(:\d+)?(\/[\w./-]*)?$/i.test(e.value)) (out.urls ??= []).push({ key: e.key, url: e.value });
   }
   return out;
 }
@@ -362,7 +411,7 @@ export function readJava(texts: Map<string, string>, notes: string[]): { java: J
     java: {
       modules: readModules(new Map(of(isJavaBuild)), notes), files,
       webXml: of(isWebXml).map(([f, t]) => readWebXml(f, t)),
-      config: of(isSpringConfig).map(([f, t]) => readSpringConfig(f, t)),
+      config: of(f => isSpringConfig(f) || isServedConfig(f)).map(([f, t]) => readSpringConfig(f, t)),
     },
     signals,
   };

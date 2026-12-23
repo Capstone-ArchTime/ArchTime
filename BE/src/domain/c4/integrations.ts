@@ -157,7 +157,7 @@ export const JDBC_NAMES: Record<string, string> = { sqlserver: "SQL Server", ora
 /** A source file of the Java part of a repository (Java or Kotlin). */
 export const isJvmFile = (file: string) => /\.(java|kt)$/.test(file);
 /** Whether `spec` (an import: "a.b.C", "a.b.*") is `prefix` or lies in it. */
-export const inJavaPackage = (spec: string, prefix: string) => spec === prefix || spec.startsWith(`${prefix}.`);
+export const inJavaPackage = (spec: string, prefix: string) => (spec === prefix || spec.startsWith(`${prefix}.`)) && !spec.startsWith("org.hibernate.validator."); // checks values, talks to no database
 
 /** The module a specifier names ("node:child_process" -> "child_process", "mysql2/promise" -> "mysql2", "@a/b/c" -> "@a/b"). */
 export function moduleOf(spec: string): string | null {

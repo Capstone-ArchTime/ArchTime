@@ -4,6 +4,7 @@
 // repository is counted, not guessed.
 import type { ServerRoute } from "../../domain/c4/endpoints.js";
 import type { JavaFacts, RepositoryFacts } from "../../domain/c4/types.js";
+import { configsOf } from "../../domain/c4/javaContainers.js";
 import { jvmText } from "../services/javaDependencies.js";
 import { annotationsIn, attributes, parseJvm, type Annotation, type JvmFile } from "./javaSyntax.js";
 
@@ -77,7 +78,13 @@ export function javaRoutes(facts: RepositoryFacts, texts: Map<string, string>, f
   const routes: Found[] = [];
   let unmounted = 0;
   // The path prefix configured for the application that holds the file (server.servlet.context-path).
-  const prefixOf = (file: string) => java.config.filter(c => c.contextPath && file.startsWith(c.file.slice(0, c.file.indexOf("src/main/")))).sort((a, b) => b.file.length - a.file.length)[0]?.contextPath ?? "";
+  const prefixes = new Map<string, string>();
+  const prefixOf = (file: string) => {
+    const root = java.config.filter(c => !c.application).map(c => c.file.slice(0, c.file.indexOf("src/main/"))).filter(r => file.startsWith(r)).sort((a, b) => b.length - a.length)[0];
+    if (root === undefined) return "";
+    if (!prefixes.has(root)) prefixes.set(root, configsOf(java, f => f.startsWith(`${root}src/main/`)).find(c => c.contextPath)?.contextPath ?? "");
+    return prefixes.get(root)!;
+  };
   let applicationPath = "";
 
   const servletMethods = (file: string, depth = 0): { method: string; line: number; name: string; file: string }[] => {
