@@ -407,13 +407,15 @@ export function evalUrl(index: SourceIndex, mod: Mod, e: ts.Expression | undefin
     }
     return "*";
   }
-  if (ts.isPropertyAccessExpression(e)) return `{${e.name.text}}`;
+  // A property of a wrapper's options parameter, bound by name ("options.url").
+  if (ts.isPropertyAccessExpression(e)) return (ts.isIdentifier(e.expression) ? env.get(`${e.expression.text}.${e.name.text}`) : undefined) ?? `{${e.name.text}}`;
   return "*";
 }
 
 // ---------- client: request sinks, wrappers, call sites ----------
 
-interface Wrapper { urlParam: number; optsParam: number | null; methodFixed: string | null; via: string; prefix: string; sse: boolean; json: boolean }
+/** `urlKey`: the URL is this property of the parameter, an options object (request({ url, method })). */
+interface Wrapper { urlParam: number; urlKey?: string; methodDefault?: string; optsParam: number | null; methodFixed: string | null; via: string; prefix: string; sse: boolean; json: boolean }
 /** Options that ask for a server-sent event stream (Accept: text/event-stream). */
 const asksSse = (e: ts.Node | undefined, sf: ts.SourceFile) => !!e && e.getText(sf).includes("text/event-stream");
 /** Options that send JSON (a JSON content type, a JSON.stringify body). */
@@ -430,12 +432,27 @@ function methodFromOpts(e: ts.Expression | undefined): string | null {
   if (!e) return "GET";
   if (ts.isObjectLiteralExpression(e)) {
     const prop = e.properties.find(x => ts.isPropertyAssignment(x) && nameOf(x.name) === "method") as ts.PropertyAssignment | undefined;
-    if (!prop) return e.properties.some(ts.isSpreadAssignment) ? null : "GET";
+    if (!prop) return e.properties.some(x => ts.isSpreadAssignment(x) || (ts.isShorthandPropertyAssignment(x) && x.name.text === "method")) ? null : "GET";
     return isStringy(prop.initializer) ? prop.initializer.text.toUpperCase() : null;
   }
   // an options helper called with the method first: json('PATCH', body), init('DELETE')
   if (ts.isCallExpression(e) && isStringy(e.arguments[0]) && METHOD_RE.test(e.arguments[0].text)) return e.arguments[0].text.toUpperCase();
   return null;
+}
+/** The names an options object gives a request's URL. */
+const URL_KEYS = new Set(["url", "uri", "path", "endpoint"]);
+/** What a function's options parameter is called inside it: "options.url" and the names taken out of it ({ url }). */
+function optionNames(fn: ts.FunctionLikeDeclaration, i: number): { name: string; key: string; initial?: ts.Expression }[] {
+  const out: { name: string; key: string; initial?: ts.Expression }[] = [];
+  const pattern = (b: ts.BindingName) => {
+    if (ts.isObjectBindingPattern(b)) for (const x of b.elements) if (!x.dotDotDotToken && ts.isIdentifier(x.name)) out.push({ name: x.name.text, key: (x.propertyName && nameOf(x.propertyName)) || x.name.text, ...(x.initializer ? { initial: x.initializer } : {}) });
+  };
+  const param = fn.parameters[i].name;
+  if (!ts.isIdentifier(param)) { pattern(param); return out; }
+  for (const key of [...URL_KEYS, "method"]) out.push({ name: `${param.text}.${key}`, key });
+  if (fn.body && ts.isBlock(fn.body)) for (const s of fn.body.statements) if (ts.isVariableStatement(s))
+    for (const d of s.declarationList.declarations) if (d.initializer && ts.isIdentifier(d.initializer) && d.initializer.text === param.text) pattern(d.name);
+  return out;
 }
 function literalMethod(e: ts.Expression): string | null {
   if (ts.isCallExpression(e)) return isStringy(e.arguments[0]) && METHOD_RE.test(e.arguments[0].text) ? e.arguments[0].text.toUpperCase() : null;
@@ -486,6 +503,15 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
       return { url: c.arguments[0], method: callee.name.text.toUpperCase(), via: `${callee.expression.text}.${callee.name.text}`, prefix: instancePrefix.get(keyOf(mod, callee.expression.text)!) ?? "", sse: asksSse(c.arguments[c.arguments.length - 1], mod.sf), json: true };
     const key = ts.isIdentifier(callee) ? keyOf(mod, callee.text) : null;
     const w = key ? wrappers.get(key) : undefined;
+    if (w?.urlKey && ts.isIdentifier(callee)) {
+      let given: ts.Node | undefined = c.arguments[w.urlParam];
+      if (given && ts.isIdentifier(given)) given = localDecl(given, given.text) ?? given;
+      const written = given && ts.isObjectLiteralExpression(given) ? given : undefined;
+      const prop = written?.properties.find(x => !!x.name && nameOf(x.name) === w.urlKey);
+      const url = prop && ts.isPropertyAssignment(prop) ? prop.initializer : prop && ts.isShorthandPropertyAssignment(prop) ? prop.name : undefined;
+      const says = !!written?.properties.some(x => ts.isSpreadAssignment(x) || (!!x.name && nameOf(x.name) === "method"));
+      return { url, method: w.methodFixed ?? (!written ? null : says ? methodFromOpts(written) : w.methodDefault ?? "GET"), via: callee.text, opts: c.arguments[w.urlParam], prefix: w.prefix, sse: w.sse || asksSse(written, mod.sf), json: w.json || asksJson(written, mod.sf) };
+    }
     if (w && ts.isIdentifier(callee)) {
       const method = w.methodFixed ?? (w.optsParam === null ? "GET" : methodFromOpts(c.arguments[w.optsParam]));
       const opts = w.optsParam === null ? undefined : c.arguments[w.optsParam];
@@ -505,6 +531,7 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
       const key = `${mod.file}#${name}`;
       if (wrappers.has(key) || !fn.body) continue;
       const params = fn.parameters.map(x => (ts.isIdentifier(x.name) ? x.name.text : ""));
+      const options = fn.parameters.map((_, i) => optionNames(fn, i));
       let found: Wrapper | null = null;
       const visit = (n: ts.Node): void => {
         if (found) return;
@@ -520,6 +547,15 @@ export function clientCalls(index: SourceIndex, files: string[]): { calls: Clien
               const json = sink.json || readsJson(n, mod.sf) || /\.json\(\s*\)|application\/json/.test(fn.body!.getText(mod.sf));
               found = { urlParam: i, optsParam: optsParam >= 0 ? optsParam : null, methodFixed: sink.opts ? (literalMethod(sink.opts) ?? (optsParam >= 0 ? null : sink.method)) : sink.method, via: sink.via, prefix: v.slice(0, -MARK.length), sse: sink.sse, json };
             }
+          }
+          // The URL is a property of an options object: request({ url, method }) => fetch(options.url, options).
+          if (sink?.url && !found) for (let i = 0; i < options.length && !found; i++) for (const { name, key } of options[i]) {
+            if (found || !URL_KEYS.has(key)) continue;
+            const v = sink.prefix + evalUrl(index, mod, sink.url, new Map([[name, MARK]]));
+            if (!v.endsWith(MARK) || v.indexOf(MARK) !== v.length - MARK.length) continue;
+            const initial = options[i].find(x => x.key === "method")?.initial;
+            found = { urlParam: i, urlKey: key, optsParam: i, methodFixed: sink.method, via: sink.via, prefix: v.slice(0, -MARK.length), sse: sink.sse,
+              ...(initial && isStringy(initial) ? { methodDefault: initial.text.toUpperCase() } : {}), json: sink.json || readsJson(n, mod.sf) || /\.json\(\s*\)|application\/json/.test(fn.body!.getText(mod.sf)) };
           }
         }
         n.forEachChild(visit);
