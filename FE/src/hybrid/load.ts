@@ -21,6 +21,11 @@ export const loadMapPilot = typeof __HYBRID_START__ !== 'undefined' && __HYBRID_
 let map: Awaited<ReturnType<NonNullable<typeof loadMapPilot>>> | undefined;
 export const mapHere = () => map;
 export const fetchMap = async () => (map ??= await loadMapPilot!());
+/** The same trial, on the screens of an application and on what to start a journey from. */
+export const loadScreensPilot = typeof __HYBRID_START__ !== 'undefined' && __HYBRID_START__ ? () => import('./pilot/ScreensPilot') : null;
+let screens: Awaited<ReturnType<NonNullable<typeof loadScreensPilot>>> | undefined;
+export const screensHere = () => screens;
+export const fetchScreens = async () => (screens ??= await loadScreensPilot!());
 /** The same trial, on every other page: its colours, corners and letters. */
 export const loadSkin = typeof __HYBRID_START__ !== 'undefined' && __HYBRID_START__ ? () => import('./skin') : null;
 /** The same trial, on the comparison of two moments. */

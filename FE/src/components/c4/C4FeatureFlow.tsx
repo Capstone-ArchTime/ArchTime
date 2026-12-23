@@ -23,6 +23,7 @@ import type { StageScreen } from './JourneyStage';
 import JourneyView from './JourneyView';
 import { journeyWaiting } from './journey-waiting';
 import JourneyPicker from './JourneyPicker';
+import { PickView, screensDrawn, ScreensView } from './ScreensView';
 import { useFeatureCatalog } from './useFeatureCatalog';
 import { featureLink, featureTitle, QUESTION_MSG, titleSuffixes } from './journey-words';
 import { useJourneyNotes } from './journey-scope';
@@ -630,8 +631,11 @@ export default function C4FeatureFlow(props: Props) {
     </div>
   </div>;
 
-  if (landing && containerId) return <JourneyPicker catalog={catalog} onPick={pick}
-    onBrowseScreens={source.getScreens ? () => onPlace({ mode: 'screens' }) : undefined} onBrowseEndpoints={() => setBrowsing(true)} />;
+  if (landing && containerId) {
+    const ask = { catalog, onPick: pick, onBrowseScreens: source.getScreens ? () => onPlace({ mode: 'screens' }) : undefined, onBrowseEndpoints: () => setBrowsing(true) };
+    const usual = <JourneyPicker {...ask} />;
+    return screensDrawn() && !presenting ? <PickView {...ask} usual={usual} onBare={onBare} /> : usual;
+  }
 
   if (journey && walk && data && story) {
     const named = (id?: string) => containers.find(c => c.id === id)?.name ?? id ?? '';
@@ -660,6 +664,9 @@ export default function C4FeatureFlow(props: Props) {
     </aside>}
   </div>;
 
+  // The screens, and what one of them does: as pictures in the look on trial. A list that cannot be read is said by the usual page.
+  if (web && containerId && !presenting && !(place.journey && place.entry && story) && screensDrawn() && (ready(browser) ? !target : !place.entry && (!browser || browser.status === 'loading')))
+    return <ScreensView view={ready(browser) ? browser.data : undefined} place={place} onPlace={onPlace} onComponent={onComponent} sourceLink={sourceLink} usual={usual} onBare={onBare} />;
   // A journey was asked for and is not drawn yet: it is being read, or it cannot be, which is said there too.
   if (place.journey && place.entry && story && !journey) {
     const failed = (r: Loaded<unknown> | undefined) => r?.status === 'error' ? r.message : r?.status === 'unavailable' || r?.status === 'empty' ? reasonText(r.reason) : undefined;
