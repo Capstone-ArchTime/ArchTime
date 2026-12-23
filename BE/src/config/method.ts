@@ -6,7 +6,10 @@
 // kept behind this switch so that v1 can be run exactly.
 //
 // "current" (the default) is v1 plus:
-//   - Go imports resolved through go.mod module paths (v1 matched them against package names and found almost none).
+//   - Go imports resolved through go.mod module paths (v1 matched them against package names and found almost none);
+//   - Java imports linked to the file declaring the imported type, plus the types of the same package the code mentions
+//     (v1 linked an import to every file of the package and of its parent packages). Added after the Go change, so
+//     snapshots already mined as "current" hold the old Java reading: see extractorLabel.
 //
 // ARCHTIME_EXTRACTOR=v1 runs the frozen extractor; without it ARCHTIME_METHOD=v1 does the same. Any other value, or none,
 // runs "current". A project mined with one version should be mined again, not continued, with the other.
@@ -19,6 +22,17 @@ export function extractorVersion(env: NodeJS.ProcessEnv = process.env): Extracto
   const own = (env.ARCHTIME_EXTRACTOR ?? "").trim();
   if (own) return isV1(own) ? "v1" : "current";
   return isV1(env.ARCHTIME_METHOD) ? "v1" : "current";
+}
+
+/**
+ * What a snapshot keeps about how it was read. "java-types" is "current" for a graph with Java files, read by type; a graph
+ * labelled "current" that has Java files was mined before that and holds the old package-wide Java edges. Graphs without
+ * Java files are read as they always were, so they keep "current" and stay comparable with those mined earlier.
+ */
+export type ExtractorLabel = ExtractorVersion | "java-types";
+
+export function extractorLabel(version: ExtractorVersion, nodes: readonly { id: string }[]): ExtractorLabel {
+  return version !== "v1" && nodes.some(n => n.id.endsWith(".java")) ? "java-types" : version;
 }
 
 // What makes a mined commit an evidence record (decision Q-29, 16/12/2026).

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
+import { javaDependencies } from './javaDependencies.js';
 
 // The dependency extractor mining runs on every commit: the files of a checkout and the imports between them.
 // Moved out of MiningService unchanged so the extractor-accuracy evaluation (scripts/extractor-eval.ts, T33) measures
@@ -58,6 +59,12 @@ export interface ExtractOptions {
    * (config/method.ts, decision Q-28).
    */
   goModules?: boolean;
+  /**
+   * Link a Java import to the file declaring the imported type, and add the types of the same package the code mentions
+   * (javaDependencies.ts). Off (the frozen v1 extractor) an import links to every file of the type's package and of its
+   * parent packages. Mining turns it on unless ARCHTIME_EXTRACTOR=v1 (config/method.ts).
+   */
+  javaTypes?: boolean;
 }
 
 /** The import paths of a Go file: `import "x"`, `import alias "x"` and every line of `import ( ... )` blocks. */
@@ -143,6 +150,7 @@ export function moduleSpecifiers(sourceFile: ts.SourceFile, moduleSyntax: Module
 export function extractDependencies(dirPath: string, options: ExtractOptions = {}): Graph {
   const moduleSyntax = options.moduleSyntax ?? 'es-import';
   const goModules = options.goModules ?? false;
+  const javaTypes = options.javaTypes ?? false;
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
 
@@ -221,6 +229,9 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
     }),
   ) : null;
 
+  // Java files by the types they use (javaTypes only).
+  const javaByType = javaTypes ? javaDependencies(fileContents) : null;
+
   // Now extract imports and resolve them to file-ids via the namespace lookup
   for (const [fileId, content] of fileContents.entries()) {
     const ext = path.extname(fileId);
@@ -228,6 +239,8 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
 
     if (ext === '.cs') {
       for (const m of content.matchAll(/^using\s+(?:static\s+)?([\w.]+)\s*;/gm)) importedNamespaces.push(m[1]);
+    } else if (ext === '.java' && javaByType) {
+      for (const t of javaByType.get(fileId) ?? []) edges.push({ source: fileId, target: t, type: 'imports' });
     } else if (ext === '.java') {
       for (const m of content.matchAll(/^import\s+(?:static\s+)?([\w.]+(?:\.\*)?)\s*;/gm)) {
         const imp = m[1].replace(/\.\*$/, '');
