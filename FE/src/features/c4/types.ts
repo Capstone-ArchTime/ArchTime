@@ -12,7 +12,7 @@ export type C4Label = 'FACT' | 'INFERENCE' | 'USER_CONFIRMED' | 'UNKNOWN' | 'AMB
 export type C4Confidence = 'high' | 'medium' | 'low';
 
 /** C4 element kinds. Folders, workspaces, libraries and packages are never containers by themselves (PO decision 3). */
-export type C4ElementKind = 'person' | 'web-app' | 'api' | 'worker' | 'datastore' | 'external';
+export type C4ElementKind = 'person' | 'web-app' | 'api' | 'worker' | 'app' | 'datastore' | 'external';
 
 /** A place in the source: a file, a line, and what is there (never a value from configuration or a secret). */
 export interface SourceRef { file: string; line?: number; code?: string; note?: string }
@@ -44,7 +44,7 @@ export interface C4Metric { key: 'callSites' | 'uniqueMatches' | 'resolvedByRule
 /** Why a line has its confidence (the analysis gives the codes; the Inspector words them). */
 export interface ConfidenceReason {
   code: 'matched-calls' | 'distinct-endpoints' | 'ambiguous-calls' | 'conflicting-target'
-    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only';
+    | 'driver-call' | 'shared-library' | 'import-only' | 'url-only' | 'configured';
   value?: number;
 }
 

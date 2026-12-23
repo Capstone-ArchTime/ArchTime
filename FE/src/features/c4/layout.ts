@@ -32,7 +32,7 @@ export function mix(a: string, b: string, t: number): string {
 const MARGIN = 40;
 const PAD = 44;
 const TITLE = 40;
-export const NODE_WIDTH: Record<C4ElementKind | 'component' | 'file', number> = { person: 204, 'web-app': 252, api: 252, worker: 252, datastore: 232, external: 236, component: 236, file: 236 };
+export const NODE_WIDTH: Record<C4ElementKind | 'component' | 'file', number> = { person: 204, 'web-app': 252, api: 252, worker: 252, app: 252, datastore: 232, external: 236, component: 236, file: 236 };
 const LINE = 15;
 const NEIGHBOR_WIDTH = 180;
 /** About how many characters fit on a line of `width` at the drawing's 11px detail size (Inter: ~6.3px a character). */

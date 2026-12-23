@@ -221,6 +221,8 @@ export class FeatureFlowService implements IFeatureFlows {
     if ("status" in source) return source;
     const route = source.routes.find(r => entryIdOf(r) === entryId);
     if (!route) return { status: "unavailable", reason: "entry-point-not-found" };
+    // The routes of a Java server are listed, but only JavaScript and TypeScript code is followed.
+    if (!FLOW_CODE_FILE.test(route.file)) return { status: "unavailable", reason: "flow-language-not-read" };
     const key = [projectId, source.fullHash, containerId, entryId, C4_ANALYSIS_VERSION, C4_FLOW_VERSION].join(":");
     let traced = this.traces.get(key);
     const fromCache = !!traced;

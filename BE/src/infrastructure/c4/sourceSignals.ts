@@ -30,6 +30,8 @@ interface AliasSet { dir: string; baseUrl: string | null; paths: { prefix: strin
 
 export class SourceIndex {
   readonly mods = new Map<string, Mod>();
+  /** The Java files read, as text: javaRoutes.ts reads them; nothing here does. */
+  readonly javaTexts = new Map<string, string>();
   private readonly aliasSets: AliasSet[] = [];
 
   /** `texts`: source files by repository path; `configs`: tsconfig/jsconfig texts by path; `allFiles`: every path of the tree. */

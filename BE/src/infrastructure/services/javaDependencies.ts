@@ -6,14 +6,21 @@
 
 interface JavaFile { id: string; code: string; pkg: string; key: string }
 
-/** Comments, text blocks, strings and character literals become a space, so nothing inside them reads as code. */
-export function javaCode(content: string): string {
-  return content.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
-}
+const NOT_CODE = /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+
+/**
+ * Comments, text blocks, strings and character literals become spaces, so nothing inside them reads as code. The length
+ * and the line breaks are kept: an offset or a line of the result is that of the source.
+ */
+export const javaCode = (content: string): string => content.replace(NOT_CODE, blank);
+
+/** Only the comments become spaces: what javaCode hides in strings can be read here at the same offset. */
+export const javaText = (content: string): string => content.replace(NOT_CODE, m => (m[0] === '/' ? blank(m) : m));
 
 export interface JavaImport { name: string; isStatic: boolean; wildcard: boolean }
 
-const IMPORT = /(?:^|;)\s*import\s+(static\s+)?([\w$]+(?:\.[\w$]+)*)(\.\*)?\s*(?=;)/gm;
+const IMPORT = /(?:^|;)[ \t]*import\s+(static\s+)?([\w$]+(?:\.[\w$]+)*)(\.\*)?\s*(?=;)/gm;
 
 /** The import declarations of comment-free code (javaCode). */
 export function javaImports(code: string): JavaImport[] {
@@ -42,7 +49,7 @@ function nearest(from: string, files: readonly string[]): string[] {
 export function javaDependencies(contents: ReadonlyMap<string, string>): Map<string, string[]> {
   const files: JavaFile[] = [...contents].filter(([id]) => id.endsWith('.java')).map(([id, content]) => {
     const code = javaCode(content);
-    const pkg = /^\s*(?:@[^;]*?\s)?package\s+([\w$.]+)\s*;/m.exec(code)?.[1] ?? '';
+    const pkg = /^[ \t]*(?:@[^;]*?\s)?package\s+([\w$.]+)\s*;/m.exec(code)?.[1] ?? '';
     // Files without a package see each other only inside their own folder.
     return { id, code, pkg, key: pkg || `folder:${folderOf(id)}` };
   });
@@ -70,7 +77,7 @@ export function javaDependencies(contents: ReadonlyMap<string, string>): Map<str
     const targets = new Set<string>();
     const link = (declared: readonly string[]) => { for (const t of nearest(f.id, declared)) if (t !== f.id) targets.add(t); };
     const imports = javaImports(f.code);
-    const body = f.code.replace(IMPORT, ' ').replace(/^\s*package\s+[\w$.]+\s*;/m, ' ');
+    const body = f.code.replace(IMPORT, ' ').replace(/^[ \t]*package\s+[\w$.]+\s*;/m, ' ');
     // Simple names the code mentions; a name after a dot is a member or part of a longer name, not a type of its own.
     const mentioned = new Set([...body.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].map(m => m[0]));
 

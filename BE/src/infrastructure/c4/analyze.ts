@@ -5,6 +5,7 @@ import { assembleContainerView, type AssembleInput, type AssembleResult, type Ht
 import { detectContainers } from "../../domain/c4/containers.js";
 import { matchCalls, type ServerSpec } from "../../domain/c4/endpoints.js";
 import type { ContainerDetection, RepositoryFacts, StoredFile, StoredRoute } from "../../domain/c4/types.js";
+import { javaRoutes } from "./javaRoutes.js";
 import { clientCalls, devProxies, serverRoutes, type SourceIndex } from "./sourceSignals.js";
 
 export interface AnalysisRun extends AssembleResult {
@@ -30,9 +31,11 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
   const servers = detection.containers.filter(c => c.kind === "api").map(c => {
     const files = membersOf(c.id);
     const apps = files.filter(f => facts.signals.get(f)?.serverApp);
-    const { routes, unmounted } = serverRoutes(index, files, apps);
+    const java = files.some(f => facts.java?.files.has(f));
+    const { routes, unmounted } = java ? javaRoutes(facts, index.javaTexts, files) : serverRoutes(index, files, apps);
     if (unmounted) detection.limitations.push(`${c.id}: routes-without-known-prefix (${unmounted} route declarations under no mount the analysis could follow)`);
     const ports = [...new Map(files.map(f => facts.signals.get(f)).filter(s => s?.listenPort).map(s => [s!.listenPort!, { port: s!.listenPort!, ...(s!.listenPortFromDefault ? { fromDefault: true } : {}) }])).values()].sort((a, b) => a.port - b.port);
+    if (java) for (const x of facts.java!.config) if (x.port && (c.root === "" || x.file.startsWith(`${c.root}/`))) ports.push({ port: x.port.value, ...(x.port.fromDefault ? { fromDefault: true } : {}) });
     const services = servicesOf(c);
     return { container: c.id, routes, files, ...(ports.length ? { ports } : {}), ...(services.length ? { services } : {}) } satisfies ServerSpec & { files: string[] };
   });
@@ -65,7 +68,7 @@ export function analyzeFacts(facts: RepositoryFacts, index: SourceIndex, meta: O
   for (const files of detection.shared.values()) for (const f of files) kept.add(f);
   const files: StoredFile[] = [...kept].sort().map(path => {
     const s = facts.signals.get(path);
-    const lines = index.mods.get(path)?.lines.length;
+    const lines = index.mods.get(path)?.lines.length ?? facts.java?.files.get(path)?.lines;
     const imports = (s?.imports ?? []).filter(i => i.resolved && i.resolved !== path).map(i => ({ to: i.resolved!, line: i.line, typeOnly: i.typeOnly }));
     return { path, ...(lines ? { lines } : {}), imports };
   });

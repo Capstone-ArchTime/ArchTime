@@ -38,9 +38,10 @@ export interface ProjectionInput {
 
 export interface Projection { view: ComponentView; evidence: Map<string, RelationshipEvidence[]>; componentOf: Map<string, string> }
 
-const APP_KINDS = new Set(["web-app", "api", "worker"]);
+const APP_KINDS = new Set(["web-app", "api", "worker", "app"]);
 const MATCHED = new Set(["unique", "specific", "order"]);
 const RUNTIME_DETECTION = "Static import between member files (TypeScript compiler API): a dependency of the code, not a call observed at run time";
+const JAVA_DETECTION = "Static import, or type of the same package named in the code, between member files (Java source text): a dependency of the code, not a call observed at run time";
 const TYPE_DETECTION = "Type-only import between member files (TypeScript compiler API): no code of the target runs for it";
 
 /** proposeMapping's bucket of files with no dependency on, or from, the rest: its files are unassigned, not a component. */
@@ -208,7 +209,7 @@ export function projectComponents(input: ProjectionInput): Projection | null {
     const runtime = list.filter(x => !x.typeOnly).length;
     evidence.set(id, stamp(id, list.map(x => ({
       kind: "import" as const, source: { file: x.file, line: x.line, ...(x.typeOnly ? { note: "types only" } : {}) }, target: { file: x.target },
-      status: "observed" as const, detection: x.typeOnly ? TYPE_DETECTION : RUNTIME_DETECTION,
+      status: "observed" as const, detection: x.typeOnly ? TYPE_DETECTION : x.file.endsWith(".java") ? JAVA_DETECTION : RUNTIME_DETECTION,
     }))));
     relationships.push({
       id, source: from, target: to, label: runtime ? "imports" : "imports types", type: runtime ? "import" : "type-import",

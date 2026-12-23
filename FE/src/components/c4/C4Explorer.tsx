@@ -33,7 +33,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   project: 'Project', architecture: 'Architecture', containers: 'Containers', components: 'Components', files: 'Files & Dependencies', breadcrumb: 'Where you are', inspector: 'Details',
-  k_person: 'Person', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_datastore: 'Container: Data store', k_external: 'External system', k_component: 'Component', k_file: 'File',
+  k_person: 'Person', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_app: 'Container', k_datastore: 'Container: Data store', k_external: 'External system', k_component: 'Component', k_file: 'File',
   c2Subtitle: '[Software system] Containers: the applications and data stores it is made of',
   c3Subtitle: '[Container] Components inside it',
   filesSubtitle: '[Component] Its files and the imports to and from other components',
@@ -61,8 +61,8 @@ const MSG = defineMessages({
   'reason_snapshot-not-found': 'This snapshot does not belong to this workspace or no longer exists.',
   'reason_source-not-available': 'The repository\'s clone is not on the server and this snapshot was never analysed. Run a scan or mining to fetch the repository, then open this view again.',
   'reason_commit-not-in-clone': 'The snapshot\'s commit is not in the server\'s clone of the repository (it may have been rewritten or not fetched yet).',
-  'reason_no-manifest': 'No package manifest (package.json) was found at this commit, so no application could be identified. Nothing is guessed.',
-  'reason_no-application-container': 'No web application, API or worker was recognised at this commit. Libraries, tools and tests are not containers.',
+  'reason_no-manifest': 'No package manifest (package.json) and no Java code was found at this commit, so no application could be identified. Nothing is guessed.',
+  'reason_no-application-container': 'No application (web, API, worker, desktop or command line) was recognised at this commit. Libraries, tools and tests are not containers.',
   'reason_mining-in-progress': 'The repository is being scanned or mined; analyse again when that finishes.',
   'reader_no-snapshot': 'No snapshot has been mined yet. A project manager of this workspace mines the repository; this view appears once they have.',
   'reader_source-not-available': 'This view needs the repository\'s source on the server, which is not there for this snapshot. A project manager of this workspace can fetch it again with a scan. Meanwhile, Dependencies shows this snapshot.',
@@ -85,7 +85,7 @@ const MSG = defineMessages({
   flows: 'Feature Flow',
 }, {
   project: 'Dự án', architecture: 'Kiến trúc', containers: 'Container', components: 'Thành phần', files: 'Tệp & Phụ thuộc', breadcrumb: 'Vị trí hiện tại', inspector: 'Chi tiết',
-  k_person: 'Người', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_datastore: 'Container: Kho dữ liệu', k_external: 'Hệ thống ngoài', k_component: 'Thành phần', k_file: 'Tệp',
+  k_person: 'Người', 'k_web-app': 'Container', k_api: 'Container', k_worker: 'Container', k_app: 'Container', k_datastore: 'Container: Kho dữ liệu', k_external: 'Hệ thống ngoài', k_component: 'Thành phần', k_file: 'Tệp',
   c2Subtitle: '[Hệ thống phần mềm] Container: các ứng dụng và kho dữ liệu tạo nên hệ thống',
   c3Subtitle: '[Container] Các thành phần bên trong',
   filesSubtitle: '[Thành phần] Các tệp và import qua lại với thành phần khác',
@@ -113,8 +113,8 @@ const MSG = defineMessages({
   'reason_snapshot-not-found': 'Snapshot này không thuộc không gian làm việc này hoặc không còn tồn tại.',
   'reason_source-not-available': 'Bản clone của repository không có trên server và snapshot này chưa từng được phân tích. Hãy chạy quét hoặc mine để tải repository, rồi mở lại góc nhìn này.',
   'reason_commit-not-in-clone': 'Commit của snapshot không có trong bản clone trên server (có thể đã bị viết lại lịch sử hoặc chưa được tải về).',
-  'reason_no-manifest': 'Không tìm thấy manifest gói (package.json) tại commit này nên không xác định được ứng dụng nào. Hệ thống không đoán.',
-  'reason_no-application-container': 'Không nhận ra ứng dụng web, API hay tiến trình nền nào tại commit này. Thư viện, công cụ và test không phải là container.',
+  'reason_no-manifest': 'Không tìm thấy manifest gói (package.json) hay mã Java tại commit này nên không xác định được ứng dụng nào. Hệ thống không đoán.',
+  'reason_no-application-container': 'Không nhận ra ứng dụng nào (web, API, tiến trình nền, desktop hay dòng lệnh) tại commit này. Thư viện, công cụ và test không phải là container.',
   'reason_mining-in-progress': 'Repository đang được quét hoặc mine; hãy phân tích lại khi xong.',
   'reader_no-snapshot': 'Chưa có snapshot nào được mine. Quản lý dự án của không gian làm việc này sẽ mine repository; góc nhìn này hiện ra khi họ làm xong.',
   'reader_source-not-available': 'Góc nhìn này cần mã nguồn của repository trên server, nhưng snapshot này chưa có. Quản lý dự án của không gian làm việc này có thể tải lại bằng một lần quét. Trong lúc chờ, mục Phụ thuộc vẫn hiển thị snapshot này.',
@@ -370,7 +370,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
     return (KNOWN_REASONS as readonly string[]).includes(reason) ? m(`reason_${reason as typeof KNOWN_REASONS[number]}`) : m('reason_other', { reason });
   }
 
-  const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
+  const words: KindWords = { person: m('k_person'), 'web-app': m('k_web-app'), api: m('k_api'), worker: m('k_worker'), app: m('k_app'), datastore: m('k_datastore'), external: m('k_external'), component: m('k_component'), file: m('k_file') };
   const current: Loaded<unknown> | undefined = place.level === 'containers' || place.level === 'flows' || !hasData(containers) ? containers
     : noComponents ? { status: 'unavailable', reason: 'not-built' }
     : !hasData(components) ? components

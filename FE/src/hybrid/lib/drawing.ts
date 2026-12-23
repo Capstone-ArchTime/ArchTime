@@ -96,7 +96,7 @@ function finish(cards: Card[], wires: Wire[], containers: boolean, size: CardSiz
   const cols = along ? along.cols : narrow ? narrowColumns(kinds) : containers ? containerColumns(kinds)
     : componentColumns(cards.map(c => c.id), wires, rowsFor(cards.length, size, aspect));
   let order = (along ? along.order.map(id => cards.find(c => c.id === id)!) : cards).map(c => ({ id: c.id, ...boxOf(c, size), col: cols.get(c.id) ?? 0 }));
-  const rank = ['person', 'web-app', 'api', 'worker', 'datastore', 'external'];
+  const rank = ['person', 'web-app', 'api', 'worker', 'app', 'datastore', 'external'];
   if (containers) { const of = new Map(kinds.map(k => [k.id, rank.indexOf(k.kind)])); order = order.sort((a, b) => of.get(a.id)! - of.get(b.id)!); }
   const before = scene ? scenes.get(scene) : undefined, seats = seated(order.map(o => o.id), cols, before?.seats, containers || along ? Infinity : rowsFor(cards.length, size, aspect));
   order = order.map(o => ({ ...o, col: seats.get(o.id)!.col })).sort((a, b) => a.col - b.col || seats.get(a.id)!.row - seats.get(b.id)!.row);

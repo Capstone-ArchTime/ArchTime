@@ -148,14 +148,14 @@ export function besideLine(points: readonly Point[]): Point {
   return best;
 }
 
-export type Role = 'person' | 'web-app' | 'api' | 'worker' | 'datastore' | 'external';
+export type Role = 'person' | 'web-app' | 'api' | 'worker' | 'app' | 'datastore' | 'external';
 /**
  * C2: people and web applications, then the applications they call, then the data, then the systems outside (in two
  * columns when there are many). A single data store of a single application sits under it, where the eye looks for it.
  */
 export function containerColumns(elements: readonly { id: string; kind: string }[], perColumn = 3): Map<string, number> {
   const of = (...kinds: string[]) => elements.filter(e => kinds.includes(e.kind));
-  const front = of('person', 'web-app'), apps = of('api', 'worker'), stores = of('datastore'), outside = of('external');
+  const front = of('person', 'web-app'), apps = of('api', 'worker', 'app'), stores = of('datastore'), outside = of('external');
   const out = new Map<string, number>();
   let col = 0;
   for (const kind of [front, apps]) if (kind.length) { for (const e of kind) out.set(e.id, col); col++; }

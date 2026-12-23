@@ -4,11 +4,12 @@
 // `readCommitFacts` reads them from a clone's git objects at a full commit hash.
 import path from "node:path";
 import type { ComposeServiceFact, FileSignals, ManifestFact, RepositoryFacts } from "../../domain/c4/types.js";
+import { isJavaConfig, isJavaSource, readJava } from "./javaFacts.js";
 import { listTree, readBlobs, type TreeEntry } from "./gitTree.js";
 import { SourceIndex, fileSignals } from "./sourceSignals.js";
 
 const p = path.posix;
-export const LIMITS = { sourceFiles: 8000, fileBytes: 400_000, totalBytes: 48_000_000, manifests: 200 };
+export const LIMITS = { sourceFiles: 8000, fileBytes: 400_000, totalBytes: 48_000_000, manifests: 200, javaConfigs: 1000 };
 
 const SOURCE = /\.(m?[jt]sx?|c[jt]s)$/;
 const isSource = (f: string) => SOURCE.test(f) && !/\.d\.[cm]?ts$/.test(f) && !/\.min\.js$/.test(f);
@@ -23,7 +24,18 @@ export function selectFiles(entries: TreeEntry[]): { read: string[]; limitations
   const limitations: string[] = [];
   const read: string[] = [];
   let bytes = 0, sources = 0, tooLarge = 0, overCount = 0, manifests = 0;
+  // Java files have limits of their own: they never take the place of the others.
+  let javaBytes = 0, javaSources = 0, javaBuilds = 0;
   for (const e of entries) {
+    if (isJavaSource(e.path) || isJavaConfig(e.path)) {
+      const java = isJavaSource(e.path);
+      if (e.size > LIMITS.fileBytes) { tooLarge++; continue; }
+      if (!java && ++javaBuilds > LIMITS.javaConfigs) continue;
+      if (java && (javaSources >= LIMITS.sourceFiles || javaBytes + e.size > LIMITS.totalBytes)) { overCount++; continue; }
+      if (java) { javaSources++; javaBytes += e.size; }
+      read.push(e.path);
+      continue;
+    }
     const source = isSource(e.path);
     if (!source && !isManifest(e.path) && !isConfig(e.path) && !isCompose(e.path) && !isHtml(e.path) && !isPrisma(e.path)) continue;
     if (e.size > LIMITS.fileBytes) { tooLarge++; continue; }
@@ -36,6 +48,7 @@ export function selectFiles(entries: TreeEntry[]): { read: string[]; limitations
   if (tooLarge) limitations.push(`files-too-large (${tooLarge} over ${LIMITS.fileBytes} bytes not read)`);
   if (overCount) limitations.push(`source-limit (${overCount} source files over the limit of ${LIMITS.sourceFiles} files / ${LIMITS.totalBytes} bytes not read)`);
   if (manifests > LIMITS.manifests) limitations.push(`manifest-limit (${manifests - LIMITS.manifests} manifests not read)`);
+  if (javaBuilds > LIMITS.javaConfigs) limitations.push(`manifest-limit (${javaBuilds - LIMITS.javaConfigs} Java build and configuration files not read)`);
   return { read, limitations };
 }
 
@@ -126,9 +139,13 @@ export function factsFromTexts(paths: string[], texts: Map<string, string>, limi
   const index = new SourceIndex(sources, configs, all);
   const signals = new Map<string, FileSignals>();
   for (const mod of index.mods.values()) signals.set(mod.file, fileSignals(index, mod));
+  const java = readJava(texts, notes);
+  if (java) {
+    for (const [file, s] of java.signals) { signals.set(file, s); index.javaTexts.set(file, texts.get(file)!); }
+  }
   const dockerfiles = paths.filter(f => /(^|\/)Dockerfile[^/]*$/.test(f)).map(f => (p.dirname(f) === "." ? "" : p.dirname(f)));
   return {
-    facts: { files: [...paths].sort(), manifests: manifests.sort((a, b) => a.dir.localeCompare(b.dir)), compose, dockerfiles, htmlEntries, signals, prismaProviders, limitations: notes },
+    facts: { files: [...paths].sort(), manifests: manifests.sort((a, b) => a.dir.localeCompare(b.dir)), compose, dockerfiles, htmlEntries, signals, prismaProviders, ...(java ? { java: java.java } : {}), limitations: notes },
     index,
   };
 }

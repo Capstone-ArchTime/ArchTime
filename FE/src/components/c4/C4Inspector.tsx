@@ -11,7 +11,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   overview: 'Overview', technology: 'Technology', relations: 'Relations', evidence: 'Evidence', confidence: 'Confidence', files: 'Files',
-  kind_person: 'Person', 'kind_web-app': 'Container: web application', kind_api: 'Container: API application', kind_worker: 'Container: worker',
+  kind_person: 'Person', 'kind_web-app': 'Container: web application', kind_api: 'Container: API application', kind_worker: 'Container: worker', kind_app: 'Container: application',
   kind_datastore: 'Container: data store', kind_external: 'External system', kind_component: 'Component', kind_file: 'File',
   outside: 'Outside the system boundary', inside: 'Inside the system boundary', assumptions: 'Assumptions', noTech: 'No technology was read for this element.',
   techNote: 'Read from package manifests and imports, never from configuration or environment files.',
@@ -50,7 +50,7 @@ const MSG = defineMessages({
   'r_matched-calls': '{n} calls matched to a route', 'r_distinct-endpoints': '{n} distinct endpoints reached',
   'r_ambiguous-calls': '{n} calls could equally reach another server or route', 'r_conflicting-target': '{n} calls fit these routes but name another server\'s port or host',
   'r_driver-call': 'The container\'s own code creates or calls the client ({n})', 'r_shared-library': 'Only shared code the container imports uses it ({n} files): medium at most',
-  'r_import-only': 'Imported ({n}) but no client creation or call was seen', 'r_url-only': 'Only service addresses written in code ({n})',
+  'r_import-only': 'Imported ({n}) but no client creation or call was seen', 'r_url-only': 'Only service addresses written in code ({n})', r_configured: 'The application\'s configuration names this store ({n}); only the kind of the connection URL is read',
   target: 'Target', fit_explicit: 'host in the call', fit_proxy: 'development proxy', 'fit_default-url': 'default after an environment variable', fit_configured: 'base URL from the environment', fit_relative: 'relative path',
   ag_agrees: 'agrees with the server', ag_unverified: 'not verified', ag_none: '', ag_differs: 'another server',
   matchConfidence: 'Endpoint match', targetCheck: 'Target verification', loadMore: 'Load more ({n} left)', loadingMore: 'Loading…',
@@ -67,7 +67,7 @@ const MSG = defineMessages({
   sUses: 'uses', sUsedBy: 'is used by', sNoDesc: 'No description was read for it.', sNoCode: 'No source line is recorded for it.', sFlow: 'Follow one of its APIs',
 }, {
   overview: 'Tổng quan', technology: 'Công nghệ', relations: 'Quan hệ', evidence: 'Bằng chứng', confidence: 'Độ tin cậy', files: 'Tệp',
-  kind_person: 'Người', 'kind_web-app': 'Container: ứng dụng web', kind_api: 'Container: ứng dụng API', kind_worker: 'Container: tiến trình nền',
+  kind_person: 'Người', 'kind_web-app': 'Container: ứng dụng web', kind_api: 'Container: ứng dụng API', kind_worker: 'Container: tiến trình nền', kind_app: 'Container: ứng dụng',
   kind_datastore: 'Container: kho dữ liệu', kind_external: 'Hệ thống ngoài', kind_component: 'Thành phần', kind_file: 'Tệp',
   outside: 'Nằm ngoài ranh giới hệ thống', inside: 'Nằm trong ranh giới hệ thống', assumptions: 'Giả định', noTech: 'Chưa đọc được công nghệ nào cho phần tử này.',
   techNote: 'Đọc từ manifest gói và import, không bao giờ đọc từ tệp cấu hình hay biến môi trường.',
@@ -106,7 +106,7 @@ const MSG = defineMessages({
   'r_matched-calls': '{n} lời gọi khớp với một route', 'r_distinct-endpoints': '{n} endpoint khác nhau được gọi tới',
   'r_ambiguous-calls': '{n} lời gọi cũng có thể tới server hoặc route khác', 'r_conflicting-target': '{n} lời gọi khớp route này nhưng ghi cổng hoặc host của server khác',
   'r_driver-call': 'Chính mã của container khởi tạo hoặc gọi client ({n})', 'r_shared-library': 'Chỉ mã dùng chung mà container import có dùng ({n} tệp): tối đa mức trung bình',
-  'r_import-only': 'Có import ({n}) nhưng không thấy khởi tạo hay gọi client', 'r_url-only': 'Chỉ có địa chỉ dịch vụ viết trong mã ({n})',
+  'r_import-only': 'Có import ({n}) nhưng không thấy khởi tạo hay gọi client', 'r_url-only': 'Chỉ có địa chỉ dịch vụ viết trong mã ({n})', r_configured: 'Cấu hình của ứng dụng khai báo kho dữ liệu này ({n}); chỉ đọc loại của URL kết nối',
   target: 'Đích', fit_explicit: 'host ghi trong lời gọi', fit_proxy: 'proxy khi phát triển', 'fit_default-url': 'giá trị mặc định sau biến môi trường', fit_configured: 'base URL từ biến môi trường', fit_relative: 'đường dẫn tương đối',
   ag_agrees: 'khớp với server', ag_unverified: 'chưa xác minh', ag_none: '', ag_differs: 'server khác',
   matchConfidence: 'Độ tin cậy khớp endpoint', targetCheck: 'Xác minh đích', loadMore: 'Tải thêm (còn {n})', loadingMore: 'Đang tải…',

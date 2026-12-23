@@ -15,7 +15,7 @@ const BY_KEY: [RegExp, ArtName][] = [
   [/^ext:.*(kafka|rabbit|sqs|amqp|queue)/, 'message-queue'], [/^ext:(git|github|gitlab|bitbucket)$/, 'git-repository'], [/^ext:.*(oauth|auth|sso|identity)/, 'authentication'],
   [/^ext:(llm|ai|openai|anthropic|gemini)/, 'ai-service'], [/^ext:.*(e?mail|smtp)/, 'email'], [/^ext:.*(payment|stripe|payos|momo|paypal)/, 'payment'], [/^ext:.*(s3|storage|cloudinary)/, 'file-storage'],
 ];
-const BY_KIND: Record<C4Element['kind'], ArtName> = { person: 'web-app', 'web-app': 'web-app', api: 'backend-api', worker: 'worker', datastore: 'database', external: 'external-api' };
+const BY_KIND: Record<C4Element['kind'], ArtName> = { person: 'web-app', 'web-app': 'web-app', api: 'backend-api', worker: 'worker', app: 'component', datastore: 'database', external: 'external-api' };
 
 export function artOf(e: Pick<C4Element, 'kind' | 'key'>): ArtName {
   const key = (e.key ?? '').toLowerCase();

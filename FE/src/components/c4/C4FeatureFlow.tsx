@@ -36,6 +36,7 @@ const MSG = defineMessages({
   loading: 'Tracing the endpoint\'s code…', loadingHelp: 'The first flow of a snapshot compiles its code in memory (a few seconds); the next ones are quicker.',
   failed: 'The flow could not be loaded', retry: 'Retry', unavailable: 'No flow for this endpoint',
   'reason_entry-point-not-found': 'This endpoint is not in the snapshot\'s analysis.',
+  'reason_flow-language-not-read': 'The code behind this endpoint is not JavaScript or TypeScript. Its route is listed, but the flow inside it cannot be read yet.',
   'reason_source-not-available': 'The repository\'s clone is not on the server. Run a scan or mining, then open the flow again.',
   'reason_commit-not-in-clone': 'The snapshot\'s commit is not in the server\'s clone of the repository.',
   'reason_too-many-files': 'This container has too many code files to compile in memory for a flow.',
@@ -100,6 +101,7 @@ const MSG = defineMessages({
   loading: 'Đang lần theo mã của endpoint…', loadingHelp: 'Luồng đầu tiên của một snapshot cần biên dịch mã trong bộ nhớ (vài giây); các luồng sau nhanh hơn.',
   failed: 'Không tải được luồng', retry: 'Thử lại', unavailable: 'Chưa có luồng cho endpoint này',
   'reason_entry-point-not-found': 'Endpoint này không có trong kết quả phân tích của snapshot.',
+  'reason_flow-language-not-read': 'Mã của endpoint này không phải JavaScript hay TypeScript. Route vẫn được liệt kê, nhưng chưa đọc được luồng xử lý bên trong.',
   'reason_source-not-available': 'Bản clone của repository không có trên server. Hãy chạy quét hoặc mine rồi mở lại luồng.',
   'reason_commit-not-in-clone': 'Commit của snapshot không có trong bản clone trên server.',
   'reason_too-many-files': 'Container này có quá nhiều tệp mã để biên dịch trong bộ nhớ.',
@@ -429,7 +431,7 @@ export default function C4FeatureFlow(props: Props) {
     if (reason === 'analysis-busy') return vi ? 'Đang có nhiều yêu cầu. Vui lòng thử lại sau.' : 'Analysis queue full. Please retry shortly.';
     if (reason === 'analysis-timeout') return vi ? 'Đã hết thời gian phân tích.' : 'Analysis timed out.';
     if (reason === 'analysis-worker-failed') return vi ? 'Tiến trình phân tích đã dừng. Có thể thử lại.' : 'Analysis stopped. You can retry.';
-    const known = ['entry-point-not-found', 'source-not-available', 'commit-not-in-clone', 'too-many-files', 'too-much-code', 'feature-flow-not-available', 'container-not-found'] as const;
+    const known = ['entry-point-not-found', 'flow-language-not-read', 'source-not-available', 'commit-not-in-clone', 'too-many-files', 'too-much-code', 'feature-flow-not-available', 'container-not-found'] as const;
     return (known as readonly string[]).includes(reason) ? m(`reason_${reason as typeof known[number]}`) : m('reason_other', { reason });
   };
   const state = (r: Loaded<unknown> | undefined, loadingText: string, help?: string) => {

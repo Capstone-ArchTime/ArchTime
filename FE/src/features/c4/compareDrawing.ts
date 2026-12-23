@@ -34,7 +34,7 @@ function draw(pair: Pair, vi: boolean, all: boolean, focus?: string) {
     if ('members' in n) components.push({ ...n, id: row.id });
     else elements.push({ ...n, id: row.id, drillable: nodes.get(row.id)?.drillable });
   }
-  const words = { person: vi ? 'Người' : 'Person', 'web-app': 'Web', api: 'API', worker: 'Worker',
+  const words = { person: vi ? 'Người' : 'Person', 'web-app': 'Web', api: 'API', worker: 'Worker', app: vi ? 'Ứng dụng' : 'Application',
     datastore: vi ? 'Kho dữ liệu' : 'Data store', external: vi ? 'Hệ thống ngoài' : 'External system',
     component: vi ? 'Thành phần' : 'Component', file: vi ? 'Tệp' : 'File' };
   const subtitle = vi ? 'So sánh tĩnh · hai phiên bản' : 'Static comparison · two revisions';
