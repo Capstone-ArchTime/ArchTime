@@ -2,6 +2,8 @@
 // worker), read from package manifests and from what the source files do (a client root, a server app, a port listened
 // on). A folder, a workspace, a library or a package is never a container by itself; test, script and seed files are
 // kept out of the runtime container they sit in. Pure: the facts come from infrastructure/c4 (read at one commit).
+import { detectJavaContainers } from "./javaContainers.js";
+import { isJvmFile } from "./integrations.js";
 import type { C4Confidence, ContainerDetection, DetectedContainer, FileOwner, ManifestFact, PackageRole, RepositoryFacts, SourceRef } from "./types.js";
 
 /** Front-end frameworks, by package name, with the name shown. */
@@ -24,7 +26,8 @@ const TEST_PATH = /(^|\/)(__tests__|__mocks__|tests?|spec|specs|e2e|cypress|play
 const TOOLING_PATH = /(^|\/)(scripts?|tools?|bin|seeds?|seeders?|migrations?|benchmarks?|docs?|examples?)\/|(^|\/)[^/]*\.config\.[cm]?[jt]s$|(^|\/)(eslint|prettier|babel|postcss|tailwind|commitlint)\.[^/]*$/;
 const TOOLING_PACKAGE = /(^|\/)(scripts?|tools?|e2e|tests?|cypress|playwright|docs?|examples?|benchmarks?|demo)$/;
 
-export const isTestPath = (file: string) => TEST_PATH.test(file);
+/** Java and Kotlin files are told apart by their source folder (javaContainers.ts): a package may well be named "test" or "spec". */
+export const isTestPath = (file: string) => !isJvmFile(file) && TEST_PATH.test(file);
 export const isToolingPath = (file: string) => TOOLING_PATH.test(file);
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root";
@@ -219,13 +222,42 @@ export function runtimeReach(facts: RepositoryFacts, entries: string[], own: (fi
   return via;
 }
 
-const DEFAULT_NAMES = { "web-app": "Web Application", api: "Backend API", worker: "Worker" } as const;
+const DEFAULT_NAMES: Record<"web-app" | "api" | "worker", string> = { "web-app": "Web Application", api: "Backend API", worker: "Worker" };
 
-/** The containers of the repository, and the container (or the reason for none) of every source file. */
 /** An application split out of a package: the package's description is about the whole package, not about it. */
 const withoutDescription = ({ description: _unused, ...rest }: DetectedContainer): DetectedContainer => rest;
 
+/**
+ * The containers of the repository, and the container (or the reason for none) of every source file. The JavaScript /
+ * TypeScript part and the Java part are read apart (each by its own manifests and entries) and put together here.
+ */
 export function detectContainers(facts: RepositoryFacts): ContainerDetection {
+  if (!facts.java) return detectScriptContainers(facts);
+  const scripts = detectScriptContainers({ ...facts, signals: new Map([...facts.signals].filter(([f]) => !facts.java!.files.has(f))) });
+  const java = detectJavaContainers(facts, facts.java);
+  // Two applications of one kind, one in each part: each is called by its package, module or folder.
+  const label = (c: DetectedContainer) => facts.manifests.find(m => m.path === c.manifest)?.name ?? facts.java!.modules.find(m => m.path === c.manifest && m.dir === c.root)?.name ?? (c.root || "root");
+  for (const [mine, others] of [[scripts.containers, java.containers], [java.containers, scripts.containers]]) for (const c of mine) {
+    if (!c.qualifier && others.some(o => (o.key ?? o.kind) === (c.key ?? c.kind))) { c.qualifier = label(c); c.name = `${c.name} (${c.qualifier})`; }
+  }
+  const taken = new Set(scripts.containers.map(c => c.id));
+  const idOf = new Map(java.containers.map(c => [c.id, taken.has(c.id) ? `${c.id}-java` : c.id]));
+  const renamed = <T>(m: Map<string, T>) => [...m].map(([id, v]) => [idOf.get(id)!, v] as const);
+  const containers = [...scripts.containers, ...java.containers.map(c => ({ ...c, id: idOf.get(c.id)! }))];
+  const limitations = [...scripts.limitations.filter(l => l !== "no-manifest" && l !== "no-application-container"), ...java.limitations.map(l => l.replace(/^([\w-]+):/, (all, id: string) => (idOf.has(id) ? `${idOf.get(id)}:` : all)))];
+  if (!containers.length) limitations.push("no-application-container");
+  if (java.containers.length && containers.length > 1) limitations.push("java-http-clients-known (HTTP calls of Java and Kotlin code are read for the usual clients: RestTemplate, WebClient, RestClient, Feign, Retrofit, java.net.http, OkHttp, Apache HttpClient, Ktor; a call through another client is not seen)");
+  // Pages' own scripts, packed with a server and served by it, are nobody's: they are not the server's code.
+  const served = [...scripts.owners].filter(([f, o]) => "none" in o && o.none === "unassigned" && /(^|\/)(src\/main\/(webapp|resources)|WebContent|WebRoot)\//.test(f) && java.containers.some(c => c.kind === "api" && within(c.root, f)));
+  if (served.length) limitations.push(`browser-scripts-not-assigned (${served.length} JavaScript files a Java server serves)`);
+  return {
+    containers, packages: [...scripts.packages, ...java.packages],
+    owners: new Map([...scripts.owners, ...[...java.owners].map(([f, o]) => [f, "container" in o ? { container: idOf.get(o.container)! } : o] as const)]),
+    shared: new Map([...scripts.shared, ...renamed(java.shared)]), runtime: new Map([...scripts.runtime, ...renamed(java.runtime)]), limitations,
+  };
+}
+
+function detectScriptContainers(facts: RepositoryFacts): ContainerDetection {
   const limitations = [...facts.limitations];
   const owners = new Map<string, FileOwner>();
   const sourceFiles = [...facts.signals.keys()].sort();
@@ -300,7 +332,7 @@ export function detectContainers(facts: RepositoryFacts): ContainerDetection {
       const qualifier = folder.split("/").pop()!;
       const sig = facts.signals.get(entry);
       const start = sig?.serverApp ?? sig?.clientRoot ?? sig?.listen;
-      split.push({ ...withoutDescription(c), id: `${c.kind}-${slug(folder)}`, name: `${DEFAULT_NAMES[c.kind]} (${qualifier})`, qualifier, scope: folder, entries: [entry], evidence: [c.evidence[0], ...(start ? [start] : [{ file: entry }])] });
+      split.push({ ...withoutDescription(c), id: `${c.kind}-${slug(folder)}`, name: `${DEFAULT_NAMES[c.kind as keyof typeof DEFAULT_NAMES]} (${qualifier})`, qualifier, scope: folder, entries: [entry], evidence: [c.evidence[0], ...(start ? [start] : [{ file: entry }])] });
     });
   }
   containers.splice(0, containers.length, ...split);

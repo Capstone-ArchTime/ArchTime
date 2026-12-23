@@ -7,7 +7,8 @@
 export type C4Label = "FACT" | "INFERENCE" | "USER_CONFIRMED" | "UNKNOWN" | "AMBIGUOUS" | "DEMO";
 /** How strong the evidence behind a conclusion is. Words, not percentages: there is no calibration yet. */
 export type C4Confidence = "high" | "medium" | "low";
-export type C4ElementKind = "person" | "web-app" | "api" | "worker" | "datastore" | "external";
+/** `app`: a program a person starts (desktop, command line, mobile), which serves no HTTP. */
+export type C4ElementKind = "person" | "web-app" | "api" | "worker" | "app" | "datastore" | "external";
 
 /** A place in the source: a file, a line and the code there (never a configuration value or a secret). */
 export interface SourceRef { offset?: number; file: string; line?: number; code?: string; note?: string }
@@ -58,7 +59,7 @@ export interface C4Relationship {
 
 export interface ConfidenceReason { code: ConfidenceReasonCode; value?: number }
 /** What a call's host and port agreement rests on (see endpoints.ts AgreementBasis). */
-export type TargetBasis = "listen-literal" | "listen-default" | "compose-container-port" | "compose-published-port" | "compose-service-name";
+export type TargetBasis = "listen-literal" | "listen-default" | "compose-container-port" | "compose-published-port" | "compose-service-name" | "application-name";
 export interface TargetCheck {
   status: "agrees" | "partial" | "unverified" | "not-read" | "conflicting";
   /** Matched calls whose host and port agree / are named but not tied to the server / name no host; conflicting calls. */
@@ -69,7 +70,7 @@ export type ConfidenceReasonCode =
   // HTTP lines
   | "matched-calls" | "distinct-endpoints" | "ambiguous-calls" | "conflicting-target"
   // data stores and external systems
-  | "driver-call" | "shared-library" | "import-only" | "url-only";
+  | "named-target" | "driver-call" | "shared-library" | "import-only" | "url-only" | "configured" | "gateway-route";
 
 /** unique: one route fits; specific / order: several fit and a rule picked one; ambiguous: several still fit; weak: a
  * route fits only where a placeholder of the call lands on a literal of the route; conflict: a route fits but the host
@@ -310,8 +311,77 @@ export interface RepositoryFacts {
   signals: Map<string, FileSignals>;
   /** Text facts of a Prisma schema: the datasource provider. */
   prismaProviders: { file: string; provider: string; line: number }[];
+  /** What the Java part of the repository shows; absent when it has none. The signals of its files are in `signals`. */
+  java?: JavaFacts;
   /** Why the reading is incomplete (limits reached, files too large...). */
   limitations: string[];
+}
+
+/** A module of a Java build: a pom.xml, a Gradle build file (or a project settings.gradle includes), an Ant build.xml. */
+export interface JavaModuleFact {
+  path: string;
+  dir: string;
+  build: "maven" | "gradle" | "ant";
+  name?: string;
+  description?: string;
+  /** "group:artifact" of what it is compiled or run with; test-only ones are in `testDependencies`. */
+  dependencies: string[];
+  testDependencies: string[];
+  /** Folders of the repository's modules it depends on (Gradle project(':x')); Maven ones are found by artifact name. */
+  projects: string[];
+  plugins: string[];
+  /** Maven packaging ("jar", "war", "pom"); "war" for Gradle's war plugin. */
+  packaging?: string;
+  /** Main classes the build names, by full name. */
+  mainClasses: { name: string; line: number }[];
+  /** Line of each dependency, for evidence. */
+  lines: Record<string, number>;
+}
+
+/** What one Java file declares, beside its signals. */
+export interface JavaFileFact {
+  file: string;
+  lines: number;
+  pkg: string;
+  /** Full name of the type the file is named after. */
+  type: string;
+  /** Kotlin: the other names it declares (types, functions, "<File>Kt" for what is outside a class). */
+  types?: string[];
+  /** The folder its packages start in ("api/src/main/java"). */
+  sourceRoot: string;
+  main?: SourceRef;
+  springBoot?: SourceRef;
+  /** A servlet, filter or listener declared with an annotation. */
+  servlet?: SourceRef;
+  /** A JAX-RS application or resource. */
+  jaxrs?: SourceRef;
+  /** A Spring controller; `rest`: it answers with data, not pages. */
+  controller?: SourceRef & { rest?: boolean };
+  /** Starts an HTTP server from code, with its technology. */
+  serverStart?: SourceRef & { tech: string };
+  /** Consumes a queue, with its technology. */
+  consumer?: SourceRef & { tech: string };
+  /** Opens a window, with its toolkit. */
+  window?: SourceRef & { tech: string };
+  /** A JavaFX application or an Android activity: starts without a main method. */
+  uiEntry?: SourceRef & { tech: "JavaFX" | "Android" };
+}
+
+export interface JavaFacts {
+  modules: JavaModuleFact[];
+  files: Map<string, JavaFileFact>;
+  /** Classes a web.xml names, and its URL patterns by class. */
+  webXml: { file: string; classes: { name: string; line: number }[]; servlets: { name: string; pattern: string; line: number }[] }[];
+  /**
+   * Spring configuration: the kind of store its URLs name, the port, the path prefix, the application's name, the URLs of
+   * services named without a public host (localhost, "orders") and where a gateway sends requests. No other value is kept.
+   */
+  config: {
+    file: string; stores: { dialect: string; line: number }[]; port?: { value: number; fromDefault: boolean; line: number }; contextPath?: string;
+    /** A file a configuration server hands to the application of this name (its own name, "orders.yml"). */
+    application?: string;
+    name?: string; urls?: { key: string; url: string }[]; gateway?: { host: string; port?: number; paths: string[]; line: number }[];
+  }[];
 }
 
 // ---------- results of the detection ----------
@@ -320,7 +390,9 @@ export type PackageRole = "web" | "api" | "worker" | "library" | "tooling" | "wo
 
 export interface DetectedContainer {
   id: string;
-  kind: "web-app" | "api" | "worker";
+  kind: "web-app" | "api" | "worker" | "app";
+  /** The generic name the page translates, when it is not the kind ("desktop-app"). */
+  key?: string;
   name: string;
   /** The package folder ("" for the repository root). */
   root: string;
@@ -335,6 +407,8 @@ export interface DetectedContainer {
   qualifier?: string;
   /** The folder its files are taken from: the package, or the application's own folder when a package holds several. */
   scope?: string;
+  /** Java: the stores its configuration or its build names ("mysql"); a store is drawn only if its code uses one. */
+  stores?: { key: string; tech: string; configured: boolean; evidence: SourceRef }[];
 }
 
 /** Where each source file belongs: a container, or why it belongs to none. */

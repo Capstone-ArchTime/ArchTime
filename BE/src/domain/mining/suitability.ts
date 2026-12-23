@@ -31,7 +31,7 @@ export interface RepositorySuitability {
 const LANGUAGE_OF: Record<string, string> = {
   ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript",
   ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
-  ".java": "Java", ".cs": "C#", ".py": "Python", ".go": "Go", ".rb": "Ruby",
+  ".java": "Java", ".kt": "Kotlin", ".cs": "C#", ".py": "Python", ".go": "Go", ".rb": "Ruby",
   ".c": "C/C++", ".h": "C/C++", ".cpp": "C/C++", ".hpp": "C/C++",
 };
 const PARSED = new Set(["TypeScript", "JavaScript"]);

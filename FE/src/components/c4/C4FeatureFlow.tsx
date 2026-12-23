@@ -33,13 +33,14 @@ const MSG = defineMessages({
   title: 'Feature Flow', entries: 'Endpoints ({n})', search: 'Method, URL, handler or component', container: 'Container',
   noEntries: 'This container declares no HTTP endpoint the analysis read.', noMatch: 'No endpoint matches.',
   pick: 'Choose an endpoint to see what its code calls.', pickHelp: 'The flow is read from the code at the snapshot\'s commit: the handler, the functions it calls, and the data and systems they reach. It is what the code can do, not a trace of a request in production.',
-  loading: 'Tracing the endpoint\'s code…', loadingHelp: 'The first flow of a snapshot compiles its code in memory (a few seconds); the next ones are quicker.',
+  loading: 'Tracing the endpoint\'s code…', loadingHelp: 'The first flow of a snapshot reads its code into memory (a few seconds); the next ones are quicker.',
   failed: 'The flow could not be loaded', retry: 'Retry', unavailable: 'No flow for this endpoint',
   'reason_entry-point-not-found': 'This endpoint is not in the snapshot\'s analysis.',
+  'reason_flow-language-not-read': 'The code behind this endpoint is not JavaScript, TypeScript, Java or Kotlin. Its route is listed, but the flow inside it cannot be read yet.',
   'reason_source-not-available': 'The repository\'s clone is not on the server. Run a scan or mining, then open the flow again.',
   'reason_commit-not-in-clone': 'The snapshot\'s commit is not in the server\'s clone of the repository.',
-  'reason_too-many-files': 'This container has too many code files to compile in memory for a flow.',
-  'reason_too-much-code': 'This container has too much code to compile in memory for a flow.',
+  'reason_too-many-files': 'This container has too many code files to read in memory for a flow.',
+  'reason_too-much-code': 'This container has too much code to read in memory for a flow.',
   'reason_feature-flow-not-available': 'Feature Flow is not available on this server.',
   'reason_container-not-found': 'This container is not in the snapshot.',
   reason_other: 'No flow ({reason}).',
@@ -67,7 +68,7 @@ const MSG = defineMessages({
   'lim_callbacks-not-called': 'Stored or registered callbacks excluded ({detail}).', 'lim_route-registered-again': 'Repeated registration ({detail}).',
   'lim_route-registration-ambiguous': 'Several registrations on the route\'s line match it; none was chosen.',
   counts: '{nodes} boxes · {edges} lines', ambiguousN: '{n} ambiguous', unresolvedN: '{n} not resolved', truncatedNote: 'The trace was cut: some calls were not followed.',
-  stats: 'Traced in {ms} ms', statsCached: 'Served from memory', statsProgram: 'compiling {files} files took {ms} ms',
+  stats: 'Traced in {ms} ms', statsCached: 'Served from memory', statsProgram: 'reading {files} files took {ms} ms',
   versions: 'Analysis {analysis} · flow {flow} · commit {hash}', staticNote: 'Static analysis of the code at this commit: what the code can call, not a request observed in production. Environment files and secrets are never read; code lines that look like secrets are hidden.',
   limitations: 'Limitations', sourceLimits: 'Source and limitations',
   'lim_static-analysis': 'Read from the code at the snapshot\'s commit; never a run observed in production.',
@@ -76,8 +77,11 @@ const MSG = defineMessages({
   'lim_handler-in-package': 'The handler comes from a package ({detail}); its code is not followed.',
   'lim_route-registration-not-found': 'No route call or decorated method was found on the route\'s line.',
   'lim_route-file-not-in-program': 'The file declaring the route was not among the files read.',
+  'lim_server-filters-not-shown': 'Filters, interceptors and security rules set up for the whole application run too; only the guards written on the handler or its class are listed.',
+  'lim_java-types-as-written': 'Java and Kotlin are read from the source text: a receiver has the type written in the code. Overriding in a subclass, proxies and reflection are not followed.',
+  'lim_constructors-not-followed': 'Code run inside constructors is not followed ({detail}).',
   lim_truncated: 'The trace was cut ({detail}).',
-  basis: 'Basis', basisFACT: 'Resolved by the TypeScript compiler from the code.', basisINFERENCE: 'Concluded by a rule (one implementation of an interface, a binding in the composition root, a model\'s method); it can be wrong.',
+  basis: 'Basis', basisFACT: 'Resolved from the code: by the TypeScript compiler, or by the types written in Java or Kotlin code.', basisINFERENCE: 'Concluded by a rule (one implementation of an interface, a binding in the composition root, a model\'s method); it can be wrong.',
   basisAMBIGUOUS: 'Several candidates fit; none is chosen.', basisUNKNOWN: 'Not resolved from the code.',
   kind: 'Kind', role: 'Role in the flow (inferred)', component: 'Component', openComponent: 'Open its component (C3)', declared: 'Declared in',
   candidates: 'Candidates, none chosen ({n})', note: 'Note', cut: 'Its calls were not followed (a limit was reached).',
@@ -97,13 +101,14 @@ const MSG = defineMessages({
   title: 'Luồng chức năng', entries: 'Endpoint ({n})', search: 'Method, URL, handler hoặc thành phần', container: 'Container',
   noEntries: 'Container này không khai báo endpoint HTTP nào mà phân tích đọc được.', noMatch: 'Không có endpoint nào khớp.',
   pick: 'Chọn một endpoint để xem mã của nó gọi tới đâu.', pickHelp: 'Luồng được đọc từ mã nguồn tại commit của snapshot: handler, các hàm nó gọi, và dữ liệu, hệ thống mà chúng chạm tới. Đây là những gì mã có thể làm, không phải vết của một request trên production.',
-  loading: 'Đang lần theo mã của endpoint…', loadingHelp: 'Luồng đầu tiên của một snapshot cần biên dịch mã trong bộ nhớ (vài giây); các luồng sau nhanh hơn.',
+  loading: 'Đang lần theo mã của endpoint…', loadingHelp: 'Luồng đầu tiên của một snapshot cần đọc toàn bộ mã vào bộ nhớ (vài giây); các luồng sau nhanh hơn.',
   failed: 'Không tải được luồng', retry: 'Thử lại', unavailable: 'Chưa có luồng cho endpoint này',
   'reason_entry-point-not-found': 'Endpoint này không có trong kết quả phân tích của snapshot.',
+  'reason_flow-language-not-read': 'Mã của endpoint này không phải JavaScript, TypeScript, Java hay Kotlin. Route vẫn được liệt kê, nhưng chưa đọc được luồng xử lý bên trong.',
   'reason_source-not-available': 'Bản clone của repository không có trên server. Hãy chạy quét hoặc mine rồi mở lại luồng.',
   'reason_commit-not-in-clone': 'Commit của snapshot không có trong bản clone trên server.',
-  'reason_too-many-files': 'Container này có quá nhiều tệp mã để biên dịch trong bộ nhớ.',
-  'reason_too-much-code': 'Container này có quá nhiều mã để biên dịch trong bộ nhớ.',
+  'reason_too-many-files': 'Container này có quá nhiều tệp mã để đọc trong bộ nhớ.',
+  'reason_too-much-code': 'Container này có quá nhiều mã để đọc trong bộ nhớ.',
   'reason_feature-flow-not-available': 'Server này chưa bật Luồng chức năng.',
   'reason_container-not-found': 'Container này không có trong snapshot.',
   reason_other: 'Chưa có luồng ({reason}).',
@@ -129,7 +134,7 @@ const MSG = defineMessages({
   'lim_callbacks-not-called': 'Đã loại callback chỉ lưu hoặc đăng ký ({detail}).', 'lim_route-registered-again': 'Đăng ký route nhiều lần ({detail}).',
   'lim_route-registration-ambiguous': 'Nhiều lời gọi đăng ký trên dòng của route khớp với nó; không chọn lời gọi nào.',
   counts: '{nodes} ô · {edges} đường', ambiguousN: '{n} mơ hồ', unresolvedN: '{n} chưa xác định', truncatedNote: 'Việc lần theo đã bị cắt: một số lời gọi chưa được đi tiếp.',
-  stats: 'Lần theo trong {ms} ms', statsCached: 'Lấy từ bộ nhớ', statsProgram: 'biên dịch {files} tệp mất {ms} ms',
+  stats: 'Lần theo trong {ms} ms', statsCached: 'Lấy từ bộ nhớ', statsProgram: 'đọc {files} tệp mất {ms} ms',
   versions: 'Phân tích {analysis} · luồng {flow} · commit {hash}', staticNote: 'Phân tích tĩnh mã nguồn tại commit này: những gì mã có thể gọi, không phải request quan sát được trên production. Không đọc tệp môi trường hay bí mật; dòng mã trông giống bí mật được che đi.',
   limitations: 'Giới hạn', sourceLimits: 'Nguồn gốc và giới hạn',
   'lim_static-analysis': 'Đọc từ mã nguồn tại commit của snapshot; không phải một lần chạy quan sát trên production.',
@@ -138,8 +143,11 @@ const MSG = defineMessages({
   'lim_handler-in-package': 'Handler nằm trong một gói ({detail}); mã của nó không được lần theo.',
   'lim_route-registration-not-found': 'Không tìm thấy lời gọi đăng ký route hay phương thức có decorator ở dòng của route.',
   'lim_route-file-not-in-program': 'Tệp khai báo route không nằm trong các tệp đã đọc.',
+  'lim_server-filters-not-shown': 'Filter, interceptor và luật bảo mật đặt cho cả ứng dụng cũng chạy; chỉ liệt kê guard ghi trên handler hoặc lớp của nó.',
+  'lim_java-types-as-written': 'Java và Kotlin được đọc từ mã nguồn dạng văn bản: đối tượng nhận lời gọi có kiểu đúng như viết trong mã. Không lần theo phương thức bị lớp con ghi đè, proxy và reflection.',
+  'lim_constructors-not-followed': 'Không lần theo mã chạy trong constructor ({detail}).',
   lim_truncated: 'Việc lần theo bị cắt ({detail}).',
-  basis: 'Căn cứ', basisFACT: 'Trình biên dịch TypeScript xác định được từ mã nguồn.', basisINFERENCE: 'Kết luận theo một quy tắc (cài đặt duy nhất của interface, phép gán ở composition root, phương thức của model); có thể sai.',
+  basis: 'Căn cứ', basisFACT: 'Xác định được từ mã nguồn: bằng trình biên dịch TypeScript, hoặc theo kiểu viết trong mã Java, Kotlin.', basisINFERENCE: 'Kết luận theo một quy tắc (cài đặt duy nhất của interface, phép gán ở composition root, phương thức của model); có thể sai.',
   basisAMBIGUOUS: 'Có nhiều ứng viên phù hợp; không chọn ứng viên nào.', basisUNKNOWN: 'Không xác định được từ mã nguồn.',
   kind: 'Loại', role: 'Vai trò trong luồng (suy luận)', component: 'Thành phần', openComponent: 'Mở thành phần chứa nó (C3)', declared: 'Khai báo ở',
   candidates: 'Các ứng viên, chưa chọn ({n})', note: 'Ghi chú', cut: 'Các lời gọi bên trong chưa được đi tiếp (đã chạm giới hạn).',
@@ -183,7 +191,7 @@ function useResult<T>(key: string | null, run: (signal: AbortSignal) => Promise<
 
 export interface FlowPlace { mode?: 'screens'; screen?: string; action?: string; container?: string; entry?: string; journey?: string }
 
-const LIMITS = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'truncated'] as const;
+const LIMITS = ['callbacks-not-called', 'route-registered-again', 'static-analysis', 'router-middleware-not-shown', 'handler-not-resolved', 'handler-in-package', 'route-registration-not-found', 'route-registration-ambiguous', 'route-file-not-in-program', 'server-filters-not-shown', 'java-types-as-written', 'constructors-not-followed', 'truncated'] as const;
 /** A flow's limitations, in the reader's language (one the page does not know is shown as written). */
 const limitationTexts = (flow: FeatureFlow, m: M) => flow.limitations.map(l => {
   const { code, detail } = limitationParts(l);
@@ -429,7 +437,7 @@ export default function C4FeatureFlow(props: Props) {
     if (reason === 'analysis-busy') return vi ? 'Đang có nhiều yêu cầu. Vui lòng thử lại sau.' : 'Analysis queue full. Please retry shortly.';
     if (reason === 'analysis-timeout') return vi ? 'Đã hết thời gian phân tích.' : 'Analysis timed out.';
     if (reason === 'analysis-worker-failed') return vi ? 'Tiến trình phân tích đã dừng. Có thể thử lại.' : 'Analysis stopped. You can retry.';
-    const known = ['entry-point-not-found', 'source-not-available', 'commit-not-in-clone', 'too-many-files', 'too-much-code', 'feature-flow-not-available', 'container-not-found'] as const;
+    const known = ['entry-point-not-found', 'flow-language-not-read', 'source-not-available', 'commit-not-in-clone', 'too-many-files', 'too-much-code', 'feature-flow-not-available', 'container-not-found'] as const;
     return (known as readonly string[]).includes(reason) ? m(`reason_${reason as typeof known[number]}`) : m('reason_other', { reason });
   };
   const state = (r: Loaded<unknown> | undefined, loadingText: string, help?: string) => {

@@ -18,8 +18,11 @@ import type { C4Result } from "../../domain/c4/types.js";
 import type { IFeatureFlows } from "../../domain/interfaces/IFeatureFlows.js";
 import type { ContainerAnalysisService, FlowSource } from "./ContainerAnalysisService.js";
 import { FLOW_CODE_FILE, type TraceResult } from "./flowTrace.js";
+import { isJvmSource } from "../services/javaDependencies.js";
 import { isSkippedPath, readBlobs, resolveCommit } from "./gitTree.js";
 
+/** Java and Kotlin are read as text, without a compiler: 1,150 files (9 MB) take about a second and 150 MB. */
+export const JVM_FLOW_LIMITS = { files: 4000, bytes: 24_000_000 };
 /** The most files and bytes a program is built from: past them the flow is not traced (said so). Measured: a program of
  * 370 TypeScript files (2 MB) holds about 130 MB of heap once checked, so these keep one program under about 600 MB. */
 export const FLOW_LIMITS = { files: 1500, bytes: 8_000_000 };
@@ -105,7 +108,7 @@ export class FeatureFlowService implements IFeatureFlows {
         const request: AnalysisRequest = { key, job };
         if (!this.worker || this.activeKey !== key) {
           await this.release();
-          const init = await this.readProgram(source);
+          const init = await this.readProgram(source, job.kind === "jvm-trace");
           if ("status" in init) return init;
           request.init = init;
         }
@@ -221,13 +224,16 @@ export class FeatureFlowService implements IFeatureFlows {
     if ("status" in source) return source;
     const route = source.routes.find(r => entryIdOf(r) === entryId);
     if (!route) return { status: "unavailable", reason: "entry-point-not-found" };
+    // JavaScript and TypeScript are followed with the compiler, Java and Kotlin by the types written in the source.
+    const jvm = isJvmSource(route.file);
+    if (!jvm && !FLOW_CODE_FILE.test(route.file)) return { status: "unavailable", reason: "flow-language-not-read" };
     const key = [projectId, source.fullHash, containerId, entryId, C4_ANALYSIS_VERSION, C4_FLOW_VERSION].join(":");
     let traced = this.traces.get(key);
     const fromCache = !!traced;
     if (!traced) {
       const started = Date.now();
-      const reply = await this.submit([projectId, source.fullHash, containerId].join(":"), "trace:" + key, source,
-        { kind: "trace", input: { route, containerId, neighbours: source.neighbours } });
+      const reply = await this.submit([projectId, source.fullHash, containerId, ...(jvm ? ["jvm"] : [])].join(":"), "trace:" + key, source,
+        { kind: jvm ? "jvm-trace" : "trace", input: { route, containerId, neighbours: source.neighbours } });
       if ("status" in reply) return reply;
       if (!("nodes" in reply.result)) throw Error("Unexpected analysis result");
       traced = { ...reply, result: reply.result, ms: Date.now() - started, generatedAt: new Date().toISOString() };
@@ -256,16 +262,18 @@ export class FeatureFlowService implements IFeatureFlows {
     return { status: "ready", data: flow };
   }
 
-  private async readProgram(source: FlowSource): Promise<NonNullable<AnalysisRequest["init"]> | NotReady> {
+  private async readProgram(source: FlowSource, jvm = false): Promise<NonNullable<AnalysisRequest["init"]> | NotReady> {
     const commit = await resolveCommit(source.dir, source.fullHash).catch(() => null);
     if (commit !== source.fullHash) return { status: "unavailable", reason: commit === null ? "source-not-available" : "commit-not-in-clone" };
     // Secret-looking files and skipped folders are never read, whatever the list holds.
-    const code = [...new Set(source.files)].filter(f => FLOW_CODE_FILE.test(f) && !isSkippedPath(f)).sort();
-    if (code.length > FLOW_LIMITS.files) return { status: "unavailable", reason: "too-many-files" };
+    const code = [...new Set(source.files)].filter(f => (jvm ? isJvmSource(f) : FLOW_CODE_FILE.test(f)) && !isSkippedPath(f)).sort();
+    const limits = jvm ? JVM_FLOW_LIMITS : FLOW_LIMITS;
+    if (code.length > limits.files) return { status: "unavailable", reason: "too-many-files" };
     const texts = await readBlobs(source.dir, source.fullHash, code);
     let bytes = 0;
     for (const t of texts.values()) bytes += Buffer.byteLength(t);
-    if (bytes > FLOW_LIMITS.bytes) return { status: "unavailable", reason: "too-much-code" };
+    if (bytes > limits.bytes) return { status: "unavailable", reason: "too-much-code" };
+    if (jvm) return { texts, jvm };
     // The tsconfig nearest above the container's files gives its path aliases (read as data, never run).
     const common = commonDir(code);
     const dirs = common === null ? [] : ancestors(common);

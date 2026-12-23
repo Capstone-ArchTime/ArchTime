@@ -3,10 +3,10 @@
 // evidence; ids and order are deterministic, so the same commit and analysis version always give the same view.
 import { isTestPath } from "./containers.js";
 import type { CallMatch } from "./endpoints.js";
-import { DIALECTS, INTEGRATIONS, ORM_OF, SERVICE_PATHS, hostPath, moduleOf, type IntegrationRule } from "./integrations.js";
+import { DIALECTS, INTEGRATIONS, JAVA_SQL, JDBC_NAMES, ORM_OF, SERVICE_PATHS, hostPath, inJavaPackage, isJvmFile, moduleOf, type IntegrationRule } from "./integrations.js";
 import type {
   C4Confidence, C4Element, C4Metric, C4Relationship, ConfidenceReason, ContainerDetection, ContainerView, EvidenceStatus,
-  RelationshipEvidence, RepositoryFacts, SourceRef, TargetCheck,
+  DetectedContainer, RelationshipEvidence, RepositoryFacts, SourceRef, TargetCheck,
 } from "./types.js";
 
 /**
@@ -20,8 +20,10 @@ import type {
  * the component view (C3) is projected without reading the clone again; containers are drillable.
  * v5: the evidence of a matched call names the route's method and full path (a declaration line can make several
  * routes); the record keeps call statistics counted before the evidence is shortened (C3 interfaces).
+ * v8: Java and Kotlin modules (Maven, Gradle, Ant) are read: servers, workers, desktop, command-line and Android
+ * applications, their routes, HTTP calls and gateway routes; client wrappers that take an options object are followed.
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v7";
+export const C4_ANALYSIS_VERSION = "c4-static-v8";
 
 export interface HttpReading {
   /** The container making the calls. */
@@ -29,6 +31,8 @@ export interface HttpReading {
   matches: CallMatch[];
   /** Whether its calls run in a browser (a web application). */
   browser?: boolean;
+  /** Requests it forwards to a server by configuration: the routes of a gateway. */
+  forwards?: { file: string; line: number; code: string; server: string }[];
 }
 
 export interface AssembleInput {
@@ -59,6 +63,8 @@ export interface AnalysisStats {
 export interface AssembleResult { view: ContainerView; evidence: Record<string, RelationshipEvidence[]>; stats: AnalysisStats }
 
 const STATUS_DETECTION = "Static analysis (TypeScript compiler API): client call compared with the routes servers declare";
+const JVM_DETECTION = "Static analysis (Java or Kotlin source text): client call compared with the routes servers declare";
+const FORWARD_DETECTION = "A gateway route forwards requests to this server";
 const SECRET_HINT = /(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|authorization|bearer|credential)/i;
 /** A code excerpt safe to show: one line, at most 160 characters, never a line that names a secret. */
 export function excerpt(code: string | undefined): string | undefined {
@@ -78,14 +84,14 @@ const uniq = <T>(xs: T[]) => [...new Set(xs)];
 /** Packages of the ORMs that can be configured with a dialect. */
 const ORM_PACKAGES: Record<string, string> = { typeorm: "TypeORM", "@nestjs/typeorm": "TypeORM", sequelize: "Sequelize", "@nestjs/sequelize": "Sequelize", knex: "Knex" };
 
-interface Hit { file: string; line: number; tech: string; strong: boolean; via: "import" | "call" | "url"; code?: string; name?: string }
+interface Hit { file: string; line: number; tech: string; strong: boolean; via: "import" | "call" | "url" | "config"; code?: string; name?: string }
 
 /**
  * What `rule` finds in the runtime files of one container. An ORM configured with a dialect (type: 'postgres') counts
  * for that data store, not for the generic SQL one; `configuredOrms`: ORMs seen with a dialect, whose imports then
  * name nothing more.
  */
-function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts, urlsCount: boolean, configuredOrms: Map<string, string>): Hit[] {
+function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts, urlsCount: boolean, configuredOrms: Map<string, string>, java?: { stores: NonNullable<DetectedContainer["stores"]>; sql: Set<string> }): Hit[] {
   const out: Hit[] = [];
   const primaryUrl = (u: string) => {
     const hp = hostPath(u);
@@ -96,7 +102,14 @@ function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts,
   for (const file of files) {
     const s = facts.signals.get(file);
     if (!s) continue;
-    for (const i of s.imports) {
+    if (java && isJvmFile(file)) for (const i of s.imports) {
+      if (i.resolved) continue;
+      const known = rule.java?.find(([prefix]) => inJavaPackage(i.spec, prefix))?.[1];
+      // java.sql, JPA...: a use of the database the application is set up with, of an unnamed one when none is known.
+      const sql = (java.sql.size ? java.sql.has(rule.key) : rule.key === "sql") ? JAVA_SQL.find(([prefix]) => inJavaPackage(i.spec, prefix))?.[1] : undefined;
+      const tech = known ?? sql;
+      if (tech) out.push({ file, line: i.line, tech, strong: false, via: "import", code: `import ${i.spec}` });
+    } else for (const i of s.imports) {
       const mod = moduleOf(i.spec);
       if (!mod || i.typeOnly || i.reexport) continue;
       // An ORM configured with a dialect: importing it is a use of that data store (TypeORM with type: 'postgres').
@@ -108,11 +121,12 @@ function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts,
     for (const c of s.calls) {
       const store = c.dialect ? DIALECTS[c.dialect] : undefined;
       if (store && store !== "sql") { if (store === rule.key) out.push({ file, line: c.line, tech: ORM_OF[c.name] ?? rule.label, strong: true, via: "call", code: c.code, name: c.name }); continue; }
-      if (rule.calls?.[c.name]) out.push({ file, line: c.line, tech: rule.calls[c.name], strong: true, via: "call", code: c.code, name: c.name });
+      if (rule.calls?.[c.name]) out.push({ file, line: c.line, tech: (c.dialect && JDBC_NAMES[c.dialect]) || rule.calls[c.name], strong: true, via: "call", code: c.code, name: c.name });
     }
     if (urlsCount) for (const u of s.urls) { const tech = primaryUrl(u.url); if (tech && !out.some(h => h.via === "url" && h.file === file && h.line === u.line)) out.push({ file, line: u.line, tech, strong: false, via: "url", code: u.code }); }
   }
   if (!out.length) return out;
+  if (java) for (const x of java.stores) if (x.key === rule.key) out.push({ file: x.evidence.file, line: x.evidence.line ?? 1, tech: x.tech, strong: false, via: "config", code: x.evidence.code, name: x.configured ? "configured" : "driver" });
   for (const file of files) for (const u of facts.signals.get(file)?.urls ?? []) {
     const hp = hostPath(u.url);
     const tech = hp ? rule.secondaryUrls?.find(([re]) => re.test(hp))?.[1] : undefined;
@@ -124,7 +138,7 @@ function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts,
 /** The most frequent technology of the hits (ties: first by name), for the line's wording. */
 const mainTech = (hits: Hit[]) => {
   const n = new Map<string, number>();
-  for (const h of hits) if (h.via !== "url") n.set(h.tech, (n.get(h.tech) ?? 0) + 1);
+  for (const h of hits) if (h.via !== "url" && h.via !== "config") n.set(h.tech, (n.get(h.tech) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
 };
 
@@ -191,7 +205,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
 
   for (const c of detection.containers) {
     elements.push({
-      id: c.id, name: c.name, key: c.kind, ...(c.qualifier ? { qualifier: c.qualifier } : {}), kind: c.kind, technology: c.technology,
+      id: c.id, name: c.name, key: c.key ?? c.kind, ...(c.qualifier ? { qualifier: c.qualifier } : {}), kind: c.kind, technology: c.technology,
       ...(c.description ? { description: c.description } : {}), outside: false, basis: "INFERENCE", confidence: c.confidence,
       evidence: c.evidence.map(e => ref(e.file, e.line, e.code)), drillable: input.componentsAvailable,
       assumptions: ["deployed-separately"],
@@ -216,7 +230,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       fit: m.target.fit, ...(m.target.host ? { host: m.target.host } : {}), ...(m.target.port !== undefined ? { port: m.target.port } : {}),
       agreement: m.target.agreement, ...(m.target.basis ? { basis: m.target.basis } : {}), ...(m.target.rewritten ? { rewritten: m.target.rewritten } : {}),
     },
-    detection: m.rule ? `${STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : STATUS_DETECTION,
+    detection: m.rule ? `${isJvmFile(m.call.file) ? JVM_DETECTION : STATUS_DETECTION} (rule: ${m.rule}${m.shadowed ? "; a static route registered later is shadowed" : ""})` : isJvmFile(m.call.file) ? JVM_DETECTION : STATUS_DETECTION,
   })));
   for (const h of input.http) {
     const all = h.matches;
@@ -231,7 +245,9 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     const placed = new Set<CallMatch>();
     for (const server of targets) {
       const mine = all.filter(m => m.container === server.id);
-      if (!mine.length) continue;
+      // Calls that name the application itself and fit no route read: the line is certain, its endpoints are not.
+      const naming = mine.length ? [] : all.filter(m => m.kind === "unmatched" && m.candidateServers?.includes(server.id));
+      if (!mine.length && !naming.length) continue;
       // Calls that name this server among others (ambiguous, weak, conflicting); with a single server, a browser's
       // calls that reach no route are this line's too (shown as unmatched / unresolved).
       const related = all.filter(m => !m.container && (m.candidateServers?.includes(server.id)
@@ -241,7 +257,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       const id = `rel-${h.client}-${server.id}`;
       const count = (k: CallMatch["kind"][]) => items.filter(m => k.includes(m.kind)).length;
       const endpoints = new Set(mine.filter(m => m.route).map(m => `${m.route!.method} ${m.route!.path}`));
-      const { confidence, reasons } = httpConfidence(mine, related, endpoints.size);
+      const { confidence, reasons } = naming.length ? { confidence: "medium" as const, reasons: [{ code: "named-target" as const, value: naming.length }] } : httpConfidence(mine, related, endpoints.size);
       // Only what these calls and the handlers of the routes they reach show; a server-wide JSON body parser counts for
       // the requests that send a body. Nothing else in the same files does.
       const appFiles = (members.get(server.id) ?? []).filter(f => facts.signals.get(f)?.serverApp);
@@ -254,7 +270,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
         label: `${protocols.join(" / ")}${sse ? ", SSE" : ""}`,
         type: "http-request", protocol: [...protocols, ...(sse ? ["SSE"] : [])].join(", "),
         detection: "static-http-matching", basis: "INFERENCE", confidence, confidenceReasons: reasons,
-        targetCheck: targetCheck(mine, related),
+        targetCheck: targetCheck(mine.length ? mine : naming, related),
         metrics: [
           metric("callSites", items.length), metric("uniqueMatches", count(["unique"])), metric("resolvedByRules", count(["specific", "order"])),
           metric("ambiguous", count(["ambiguous"])), metric("weak", count(["weak"])), metric("conflicts", count(["conflict"])),
@@ -263,6 +279,17 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
         ],
         evidenceCount: evidence[id].length,
       });
+    }
+    // A gateway's routes: on the line of its calls to that server, or a line of their own.
+    for (const server of targets) {
+      const routes = (h.forwards ?? []).filter(f => f.server === server.id);
+      if (!routes.length) continue;
+      const id = `rel-${h.client}-${server.id}`;
+      const items = routes.map(r => ({ kind: "config" as const, source: ref(r.file, r.line, r.code), status: "observed" as const, detection: FORWARD_DETECTION }));
+      const line = relationships.find(r => r.id === id);
+      evidence[id] = ev(id, [...(evidence[id] ?? []).map(({ id: _i, snapshot: _s, analysisVersion: _v, ...e }) => e), ...items]);
+      if (line) { line.confidenceReasons = [...(line.confidenceReasons ?? []), { code: "gateway-route", value: routes.length }]; line.confidence = "high"; line.evidenceCount = evidence[id].length; }
+      else relationships.push({ id, source: h.client, target: server.id, label: "HTTP", type: "http-request", protocol: "HTTP", detection: "gateway-route", basis: "INFERENCE", confidence: "high", confidenceReasons: [{ code: "gateway-route", value: routes.length }], metrics: [], evidenceCount: items.length });
     }
     // Calls no line carries stay visible: ambiguous between servers, conflicting, external, unmatched, unresolved.
     const rest = all.filter(m => !placed.has(m)).sort((a, b) => a.call.file.localeCompare(b.call.file) || a.call.line - b.call.line);
@@ -285,17 +312,21 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     const ownSet = new Set(own);
     const files = uniq([...own, ...(detection.shared.get(c.id) ?? [])].filter(f => !isTestPath(f))).sort();
     const configuredOrms = new Map(files.flatMap(f => (facts.signals.get(f)?.calls ?? []).filter(x => x.dialect && ORM_OF[x.name]).map(x => [ORM_OF[x.name], DIALECTS[x.dialect!]] as const)));
+    const dialects = files.flatMap(f => (isJvmFile(f) ? facts.signals.get(f)?.calls ?? [] : [])).flatMap(x => (x.dialect ? [DIALECTS[x.dialect] ?? "sql"] : []));
+    const java = facts.java && files.some(f => facts.java!.files.has(f)) ? { stores: c.stores ?? [], sql: new Set([...(c.stores ?? []).map(x => x.key), ...dialects].filter(k => k !== "mongodb")) } : undefined;
     for (const rule of INTEGRATIONS) {
       // In a browser application a URL is often a link or a form placeholder: only an SDK it imports or calls counts there.
-      const hits = hitsFor(rule, files, facts, c.kind !== "web-app", configuredOrms);
+      const hits = hitsFor(rule, files, facts, c.kind !== "web-app", configuredOrms, java);
       if (!hits.length) continue;
       // A data store needs code that uses its driver; a URL alone does not make one.
-      if (rule.kind === "datastore" && !hits.some(x => x.via !== "url")) continue;
+      if (rule.kind === "datastore" && !hits.some(x => x.via === "import" || x.via === "call")) continue;
       const target = `${rule.kind === "datastore" ? "store" : "ext"}-${rule.key}`;
       const ownCalls = hits.filter(x => x.strong && ownSet.has(x.file));
       const sharedCalls = hits.filter(x => x.strong && !ownSet.has(x.file));
-      const confidence: C4Confidence = ownCalls.length ? "high" : "medium";
+      const configured = hits.filter(x => x.name === "configured").length;
+      const confidence: C4Confidence = ownCalls.length || configured ? "high" : "medium";
       const reasons: ConfidenceReason[] = ownCalls.length ? [{ code: "driver-call", value: ownCalls.length }]
+        : configured ? [{ code: "configured", value: configured }]
         : sharedCalls.length ? [{ code: "shared-library", value: uniq(sharedCalls.map(x => x.file)).length }]
         : hits.some(x => x.via === "import") ? [{ code: "import-only", value: hits.filter(x => x.via === "import").length }]
         : [{ code: "url-only", value: hits.length }];
@@ -305,17 +336,17 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
       const entry = used.get(target) ?? { rule, techs: [], evidence: [], strong: false };
       entry.techs.push(...hits.map(x => x.tech));
       entry.evidence.push(...hits.filter(x => x.via !== "import" || !hits.some(y => y.via === "call")).slice(0, 4).map(x => ref(x.file, x.line, x.code)));
-      entry.strong ||= ownCalls.length > 0;
+      entry.strong ||= ownCalls.length > 0 || configured > 0;
       used.set(target, entry);
       const id = `rel-${c.id}-${target}`;
       // The import in the container's own code that brings in the shared module using the driver.
-      const links = uniq(hits.filter(x => !ownSet.has(x.file)).map(x => runtime?.get(x.file)).filter((r): r is SourceRef => !!r).map(r => JSON.stringify(r))).map(r => JSON.parse(r) as SourceRef);
+      const links = uniq(hits.filter(x => !ownSet.has(x.file) && x.via !== "config").map(x => runtime?.get(x.file)).filter((r): r is SourceRef => !!r).map(r => JSON.stringify(r))).map(r => JSON.parse(r) as SourceRef);
       evidence[id] = ev(id, [
         ...links.map(l => ({ kind: "import" as const, source: ref(l.file, l.line, l.code), status: "observed" as const, detection: "Imports the shared module that uses it (only the names it imports are followed)" })),
         ...hits.map(x => ({
-          kind: x.via === "url" ? "config" as const : rule.kind === "datastore" ? "driver" as const : "sdk" as const,
-          source: ref(x.file, x.line, x.code, ownSet.has(x.file) ? undefined : "shared code"), status: "observed" as const,
-          detection: x.via === "import" ? `Imports ${x.tech}` : x.via === "call" ? `Creates or calls a ${x.tech} client` : `URL of ${x.tech} written in code`,
+          kind: x.via === "url" || x.via === "config" ? "config" as const : rule.kind === "datastore" ? "driver" as const : "sdk" as const,
+          source: ref(x.file, x.line, x.code, ownSet.has(x.file) || x.via === "config" ? undefined : "shared code"), status: "observed" as const,
+          detection: x.name === "configured" ? "Connection URL in the application's configuration (only its kind is read)" : x.via === "config" ? `${x.tech} in the build file` : x.via === "import" ? `Imports ${x.tech}` : x.via === "call" ? `Creates or calls a ${x.tech} client` : `URL of ${x.tech} written in code`,
         })),
       ]);
       relationships.push({

@@ -257,3 +257,24 @@ test('re-mining a baseline whose graph does not change still recounts when its e
   await asV1(() => mine(project, onlyA()));
   assert.deepEqual(state(project._id, b), { extractor: 'current', status: 'incompatible', baseHash: '', incompatibleBase: a, counts: [0, 0], archChanges: 0 });
 });
+
+// Java imports are read by type since the "java-types" label; snapshots mined before hold package-wide edges.
+test('a Java project mined before imports were read by type: the boundary is incompatible, and mining again compares it', async () => {
+  const repo = repository('java', [
+    ['2026-10-01T10:00:00Z', { 'src/shop/order/Order.java': 'package shop.order;\npublic class Order {}\n', 'src/shop/order/Line.java': 'package shop.order;\npublic class Line {}\n' }],
+    ['2026-10-02T10:00:00Z', { 'src/shop/App.java': 'package shop;\nimport shop.order.Order;\nclass App {}\n' }],
+    ['2026-10-03T10:00:00Z', { 'src/shop/Cart.java': 'package shop;\nimport shop.order.Line;\nclass Cart {}\n' }],
+  ]);
+  const [j0, j1, j2] = repo.hashes;
+  const project = await fakes.project.create({ name: 'java', repoUrl: pathToFileURL(repo.dir).href, visibility: 'public', userId: 'u1', status: 'PENDING' });
+  await asV1(() => mine(project, range('2026-10-02T23:59:59Z')));
+  assert.deepEqual(state(project._id, j1).counts, [2, 0], 'v1 links the import to both files of the package');
+
+  await mine(project, { mode: 'remaining', force: false });
+  assert.deepEqual(state(project._id, j2), { extractor: 'java-types', status: 'incompatible', baseHash: '', incompatibleBase: j1, counts: [0, 0], archChanges: 0 });
+  assert.deepEqual(evidenceOf(j2), []);
+
+  await mine(project, range('2026-12-31T00:00:00Z', true));
+  assert.deepEqual(state(project._id, j1), { extractor: 'java-types', status: 'compared', baseHash: j0, incompatibleBase: null, counts: [1, 0], archChanges: 1 });
+  assert.deepEqual(state(project._id, j2), { extractor: 'java-types', status: 'compared', baseHash: j1, incompatibleBase: null, counts: [1, 0], archChanges: 1 });
+});

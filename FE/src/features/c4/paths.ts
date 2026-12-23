@@ -5,7 +5,7 @@
 import { reach, type GraphEdge, type ReachDirection } from '../architecture/queries.ts';
 import type { C4ElementKind, ComponentView, ContainerView } from './types.ts';
 
-const APP_KINDS = new Set<string>(['web-app', 'api', 'worker']);
+const APP_KINDS = new Set<string>(['web-app', 'api', 'worker', 'app']);
 
 /** What a step is: an HTTP call matched to a route, a runtime or type-only import, a data store or an external system used. */
 export type PathKind = 'http' | 'import' | 'type-import' | 'data' | 'external' | 'other';

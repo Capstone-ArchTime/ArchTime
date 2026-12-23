@@ -39,11 +39,13 @@ import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../..
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
-import { evidenceBasis, extractorVersion, type EvidenceBasis, type ExtractorVersion } from '../../config/method.js';
+import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel } from '../../config/method.js';
 import { graphHash } from '../../domain/architecture/buildView.js';
 import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
 const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
+/** How much of a commit's error a failed job shows; the server log has all of it. */
+const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
@@ -52,7 +54,7 @@ const RECENT_GRAPHS = 64;
  * A mined graph with the extractor version that read it (absent on snapshots mined before it was kept: v1) and its
  * fingerprint (buildView.ts graphHash; absent on snapshots mined before it was kept).
  */
-type MinedGraph = Graph & { extractor?: ExtractorVersion; graphHash?: string };
+type MinedGraph = Graph & { extractor?: ExtractorLabel; graphHash?: string };
 /** The counts of one comparison: raw import edges (depAdded/depRemoved) and resolved file dependencies (null when not compared). */
 type Counts = { depAdded: number; depRemoved: number; resolvedAdded: number | null; resolvedRemoved: number | null };
 /** Each graph is resolved once, however many commits are measured against it. */
@@ -471,9 +473,9 @@ export class MiningService {
       }
       const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
       const isMined = (hash: string) => index.full.has(hash) || index.short.has(hash.substring(0, 7));
-      // Read once, so one run never mixes extractor versions. Go imports through go.mod unless the frozen v1 extractor is
-      // asked for (config/method.ts, Q-28).
-      const extractor = extractorVersion();
+      // Read once, so one run never mixes extractor versions. Go imports through go.mod and Java imports by type,
+      // unless the frozen v1 extractor is asked for (config/method.ts, Q-28).
+      const version = extractorVersion();
       const basis = evidenceBasis();
       // Graphs of this batch (not saved yet) and of the last few commits mined, by full hash.
       const batchGraphs = new Map<string, MinedGraph>();
@@ -483,6 +485,7 @@ export class MiningService {
       const processedHashes = new Set<string>();
       let processed = 0;
       let failed = 0;
+      let firstFailure = '';
       let lastWrite = 0;
 
       for (let b = 0; b < batches.length; b++) {
@@ -500,7 +503,8 @@ export class MiningService {
 
           try {
             await git.raw(['checkout', '--force', '--quiet', commit.hash]);
-            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)), { goModules: extractor !== 'v1' });
+            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)), { goModules: version !== 'v1', javaTypes: version !== 'v1' });
+            const extractor = extractorLabel(version, nodes);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
@@ -528,6 +532,9 @@ export class MiningService {
           } catch (error) {
             if (error instanceof CancelledError) throw error;
             failed++; // keep going: one unparsable commit must not abort a long run
+            const reason = redactSecret(String((error as Error)?.message ?? error), secret).trim();
+            firstFailure ||= `${shortHash}: ${reason}`;
+            console.warn(`[mining] project ${project._id}: commit ${shortHash} could not be read:`, reason);
           }
           processed++;
         }
@@ -540,6 +547,12 @@ export class MiningService {
         batchGraphs.clear();
         lastWrite = Date.now();
         await set({ stage: `Batch ${b + 1}/${batches.length} saved`, batchIndex: b + 1, processed, failedCommits: failed, progress: analysisProgress(processed, pending.length) });
+      }
+
+      // Every commit failed: nothing was mined, so the run did not complete. The first reason is shown (they are usually
+      // all the same: a full disk, a path too long for Windows...). Some commits failing stays a completed run.
+      if (processed && failed === processed) {
+        throw new Error(`None of the ${processed} commits could be read. First error, at ${firstFailure.slice(0, FAILURE_CHARS)}`);
       }
 
       // Snapshots mined before (in a gap this run filled, or under the old rule) may now have a nearer base.
@@ -763,7 +776,7 @@ export class MiningService {
 
   /**
    * A commit's counts against `candidate`, its nearest mined commit on the first-parent line ('' for none), whose graph is
-   * `before`. A baseline another extractor version read is not compared (its Go edges would all read as changes): the
+   * `before`. A baseline another extractor version read is not compared (its Go or Java edges would all read as changes): the
    * counts are then 0 with status 'incompatible', which keeps them apart from 'none' (nothing before it) and from a
    * comparison that found no change. `before` is returned only when the counts were measured against it. The baseline's
    * graph fingerprint and extractor version are kept (baseGraphHash, baseExtractor): mining the baseline again changes one
@@ -773,10 +786,10 @@ export class MiningService {
   private static measure(candidate: string, before: MinedGraph | null, after: MinedGraph) {
     const nothing: Counts = { depAdded: 0, depRemoved: 0, resolvedAdded: null, resolvedRemoved: null };
     if (!candidate || !before) {
-      return { baseHash: '', baselineStatus: 'none' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash: null as string | null, baseExtractor: null as ExtractorVersion | null, before: null, diff: nothing };
+      return { baseHash: '', baselineStatus: 'none' as BaselineStatus, incompatibleBase: null as string | null, baseGraphHash: null as string | null, baseExtractor: null as ExtractorLabel | null, before: null, diff: nothing };
     }
     const baseGraphHash = before.graphHash ?? null;
-    const baseExtractor: ExtractorVersion = before.extractor ?? 'v1';
+    const baseExtractor: ExtractorLabel = before.extractor ?? 'v1';
     if (!sameExtraction(before, after)) {
       return { baseHash: '', baselineStatus: 'incompatible' as BaselineStatus, incompatibleBase: candidate as string | null, baseGraphHash, baseExtractor, before: null, diff: nothing };
     }
