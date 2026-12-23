@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Drawer, Tag, Tooltip } from 'antd';
 import { Check, ChevronLeft, ChevronRight, CornerUpLeft, ExternalLink, FileSearch, Footprints, ListOrdered, Pause, Play, Presentation, Boxes, TriangleAlert, Workflow, X, Zap } from 'lucide-react';
+import type { ComponentType, KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { DiagramTheme } from '@/features/architecture/theme';
 import type { FeatureFlow, FlowBasis, FlowEdge, FlowNode } from '@/features/c4/flow';
 import { flowNoteText, isAsyncBoundary } from '@/features/c4/flow';
 import type { JourneyStep } from '@/features/c4/journey';
-import { buildScenes, codeTitle, conditionNote, humanize, lanesOf, outlineOf, rowsShown, sceneBranches, sceneOfStep, stepRole, type ConditionNote, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
-import { conclusionFor, namedFor } from '@/features/c4/journey-notes';
+import type { C4Element } from '@/features/c4/types';
+import type { Walk } from '@/features/c4/journey-walk';
+import { buildScenes, sceneOf, codeTitle, SCENE_MS, conditionNote, humanize, lanesOf, outlineOf, rowsShown, sceneBranches, sceneOfStep, stepRole, type ConditionNote, type Lane, type Outline, type Scene, type SceneRole } from '@/features/c4/story';
+import { conclusionFor, namedFor, type PlainConclusion } from '@/features/c4/journey-notes';
 import { useJourneyRepository } from './journey-scope';
 import { defineMessages, useMessages } from '@/i18n/define';
 import JourneyArt from './JourneyArt';
@@ -15,7 +18,7 @@ import { useStill } from './useStill';
 import { useChooseViewMode, useSimple } from '@/features/view-mode';
 import { plainDoubt, plainLink, plainStory, plainTile } from '@/features/c4/journey-plain';
 import { PLAIN_MSG, say } from './journey-plain-words';
-import ConclusionBoard from './ConclusionBoard';
+import ConclusionBoard, { ResultExample } from './ConclusionBoard';
 
 const MSG = defineMessages({
   static: 'Static reconstruction', staticHelp: 'Rebuilt from the code at commit {hash}: the calls the code makes along this way, in that order. It is not a request watched while the system ran.',
@@ -49,12 +52,13 @@ const MSG = defineMessages({
   d_callback: 'It runs inside a callback: when, or whether, it runs is up to the function it is handed to.',
   d_async: 'It runs apart from the request (not awaited, later, a queue or an event).', d_cut: 'Its calls were not followed further (a limit was reached).',
   // Evidence
-  eTitle: 'Evidence for this step', basis: 'Basis', declared: 'Declared in', callSite: 'Called at', reachedBy: 'Reached from {from}', noFile: 'No file was recorded for this box.',
+  eTitle: 'Evidence for this step', basis: 'Basis', declared: 'Declared in', callSite: 'Called at', restsOn: 'The lines it rests on', at_read: 'Read at', at_write: 'Written at', at_use: 'Used at', at_out: 'Outside call at', at_call: 'Called at', reachedBy: 'Reached from {from}', noFile: 'No file was recorded for this box.',
   viewSource: 'View source', component: 'Open its component (C3)', candidates: 'Candidates, none chosen', note: 'Note', doubts: 'Why this is not certain',
   fromEndpoint: 'Start from the endpoint instead', fromEndpointHelp: 'The server’s side is read from its own code; only the link from the page to it is uncertain.',
   provenance: 'Commit {hash} · analysis {analysis} · flow {flow}', limits: 'Limits of this flow',
   basisFACT: 'Resolved by the TypeScript compiler from the code.', basisINFERENCE: 'Concluded by a rule; it can be wrong.',
   basisAMBIGUOUS: 'Several candidates fit; none is chosen.', basisUNKNOWN: 'Not resolved from the code.',
+  sayFACT: 'read from the code', sayINFERENCE: 'inferred', sayAMBIGUOUS: 'several candidates', sayUNKNOWN: 'not determined',
   k_role: '{role} (read from its folder)',
   t_sync: 'called directly', t_await: 'awaited', 't_fire-and-forget': 'started, not awaited', t_deferred: 'run later', t_callback: 'inside a callback',
   l_http: '{method} request', l_reads: 'reads', l_writes: 'writes', l_uses: 'uses', l_calls: 'calls', l_awaits: 'awaits', l_callback: 'calls back', l_handles: 'handled by', l_event: 'on {event}', l_out: 'calls out', l_then: 'then',
@@ -99,12 +103,13 @@ const MSG = defineMessages({
   'd_node-ambiguous': 'Không quyết định được thứ chạy ở đây từ mã nguồn.',
   d_callback: 'Nó chạy trong một callback: chạy khi nào, hay có chạy không, do hàm nhận callback quyết định.',
   d_async: 'Nó chạy tách khỏi request (không await, chạy sau, hàng đợi hoặc sự kiện).', d_cut: 'Các lời gọi bên trong chưa được đi tiếp (đã chạm giới hạn).',
-  eTitle: 'Bằng chứng của bước này', basis: 'Căn cứ', declared: 'Khai báo ở', callSite: 'Được gọi ở', reachedBy: 'Đi tới từ {from}', noFile: 'Ô này không có tệp được ghi lại.',
+  eTitle: 'Bằng chứng của bước này', basis: 'Căn cứ', declared: 'Khai báo ở', callSite: 'Được gọi ở', restsOn: 'Dòng làm căn cứ', at_read: 'Đọc ở', at_write: 'Ghi ở', at_use: 'Dùng ở', at_out: 'Gọi ra ngoài ở', at_call: 'Gọi ở', reachedBy: 'Đi tới từ {from}', noFile: 'Ô này không có tệp được ghi lại.',
   viewSource: 'Xem mã nguồn', component: 'Mở thành phần chứa nó (C3)', candidates: 'Các ứng viên, chưa chọn', note: 'Ghi chú', doubts: 'Vì sao chưa chắc chắn',
   fromEndpoint: 'Bắt đầu từ endpoint', fromEndpointHelp: 'Phía server được đọc từ chính mã của nó; chỉ mối nối từ trang tới server là chưa chắc.',
   provenance: 'Commit {hash} · phân tích {analysis} · luồng {flow}', limits: 'Giới hạn của luồng này',
   basisFACT: 'Trình biên dịch TypeScript xác định được từ mã nguồn.', basisINFERENCE: 'Kết luận theo một quy tắc; có thể sai.',
   basisAMBIGUOUS: 'Có nhiều ứng viên phù hợp; không chọn ứng viên nào.', basisUNKNOWN: 'Không xác định được từ mã nguồn.',
+  sayFACT: 'đọc từ mã', sayINFERENCE: 'suy luận', sayAMBIGUOUS: 'nhiều ứng viên', sayUNKNOWN: 'chưa xác định',
   k_role: '{role} (suy ra từ thư mục)',
   t_sync: 'gọi trực tiếp', t_await: 'có await', 't_fire-and-forget': 'khởi chạy, không await', t_deferred: 'chạy sau', t_callback: 'trong callback',
   l_http: 'request {method}', l_reads: 'đọc', l_writes: 'ghi', l_uses: 'dùng', l_calls: 'gọi', l_awaits: 'await', l_callback: 'gọi lại', l_handles: 'xử lý bởi', l_event: 'khi {event}', l_out: 'gọi ra ngoài', l_then: 'rồi',
@@ -125,7 +130,7 @@ const MSG = defineMessages({
 type M = ReturnType<typeof useMessages<typeof MSG.en>>;
 
 const BASIS_TONE: Record<FlowBasis, string> = { FACT: 'success', INFERENCE: 'processing', AMBIGUOUS: 'warning', UNKNOWN: 'default' };
-const TILE_W = 120, TILE_H = 92, GAP = 228, PLAY_MS = 3400;
+const TILE_W = 120, TILE_H = 92, GAP = 228;
 
 export interface StageScreen { name: string; path: string; actionName: string; event: string; kind: 'action' | 'effect' | 'navigation'; labelSource: 'text' | 'key' | 'symbol'; file: string }
 interface Props {
@@ -140,13 +145,15 @@ interface Props {
   list?: boolean;
   onList: (open: boolean) => void;
   /** Follow another call of the box at step `from` instead of the way's own. */
-  onBranch: (edge: FlowEdge, from: number) => void;
+  onBranch: (edge: FlowEdge, from: number, rest?: FlowEdge[]) => void;
   /** The edge followed by the reader's last choice. */
   chosen?: string;
   /** Returns to the place left for another call, as it was; absent when the reader has not left one. */
   onBack?: () => void;
   /** After going back: the call to give the focus to (a new `n` each time). */
-  refocus?: { id: string; n: number };
+  refocus?: { id: string; /** The call and the ones after it, when it was followed to one of several ends. */ way?: string; n: number };
+  /** Every way the reader was on, as edge ids. */
+  went?: string[][];
   /** Steps the reader chose (they start a scene of their own). */
   breaks?: number[];
   /** The way first taken, before any other call was chosen: its lanes stay on the stage. */
@@ -157,7 +164,7 @@ interface Props {
   onWhole: () => void;
   /** Starts the journey from the endpoint, when the page-to-server link is not confirmed. */
   onEndpointStart?: () => void;
-  onComponent?: (containerId: string, componentId: string) => void;
+  onComponent?: (containerId: string, componentId: string, from: EvidenceAt) => void;
   title: string;
   /** The page the journey starts on, under the title. */
   subtitle?: string;
@@ -172,8 +179,78 @@ interface Props {
   screen?: StageScreen;
   sourceLink?: SourceLink;
   theme: DiagramTheme;
+  /** Draws the journey instead of the stage below: the same scenes, words, evidence and ways on, in another look (on trial, see JourneyView). */
+  look?: ComponentType<StageLook>;
+  /** For the look: the applications of the snapshot, and the place the reader is at, to come back to (see C4FeatureFlow). */
+  elements?: readonly C4Element[];
+  walk?: Walk;
 }
 
+/** Where in the journey a piece of evidence was opened: its own box and call, with the scene or the branch it was given for. */
+export interface EvidenceAt { node: string; edge?: string; scene?: number; branch?: { title: string; edges: FlowEdge[] } }
+
+/** One scene, said: what the look draws. The names in the code are given on the expert pages only. */
+export interface StageTile {
+  scene: Scene;
+  label: string;
+  /** Under the name: the method, or what else the scene gathers. */
+  under?: string;
+  /** What kind of step it is, in the words of the code. */
+  kind: string;
+  headline: string;
+  sentence: string;
+  /** The headline in plain words, whatever the page: the answer at the end is made of these. */
+  plain: string;
+  /** How the scene is reached from the one before. */
+  link?: { text: string; unsure: boolean; async: boolean };
+}
+export interface StageLook {
+  elements?: readonly C4Element[];
+  walk?: Walk;
+  flow: FeatureFlow;
+  tiles: StageTile[];
+  /** The scene shown; `tiles.length` is the end, where the journey answers. */
+  cur: number;
+  simple: boolean;
+  screen?: StageScreen;
+  hash: string;
+  laneNames: Record<Lane, string>;
+  go: (scene: number) => void;
+  playing: boolean;
+  onPlay: () => void;
+  doubt?: { text: string; async: boolean };
+  /** Other calls of the scene, to follow instead (expert pages). */
+  calls: { id: string; name: string; title: string; follow: () => void }[];
+  /** The other call being followed, and the way back from it. */
+  following?: string;
+  onBack?: () => void;
+  /** The same call as an edge; following a call (and the calls after it) from a step of the way; a note's words for a part. */
+  followed?: FlowEdge;
+  went: readonly (readonly string[])[];
+  follow: (edge: FlowEdge, from: number, rest?: FlowEdge[]) => void;
+  named: (n: FlowNode) => { what: string; purpose?: string } | undefined;
+  /** What the checked note concludes, and the call each of its steps is proved by; the workspace's own result, drawn. */
+  conclusion?: { plain?: PlainConclusion; text: string; proofs: (string | undefined)[]; result?: ReactNode };
+  /** The calls of the function that does the work: how many, who makes them, their list when it is open. */
+  outline?: { name: string; n: number; list?: ReactNode; onList: () => void };
+  /** Where the words come from. */
+  sources: string;
+  staticHelp: string;
+  /** The evidence of the scene shown, or of the scene or call asked for, when it is open. */
+  proof?: ReactNode;
+  onProof: (at?: { edge?: string; scene?: number; /** Calls off the way, told as one thing. */ branch?: { title: string; /** The call that is the branch. */ call: string; edges: FlowEdge[] } }) => void;
+  onProofClose: () => void;
+  presenting?: boolean;
+  onPresent?: (on: boolean) => void;
+  onWhole: () => void;
+  onExit: () => void;
+  onOther?: () => void;
+  /** The element that takes the arrow keys and the space bar. */
+  stageRef: RefObject<HTMLDivElement | null>;
+  onKey: (e: KeyboardEvent) => void;
+}
+
+type ProofAsk = { scene?: number; branch?: { title: string; /** The call that is the branch. */ call: string; edges: FlowEdge[] } };
 const fileOf = (path?: string) => path ? path.split('/').pop()! : '';
 const shortPath = (path: string) => {
   const parts = path.split('/').filter(Boolean);
@@ -194,7 +271,7 @@ const LANE_SMALL = 44;
  */
 export default function JourneyStage(props: Props) {
   const { flow, steps, at, onStep, onList, onBranch, onBack, chosen, refocus, breaks, baseSteps, onExit, onOther, onWhole, onEndpointStart, onComponent, title, subtitle, titleChecked,
-    presenting, onPresent, lanes: laneNames, hash, limitations, screen, sourceLink, theme } = props;
+    presenting, onPresent, lanes: laneNames, hash, limitations, screen, sourceLink, theme, look: Look, elements, walk } = props;
   const m = useMessages(MSG);
   // The simple pages tell the same scenes in plain words (journey-plain); the expert pages keep the names in the code.
   const pm = useMessages(PLAIN_MSG);
@@ -209,9 +286,11 @@ export default function JourneyStage(props: Props) {
   }, [scenes, baseSteps]);
   // After the last scene: the calls of the function that does the work, looked back at (see outlineOf).
   const outline = useMemo(() => outlineOf(flow, steps), [flow, steps]);
-  const O = scenes.length, total = scenes.length + (outline ? 1 : 0), end = total - 1;
+  // Another look always ends with a scene that answers, also when no function makes two calls.
+  const closes = !!outline || !!Look;
+  const O = scenes.length, total = scenes.length + (closes ? 1 : 0), end = total - 1;
   const lastStep = scenes[scenes.length - 1]?.last ?? 0;
-  const onOutline = !!outline && !!props.outline;
+  const onOutline = closes && !!props.outline;
   const listOpen = onOutline && !!props.list;
   const cur = onOutline ? O : sceneOfStep(scenes, at);
   const scene = onOutline ? undefined : scenes[cur];
@@ -221,20 +300,22 @@ export default function JourneyStage(props: Props) {
   const [evidence, setEvidence] = useState(false);
   // The call whose line was asked for ("line 195"): the evidence opens on it.
   const [evidenceAt, setEvidenceAt] = useState<string>();
-  const openEvidence = (edge?: string) => { setPlaying(false); setEvidenceAt(edge); setEvidence(true); };
+  // The scene whose evidence was asked for from another one (the answer); it holds until the reader moves on.
+  const [proofOf, setProofOf] = useState<{ at: number } & ProofAsk>();
+  const openEvidence = (edge?: string, of?: ProofAsk) => { setPlaying(false); setEvidenceAt(edge); setProofOf(of?.scene === undefined && !of?.branch ? undefined : { at: cur, ...of }); setEvidence(true); };
   // The scene whose other calls are all shown (the chips past the fourth); ~scene: folded by the reader.
   const [allAt, setAllAt] = useState<number>();
 
   const goScene = useCallback((i: number) => {
     const n = Math.max(0, Math.min(i, end));
-    if (n === O && outline) { onStep(lastStep, { outline: true }); return; }
+    if (n === O && closes) { onStep(lastStep, { outline: true }); return; }
     const s = scenes[n];
     if (s) onStep(s.last);
-  }, [scenes, end, O, outline, lastStep, onStep]);
+  }, [scenes, end, O, closes, lastStep, onStep]);
   // Playing moves one scene at a time and stops at the end.
   useEffect(() => {
     if (!playing) return;
-    const t = window.setTimeout(() => goScene(cur + 1), PLAY_MS);
+    const t = window.setTimeout(() => goScene(cur + 1), SCENE_MS);
     return () => window.clearTimeout(t);
   }, [playing, cur, goScene]);
   const play = () => { if (playing) setPlaying(false); else { if (cur >= end) goScene(0); setPlaying(true); } };
@@ -258,7 +339,7 @@ export default function JourneyStage(props: Props) {
     if (!refocus) return;
     const t = window.setTimeout(() => {
       const root = rootRef.current;
-      const el = root?.querySelector<HTMLElement>(`[data-edge="${CSS.escape(refocus.id)}"]`) ?? root?.querySelector<HTMLElement>('[data-more]') ?? stageRef.current;
+      const el = (refocus.way ? root?.querySelector<HTMLElement>(`[data-way="${CSS.escape(refocus.way)}"]`) : undefined) ?? root?.querySelector<HTMLElement>(`[data-edge="${CSS.escape(refocus.id)}"]`) ?? root?.querySelector<HTMLElement>('[data-more]') ?? stageRef.current;
       el?.focus({ preventScroll: true });
     }, 60);
     return () => window.clearTimeout(t);
@@ -296,10 +377,22 @@ export default function JourneyStage(props: Props) {
     const find = namedFor(flow, repository), lang = m.language === 'vi' ? 'vi' : 'en';
     return (n: FlowNode) => { const e = find(n); return e && { what: e.what[lang], purpose: e.purpose?.[lang] }; };
   }, [flow, repository, m.language]);
-  const story = (s: Scene) => {
-    if (!simple) return tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
+  const plainly = (s: Scene) => {
     const p = plainStory(s, { screen: plainScreen, what, storeOf, guards: guardsOf(flow, named(s).node).length, first: s.index === 0, named: noteNames });
     return { headline: say(pm, p.headline), sentence: [say(pm, p.sentence), say(pm, p.more)].filter(Boolean).join(' ') };
+  };
+  const story = (s: Scene) => simple ? plainly(s) : tell(s, { m, flow, screen, storeOf, first: s.index === 0 });
+  /** What a scene's tile is called, and what is written under it. */
+  const tileOf = (s: Scene) => {
+    const lead = named(s), { title: name, member } = s.role === 'screen' && screen ? { title: humanize(screen.name), member: undefined } : nameOf(lead.node, flow);
+    // A scene of several calls names them all: their methods when they share a class, else the others after "+".
+    const names = s.steps.map(x => codeTitle(x.node.name, x.node.file));
+    const sameClass = names.every(n => n.title === names[0].title && n.member);
+    const under = s.steps.length < 2 ? (member ? `.${clip(member, 22)}()` : undefined)
+      : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
+        : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
+    // Simple: a bigger picture and what it does, no names from the code (those are in the evidence).
+    return { label: simple ? say(pm, plainTile(s, { screen: plainScreen, named: noteNames })) : name, under: simple ? undefined : under };
   };
   const outlineName = outline ? (({ title: t, member: mb }) => mb ? `${t}.${mb}` : t)(nameOf(outline.node, flow)) : '';
   const conditional = outline ? outline.calls.filter(c => c.edge.condition).length : 0;
@@ -324,7 +417,7 @@ export default function JourneyStage(props: Props) {
   // Calls off the way from the scene's boxes: Level 2, to follow instead. A model's own store is already in the scene's
   // sentence ("reads X from MongoDB"): not another call.
   const branches = scene ? sceneBranches(scene, steps, e => scene.role === 'data' && e.kind === 'DATABASE_ACCESS') : [];
-  const follow = (e: FlowEdge, from: number) => { setPlaying(false); onBranch(e, from); };
+  const follow = (e: FlowEdge, from: number, rest?: FlowEdge[]) => { setPlaying(false); onBranch(e, from, rest); };
   const chosenEdge = chosen ? flow.edges.find(e => e.id === chosen) : undefined;
   const callName = (e: FlowEdge) => { const to = byId.get(e.target); if (!to) return e.target; const t = nameOf(to, flow); return t.member ? `${t.title}.${t.member}` : t.title; };
   // A chip names a method of the caller's own class by the method alone: hotspotsFor(), not the class again.
@@ -336,6 +429,9 @@ export default function JourneyStage(props: Props) {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
+    const on = e.target as HTMLElement;
+    // On a control the space bar is the control's own, and while typing so are the arrows.
+    if (on.closest('input, select, textarea, [contenteditable="true"]') || (e.key === ' ' && on.closest('button, a[href], summary, [role="button"]'))) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); setPlaying(false); goScene(cur + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); setPlaying(false); goScene(cur - 1); }
     else if (e.key === ' ') { e.preventDefault(); play(); }
@@ -346,10 +442,9 @@ export default function JourneyStage(props: Props) {
     e.preventDefault(); setPlaying(false); onBack();
   };
 
-  if (!told) return null;
+  if (!told && !Look) return null;
   const doubt = scene?.doubts[0];
   const doubtText = scene ? (simple ? say(pm, plainDoubt(scene)) : doubt ? m(`d_${doubt}`) : '') : '';
-  const entering = scene?.steps[0].via;
   const eyebrowTint = scene ? tintOf(scene.role) : theme.muted;
   // Past four, the other calls are shown on request; coming back to one of them, they are all shown.
   const hiddenChips = branches.slice(CHIPS);
@@ -359,6 +454,33 @@ export default function JourneyStage(props: Props) {
     setAllAt(cur);
     window.setTimeout(() => rootRef.current?.querySelector<HTMLElement>(`[data-edge="${CSS.escape(hiddenChips[0].edge.id)}"]`)?.focus(), 0);
   };
+
+  const list = outline && listOpen && !simple && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}
+    onFollow={e => follow(e, outline.at)} onClose={() => { onList(false); stageRef.current?.focus({ preventScroll: true }); }} />;
+  const asked = proofOf?.at === cur ? proofOf : undefined, offWay = asked?.branch?.edges.flatMap(via => { const node = byId.get(via.target); return node ? [{ node, via, branches: [] }] : []; });
+  const proved = offWay?.length ? sceneOf(offWay) : asked?.scene !== undefined ? scenes[asked.scene] : scene ?? (outline ? undefined : scenes.at(-1)), provedVia = proved?.steps[0].via;
+  const proof = !proved ? outline && onOutline && <OutlineEvidence outline={outline} name={outlineName} headline={told?.headline ?? ''} m={m} sourceLink={sourceLink} cond={cond} conclusion={conclusion} hash={hash} flow={flow} focus={evidenceAt} />
+    : <Evidence scene={proved} short={offWay?.length ? asked!.branch!.call : undefined} headline={offWay?.length ? asked!.branch!.title : story(proved).headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations} cond={cond}
+      onComponent={onComponent && ((container, component, at) => onComponent(container, component, { ...at, ...(offWay?.length ? { branch: asked!.branch } : { scene: scenes.indexOf(proved) }) }))} onEndpointStart={provedVia?.kind === 'HTTP_MATCH' && provedVia.basis !== 'FACT' ? onEndpointStart : undefined} />;
+
+  if (Look || !told) return Look ? <div ref={rootRef} onKeyDown={onRootKey} className="h-full min-h-0">
+    <Look flow={flow} elements={elements} walk={walk} cur={cur} simple={simple} screen={screen} hash={hash} laneNames={laneNames} go={i => { setPlaying(false); goScene(i); }} playing={playing} onPlay={play}
+      tiles={scenes.map(s => {
+        const via = s.index ? s.steps[0].via : undefined;
+        return { scene: s, ...tileOf(s), ...story(s), kind: m(`r_${s.role}`), plain: plainly(s).headline,
+          link: via && { text: simple ? say(pm, plainLink(via, plainScreen)) : linkWord(via, m, flow, screen), unsure: via.basis !== 'FACT', async: isAsyncBoundary(via) } };
+      })}
+      doubt={doubtText ? { text: doubtText, async: doubt === 'async' } : undefined}
+      calls={simple ? [] : branches.map(({ edge: e, from }) => ({ id: e.id, name: chipName(e), title: `${byId.get(e.target)?.name ?? e.target}${e.at ? ` · ${fileOf(e.at.file)}:${e.at.line}` : ''}`, follow: () => follow(e, from) }))}
+      following={chosenEdge && (simple ? pm('following') : m('following', { name: callName(chosenEdge) }))} onBack={onBack && (() => { setPlaying(false); onBack(); })}
+      followed={chosenEdge} went={props.went ?? []} follow={follow} named={noteNames}
+      conclusion={conclusion && { plain: plainDone, text: conclusion.text[m.language === 'vi' ? 'vi' : 'en'], proofs: boardSteps ?? [],
+        result: plainDone?.result === 'reading-order' && <ResultExample projectId={flow.projectId} snapshotId={flow.snapshotId} commit={flow.fullHash} /> }}
+      outline={outline && { name: simple ? outlinePlain : outlineName, n: outline.calls.length, list, onList: () => { setPlaying(false); onList(!listOpen); } }}
+      sources={pm(conclusion ? 'c_sources' : 'c_sourcesNone')} staticHelp={m('staticHelp', { hash })}
+      proof={evidence && proof} onProof={at => openEvidence(at?.edge, at)} onProofClose={() => { setEvidence(false); stageRef.current?.focus({ preventScroll: true }); }}
+      presenting={presenting} onPresent={onPresent} onWhole={onWhole} onExit={onExit} onOther={onOther} stageRef={stageRef} onKey={onKey} />
+  </div> : null;
 
   return <div ref={rootRef} onKeyDown={onRootKey} className="flex h-full min-h-0 flex-col bg-[var(--at-page)]">
     {/* Level 1 bar: what this is, how it was made, the way out. */}
@@ -414,16 +536,7 @@ export default function JourneyStage(props: Props) {
             })}
             {scenes.map(s => {
               const d = s.index - cur, x = xOf(s.index), y = yOf(s.lane), small = !reached.has(s.lane);
-              const lead = named(s), { title: name, member } = s.role === 'screen' && screen ? { title: humanize(screen.name), member: undefined } : nameOf(lead.node, flow);
-              // A scene of several calls names them all: their methods when they share a class, else the others after "+".
-              const names = s.steps.map(x => codeTitle(x.node.name, x.node.file));
-              const sameClass = names.every(n => n.title === names[0].title && n.member);
-              const under = s.steps.length < 2 ? (member ? `.${clip(member, 22)}()` : undefined)
-                : sameClass ? clip(names.map(n => `.${n.member}()`).join(' → '), 30)
-                  : clip(`+ ${s.steps.filter(x => x !== lead).map(x => nameOf(x.node, flow).title).join(' · ')}`, 30);
-              const tint = tintOf(s.role);
-              // Simple: a bigger picture and what it does, no names from the code (those are in the evidence).
-              const label = simple ? say(pm, plainTile(s, { screen: plainScreen, named: noteNames })) : name;
+              const { label, under } = tileOf(s), tint = tintOf(s.role);
               const opacity = d === 0 ? 1 : d === -1 ? 0.85 : d < -1 ? 0.55 : d === 1 ? 0.7 : 0.32;
               return <g key={s.index} className={still ? undefined : 'at-scene'} style={{ opacity, transform: `translate(${x}px, ${y}px) scale(${small ? 0.42 : d === 0 ? (simple ? 1.12 : 1.06) : 0.94})` }}
                 onClick={() => { setPlaying(false); goScene(s.index); }} cursor="pointer">
@@ -453,8 +566,7 @@ export default function JourneyStage(props: Props) {
           none={plainDone ? undefined : { name: outlinePlain, n: outline.calls.length }} />
       </div>}
       {/* The list of the function's calls, as real controls: Tab, Enter, Escape; the chosen call marked. */}
-      {outline && listOpen && !simple && <OutlineList outline={outline} name={outlineName} m={m} chosen={chosen} cited={cited} cond={cond} focusFirst={!refocus}
-        onFollow={e => follow(e, outline.at)} onClose={() => { onList(false); stageRef.current?.focus({ preventScroll: true }); }} />}
+      {list}
     </div>
 
     {/* Level 1 caption and the controls; Level 2 (other calls) under the sentence; Level 3 in the drawer. */}
@@ -517,9 +629,7 @@ export default function JourneyStage(props: Props) {
     </section>
 
     <Drawer open={evidence} onClose={() => setEvidence(false)} width={440} title={<span className="text-sm">{m('eTitle')}</span>} destroyOnHidden>
-      {outline && onOutline ? <OutlineEvidence outline={outline} name={outlineName} headline={told.headline} m={m} sourceLink={sourceLink} cond={cond} conclusion={conclusion} hash={hash} flow={flow} focus={evidenceAt} />
-        : scene && <Evidence scene={scene} headline={told.headline} flow={flow} m={m} sourceLink={sourceLink} hash={hash} limitations={limitations} cond={cond}
-        onComponent={onComponent} onEndpointStart={entering?.kind === 'HTTP_MATCH' && entering.basis !== 'FACT' ? onEndpointStart : undefined} />}
+      {proof}
     </Drawer>
   </div>;
 }
@@ -748,7 +858,9 @@ function tell(s: Scene, ctx: { m: M; flow: FeatureFlow; screen?: StageScreen; st
 }
 
 function BasisTag({ basis, m }: { basis: FlowBasis; m: M }) {
-  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className="!m-0 font-mono !text-[10px] tracking-wider">{basis}</Tag></Tooltip>;
+  // Simple says it in words; Expert keeps the name the diagrams and the reports use.
+  const simple = useSimple();
+  return <Tooltip title={m(`basis${basis}`)}><Tag color={BASIS_TONE[basis]} className={`!m-0 shrink-0 ${simple ? '!text-[11px]' : 'font-mono !text-[10px] tracking-wider'}`}>{simple ? m(`say${basis}`) : basis}</Tag></Tooltip>;
 }
 function SourceLine({ label, file, line, link, m }: { label: string; file: string; line?: number; link?: SourceLink; m: M }) {
   const href = link?.(file, line);
@@ -762,10 +874,22 @@ function SourceLine({ label, file, line, link, m }: { label: string; file: strin
   </div>;
 }
 
+const REACHES: Partial<Record<FlowEdge['kind'], 'at_read' | 'at_write' | 'at_use' | 'at_out'>> = { DATABASE_READ: 'at_read', DATABASE_WRITE: 'at_write', DATABASE_ACCESS: 'at_use', EXTERNAL_API: 'at_out' };
+/** Where a branch is called, and each line that does what is said of it. */
+function RestsOn({ call, scene, m, sourceLink }: { call: string; scene: Scene; m: M; sourceLink?: SourceLink }) {
+  const calls = scene.steps.flatMap(s => s.via?.at ? [{ id: s.via.id, kind: s.via.kind, at: s.via.at, name: s.node.name }] : []), ends = calls.filter(c => REACHES[c.kind]), first = calls.find(c => c.id === call && !REACHES[c.kind]);
+  if (!calls.length) return null;
+  return <section className="space-y-1.5 rounded-lg border border-[var(--at-accent)] p-3" data-rests-on><h4 className="text-xs font-semibold text-[var(--at-text)]">{m('restsOn')}</h4>
+    {first && <SourceLine label={`${m('at_call')} · ${first.name}`} file={first.at.file} line={first.at.line} link={sourceLink} m={m} />}
+    {ends.map(c => <SourceLine key={c.id} label={`${m(REACHES[c.kind]!)} · ${c.name}`} file={c.at.file} line={c.at.line} link={sourceLink} m={m} />)}</section>;
+}
+
 /** Level 3: every step the scene gathers, with its files, lines, basis and notes, and how the flow was read. */
-function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, cond, onComponent, onEndpointStart }: {
+function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, cond, onComponent, onEndpointStart, short }: {
+  /** Several calls told as one thing: the call that is the branch and the lines that read, write or call out are given at the top. */
+  short?: string;
   scene: Scene; headline: string; flow: FeatureFlow; m: M; sourceLink?: SourceLink; hash: string; limitations: string[]; cond: (raw: string) => string;
-  onComponent?: (containerId: string, componentId: string) => void; onEndpointStart?: () => void;
+  onComponent?: (containerId: string, componentId: string, at: Pick<EvidenceAt, 'node' | 'edge'>) => void; onEndpointStart?: () => void;
 }) {
   const byId = new Map(flow.nodes.map(n => [n.id, n]));
   const label = (n?: FlowNode) => !n ? '' : n.kind === 'endpoint' ? `${flow.entry.method} ${flow.entry.path}` : n.name;
@@ -774,6 +898,7 @@ function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, con
       <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--at-muted)]">{m(`r_${scene.role}`)}</p>
       <h3 className="font-semibold text-[var(--at-text-strong)]">{headline}</h3>
     </div>
+    {short && <RestsOn call={short} scene={scene} m={m} sourceLink={sourceLink} />}
     {scene.doubts.length > 0 && <section className="rounded-lg border border-[var(--at-line)] bg-[var(--at-panel-2)] p-3">
       <h4 className="mb-1 text-xs font-semibold text-[var(--at-warn)]">{m('doubts')}</h4>
       <ul className="list-disc space-y-1 pl-4 text-xs text-[var(--at-text)]">{scene.doubts.map(d => <li key={d}>{m(`d_${d}`)}</li>)}</ul>
@@ -805,7 +930,7 @@ function Evidence({ scene, headline, flow, m, sourceLink, hash, limitations, con
       {n.note && <p className="text-xs text-[var(--at-muted)]"><span className="font-medium text-[var(--at-text)]">{m('note')}: </span>{flowNoteText(n.note, m.language)}</p>}
       {n.candidates?.length ? <div className="text-xs"><p className="text-[var(--at-muted)]">{m('candidates')} ({n.candidates.length})</p>
         {n.candidates.map(c => <SourceLine key={`${c.file}:${c.line}`} label={c.name} file={c.file} line={c.line} link={sourceLink} m={m} />)}</div> : null}
-      {n.componentId && n.containerId && onComponent && <Button size="small" icon={<Boxes size={13} aria-hidden />} onClick={() => onComponent(n.containerId!, n.componentId!)}>{m('component')}</Button>}
+      {n.componentId && n.containerId && onComponent && <Button size="small" icon={<Boxes size={13} aria-hidden />} onClick={() => onComponent(n.containerId!, n.componentId!, { node: n.id, edge: via?.id })} data-evidence-part={n.id}>{m('component')}</Button>}
     </li>)}</ol>
     <section className="space-y-1.5 border-t border-[var(--at-line)] pt-3 text-xs text-[var(--at-muted)]">
       <p className="font-mono">{m('provenance', { hash, analysis: flow.analysisVersion, flow: flow.flowVersion })}</p>

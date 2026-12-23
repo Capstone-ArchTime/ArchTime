@@ -2,8 +2,8 @@ import { apiRequest } from '@/api/client';
 import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
 import { getWorkspaces, mayHaveSnapshots, type Workspace } from '@/features/workspace-summary';
-import { Link, useLocation } from 'react-router-dom';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import {
   GitCommit,
@@ -25,8 +25,9 @@ import CompareDiagram, { GROUP_HEIGHT, GROUP_WIDTH } from '@/components/compare/
 import CompareFilesDrawer from '@/components/compare/CompareFilesDrawer';
 import { OTHER, buildCompareGraph, layoutCompareGraph, compareFiles } from '@/features/compare-graph';
 import { getComponentMatch } from '@/features/component-matching';
-import { compareModeFor, defaultPairFor, isNewer, newestFirst, releaseTag, revisionsFor, targetAfter } from '@/features/compare-revisions';
-import type { CompareMode } from '@/features/compare-revisions';
+import { askedRevisions, compareModeFor, defaultPairFor, isNewer, newestFirst, releaseTag, revisionsFor, targetAfter } from '@/features/compare-revisions';
+import type { AskedPair, CompareMode } from '@/features/compare-revisions';
+import { withPair } from '@/features/compare-link';
 import type { ComponentMatchResult } from '@/features/component-matching';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, useMessages } from '@/i18n/define';
@@ -68,6 +69,11 @@ const MSG = defineMessages({
   incompatibleDeps: 'Dependencies are not compared: these two revisions were read by different versions of the dependency extractor ({base} and {target}), so their import edges differ because of the extractor, not only the code. The file changes are shown; mine both revisions again with the same version to compare their dependencies.',
   incompatibleMatch: 'These two revisions were read by different versions of the dependency extractor: their component groupings differ partly because of it. Read the component changes below with care.',
   downloadReport: 'DOWNLOAD COMPARISON REPORT', handoffReports: 'Workspace reports',
+  asked_same: 'You are choosing one and the same version. Choose another one to compare it with.',
+  asked_missing: 'A version named in this address was not found in this workspace. Nothing is compared until you choose two.',
+  asked_first: 'This is the first version mined: nothing before it can be compared. Choose a later one as After.',
+  asked_turned: 'The address named the later version first. They are shown in the order they happened.',
+  otherPair: 'What is shown below is still {base} → {target}. Press Compare for the two versions chosen above.',
 }, {
   loadFailed: 'Không tải được các không gian làm việc của bạn.', pickBoth: 'Hãy chọn một không gian làm việc và hai phiên bản để so sánh.', compareFailed: 'Không so sánh được hai phiên bản.',
   chooseTwo: 'Hãy chọn hai phiên bản khác nhau để đối chiếu thành phần.', matchFailed: 'Không đối chiếu được thành phần.', pressCompare: 'Chọn hai phiên bản rồi bấm So sánh.',
@@ -102,6 +108,11 @@ const MSG = defineMessages({
   incompatibleDeps: 'Không so sánh phụ thuộc: hai phiên bản này được đọc bởi hai phiên bản khác nhau của bộ trích xuất phụ thuộc ({base} và {target}), nên cạnh import khác nhau một phần do bộ trích xuất chứ không chỉ do mã nguồn. Thay đổi tệp vẫn được hiển thị; hãy mine lại cả hai phiên bản bằng cùng một phiên bản để so sánh phụ thuộc.',
   incompatibleMatch: 'Hai phiên bản này được đọc bởi hai phiên bản khác nhau của bộ trích xuất phụ thuộc: cách gom thành phần khác nhau một phần do đó. Hãy đọc các thay đổi thành phần dưới đây một cách thận trọng.',
   downloadReport: 'TẢI BÁO CÁO SO SÁNH', handoffReports: 'Báo cáo của workspace',
+  asked_same: 'Bạn đang chọn cùng một phiên bản. Hãy chọn một phiên bản khác để so.',
+  asked_missing: 'Không tìm thấy một phiên bản mà đường dẫn này nêu trong workspace. Chưa so gì cho tới khi bạn chọn đủ hai phiên bản.',
+  asked_first: 'Đây là phiên bản đầu tiên được mining nên chưa có gì trước nó để so. Hãy chọn một phiên bản muộn hơn làm bản đích.',
+  asked_turned: 'Đường dẫn ghi phiên bản muộn hơn trước. Ở đây hai phiên bản được xếp theo đúng thứ tự thời gian.',
+  otherPair: 'Phần dưới đây vẫn là kết quả {base} → {target}. Bấm So sánh để xem hai phiên bản vừa chọn ở trên.',
 });
 
 /** A marked commit without a tag shows as a release in the pickers under this name. */
@@ -110,10 +121,15 @@ const milestoneLabel = (hash: string) => `\u25C6 ${hash.slice(0, 7)}`;
 const C4Timeline = React.lazy(() => import('@/components/c4/C4Timeline'));
 const C4Compare = React.lazy(() => import('@/components/c4/C4Compare'));
 
-const Compare: React.FC = () => {
+/** `onC4`: another page answers for the two C4 views (components/compare/CompareView). `top`: said over the page, about the pair chosen on it. */
+const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?: (base?: string, target?: string) => React.ReactNode }> = ({ onC4, top }) => {
   const { message } = App.useApp();
   const m = useMessages(MSG);
-  const location = useLocation();
+  const location = useLocation(), navigate = useNavigate();
+  // The page writes the pair it compared into its own address; any other address is another opening, read again.
+  const [seen, setSeen] = useState({ search: location.search, turn: 0 }), [wrote, setWrote] = useState<string>();
+  if (seen.search !== location.search) { const own = wrote === location.search; setSeen({ search: location.search, turn: own ? seen.turn : seen.turn + 1 }); if (!own) setWrote(undefined); }
+  const [asked, setAsked] = useState<AskedPair | null>(null);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   // N10: the workspace comes from /p/:projectId (or an old ?projectId=); choosing another opens its own page.
   const routeProject = useProjectParam();
@@ -179,10 +195,20 @@ const Compare: React.FC = () => {
           setMode(opening);
           setReleasesAvailable(compareModeFor(sList) === 'release');
           const pair = defaultPairFor(sList, opening);
+          // By release and by file: the pair the address names is the one compared, or it is said why it cannot be.
+          const wanted = !c4 && !timeline && (!routeProject || routeProject === selectedProjectId) ? askedRevisions(sList, params.get('base'), params.get('target')) : null;
+          setAsked(wanted);
+          if (wanted) {
+            setMode(wanted.mode); setBaseId(wanted.baseId); setTargetId(wanted.targetId); setCompareData(null); setMatch(null); setArch(null);
+            if (wanted.baseId && wanted.targetId) setAutoRun(n => n + 1);
+            return;
+          }
           const manual = params.get('base');
           const baseline = pinned && manual ? sList.find(s=>s.id===manual && s.id!==pinned.id) : pinned?.baseHash ? sList.find(s => s.fullHash === pinned.baseHash && s.id !== pinned.id) : undefined;
-          setBaseId(requested ? baseline?.id ?? '' : pair.baseId);
-          setTargetId(requested ? pinned?.id ?? '' : pair.targetId);
+          // A C4 address with the earlier version only: the later one is left to choose, not made up.
+          const alone = !requested && manual && params.get('view') === 'c4' ? sList.find(s => s.id === manual)?.id ?? '' : undefined;
+          setBaseId(requested ? baseline?.id ?? '' : alone ?? pair.baseId);
+          setTargetId(requested ? pinned?.id ?? '' : alone !== undefined ? '' : pair.targetId);
           setCompareData(null);
           setMatch(null);
           setArch(null);
@@ -196,23 +222,33 @@ const Compare: React.FC = () => {
     };
     fetchSnapshots();
     return () => { live = false; };
-  }, [selectedProjectId, reloadKey, params, routeProject]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `seen.turn` says when the address asks for something else; the address this page wrote does not
+  }, [selectedProjectId, reloadKey, seen.turn, routeProject]);
 
+  const compareTurn = useRef(0), [comparedPair, setComparedPair] = useState<[string, string]>();
   const handleCompare = async () => {
     if (!selectedProjectId || !baseId || !targetId) {
       message.warning(m('pickBoth'));
       return;
     }
     setLoading(true);
+    setAsked(cur => (cur?.note === 'turned' && cur.baseId === baseId && cur.targetId === targetId ? cur : null));
+    // Two answers may come back in the other order: only the one asked for last is shown.
+    const mine = ++compareTurn.current;
+    // A reload, or a link copied from here, is about this pair too. An address that names none stays as it was in the page in use.
+    if (onC4 || params.get('base') || params.get('target')) {
+      const next = `?${withPair(params, baseId, targetId)}`;
+      if (next !== location.search) { setWrote(next); navigate({ search: next, hash: location.hash }, { replace: true, state: location.state }); }
+    }
     loadMatch(selectedProjectId, baseId, targetId);
     loadArchitecture(selectedProjectId, baseId, targetId);
     try {
       const data = await apiRequest<{ data?: unknown }>(`/projects/${selectedProjectId}/snapshots/compare?baseId=${encodeURIComponent(baseId)}&targetId=${encodeURIComponent(targetId)}`);
-      setCompareData(data.data);
+      if (mine === compareTurn.current) { setCompareData(data.data); setComparedPair([baseId, targetId]); }
     } catch (e) {
-      message.error(e instanceof Error ? e.message : m('compareFailed'));
+      if (mine === compareTurn.current) message.error(e instanceof Error ? e.message : m('compareFailed'));
     } finally {
-      setLoading(false);
+      if (mine === compareTurn.current) setLoading(false);
     }
   };
 
@@ -271,6 +307,10 @@ const Compare: React.FC = () => {
   const getTargetSnapshot = () => snapshots.find(s => s.id === targetId);
   const baseSnapshot = getBaseSnapshot();
   const targetSnapshot = getTargetSnapshot();
+  // The drawings and the numbers under the pickers are named after the pair they were made from, also once another is picked.
+  const stale = !!compareData && !!comparedPair && (comparedPair[0] !== baseId || comparedPair[1] !== targetId);
+  const shownBase = compareData && comparedPair ? snapshots.find(s => s.id === comparedPair[0]) : baseSnapshot, shownTarget = compareData && comparedPair ? snapshots.find(s => s.id === comparedPair[1]) : targetSnapshot;
+  const shortOf = (id: string) => { const s = snapshots.find(x => x.id === id); return s ? releaseTag(s) ?? s.version ?? s.hash.slice(0, 7) : id; };
   const selectedWorkspace = projectsList?.find(p => p.id === selectedProjectId) ?? null;
   const canManage = !!selectedWorkspace?.canMaintain;
   const [savingVersion, setSavingVersion] = useState(false);
@@ -373,6 +413,7 @@ const Compare: React.FC = () => {
   return (
     <DashboardLayout>
       <div className="max-w-[1400px] mx-auto space-y-8 flex flex-col min-h-0">
+        {top?.(baseId || params.get('base') || undefined, targetId || params.get('target') || undefined)}
         
         {/* HEADER */}
         <div className="shrink-0">
@@ -419,6 +460,7 @@ const Compare: React.FC = () => {
         {snapshotsLoaded && snapshots.length > 0 && <div className="flex flex-wrap items-center gap-3">
           <Segmented value={timeline ? 'timeline' : c4 ? 'c4' : 'standard'} options={[{ value: 'standard', label: m.language === 'vi' ? 'Tổng quan' : 'Overview' }, { value: 'c4', label: 'C4 Compare', disabled: snapshots.length < 2 }, { value: 'timeline', label: m.language === 'vi' ? 'Tiến hóa C4' : 'C4 Timeline' }]}
             onChange={value => {
+              if (onC4 && value !== 'standard') { onC4(baseId || undefined, targetId || undefined); return; }
               setTimeline(value === 'timeline');
               setC4(value !== 'standard');
               if (value === 'standard' && snapshots.length >= 2) {
@@ -537,6 +579,8 @@ const Compare: React.FC = () => {
           
         </div>
 
+        {!c4 && asked?.note && <Alert type={asked.note === 'turned' ? 'info' : 'warning'} showIcon message={m(`asked_${asked.note}`)} data-asked={asked.note} />}
+        {!c4 && stale && <Alert type="info" showIcon message={m('otherPair', { base: shortOf(comparedPair![0]), target: shortOf(comparedPair![1]) })} data-stale />}
         {c4 && snapshotsLoaded && snapshots.length >= 2 && (!baseId || !targetId) && <Alert type="info" showIcon
           message={m.language === 'vi' ? 'Chưa có cặp snapshot phù hợp. Chọn hai phiên bản khác nhau để so sánh C4.' : 'No matching snapshot pair. Select two distinct revisions to compare C4.'} />}
         {c4 ? snapshotsLoaded && baseSnapshot && targetSnapshot && baseId !== targetId && <React.Suspense fallback={<p>Loading C4…</p>}>
@@ -628,7 +672,7 @@ const Compare: React.FC = () => {
                 <span className="text-xs font-bold text-[var(--at-text)] tracking-wide uppercase">{m('before')}</span>
               </div>
               <div className="at-caption font-mono text-[var(--at-muted)]"
-            style={{ fontFamily: 'var(--at-font-mono)' }}>{getBaseSnapshot()?.version || getBaseSnapshot()?.hash.substring(0, 7) || m('selectBase')}</div>
+            style={{ fontFamily: 'var(--at-font-mono)' }}>{shownBase?.version || shownBase?.hash.substring(0, 7) || m('selectBase')}</div>
             </div>
             
             <div className="relative w-full h-[420px] p-3">
@@ -644,7 +688,7 @@ const Compare: React.FC = () => {
                 <span className="text-xs font-bold text-[var(--at-text)] tracking-wide uppercase">{m('after')}</span>
               </div>
               <div className="at-caption font-mono text-[var(--at-muted)]"
-            style={{ fontFamily: 'var(--at-font-mono)' }}>{getTargetSnapshot()?.version || getTargetSnapshot()?.hash.substring(0, 7) || m('selectTarget')}</div>
+            style={{ fontFamily: 'var(--at-font-mono)' }}>{shownTarget?.version || shownTarget?.hash.substring(0, 7) || m('selectTarget')}</div>
             </div>
             
             <div className="relative w-full h-[420px] p-3">

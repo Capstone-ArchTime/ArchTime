@@ -128,9 +128,9 @@ function Payments() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{m('orders')}</h3>
         <div className="flex flex-wrap gap-2">
-          <Select value={status} onChange={v => { setStatus(v); setPage(1); }} style={{ minWidth: 160 }}
+          <Select aria-label={m('allStatuses')} value={status} onChange={v => { setStatus(v); setPage(1); }} style={{ minWidth: 160 }}
             options={[{ value: '', label: m('allStatuses') }, ...(['pending', 'paid', 'failed', 'expired'] as const).map(v => ({ value: v, label: m(`st_${v}`) }))]} />
-          <Select value={gateway} onChange={v => { setGateway(v); setPage(1); }} style={{ minWidth: 140 }}
+          <Select aria-label={m('allMethods')} value={gateway} onChange={v => { setGateway(v); setPage(1); }} style={{ minWidth: 140 }}
             options={[{ value: '', label: m('allMethods') }, ...(['momo', 'vnpay', 'payos', 'simulator'] as const).map(v => ({ value: v, label: m(v) }))]} />
           <Button onClick={reconcile}>{m('reconcile')}</Button>
         </div>

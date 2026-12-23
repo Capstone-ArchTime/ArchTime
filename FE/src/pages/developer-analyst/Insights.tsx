@@ -70,7 +70,7 @@ const MSG = defineMessages({
   n1: 'Nên bắt đầu đọc mã nguồn này từ đâu?', n2: 'Mỗi thành phần chính làm gì, mỗi cái một dòng?', n3: 'Phần nào thay đổi nhiều nhất, và thường thay đổi gì?', n4: 'Cần biết quyết định thiết kế nào trước lần sửa đầu tiên?',
   switched: 'Đã đổi không gian làm việc. Hãy hỏi tôi bất cứ điều gì về kiến trúc của nó.', openFailed: 'Không mở được cuộc trò chuyện này.', deleteTitle: 'Xoá cuộc trò chuyện đã lưu "{title}"?', cannotUndo: 'Không thể hoàn tác.',
   deleteChat: 'Xoá cuộc trò chuyện', deleted: 'Đã xoá cuộc trò chuyện. Tôi có thể giúp bạn hiểu kiến trúc thế nào?', deleteFailed: 'Không xoá được cuộc trò chuyện này.', wentWrong: 'Đã có lỗi. Vui lòng thử lại.',
-  title: 'Phân tích AI', intro: 'Hỏi về kiến trúc của một không gian làm việc; mọi câu trả lời đều dẫn bằng chứng.', workspace: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc', choose: 'Chọn không gian làm việc',
+  title: 'Hỏi AI', intro: 'Hỏi về kiến trúc của một không gian làm việc; mọi câu trả lời đều dẫn bằng chứng.', workspace: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc', choose: 'Chọn không gian làm việc',
   history: 'Lịch sử', newStarted: 'Đã bắt đầu cuộc trò chuyện mới. Tôi có thể giúp bạn hiểu kiến trúc thế nào?', newChat: 'Trò chuyện mới', saved: 'Cuộc trò chuyện đã lưu', closeSaved: 'Đóng danh sách đã lưu',
   loadingSaved: 'Đang tải các cuộc trò chuyện đã lưu…', savedFailed: 'Không tải được các cuộc trò chuyện đã lưu.', tryAgain: 'Thử lại', noSaved: 'Chưa có cuộc trò chuyện nào được lưu. Hãy đặt câu hỏi và nó sẽ xuất hiện ở đây.',
   messages: '{count} tin nhắn', deleteSaved: 'Xoá cuộc trò chuyện đã lưu: {title}', onlyYou: 'Chỉ bạn mới thấy các cuộc trò chuyện đã lưu của mình.',

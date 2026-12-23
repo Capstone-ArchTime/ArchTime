@@ -31,7 +31,8 @@ Nút *Đơn giản / Chuyên gia* ở góc trên của workspace cũng đổi c�
 | Trên sân khấu | Hình lớn, dưới hình là việc nó làm (*Hỏi máy chủ*, *Điều phối xử lý*, *Đọc ánh xạ kiến trúc*) | Vai trò, tên trong mã, các lời gọi được gom (`.get()`, `+ useEffect · apiRequest`) |
 | Câu chú thích | Việc xảy ra, bằng lời thường; middleware chỉ được đếm, không nêu tên | Tên hàm, tệp và dòng, method và đường dẫn, tên middleware |
 | Chỗ chưa chắc chắn | Một câu: *ArchTime chưa chắc chắn ở bước này. Mở Bằng chứng để xem vì sao.* | Lý do cụ thể (khớp theo địa chỉ, kết luận theo quy tắc…) |
-| Còn gọi, danh sách lời gọi, điều kiện, FACT/INFERENCE | Không hiện | Có |
+| Còn gọi, danh sách lời gọi, điều kiện | Không hiện | Có |
+| Căn cứ của từng bước, trong ngăn Bằng chứng | Bằng lời: *đọc từ mã*, *suy luận* | FACT, INFERENCE |
 | Cảnh cuối | Bảng **Kết luận**: các bước của cách làm, kết quả, ví dụ | **Các lời gọi trong {hàm}**, sắp theo dòng mã |
 | *Bằng chứng*, *Toàn bộ luồng*, *Trình chiếu* | Có | Có |
 
@@ -59,6 +60,7 @@ không tự suy ra mục đích từ tên hàm.
 | Xem bằng chứng, độ chắc chắn | Nút *Bằng chứng* | [3](#3-bằng-chứng-và-độ-chắc-chắn) |
 | Xem toàn bộ luồng, trình chiếu, tự khám phá | Nút *Toàn bộ luồng*, *Trình chiếu*, *Thoát* | [4](#4-toàn-bộ-luồng-trình-chiếu-và-tự-khám-phá) |
 | Biết hành trình không nói được gì | | [5](#5-giới-hạn-của-phân-tích-tĩnh) |
+| Xem bước đó trên sơ đồ, lùi thời gian, so sánh hai mốc (giao diện mới) | Nút *Xem trong kiến trúc*, thanh thời gian, *So sánh* | [6](#6-giao-diện-mới-bản-đồ-thời-gian-và-so-sánh) |
 
 ---
 
@@ -138,8 +140,8 @@ phát thì việc rẽ sẽ dừng phát.
 
 Khi nhóm đã viết và đối chiếu một kết luận cho workspace này (xem *Ghi chú đã đối chiếu* bên dưới), cảnh cuối là một bảng:
 
-- **Câu hỏi và câu trả lời ngắn** ở đầu bảng: *ArchTime chọn thứ tự đọc thế nào?* — *Đọc phần được dùng trước phần cần
-  đến nó. Các phần phụ thuộc vòng tròn được đọc cùng nhau.*
+- **Câu hỏi và câu trả lời ngắn** ở đầu bảng: *ArchTime chọn thứ tự đọc thế nào?* — *Đọc phần nền trước. Các phần phụ
+  thuộc vòng vào nhau được đọc cùng một nhóm.*
 - **Ba ô ở giữa**, mỗi ô có hình nhỏ: *Bước 1 · Xác định quan hệ phụ thuộc*, *Bước 2 · Xếp thứ tự đọc mã* (*Các phần
   phụ thuộc vòng được đọc cùng nhau. Trong các nhóm đã đủ điều kiện đọc, tức mọi phần nó import đã được đọc, ArchTime
   ưu tiên nhóm có tổng số lượt import từ các nhóm khác cao hơn*), rồi **Kết quả**. Hai ví dụ:
@@ -242,6 +244,55 @@ chưa chắc chắn này.
 - Middleware gắn bằng `use()` trên router hoặc app không được liệt kê; lời gọi động (tên ghép lúc chạy, `eval`, tiêm phụ
   thuộc) có thể thiếu hoặc mơ hồ.
 - Tên nghiệp vụ và câu kết luận chỉ có ở những chỗ nhóm đã đối chiếu; ở đó luôn ghi rõ là đã đối chiếu và với dòng nào.
+
+---
+
+## 6. Giao diện mới: bản đồ, thời gian và so sánh
+
+> Phần này chỉ có ở bản build bật giao diện mới (`VITE_HYBRID_START=on` hoặc `opt-in`). Bản mặc định vẫn là giao diện cũ,
+> nơi mục 1 đến 5 vẫn đúng. Ảnh chụp ngày 22/12/2026, tài khoản thành viên chỉ xem, chế độ *Đơn giản*.
+
+**Đổi giao diện.** Vào *Cài đặt* → *Hiển thị* → *Giao diện*, chọn **Mới** hoặc **Thường dùng**. Có tác dụng ngay, không cần tải lại,
+và được nhớ trong trình duyệt đó.
+
+![Chọn giao diện trong Cài đặt](img/fj-23-look.jpg)
+
+### Từ một bước sang sơ đồ, rồi quay lại
+
+1. Ở một bước của hành trình, bấm **Xem trong kiến trúc**. Sơ đồ mở đúng thành phần chứa bước đó; số trên góc mỗi ô là số thứ tự bước.
+2. Ngăn bên phải, mục **Trong bước này**, cho biết hàm nào gọi hàm nào và liên kết tới đúng dòng mã. Hai bước cùng nằm trong một
+   thành phần vẫn có dòng mã riêng.
+3. Dùng mũi tên ở thanh dưới để đi tiếp trên sơ đồ. **Về hành trình** đưa bạn về đúng câu hỏi, nhánh và **bước lúc bạn rời đi**, kể
+   cả khi đã đi thêm vài bước trên sơ đồ.
+4. Bạn cũng có thể mở sơ đồ từ ngăn **Bằng chứng**, bằng nút *Mở thành phần chứa nó (C3)*.
+
+![Bước 7 trên sơ đồ, kèm dòng mã của đúng bước đó](img/fj-20-map-step.jpg)
+
+Khi không đặt được một bước lên sơ đồ, màn hình nói lý do và không vẽ thêm đường nối: tệp chưa thuộc thành phần nào, ứng dụng chưa
+chia được thành phần, sơ đồ chỉ có quan hệ ngược chiều, hoặc sơ đồ đang ở snapshot khác với hành trình.
+
+### Xem kiến trúc ở một thời điểm khác
+
+Thanh trên đầu sơ đồ là lịch sử của kiến trúc. Bấm **‹ ›** để đi từng mốc, mở rộng để kéo trên trục hoặc bấm phát. Bên cạnh ngày
+là khác biệt so với mốc liền trước. Các ô giữ nguyên chỗ để bạn thấy cái gì thêm, bớt.
+
+![Sơ đồ máy chủ ở một mốc trước](img/fj-21-map-time.jpg)
+
+- Mỗi mốc là một commit **đã phân tích**. Thanh này ghi số commit chưa phân tích ở trước mốc đầu tiên.
+- *Đổi bên trong* nghĩa là các tệp của thành phần đã đổi, còn thành phần đó vẫn ở đó.
+- Địa chỉ trang ghi lại mốc đang xem, nên gửi liên kết là người nhận mở đúng mốc đó.
+
+### So sánh hai mốc
+
+Bấm **So sánh** trên thanh thời gian, hoặc mở tab *So sánh*. Tiêu đề nói kết quả chính. **Xem từng thay đổi** đi lần lượt qua các thay
+đổi; **Xem bằng chứng** mở các tệp hoặc dòng mã làm căn cứ. *Chồng lớp* và *Song song* là hai cách xem cùng một kết quả.
+
+![So sánh hai mốc](img/fj-22-compare.jpg)
+
+*Không còn ghi nhận liên kết* không có nghĩa mã đã ngừng dùng: khi mã vẫn còn dùng, màn hình ghi thêm số chỗ. Hai mốc được chia
+thành phần theo hai cách khác nhau thì ArchTime không so, và nói lý do.
+
+Muốn dùng sơ đồ và công cụ cũ, bấm **Sơ đồ kỹ thuật** trên sơ đồ, hoặc **Theo tệp** ở trang So sánh.
 
 ---
 

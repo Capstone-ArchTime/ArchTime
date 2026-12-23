@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { clsx } from "clsx";
 
 const fontFamilyMono = 'var(--at-font-mono)';
 
@@ -25,7 +25,7 @@ export function Logo({
     <Link
       to={to}
       onClick={handleClick}
-      className={cn("flex items-center gap-3 text-base font-bold tracking-wider text-[var(--at-text-strong)]", className)}
+      className={clsx("flex items-center gap-3 text-base font-bold tracking-wider text-[var(--at-text-strong)]", className)}
       style={{ fontFamily: fontFamilyMono }}
     >
       <span className="relative flex h-2 w-2 shrink-0">

@@ -22,32 +22,49 @@ export interface WalkPlace {
 /** A journey: the place shown, the places left (innermost last), whether the whole flow is drawn around it. */
 export interface Walk extends WalkPlace {
   whole: boolean;
-  back: (WalkPlace & { focus: string })[];
+  /** `focus`: the call chosen there; `way`: that call and the ones after it, when one call can be followed to several ends. */
+  back: (WalkPlace & { focus: string; way: string })[];
+  /** Every way taken since the start, to tell what was already seen. */
+  went: string[][];
 }
 
-export const startWalk = (path: string[]): Walk => ({ path, at: 0, outline: false, list: false, breaks: [], whole: false, back: [] });
+/**
+ * A journey left for another page keeps its place in the history entry (`state.walk`): coming back opens it there. It
+ * holds only for the flow it was walked in; where that one has other calls by now, the journey starts again.
+ */
+export interface KeptWalk { walk: Walk; snapshotId: string; entry: string }
+export function keptWalk(state: unknown, flow: { snapshotId: string; entry: { id: string }; edges: readonly { id: string }[] }): Walk | undefined {
+  const kept = (state as { walk?: KeptWalk } | null)?.walk;
+  if (!kept?.walk || kept.snapshotId !== flow.snapshotId || kept.entry !== flow.entry.id || !Array.isArray(kept.walk.path)) return undefined;
+  const edges = new Set(flow.edges.map(e => e.id));
+  return [kept.walk.path, ...kept.walk.back.map(b => b.path)].every(way => way.every(id => edges.has(id))) ? kept.walk : undefined;
+}
+
+export const startWalk = (path: string[]): Walk => ({ path, at: 0, outline: false, list: false, breaks: [], whole: false, back: [], went: [path] });
 
 const placeOf = (w: Walk): WalkPlace => ({ path: w.path, at: w.at, outline: w.outline, list: w.list, breaks: w.breaks, chosen: w.chosen });
 
 /**
  * Follow `edge`, a call of the box at step `from`, instead of the way's own: the way is cut after that box, the call is
- * added and shown, and the place left is kept to come back to (with the call as the control to focus there).
+ * added and shown, and the place left is kept to come back to (with the call as the control to focus there). `rest`:
+ * the calls after it, when the way goes on to something further (the data a call is described by).
  */
-export function branchWalk(w: Walk, edge: { id: string }, from: number): Walk {
+export function branchWalk(w: Walk, edge: { id: string }, from: number, rest: readonly { id: string }[] = []): Walk {
+  const way = [edge.id, ...rest.map(e => e.id)], path = [...w.path.slice(0, from), ...way];
   return {
     ...w,
-    path: [...w.path.slice(0, from), edge.id], at: from + 1, outline: false, list: false,
+    path, at: from + 1, outline: false, list: false,
     breaks: [...w.breaks.filter(b => b <= from), from + 1], chosen: edge.id,
-    back: [...w.back, { ...placeOf(w), focus: edge.id }],
+    back: [...w.back, { ...placeOf(w), focus: edge.id, way: way.join('>') }], went: [...w.went, path],
   };
 }
 
-/** Back to the place left last, as it was; `focus`: the control to give the focus to (the call chosen there). */
-export function backWalk(w: Walk): { walk: Walk; focus?: string } {
+/** Back to the place left last, as it was; `focus`, `way`: the control to give the focus to (the call chosen there). */
+export function backWalk(w: Walk): { walk: Walk; focus?: string; way?: string } {
   const prev = w.back[w.back.length - 1];
   if (!prev) return { walk: w };
-  const { focus, ...place } = prev;
-  return { walk: { ...w, ...place, back: w.back.slice(0, -1) }, focus };
+  const { focus, way, ...place } = prev;
+  return { walk: { ...w, ...place, back: w.back.slice(0, -1) }, focus, way };
 }
 
 /** Another step on the same way; the review and its list close unless asked for. */

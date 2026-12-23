@@ -11,10 +11,10 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   start: 'Start', review: 'Review', continue: 'Continue', loadFailed: 'Could not load your learning paths.', retry: 'Retry',
-  empty: 'No learning paths yet. When a mentor of a workspace you belong to gives you one, it appears here.', workspace: 'Workspace', next: 'Next: {title}',
+  empty: 'No learning paths yet. When a mentor of a workspace you belong to gives you one, it appears here.', meanwhile: 'You do not have to wait: open a workspace and its Start here page shows you around.', explore: 'Explore a workspace', workspace: 'Workspace', next: 'Next: {title}',
 }, {
   start: 'Bắt đầu', review: 'Xem lại', continue: 'Học tiếp', loadFailed: 'Không tải được các lộ trình học của bạn.', retry: 'Thử lại',
-  empty: 'Chưa có lộ trình học nào. Khi mentor của một không gian làm việc bạn tham gia giao lộ trình cho bạn, nó sẽ xuất hiện ở đây.', workspace: 'Không gian làm việc', next: 'Tiếp theo: {title}',
+  empty: 'Chưa có lộ trình học nào. Khi mentor của một không gian làm việc bạn tham gia giao lộ trình cho bạn, nó sẽ xuất hiện ở đây.', meanwhile: 'Bạn không cần chờ: mở một không gian làm việc, trang Bắt đầu ở đó sẽ dẫn bạn đi xem.', explore: 'Tự khám phá một không gian làm việc', workspace: 'Không gian làm việc', next: 'Tiếp theo: {title}',
 });
 
 const verb = (path: MyPath) => (path.done === 0 ? 'start' : path.done >= path.total ? 'review' : 'continue');
@@ -38,7 +38,7 @@ export default function MyPaths() {
   if (error) return <Alert type="error" showIcon title={error} action={<Button onClick={() => { setError(null); setAttempt(a => a + 1); }}>{m('retry')}</Button>} />;
   if (!paths) return <Skeleton active paragraph={{ rows: 4 }} />;
   if (!paths.length) {
-    return <div className={featurePanel}><Empty description={m('empty')} /></div>;
+    return <div className={featurePanel}><Empty description={<>{m('empty')}<br />{m('meanwhile')}</>}><Link to="/architecture"><Button type="primary">{m('explore')}</Button></Link></Empty></div>;
   }
   // The others are all in the grid below, so the card does not count them again.
   const current = pathToContinue(paths);

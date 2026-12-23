@@ -343,9 +343,10 @@ html[data-theme] .at-home video { mix-blend-mode: var(--at-film-blend); filter: 
 :where(button, a, [role="button"]) { touch-action: manipulation; }
 button:disabled { cursor: not-allowed; opacity: 0.55; }
 input, select, textarea { max-width: 100%; }
-:where(h1, h2, h3) { text-wrap: balance; }
+/* Only where the text may wrap: text-wrap also resets white-space, and this unlayered rule would undo .truncate. */
+:where(h1, h2, h3):not(.truncate, [class*="whitespace-"]) { text-wrap: balance; }
 /* Paragraphs avoid a lone word on their last line. */
-:where(p, li) { text-wrap: pretty; }
+:where(p, li):not(.truncate, [class*="whitespace-"]) { text-wrap: pretty; }
 :where(.ant-modal-body, .ant-drawer-body) { overscroll-behavior: contain; }
 
 .skip-link {

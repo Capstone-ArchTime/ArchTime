@@ -54,3 +54,23 @@ export function defaultPairFor(ordered: TaggedRevision[], mode: CompareMode): { 
   if (mode === 'release' && list.length >= 2) return { baseId: list[1].id, targetId: list[0].id };
   return defaultPair(list);
 }
+
+export interface AskedPair { baseId: string; targetId: string; mode: CompareMode; /** Why the pair is not simply the one in the address. */ note?: 'same' | 'missing' | 'first' | 'turned' }
+/**
+ * The pair an address asks for, or null when it asks for none and the page may choose. A pair that cannot be had is said
+ * (`note`) and left open: another one is never put in its place. With only the later one named, the earlier is the commit
+ * it was mined against, else the one before it.
+ */
+export function askedRevisions(ordered: (TaggedRevision & { fullHash?: string; baseHash?: string })[], base: string | null, target: string | null): AskedPair | null {
+  if (!base && !target) return null;
+  const at = (id: string | null) => (id ? ordered.findIndex(r => r.id === id) : -1), x = at(base), y = at(target);
+  const open = (note: AskedPair['note'], b = -1, t = -1): AskedPair => ({ baseId: ordered[b]?.id ?? '', targetId: ordered[t]?.id ?? '', mode: 'commit', note });
+  if ((base && x < 0) || (target && y < 0)) return open('missing', x, y);
+  if (base && base === target) return open('same', -1, y);
+  let from = x, to = y;
+  if (!base) { const mined = ordered[y].baseHash; from = mined ? ordered.findIndex((r, i) => i > y && r.fullHash === mined) : -1; if (from < 0) from = y + 1 < ordered.length ? y + 1 : -1; if (from < 0) return open('first', -1, y); }
+  if (!target) { if (x > 0) to = 0; else if (ordered.length > 1) { from = 1; to = 0; } else return open('first', -1, x); }
+  const turned = from < to, [older, newer] = turned ? [to, from] : [from, to], pair = [ordered[older], ordered[newer]];
+  // Releases stay the way of choosing when both are releases; any other pair needs the list of all commits.
+  return { baseId: pair[0].id, targetId: pair[1].id, mode: compareModeFor(ordered) === 'release' && pair.every(isRelease) ? 'release' : 'commit', ...(turned && { note: 'turned' as const }) };
+}

@@ -53,7 +53,7 @@ const MSG = defineMessages({
   newTitle: 'Token dự án mới', createToken: 'Tạo token', name: 'Tên', nameExtra: 'Ai dùng nó, vd. Claude Code trên laptop của tôi, hoặc pipeline CI.', expiresAfter: 'Hết hạn sau', days: '{n} ngày',
   createdTitle: 'Đã tạo token "{name}"', shownTitle: 'Token "{name}"', done: 'Xong',
   keepSafe: 'Giữ như mật khẩu: ai có token đều đọc được kiến trúc của không gian làm việc này. Bạn xem lại được ở đây khi token còn hiệu lực.',
-  title: 'Quyền cho agent', intro: 'Cho các coding agent tuân theo kiến trúc của không gian làm việc này.',
+  title: 'Quyền truy cập của agent', intro: 'Cho các coding agent tuân theo kiến trúc của không gian làm việc này.',
   details: 'Agent kết nối với ArchTime như một MCP server bằng token dự án, hoặc đọc tệp AGENTS.md tạo từ sơ đồ đã xác nhận.',
   delete: 'Xoá', deleteTitle: 'Xoá "{name}" khỏi danh sách?', deleteBody: 'Token này đã không còn dùng được. Nhật ký kiểm toán vẫn ghi lại nó.',
   deleted: 'Đã xoá "{name}".', deleteFailed: 'Không xoá được token.',

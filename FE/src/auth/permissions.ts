@@ -1,4 +1,6 @@
-﻿/**
+﻿import { HYBRID_PREVIEW } from '../hybrid/flag.ts';
+
+/**
  * System roles the server hands out. Maintaining a project is not one of them: it is a role on one project (owner,
  * project manager, or owner of its organization), which the server checks on every request to that project.
  */
@@ -30,7 +32,7 @@ const routes: Record<Role, readonly string[]> = {
 
 /** Paths with an id after them (the workspace of one project or sample). */
 const prefixes: Record<Role, readonly string[]> = {
-  'developer-analyst': ['/workspace/', '/learning/', '/organizations/', '/p/'],
+  'developer-analyst': ['/workspace/', '/learning/', '/organizations/', '/p/', ...(HYBRID_PREVIEW ? ['/preview/'] : [])],
   'system-administrator': [],
 };
 

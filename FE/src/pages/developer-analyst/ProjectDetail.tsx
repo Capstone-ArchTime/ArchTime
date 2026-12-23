@@ -52,10 +52,10 @@ type Loaded = { workspace: Workspace; mining: MiningOverview | null; recent: Sna
 
 function Metric({ icon: Icon, value, label }: { icon: React.ElementType; value: React.ReactNode; label: string }) {
   return (
-    <div className="bg-[var(--at-panel)] border border-[var(--at-line)] p-5 flex items-center gap-4">
-      <div className="w-12 h-12 bg-[var(--at-line)] flex items-center justify-center text-[var(--at-text)] shrink-0"><Icon size={22} aria-hidden="true" /></div>
+    <div className="bg-[var(--at-panel)] border border-[var(--at-line)] p-4 sm:p-5 flex items-center gap-4">
+      <div className="w-12 h-12 bg-[var(--at-line)] hidden sm:flex items-center justify-center text-[var(--at-text)] shrink-0"><Icon size={22} aria-hidden="true" /></div>
       <div className="min-w-0">
-        <div className="text-xl font-bold font-mono text-[var(--at-text)] truncate" style={mono}>{value}</div>
+        <div className="text-lg xl:text-xl leading-tight font-bold text-[var(--at-text)] tabular-nums break-words">{value}</div>
         <div className="at-label text-[var(--at-muted)] uppercase mt-1" style={mono}>{label}</div>
       </div>
     </div>

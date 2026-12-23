@@ -20,7 +20,7 @@ const MSG = defineMessages({
   reading: 'Reading the evidence…', failed: 'Something went wrong. Try again.', unsaved: 'This answer could not be saved to your history.',
   askedAbout: 'about {name}',
 }, {
-  title: 'Hỏi AI', shortcut: 'Ctrl+J', close: 'Đóng', newChat: 'Cuộc trò chuyện mới', fullScreen: 'Mở trong AI Insights',
+  title: 'Hỏi AI', shortcut: 'Ctrl+J', close: 'Đóng', newChat: 'Cuộc trò chuyện mới', fullScreen: 'Mở ở trang Hỏi AI',
   workspace: 'Không gian làm việc', about: 'Về', clearFocus: 'Hỏi về cả không gian làm việc',
   intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn {fact}, {inference} hoặc {unknown}.',
   introFocus: 'Chọn một ô hoặc một mũi tên để hỏi về nó.', quick: 'Giải thích nhanh', quickTip: 'Câu trả lời ngắn về {name}',

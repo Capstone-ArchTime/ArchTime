@@ -40,27 +40,42 @@ const SHOWN = 8;
 
 /**
  * Where a newcomer should start in a workspace: the reading order of its components and where the code changes often.
- * With `onOpen`, a component's name opens it on the map (only when the guide's components are the map's, not folders).
- * `names` are the names the map shows (a numbered cluster gets its central member), so both say the same.
+ * It reads the latest snapshot's; a page that shows a chosen snapshot reads and checks its own guide and gives it to
+ * ReadingOrder. What was read is kept with the workspace it belongs to, so another's is never shown in its place.
  */
-export default function WhereToStart({ projectId, onOpen, names: shownNames }: { projectId: string; onOpen?: (componentId: string) => void; names?: ReadonlyMap<string, string> }) {
+export default function WhereToStart({ projectId, onOpen, names }: { projectId: string } & Pick<ReadingOrderProps, 'onOpen' | 'names'>) {
   const m = useMessages(MSG);
-  const [guide, setGuide] = useState<OnboardingGuide | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [read, setRead] = useState<{ projectId: string; guide?: OnboardingGuide; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [all, setAll] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     getOnboardingGuide(projectId, controller.signal)
-      .then(g => { setGuide(g); setError(null); })
-      .catch(e => { if (!controller.signal.aborted) setError(e instanceof Error && e.message ? e.message : translate(MSG, 'failed')); });
+      .then(guide => { if (!controller.signal.aborted) setRead({ projectId, guide }); })
+      .catch(e => { if (!controller.signal.aborted) setRead({ projectId, error: e instanceof Error && e.message ? e.message : translate(MSG, 'failed') }); });
     return () => controller.abort();
   }, [projectId, attempt]);
 
-  if (error) return <Alert type="warning" showIcon title={m('failed')} description={error} action={<Button size="small" onClick={() => { setError(null); setAttempt(a => a + 1); }}>{m('retry')}</Button>} />;
-  if (!guide) return <Skeleton active paragraph={{ rows: 4 }} />;
+  const own = read?.projectId === projectId ? read : null;
+  if (own?.error) return <Alert type="warning" showIcon title={m('failed')} description={own.error} action={<Button size="small" onClick={() => { setRead(null); setAttempt(a => a + 1); }}>{m('retry')}</Button>} />;
+  if (!own?.guide) return <Skeleton active paragraph={{ rows: 4 }} />;
+  return <ReadingOrder guide={own.guide} onOpen={onOpen} names={names} />;
+}
 
+interface ReadingOrderProps {
+  guide: OnboardingGuide;
+  /** A component's name opens it on the map (only when the guide's components are the map's, not folders). */
+  onOpen?: (componentId: string) => void;
+  /** The names the map shows (a numbered cluster gets its central member), so both say the same. */
+  names?: ReadonlyMap<string, string>;
+  /** Leaves out file paths and the commit's hash. */
+  plain?: boolean;
+}
+
+/** One guide, drawn: it asks for nothing, so what it says is what its page read and checked. */
+export function ReadingOrder({ guide, onOpen, names: shownNames, plain = false }: ReadingOrderProps) {
+  const m = useMessages(MSG);
+  const [all, setAll] = useState(false);
   const days = guide.hotspots?.window.days ?? 90;
   const rows = guideRows(guide);
   const shown = all ? rows : rows.slice(0, SHOWN);
@@ -72,9 +87,9 @@ export default function WhereToStart({ projectId, onOpen, names: shownNames }: {
 
   return <div className="space-y-3">
     <p className="text-sm text-[var(--at-muted)]">{m('intro')}</p>
-    <p className="text-xs text-[var(--at-muted)]">{m.rich('basis', {
+    {!plain && <p className="text-xs text-[var(--at-muted)]">{m.rich('basis', {
       version: <Term key="v" id="snapshot">{guide.snapshot.version}</Term>, date: formatDate(guide.snapshot.date), source: guide.source === 'mapping' ? m('fromMapping') : m('fromFolders'),
-    })}</p>
+    })}</p>}
     {!guide.hotspots && <Alert type="info" showIcon title={guide.hotspotsUnavailable === 'git-failed' ? m('gitFailed') : m('noHotspots')} />}
     <section aria-label={m('order')}>
       <ol className="space-y-2">
@@ -98,7 +113,7 @@ export default function WhereToStart({ projectId, onOpen, names: shownNames }: {
       </ol>
       {rows.length > SHOWN && <Button type="link" size="small" className="px-0" onClick={() => setAll(a => !a)}>{all ? m('showLess') : m('showAll', { count: rows.length })}</Button>}
     </section>
-    {busy.length > 0 && <section aria-label={m('busiest', { days })} className="space-y-1">
+    {!plain && busy.length > 0 && <section aria-label={m('busiest', { days })} className="space-y-1">
       <p className="text-sm font-medium">{m('busiest', { days })}</p>
       <ul className="space-y-0.5">
         {busy.map(f => <li key={f.file} className="flex justify-between gap-3 text-xs">

@@ -109,6 +109,7 @@ export default function MiningJobsMonitor() {
           {!aiError && !aiModels.length && <p className="text-xs text-[var(--at-muted)] mt-1">{m('noModel')}</p>}
         </div>
         <Select
+          aria-label={m('defaultModel')}
           className="min-w-56"
           value={defaultModel}
           onChange={handleDefaultModelChange}

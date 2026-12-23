@@ -148,6 +148,7 @@ function TeamView({ projects }: { projects: ProjectSummary[] }) {
         <div className="flex gap-2">
           <Button loading={loading} onClick={refresh}>{m('refresh')}</Button>
           <Select
+            aria-label={m('inviteTo')}
             placeholder={m('inviteTo')}
             className="min-w-48"
             value={undefined}
