@@ -112,6 +112,11 @@ jobs:
       - name: Tests
         run: npx playwright test
         working-directory: e2e
+      # The Hybrid look, off in a production build: the same servers with VITE_HYBRID_START=on, and a small repository the
+      # back end analyses itself (BE/scripts/seed-e2e-map.ts). Its own step, so a failure says which look it is about.
+      - name: Tests, new look on
+        run: npm run test:map
+        working-directory: e2e
       - name: Report
         if: failure()
         uses: actions/upload-artifact@v4
