@@ -1,4 +1,4 @@
-// C2 containers of the Java part of a repository. A module of the build (Maven, Gradle, Ant) produces one artifact, so it
+// C2 containers of the Java and Kotlin part of a repository. A module of the build (Maven, Gradle, Ant) produces one artifact, so it
 // is one container when that artifact starts something: a server (Spring Boot, a servlet application, JAX-RS, an embedded
 // HTTP server), a queue consumer, or a program a person starts (desktop, command line, Android). A module nothing starts is
 // a library: its files belong to the one container that depends on it, or to none when several do. Pure: the facts come
@@ -70,7 +70,7 @@ export function detectJavaContainers(facts: RepositoryFacts, java: JavaFacts): C
   for (const f of files) if (use.get(f) === "main") mainOf.get(home.get(f)!.dir)!.push(f);
 
   const byType = new Map<string, string[]>();
-  for (const f of files) if (use.get(f) !== "test") { const t = java.files.get(f)!.type; byType.set(t, [...(byType.get(t) ?? []), f]); }
+  for (const f of files) if (use.get(f) !== "test") for (const t of [java.files.get(f)!.type, ...(java.files.get(f)!.types ?? [])]) byType.set(t, [...(byType.get(t) ?? []), f]);
   const fileOfType = (name: string, module: JavaModuleFact) => { const all = byType.get(name) ?? []; return all.find(f => home.get(f) === module) ?? (all.length === 1 ? all[0] : undefined); };
   const importsOf = (f: string) => (facts.signals.get(f)?.imports ?? []).filter(i => i.resolved && use.get(i.resolved) !== "test");
   const importedBy = new Set(files.filter(f => use.get(f) === "main").flatMap(f => importsOf(f).map(i => i.resolved!)));
@@ -101,11 +101,12 @@ export function detectJavaContainers(facts: RepositoryFacts, java: JavaFacts): C
     const around = [m, ...dependsOn(m)];
     const dependencies = uniq([...around.flatMap(x => x.dependencies), ...m.plugins]);
     const frameworks = FRAMEWORKS.filter(([re]) => dependencies.some(d => re.test(d))).map(([, name]) => name).filter((n, _, all) => n !== "Spring" || !all.includes("Spring Boot"));
+    const languages = [...(main.some(f => f.endsWith(".java")) ? ["Java"] : []), ...(main.some(f => f.endsWith(".kt")) ? ["Kotlin"] : [])];
     const packaged = around.flatMap(x => mainOf.get(x.dir)!);
     const having = (k: "springBoot" | "servlet" | "jaxrs" | "controller" | "uiEntry", from = main) => from.filter(f => fact(f)[k]);
     const found = (kind: Reading["kind"], key: string | undefined, technology: string[], entries: string[], evidence: (SourceRef | undefined)[], confidence: C4Confidence, scans = false): Reading => ({
       ...r, role: kind === "api" ? "api" : kind === "worker" ? "worker" : "unknown", reason: "application", kind, ...(key ? { key } : {}),
-      technology: uniq(["Java", ...technology]), entries: uniq(entries).sort(), evidence: evidence.filter((e): e is SourceRef => !!e), confidence, scans,
+      technology: uniq([...languages, ...technology]), entries: uniq(entries).sort(), evidence: evidence.filter((e): e is SourceRef => !!e), confidence, scans,
     });
     const ref = (s: SourceRef): SourceRef => ({ file: s.file, ...(s.line ? { line: s.line } : {}), ...(s.code ? { code: s.code } : {}) });
     const consumers = (from: string[]) => from.filter(f => fact(f).consumer);
@@ -135,17 +136,23 @@ export function detectJavaContainers(facts: RepositoryFacts, java: JavaFacts): C
       return found("api", serverKey(packaged), names, [...declared.map(d => d.file), ...annotated], [...declared.slice(0, 3).map(d => d.at), ...shown], "high", true);
     }
 
-    const mobile = m.plugins.includes("com.android.application") ? having("uiEntry") : [];
+    const mobile = m.plugins.some(x => /^(com\.android\.application|libs[.\w]*\bandroid[.\w]*\bapplication)$/.test(x)) ? having("uiEntry") : [];
     if (mobile.length) return found("app", "mobile-app", ["Android"], mobile, mobile.slice(0, 2).map(f => ref(fact(f).uiEntry!)), "high", true);
 
     // A program with a main class: the one the build names, else the only one with a usual name, else the only one
     // nothing else uses.
     const named = m.mainClasses.map(c => ({ file: fileOfType(c.name, m), at: { file: m.path, line: c.line, code: c.name } })).filter((x): x is { file: string; at: SourceRef & { line: number; code: string } } => !!x.file);
-    const free = main.filter(f => fact(f).main && !importedBy.has(f));
-    const startNamed = main.filter(f => fact(f).main && START_NAME.test(fact(f).type.split(".").pop()!));
+    // A main of Kotlin compiled to JavaScript runs in a page, not as a program of its own.
+    const inPage = (f: string) => /(^|\/)src\/(js|wasm\w*)Main\//.test(f);
+    const free = main.filter(f => fact(f).main && !importedBy.has(f) && !inPage(f));
+    const startNamed = main.filter(f => fact(f).main && !inPage(f) && START_NAME.test(fact(f).type.split(".").pop()!.replace(/Kt$/, "")));
     const fx = having("uiEntry").filter(f => fact(f).uiEntry!.tech === "JavaFX");
     const candidate = startNamed.length === 1 ? startNamed : free.length === 1 ? free : [];
     const guessed = candidate.length && [...reachFrom(candidate, () => false).keys()].filter(f => home.get(f) === m).length >= main.length * MIN_REACH ? candidate : [];
+    // Ktor's own main class, named by the build, starts the modules the application declares.
+    const ktor = m.mainClasses.filter(c => /^io\.ktor\.server\.\w+\.EngineMain$/.test(c.name));
+    const engine = ktor.length && !named.length ? main.filter(f => fact(f).serverStart?.tech === "Ktor") : [];
+    if (engine.length) return found("api", undefined, [...frameworks, "Ktor"], engine, [{ file: m.path, line: ktor[0].line, code: ktor[0].name }, ref(fact(engine[0]).serverStart!)], "high");
     const entries = uniq(named.length ? named.map(n => n.file) : guessed.length ? guessed : fx.length === 1 ? fx : []);
     if (!entries.length) {
       r.role = "library";

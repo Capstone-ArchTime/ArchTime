@@ -3,6 +3,7 @@
 // on). A folder, a workspace, a library or a package is never a container by itself; test, script and seed files are
 // kept out of the runtime container they sit in. Pure: the facts come from infrastructure/c4 (read at one commit).
 import { detectJavaContainers } from "./javaContainers.js";
+import { isJvmFile } from "./integrations.js";
 import type { C4Confidence, ContainerDetection, DetectedContainer, FileOwner, ManifestFact, PackageRole, RepositoryFacts, SourceRef } from "./types.js";
 
 /** Front-end frameworks, by package name, with the name shown. */
@@ -25,8 +26,8 @@ const TEST_PATH = /(^|\/)(__tests__|__mocks__|tests?|spec|specs|e2e|cypress|play
 const TOOLING_PATH = /(^|\/)(scripts?|tools?|bin|seeds?|seeders?|migrations?|benchmarks?|docs?|examples?)\/|(^|\/)[^/]*\.config\.[cm]?[jt]s$|(^|\/)(eslint|prettier|babel|postcss|tailwind|commitlint)\.[^/]*$/;
 const TOOLING_PACKAGE = /(^|\/)(scripts?|tools?|e2e|tests?|cypress|playwright|docs?|examples?|benchmarks?|demo)$/;
 
-/** Java files are told apart by their source folder (javaContainers.ts): a package may well be named "test" or "spec". */
-export const isTestPath = (file: string) => !file.endsWith(".java") && TEST_PATH.test(file);
+/** Java and Kotlin files are told apart by their source folder (javaContainers.ts): a package may well be named "test" or "spec". */
+export const isTestPath = (file: string) => !isJvmFile(file) && TEST_PATH.test(file);
 export const isToolingPath = (file: string) => TOOLING_PATH.test(file);
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root";

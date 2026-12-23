@@ -3,7 +3,7 @@
 // evidence; ids and order are deterministic, so the same commit and analysis version always give the same view.
 import { isTestPath } from "./containers.js";
 import type { CallMatch } from "./endpoints.js";
-import { DIALECTS, INTEGRATIONS, JAVA_SQL, JDBC_NAMES, ORM_OF, SERVICE_PATHS, hostPath, inJavaPackage, moduleOf, type IntegrationRule } from "./integrations.js";
+import { DIALECTS, INTEGRATIONS, JAVA_SQL, JDBC_NAMES, ORM_OF, SERVICE_PATHS, hostPath, inJavaPackage, isJvmFile, moduleOf, type IntegrationRule } from "./integrations.js";
 import type {
   C4Confidence, C4Element, C4Metric, C4Relationship, ConfidenceReason, ContainerDetection, ContainerView, EvidenceStatus,
   DetectedContainer, RelationshipEvidence, RepositoryFacts, SourceRef, TargetCheck,
@@ -97,7 +97,7 @@ function hitsFor(rule: IntegrationRule, files: string[], facts: RepositoryFacts,
   for (const file of files) {
     const s = facts.signals.get(file);
     if (!s) continue;
-    if (java && file.endsWith(".java")) for (const i of s.imports) {
+    if (java && isJvmFile(file)) for (const i of s.imports) {
       if (i.resolved) continue;
       const known = rule.java?.find(([prefix]) => inJavaPackage(i.spec, prefix))?.[1];
       // java.sql, JPA...: a use of the database the application is set up with, of an unnamed one when none is known.
@@ -294,7 +294,7 @@ export function assembleContainerView(input: AssembleInput): AssembleResult {
     const ownSet = new Set(own);
     const files = uniq([...own, ...(detection.shared.get(c.id) ?? [])].filter(f => !isTestPath(f))).sort();
     const configuredOrms = new Map(files.flatMap(f => (facts.signals.get(f)?.calls ?? []).filter(x => x.dialect && ORM_OF[x.name]).map(x => [ORM_OF[x.name], DIALECTS[x.dialect!]] as const)));
-    const dialects = files.flatMap(f => (f.endsWith(".java") ? facts.signals.get(f)?.calls ?? [] : [])).flatMap(x => (x.dialect ? [DIALECTS[x.dialect] ?? "sql"] : []));
+    const dialects = files.flatMap(f => (isJvmFile(f) ? facts.signals.get(f)?.calls ?? [] : [])).flatMap(x => (x.dialect ? [DIALECTS[x.dialect] ?? "sql"] : []));
     const java = facts.java && files.some(f => facts.java!.files.has(f)) ? { stores: c.stores ?? [], sql: new Set([...(c.stores ?? []).map(x => x.key), ...dialects].filter(k => k !== "mongodb")) } : undefined;
     for (const rule of INTEGRATIONS) {
       // In a browser application a URL is often a link or a form placeholder: only an SDK it imports or calls counts there.

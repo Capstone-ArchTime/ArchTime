@@ -1,32 +1,22 @@
-// The Java part of a repository for the C4 container analysis, read as text (nothing is compiled, built or resolved from
+// The Java and Kotlin part of a repository for the C4 container analysis, read as text (nothing is compiled, built or resolved from
 // the network): the modules its build files declare, what each source file starts, imports and connects to, the classes a
 // web.xml names, and from Spring configuration only the kind of store, the port and the path prefix.
 import path from "node:path";
 import { SERVICE_PATHS } from "../../domain/c4/integrations.js";
 import type { FileSignals, JavaFacts, JavaFileFact, JavaModuleFact, SourceRef } from "../../domain/c4/types.js";
-import { javaCode, javaDependencies, javaText } from "../services/javaDependencies.js";
+import { declaredIn, isJvmSource, javaDependencies, javaText, jvmCode, jvmImports, jvmText, packageOf } from "../services/javaDependencies.js";
+import { lineReader } from "./javaSyntax.js";
 
 const p = path.posix;
 const dirOf = (file: string) => (p.dirname(file) === "." ? "" : p.dirname(file));
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 
-export const isJavaSource = (f: string) => f.endsWith(".java") && !/(^|\/)(package|module)-info\.java$/.test(f);
+export const isJavaSource = (f: string) => isJvmSource(f) && !/(^|\/)(package|module)-info\.java$/.test(f);
 export const isJavaBuild = (f: string) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|build\.xml)$/.test(f) && !/(^|\/)src\/(main|test)\/resources\//.test(f);
 const isWebXml = (f: string) => /(^|\/)WEB-INF\/web\.xml$/.test(f) && !/(^|\/)(src\/test|tests?)\//.test(f);
 const isSpringConfig = (f: string) => /(^|\/)src\/main\/resources\/(config\/)?(application|bootstrap)(-[\w.-]+)?\.(properties|ya?ml)$/.test(f);
 /** Files of the Java part other than its sources. */
 export const isJavaConfig = (f: string) => isJavaBuild(f) || isWebXml(f) || isSpringConfig(f);
-
-/** Line (from 1) of an offset. */
-function lineReader(text: string): (offset: number) => number {
-  const starts = [0];
-  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
-  return offset => {
-    let lo = 0, hi = starts.length - 1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= offset) lo = mid; else hi = mid - 1; }
-    return lo + 1;
-  };
-}
 
 // ---------- build files ----------
 
@@ -95,7 +85,7 @@ export function readPom(file: string, text: string): JavaModuleFact | null {
 }
 
 const GRADLE_TEST = /^(test|androidTest|integrationTest|databaseTest|jmh|.*Test(Implementation|Compile|CompileOnly|Runtime|RuntimeOnly)$)/;
-const GRADLE_NOT_RUN = /^(classpath|annotationProcessor|kapt|checkstyle|pmd|spotbugs|findbugs|errorprone|staticAnalysis|antlr\w*|force|exclude)$/;
+const GRADLE_NOT_RUN = /^(classpath|annotationProcessor|kapt|ksp|checkstyle|pmd|spotbugs|findbugs|errorprone|staticAnalysis|antlr\w*|force|exclude)$/;
 
 /** Gradle scripts are programs: only what is written literally is read (dependencies, plugins, the main class). */
 export function readGradle(file: string, text: string): JavaModuleFact {
@@ -103,6 +93,7 @@ export function readGradle(file: string, text: string): JavaModuleFact {
   const code = javaText(text); // Groovy and Kotlin share Java's comments
   const lineAt = lineReader(code);
   for (const x of code.matchAll(/\bid\s*\(?\s*["']([\w.-]+)["']|\bapply\s*\(?\s*plugin\s*[:=]\s*["']([\w.-]+)["']/g)) m.plugins.push(x[1] ?? x[2]);
+  for (const x of code.matchAll(/\balias\s*\(\s*(libs\.[\w.]+)\s*\)/g)) m.plugins.push(x[1]);
   for (const block of code.matchAll(/\bplugins\s*\{([^}]*)\}/g)) for (const x of block[1].matchAll(/^\s*`?(application|war|java-library|java)`?\s*$/gm)) m.plugins.push(x[1]);
   if (m.plugins.includes("war")) m.packaging = "war";
   // A dependency belongs to the configuration written before it, on its line or above ("compile 'a:b:1',\n 'c:d:2'").
@@ -263,6 +254,7 @@ const SERVER_STARTS: { from: RegExp; code: RegExp; tech: string }[] = [
   { from: /^io\.vertx\./, code: /\.\s*createHttpServer\s*\(/, tech: "Vert.x" },
   { from: /^io\.dropwizard\./, code: /\bextends\s+Application\s*</, tech: "Dropwizard" },
   { from: /^io\.micronaut\.runtime\./, code: /\bMicronaut\s*\.\s*(run|build)\s*\(/, tech: "Micronaut" },
+  { from: /^io\.ktor\.server\./, code: /\bembeddedServer\s*\(|\bEngineMain\b|\bfun\s+(?:[\w.]+\.)?Application\s*\.\s*\w+\s*\(/, tech: "Ktor" },
   { from: /^spark\./, code: /\b(?:Spark\s*\.\s*)?(get|post|port)\s*\(/, tech: "Spark Java" },
   { from: /^org\.glassfish\.(jersey|grizzly)\./, code: /\b(Grizzly|Jetty|JdkHttp)\w*Factory\s*\.\s*create\w*\s*\(/, tech: "Jersey" },
   { from: /^io\.grpc\./, code: /\b\w*ServerBuilder\s*\.\s*forPort\s*\(/, tech: "gRPC" },
@@ -274,42 +266,53 @@ const CONSUMERS: { code: RegExp; tech: string }[] = [
 const WINDOWS: { from: RegExp; code: RegExp; tech: string }[] = [
   { from: /^javafx\./, code: /\bextends\s+(\w+\.)*Application\b|\bnew\s+Stage\s*\(/, tech: "JavaFX" },
   { from: /^(javax\.swing|java\.awt)\b/, code: /\bextends\s+JFrame\b|\bnew\s+JFrame\s*\(/, tech: "Swing" },
+  { from: /^androidx\.compose\.ui\.window\b/, code: /\bWindow\s*\(/, tech: "Compose" },
   { from: /^org\.eclipse\.swt\./, code: /\bnew\s+Shell\s*\(/, tech: "SWT" },
 ];
 const MAIN = /\bstatic\s+(?:final\s+)?(?:synchronized\s+)?void\s+main\s*\(\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String\s*(?:\[\s*\]|\.\.\.|\s\w+\s*\[)/;
 
-function readJavaFile(file: string, content: string, targets: readonly string[], typeOf: Map<string, string>, packages: Set<string>): { fact: JavaFileFact; signals: FileSignals } {
-  const code = javaCode(content), text = javaText(content);
+const KOTLIN_MAIN = /(?:^|\n)(?:suspend\s+)?fun\s+main\s*\(|@JvmStatic\s+(?:\w+\s+)*fun\s+main\s*\(/;
+/** The same sign in Kotlin: an object is made without "new", a class extends another after ":" with a call. */
+const inKotlin = (re: RegExp) => new RegExp(re.source.replace(/\\bnew\\s\+/g, "\\b").replace(/\\bextends\\s\+((?:\([^)]*\)\*)?)([\w\\*]+?)(\\b|\\s\*<)/g, ":\\s*$1$2\\s*[(<]"));
+
+function readJavaFile(file: string, content: string, targets: readonly string[], namesOf: Map<string, string[]>, packages: Set<string>): { fact: JavaFileFact; signals: FileSignals } {
+  const kotlin = file.endsWith(".kt");
+  const code = jvmCode(file, content), text = jvmText(file, content);
   const lineAt = lineReader(content);
   const raw = content.split("\n");
   const at = (offset: number): SourceRef & { line: number } => { const line = lineAt(offset); return { file, line, code: (raw[line - 1] ?? "").trim().slice(0, 200) }; };
-  const find = (re: RegExp) => { const m = re.exec(code); return m ? at(m.index + (m[0].length - m[0].trimStart().length)) : undefined; };
+  const find = (java: RegExp) => { const re = kotlin ? inKotlin(java) : java; const m = re.exec(code); return m ? at(m.index + (m[0].length - m[0].trimStart().length)) : undefined; };
 
-  const pkg = /^[ \t]*(?:@[^;]*?\s)?package\s+([\w$.]+)\s*;/m.exec(code)?.[1] ?? "";
+  const pkg = packageOf(file, code);
   const folder = dirOf(file), tail = pkg.replace(/\./g, "/");
-  const sourceRoot = !tail ? folder : folder === tail ? "" : folder.endsWith(`/${tail}`) ? folder.slice(0, -tail.length - 1) : folder;
-  const fact: JavaFileFact = { file, lines: raw.length, pkg, type: typeOf.get(file)!, sourceRoot };
+  // Kotlin may leave the first packages out of the folders.
+  const set = kotlin ? /^(?:.*\/)?src\/[^/]+\/(?:kotlin|java)(?=\/|$)/.exec(folder)?.[0] : undefined;
+  const sourceRoot = set !== undefined ? set : !tail ? folder : folder === tail ? "" : folder.endsWith(`/${tail}`) ? folder.slice(0, -tail.length - 1) : folder;
+  const fact: JavaFileFact = { file, lines: raw.length, pkg, type: namesOf.get(file)![0], sourceRoot, ...(namesOf.get(file)!.length > 1 ? { types: namesOf.get(file)!.slice(1) } : {}) };
 
   // Imports of repository files (one line each: the import, or where the code first names the type) and of libraries.
   const imports: FileSignals["imports"] = [];
   const left = new Set(targets);
   let bodyFrom = 0;
-  for (const m of code.matchAll(/(?:^|;)[ \t]*import\s+(static\s+)?([\w$]+(?:\.[\w$]+)*)(\.\*)?\s*(?=;)/gm)) {
-    const line = lineAt(m.index + m[0].indexOf("import"));
-    bodyFrom = m.index + m[0].length;
-    const hits = targets.filter(t => m[2] === typeOf.get(t) || m[2].startsWith(`${typeOf.get(t)}.`));
-    for (const t of hits) if (left.delete(t)) imports.push({ spec: m[2], line, typeOnly: false, dynamic: false, resolved: t });
-    if (!hits.length && !(m[3] && packages.has(m[2]))) imports.push({ spec: m[2] + (m[3] ?? ""), line, typeOnly: false, dynamic: false });
+  for (const m of jvmImports(file, code)) {
+    const line = lineAt(m.at);
+    bodyFrom = m.end;
+    const hits = targets.filter(t => namesOf.get(t)!.some(name => m.name === name || m.name.startsWith(`${name}.`)));
+    for (const t of hits) if (left.delete(t)) imports.push({ spec: m.name, line, typeOnly: false, dynamic: false, resolved: t });
+    if (!hits.length && !(m.wildcard && packages.has(m.name))) imports.push({ spec: m.name + (m.wildcard ? ".*" : ""), line, typeOnly: false, dynamic: false });
   }
   if (left.size) {
     const seen = new Map<string, number>();
     for (const m of code.slice(bodyFrom).matchAll(/[A-Za-z_$][\w$]*/g)) if (!seen.has(m[0])) seen.set(m[0], bodyFrom + m.index);
-    for (const t of left) { const name = typeOf.get(t)!; imports.push({ spec: name, line: lineAt(seen.get(name.split(".").pop()!) ?? bodyFrom), typeOnly: false, dynamic: false, resolved: t }); }
+    for (const t of left) {
+      const names = namesOf.get(t)!, name = names.find(n => seen.has(n.split(".").pop()!)) ?? names[0];
+      imports.push({ spec: name, line: lineAt(seen.get(name.split(".").pop()!) ?? bodyFrom), typeOnly: false, dynamic: false, resolved: t });
+    }
   }
   const from = (test: (spec: string) => boolean) => imports.some(i => !i.resolved && test(i.spec));
 
-  fact.main = find(MAIN);
-  fact.springBoot = find(/@SpringBootApplication\b|@EnableAutoConfiguration\b/) ?? (from(s => s.startsWith("org.springframework.boot.")) ? find(/\bSpringApplication\s*\.\s*run\s*\(/) : undefined);
+  fact.main = kotlin ? (() => { const m = KOTLIN_MAIN.exec(code); return m ? at(m.index + (m[0].length - m[0].trimStart().length)) : undefined; })() : find(MAIN);
+  fact.springBoot = find(/@SpringBootApplication\b|@EnableAutoConfiguration\b/) ?? (from(s => s.startsWith("org.springframework.boot.")) ? find(/\bSpringApplication\s*\.\s*run\s*\(|\brunApplication\s*</) : undefined);
   if (from(s => /^(javax|jakarta)\.servlet\./.test(s))) fact.servlet = find(/@Web(Servlet|Filter|Listener)\b/);
   if (from(s => /^(javax|jakarta)\.ws\.rs\./.test(s))) fact.jaxrs = find(/@(ApplicationPath|Path)\b/);
   if (from(s => s.startsWith("org.springframework."))) { const c = find(/@(Rest)?Controller\b/); if (c) fact.controller = { ...c, ...(/@(RestController|ResponseBody)\b|\bResponseEntity\b/.test(code) ? { rest: true } : {}) }; }
@@ -332,22 +335,25 @@ function readJavaFile(file: string, content: string, targets: readonly string[],
   return { fact, signals };
 }
 
-/** The Java facts of the texts read, with the signals of every Java source file; null when there is nothing Java. */
+/** The Java and Kotlin facts of the texts read, with the signals of every source file; null when there is none. */
 export function readJava(texts: Map<string, string>, notes: string[]): { java: JavaFacts; signals: Map<string, FileSignals> } | null {
   const sources = new Map([...texts].filter(([f]) => isJavaSource(f)).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
   if (!sources.size) return null;
   const targets = javaDependencies(sources);
-  const typeOf = new Map<string, string>();
+  // The full names a file declares, first the one it is known by: the type it is named after, else its first type.
+  const namesOf = new Map<string, string[]>();
   const packages = new Set<string>();
   for (const [f, content] of sources) {
-    const pkg = /^[ \t]*(?:@[^;]*?\s)?package\s+([\w$.]+)\s*;/m.exec(javaCode(content))?.[1] ?? "";
+    const code = jvmCode(f, content), pkg = packageOf(f, code), base = p.basename(f).replace(/\.(java|kt)$/, "");
     packages.add(pkg);
-    typeOf.set(f, `${pkg ? `${pkg}.` : ""}${p.basename(f, ".java")}`);
+    const { types, functions } = declaredIn(f, code);
+    const first = types.includes(base) ? base : functions.includes("main") ? `${base}Kt` : types.find(t => t !== `${base}Kt`) ?? `${base}Kt`;
+    namesOf.set(f, uniq([first, ...types, ...functions]).map(n => (pkg ? `${pkg}.${n}` : n)));
   }
   const files = new Map<string, JavaFileFact>();
   const signals = new Map<string, FileSignals>();
   for (const [f, content] of sources) {
-    const read = readJavaFile(f, content, targets.get(f) ?? [], typeOf, packages);
+    const read = readJavaFile(f, content, targets.get(f) ?? [], namesOf, packages);
     files.set(f, read.fact);
     signals.set(f, read.signals);
   }

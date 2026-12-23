@@ -154,6 +154,8 @@ export const JDBC_DRIVERS: [RegExp, string, string][] = [
 ];
 /** The names JDBC URLs use, for stores the SQL element shows by technology. */
 export const JDBC_NAMES: Record<string, string> = { sqlserver: "SQL Server", oracle: "Oracle", h2: "H2", hsqldb: "HSQLDB", derby: "Derby", mysql: "MySQL", mariadb: "MariaDB", postgresql: "PostgreSQL", sqlite: "SQLite" };
+/** A source file of the Java part of a repository (Java or Kotlin). */
+export const isJvmFile = (file: string) => /\.(java|kt)$/.test(file);
 /** Whether `spec` (an import: "a.b.C", "a.b.*") is `prefix` or lies in it. */
 export const inJavaPackage = (spec: string, prefix: string) => spec === prefix || spec.startsWith(`${prefix}.`);
 

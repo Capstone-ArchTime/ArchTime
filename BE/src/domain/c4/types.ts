@@ -345,6 +345,8 @@ export interface JavaFileFact {
   pkg: string;
   /** Full name of the type the file is named after. */
   type: string;
+  /** Kotlin: the other names it declares (types, functions, "<File>Kt" for what is outside a class). */
+  types?: string[];
   /** The folder its packages start in ("api/src/main/java"). */
   sourceRoot: string;
   main?: SourceRef;

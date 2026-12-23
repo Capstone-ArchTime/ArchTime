@@ -36,18 +36,19 @@ interface ExtractedGraph {
 }
 
 /**
- * Whether two graphs can be diffed. The extractor versions read everything alike except Go and Java files:
+ * Whether two graphs can be diffed. The extractor versions read everything alike except Go, Java and Kotlin files:
  * - Go: v1 resolves almost no import, the later ones do, so v1 and a later one compare only when neither has a Go file.
  *   Diffing them would report every Go import as added;
  * - Java: "java-types" links an import to one file, the others to whole packages, so they do not compare when both graphs
- *   have Java files. When only one has, no Java file was read in two ways.
+ *   have Java files. When only one has, no Java file was read in two ways;
+ * - Kotlin: only "java-types" reads it. Beside another version, whether the other commit had Kotlin files is not known.
  */
 export function sameExtraction(before: ExtractedGraph, after: ExtractedGraph): boolean {
   const a = before.extractor || 'v1', b = after.extractor || 'v1';
   if (a === b) return true;
   const has = (graph: ExtractedGraph, ext: string) => graph.nodes.some(n => n.id.endsWith(ext));
   if ((a === 'v1') !== (b === 'v1') && (has(before, '.go') || has(after, '.go'))) return false;
-  return !((a === 'java-types') !== (b === 'java-types') && has(before, '.java') && has(after, '.java'));
+  return !((a === 'java-types') !== (b === 'java-types') && ((has(before, '.java') && has(after, '.java')) || has(before, '.kt') || has(after, '.kt')));
 }
 
 /** A snapshot's baseline status; snapshots mined before it was kept say it through their baseHash. */
