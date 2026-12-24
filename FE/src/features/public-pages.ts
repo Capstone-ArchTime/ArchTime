@@ -4,5 +4,6 @@
 export const PUBLIC_PAGES: Readonly<Record<string, string>> = {
   '/': 'HomePage', '/auth/github/callback': 'GitHubCallback', '/forgot-password': 'ResetPassword', '/reset-password': 'ResetPassword',
   '/activate': 'ActivateAccount', '/invitations/accept': 'AcceptInvitation',
+  '/terms': 'Terms', '/privacy': 'Privacy', '/faq': 'Faq', '/support': 'Support',
 };
 export const needsShell = (pathname: string) => !Object.hasOwn(PUBLIC_PAGES, pathname.replace(/(.)\/+$/, '$1'));

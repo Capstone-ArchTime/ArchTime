@@ -19,6 +19,7 @@ export default function AccountMenu({ onNavigate }: { onNavigate: () => void }) 
                   { key: 'profile', label: <Link to="/profile" onClick={() => onNavigate()}>{t('nav:/profile')}</Link> },
                   { key: 'settings', label: <Link to="/settings" onClick={() => onNavigate()}>{t('nav:/settings')}</Link> },
                   { key: 'dashboard', label: <Link to={roleHome[user.role]} onClick={() => onNavigate()}>{t('nav:/dashboard')}</Link> },
+                  { key: 'help', label: <Link to="/support" onClick={() => onNavigate()}>{t('info.helpMenu')}</Link> },
                   { key: 'logout', label: t('common.signOut'), onClick: () => { onNavigate(); signOut(); } },
                 ] }}
               >

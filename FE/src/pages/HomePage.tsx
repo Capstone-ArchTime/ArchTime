@@ -11,6 +11,7 @@ import { useT } from "@/i18n";
 import LanguageSwitch from "@/components/LanguageSwitch";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import { fontFamily } from "@/theme/fonts";
+import { INFO_PAGES } from "@/features/info-pages";
 
 const AccountMenu = lazy(() => import('@/components/AccountMenu'));
 const MotionLink = motion.create(Link);
@@ -661,7 +662,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="grid w-full gap-12 md:grid-cols-3 lg:col-span-7">
+            <div className="grid w-full grid-cols-2 gap-12 md:grid-cols-4 lg:col-span-7">
               <div>
                 <h3
                   className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
@@ -691,7 +692,20 @@ export default function HomePage() {
                   <li>{t("home.footer.benchmarks")}</li>
                 </ul>
               </div>
-              <div className="col-span-2 md:col-span-1">
+              <div>
+                <h3
+                  className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
+                  style={{ fontFamily: fontFamily.mono }}
+                >
+                  {t("home.footer.help")}
+                </h3>
+                <ul className="space-y-4 text-xs">
+                  {INFO_PAGES.map(p => (
+                    <li key={p.path}><Link to={p.path} className="text-[var(--at-text-strong)] visited:text-[var(--at-text-strong)] transition-colors hover:text-[var(--at-link)]">{t(p.label)}</Link></li>
+                  ))}
+                </ul>
+              </div>
+              <div>
                 <h3
                   className="mb-6 text-xs font-bold uppercase tracking-widest text-[var(--at-warn)]"
                   style={{ fontFamily: fontFamily.mono }}

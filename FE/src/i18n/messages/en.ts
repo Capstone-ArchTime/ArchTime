@@ -342,6 +342,17 @@ export const en = {
   'home.footer.linksSoon': 'Links coming soon',
   'home.footer.copyright': '© 2026 ArchTime. Capstone Project.',
   'home.footer.legend': 'Evidence classification legend',
+  'home.footer.help': 'Help & legal',
+
+  // ── Information pages (Terms, Privacy, FAQ, Support) ──
+  'info.terms': 'Terms of use',
+  'info.privacy': 'Privacy policy',
+  'info.faq': 'FAQ',
+  'info.support': 'Support',
+  'info.helpMenu': 'Help & support',
+  'info.nav': 'Help and legal pages',
+  'info.updated': 'Last updated {date}',
+  'info.onThisPage': 'On this page',
 
   // ── Sign in / sign up ──
   'auth.title.signIn': 'Sign in · ArchTime',
@@ -375,9 +386,7 @@ export const en = {
   'auth.noAccount': "Don't have an account?",
   'auth.toRegister': 'Create account →',
   'auth.footer.grounded': 'Grounded in Git history',
-  'auth.footer.docs': 'Docs',
-  'auth.footer.apiKeys': 'API Keys',
-  'auth.footer.security': 'Security',
+  'auth.agree': 'By creating an account you agree to the {terms} and the {privacy}.',
   'auth.error.nameRequired': 'Full name is required.',
   'auth.error.emailRequired': 'Email address is required.',
   'auth.error.loginRequired': 'Username or email is required.',

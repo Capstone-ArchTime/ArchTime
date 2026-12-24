@@ -340,6 +340,17 @@ export const vi: Record<Exclude<MessageKey, `${string}_one`>, string> = {
   'home.footer.linksSoon': 'Liên kết sắp ra mắt',
   'home.footer.copyright': '© 2026 ArchTime. Đồ án tốt nghiệp.',
   'home.footer.legend': 'Chú giải phân loại bằng chứng',
+  'home.footer.help': 'Trợ giúp & pháp lý',
+
+  // ── Information pages (Terms, Privacy, FAQ, Support) ──
+  'info.terms': 'Điều khoản sử dụng',
+  'info.privacy': 'Chính sách bảo mật',
+  'info.faq': 'Câu hỏi thường gặp',
+  'info.support': 'Hỗ trợ',
+  'info.helpMenu': 'Trợ giúp & hỗ trợ',
+  'info.nav': 'Các trang trợ giúp và pháp lý',
+  'info.updated': 'Cập nhật lần cuối {date}',
+  'info.onThisPage': 'Trong trang này',
 
   // ── Đăng nhập / đăng ký ──
   'auth.title.signIn': 'Đăng nhập · ArchTime',
@@ -373,9 +384,7 @@ export const vi: Record<Exclude<MessageKey, `${string}_one`>, string> = {
   'auth.noAccount': 'Chưa có tài khoản?',
   'auth.toRegister': 'Tạo tài khoản →',
   'auth.footer.grounded': 'Dựa trên lịch sử Git',
-  'auth.footer.docs': 'Tài liệu',
-  'auth.footer.apiKeys': 'Khoá API',
-  'auth.footer.security': 'Bảo mật',
+  'auth.agree': 'Khi tạo tài khoản, bạn đồng ý với {terms} và {privacy}.',
   'auth.error.nameRequired': 'Vui lòng nhập họ và tên.',
   'auth.error.emailRequired': 'Vui lòng nhập địa chỉ email.',
   'auth.error.loginRequired': 'Vui lòng nhập tên đăng nhập hoặc email.',
