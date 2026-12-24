@@ -222,6 +222,7 @@ export default function DashboardLayout({ children, title }: { children: ReactNo
             { key: 'who', disabled: true, label: <span className="block max-w-56 py-0.5"><span className="block truncate text-sm font-medium text-[var(--at-text)]">{user.name}</span><span className="block truncate text-xs text-[var(--at-muted)]">{user.email}</span></span> },
             { type: 'divider' as const },
             ...accountMenuItems[user.role].map(item => ({ key: item.path, label: <Link to={item.path}>{navLabel(item)}</Link> })),
+            { key: '/support', label: <Link to="/support">{t('info.helpMenu')}</Link> },
             { type: 'divider' as const },
             { key: 'sign-out', icon: <LogOut size={15} aria-hidden="true" />, label: t('common.signOut'), onClick: logout },
           ] }}>

@@ -65,6 +65,10 @@ const VerifyEmail = lazy(() => import('@/pages/VerifyEmail'));
 const AcceptInvitation = lazy(() => import('@/pages/AcceptInvitation'));
 const GitHubCallback = lazy(() => import('@/pages/GitHubCallback'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
+const Terms = lazy(() => import('@/pages/Terms'));
+const Privacy = lazy(() => import('@/pages/Privacy'));
+const Faq = lazy(() => import('@/pages/Faq'));
+const Support = lazy(() => import('@/pages/Support'));
 // The Hybrid Edition prototype, beside the pages in use. A build without the flag mounts none of these routes and holds none of the code.
 const HybridScreen = loadHybrid && lazy(() => loadHybrid!().then(mod => ({ default: mod.HybridScreen })));
 const HybridDesign = loadHybrid && lazy(() => loadHybrid!().then(mod => ({ default: mod.HybridDesign })));
@@ -142,6 +146,11 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/activate" element={<ActivateAccount />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/invitations/accept" element={<AcceptInvitation />} />
+    {/* Help and legal pages, open signed in or not (features/info-pages.ts). */}
+    <Route path="/terms" element={<Terms />} />
+    <Route path="/privacy" element={<Privacy />} />
+    <Route path="/faq" element={<Faq />} />
+    <Route path="/support" element={<Support />} />
     <Route element={<Guarded />}>
       {HybridHome && <Route path="/preview/hybrid" element={<HybridHome />} />}
       {HybridDesign && <Route path="/preview/hybrid/design" element={<HybridDesign />} />}

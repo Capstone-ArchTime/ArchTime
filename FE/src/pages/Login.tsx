@@ -350,6 +350,14 @@ const AuthPage: React.FC = () => {
                       isRegister ? t('auth.submit.register') : t('auth.submit.signIn')
                     )}
                   </button>
+                  {isRegister && (
+                    <p className="text-center text-xs leading-relaxed text-[var(--at-muted)]">
+                      {t.rich('auth.agree', {
+                        terms: <Link key="terms" to="/terms" className="text-[var(--at-link)] hover:text-[var(--at-glow)]">{t('info.terms')}</Link>,
+                        privacy: <Link key="privacy" to="/privacy" className="text-[var(--at-link)] hover:text-[var(--at-glow)]">{t('info.privacy')}</Link>,
+                      })}
+                    </p>
+                  )}
                 </form>
                 {!isRegister && <Link to="/verify-email" state={{ email: email.trim(), from: location.state?.from }} className="block mt-4 text-center text-xs text-[var(--at-link)]">{t('auth.activate')}</Link>}
 
@@ -402,13 +410,13 @@ const AuthPage: React.FC = () => {
               <Lock size={12} className="text-[var(--at-link)]" />
               <span>{t('auth.footer.grounded')}</span>
             </div>
-            <div className="flex gap-4" aria-label={t('common.comingSoon')}>
-              <span className="cursor-not-allowed opacity-60" aria-disabled="true" title={t('common.comingSoon')}>{t('auth.footer.docs')}</span>
-              <span>•</span>
-              <span className="cursor-not-allowed opacity-60" aria-disabled="true" title={t('common.comingSoon')}>{t('auth.footer.apiKeys')}</span>
-              <span>•</span>
-              <span className="cursor-not-allowed opacity-60" aria-disabled="true" title={t('common.comingSoon')}>{t('auth.footer.security')}</span>
-            </div>
+            <nav className="flex gap-4" aria-label={t('info.nav')}>
+              <Link to="/faq" className="transition-colors hover:text-[var(--at-text-strong)]">{t('info.faq')}</Link>
+              <span aria-hidden="true">•</span>
+              <Link to="/support" className="transition-colors hover:text-[var(--at-text-strong)]">{t('info.support')}</Link>
+              <span aria-hidden="true">•</span>
+              <Link to="/privacy" className="transition-colors hover:text-[var(--at-text-strong)]">{t('info.privacy')}</Link>
+            </nav>
           </div>
 
         </div>
