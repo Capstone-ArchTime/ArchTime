@@ -44,27 +44,36 @@ export class NameTable {
     this.lengths = [...new Set([...this.starred.keys()].map(k => k.length))].sort((a, b) => b - a);
   }
 
-  /** The paths of each entry a name fits, the best first as in TypeScript: the exact name, then the longest text before the `*`. */
-  *fitting(name: string, shortest = 0): Generator<string[]> {
+  /**
+   * The entries a name fits, the best first as in TypeScript: the exact name, then the longest text before the `*`. `start` is how
+   * long that text is, `star` what the `*` of the paths stands for.
+   */
+  *fitting(name: string, shortest = 0): Generator<{ paths: readonly string[]; start: number; star: string }> {
     const exact = this.exact.get(name);
-    if (exact) yield exact;
+    if (exact) yield { paths: exact, start: name.length, star: '*' };
     for (const length of this.lengths) {
       if (length > name.length) continue;
       if (length < shortest) return;
       for (const { suffix, paths } of this.starred.get(name.slice(0, length)) ?? []) {
         if (name.length < length + suffix.length || !name.endsWith(suffix)) continue;
-        const star = name.slice(length, name.length - suffix.length);
-        yield paths.map(t => t.replaceAll('*', () => star));
+        yield { paths, start: length, star: name.slice(length, name.length - suffix.length) };
       }
     }
   }
 }
 
+/** A path of an entry with its `*` filled in. */
+export const filled = (to: string, star: string) => to.replaceAll('*', () => star);
+
 /** What one config says with all it extends: its aliases, the folder their paths start from, and its baseUrl. */
 interface Aliases { names: NameTable | null; root: string; baseUrl: string | null }
 interface Config extends Aliases { namesDir: string; complete: boolean; onlyRefers: boolean; references: string[] }
-/** By folder, the aliases of its configs in the order they are asked; see `readAliasSets`. */
-export type AliasSets = ReadonlyMap<string, readonly Aliases[]>;
+/**
+ * By folder: the aliases its tsconfig.json or jsconfig.json decides on (null: the folder has neither), those of the configs
+ * beside it, and whether the folders above are left out.
+ */
+export type AliasSets = ReadonlyMap<string, AliasSet>;
+interface AliasSet { main: readonly Aliases[] | null; beside: readonly Aliases[]; ends: boolean }
 
 export const isAliasConfig = (file: string) => /^(tsconfig[^/]*|jsconfig)\.json$/.test(p.basename(file));
 const dirOf = (file: string) => (p.dirname(file) === '.' ? '' : p.dirname(file));
@@ -107,43 +116,71 @@ export function readAliasSets(configs: ReadonlyMap<string, string>): AliasSets {
 
   const byDir = new Map<string, Set<string>>();
   for (const file of configs.keys()) byDir.set(dirOf(file), (byDir.get(dirOf(file)) ?? new Set()).add(file));
-  const sets = new Map<string, readonly Aliases[]>();
+  const sets = new Map<string, AliasSet>();
   for (const [dir, files] of byDir) {
     const main = [p.join(dir, 'tsconfig.json'), p.join(dir, 'jsconfig.json')].find(f => files.has(f));
     // tsconfig.json decides, then the configs it references, then the others (`tsconfig.e2e.json`) for what neither can name. A
     // tsconfig.json that lists no files and only refers to others comes after those.
     const named = main ? read(main).references.filter(f => files.has(f)) : [];
-    const order = new Set([...(main ? (read(main).onlyRefers ? [...named, main] : [main, ...named]) : []), ...files]);
-    const own: Aliases[] = [];
-    for (const { names, root, baseUrl } of [...order].slice(0, MAX_CONFIGS).map(f => read(f))) {
-      if ((names || baseUrl !== null) && !own.some(a => a.names === names && a.root === root && a.baseUrl === baseUrl)) own.push({ names, root, baseUrl });
-    }
-    // A folder whose main config names no alias still ends the search, as TypeScript looks no further up. Unless part of what it
-    // extends is not in the repository: then its aliases are not known, and those further up are the best guess.
-    if (own.length || (main && read(main).complete)) sets.set(dir, own);
+    const deciding = new Set(main ? (read(main).onlyRefers ? [...named, main] : [main, ...named]) : []);
+    const order = [...new Set([...deciding, ...files])].slice(0, MAX_CONFIGS), seen: Aliases[] = [];
+    const aliasesOf = (list: string[]) => list.flatMap(f => {
+      const { names, root, baseUrl } = read(f);
+      if ((!names && baseUrl === null) || seen.some(a => a.names === names && a.root === root && a.baseUrl === baseUrl)) return [];
+      seen.push({ names, root, baseUrl });
+      return seen.slice(-1);
+    });
+    const own = aliasesOf(order.filter(f => deciding.has(f))), beside = aliasesOf(order.filter(f => !deciding.has(f)));
+    // A folder whose main config names no alias still ends the search, as TypeScript looks no further up. Unless it, or a
+    // config it only refers to, extends one that is not in the repository: then its aliases are not known, and those further up
+    // are the best guess.
+    const known = (f: string) => { const c = read(f); return c.complete || !!c.names || c.baseUrl !== null; };
+    const ends = !!main && [main, ...(read(main).onlyRefers && !read(main).names ? named : [])].every(known);
+    if (ends || own.length || beside.length) sets.set(dir, { main: main ? own : null, beside, ends });
   }
   return sets;
 }
+
+/** How many folders two files have in common, counted from the repository root. */
+const sharedFolders = (a: string, b: string) => {
+  const x = a.split('/'), y = b.split('/');
+  let n = 0;
+  while (n < x.length - 1 && n < y.length - 1 && x[n] === y[n]) n++;
+  return n;
+};
 
 /** The repository file a non-relative specifier names through the aliases nearest above `from`; null when none does. */
 export function resolveAlias(sets: AliasSets, from: string, spec: string, fileFor: (base: string) => string | null): string | null {
   if (spec.length > MAX_NAME) return null;
   // `crypto` is Node's own module also where baseUrl or `*` leads to a folder of that name; only an alias that names it wins.
   const builtIn = BUILT_IN.has(spec);
+  const near = (root: string, to: string) => sharedFolders(from, p.join(root, `${to.split('*', 1)[0]}x`));
+  let tries = MAX_TRIES, missed: { root: string; to: string }[] = [];
+  /** Only a path to a folder that has `least` folders in common with the importing file counts. `missed`: paths without a file. */
+  const ask = ({ names, root, baseUrl }: Aliases, least = 0): string | null => {
+    for (const { paths, start, star } of names?.fitting(spec, builtIn ? 1 : 0) ?? []) for (const to of paths) {
+      if (tries-- <= 0) return null;
+      const hit = !least || near(root, to) >= least ? fileFor(p.join(root, filled(to, star))) : null;
+      if (hit) return hit;
+      if (start) missed.push({ root, to });
+    }
+    return baseUrl !== null && !builtIn && (!least || near(baseUrl, '*') >= least) ? fileFor(p.join(baseUrl, spec)) : null;
+  };
+  let aside: readonly Aliases[] | null = null;
   for (const dir of foldersAbove(from)) {
     const set = sets.get(dir);
     if (!set) continue;
-    let tries = MAX_TRIES;
-    for (const { names, root, baseUrl } of set) {
-      for (const paths of names?.fitting(spec, builtIn ? 1 : 0) ?? []) for (const to of paths) {
-        if (tries-- <= 0) return null;
-        const hit = fileFor(p.join(root, to));
-        if (hit) return hit;
-      }
-      const hit = baseUrl !== null && !builtIn ? fileFor(p.join(baseUrl, spec)) : null;
-      if (hit) return hit;
-    }
-    return null;
+    // A folder with only a tsconfig.build.json is still under the tsconfig.json above it, so that one is asked first.
+    if (!set.main) { aside ??= set.beside; continue; }
+    missed = [];
+    for (const aliases of set.main) { const hit = ask(aliases); if (hit) return hit; }
+    // When tsconfig.json has the name and leads to the part of its folder the importing file is in (`./src/*`, a file in `src`),
+    // it means a file the graph does not hold, not one of that name in `e2e`: a config beside it must lead nearer to the file.
+    const beside = aside ? [] : set.beside, nearest = beside.length ? Math.max(0, ...missed.map(m => near(m.root, m.to))) : 0;
+    const least = nearest > sharedFolders(from, `${dir}/`) ? nearest + 1 : 0;
+    for (const aliases of beside) { const hit = ask(aliases, least); if (hit) return hit; }
+    if (set.ends) break;
   }
+  for (const aliases of aside ?? []) { const hit = ask(aliases); if (hit) return hit; }
   return null;
 }

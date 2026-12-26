@@ -10,7 +10,7 @@
 // package from outside, and stays as written. Read as data; nothing is installed, built or run.
 import path from 'node:path';
 import { resolveImportTarget } from '../../domain/architecture/resolveImport.js';
-import { BUILT_IN, MAX_NAME, NameTable, foldersAbove, limited, readAliasSets, resolveAlias } from './tsPathAliases.js';
+import { BUILT_IN, MAX_NAME, NameTable, filled, foldersAbove, limited, readAliasSets, resolveAlias } from './tsPathAliases.js';
 
 const p = path.posix;
 const BUILD_OUTPUT = /^(dist|lib|build|out|output|esm|cjs|es|umd|types|typings|dist-[^/]+|lib-[^/]+)$/;
@@ -35,7 +35,7 @@ function namesOf(map: unknown): NameTable {
   return new NameTable((isMap ? Object.entries(map) : [['.', map] as const]).map(([key, value]) => [key, pathsOf(value)] as const));
 }
 /** What a name gets from such a map: the best entry decides alone. */
-const mapped = (names: NameTable, key: string): string[] => { for (const paths of names.fitting(key)) return paths; return []; };
+const mapped = (names: NameTable, key: string): string[] => { for (const { paths, star } of names.fitting(key)) return paths.map(t => filled(t, star)); return []; };
 
 /**
  * Whether a folder fits a glob: `**` is any text, `**` before a slash also none, `*` one or more characters without a slash. It
@@ -59,7 +59,8 @@ function globMatches(glob: string, dir: string): boolean {
   return !!reached[dir.length];
 }
 
-/** What the globs of one repository may cost together, in characters compared. Far more than a real monorepo needs. */
+/** What the globs of one repository may cost together, in characters compared; each part of a glob costs about 20 more. Far more
+ *  than a real monorepo needs. */
 const GLOB_STEPS = 1e8;
 
 /**
@@ -73,7 +74,7 @@ export function inWorkspace(globs: readonly string[], dir: string, steps = { lef
     if (!not && listed) continue;
     const glob = written.slice(not + (written.startsWith('./', not) ? 2 : written.startsWith('/', not) ? 1 : 0), written.endsWith('/') ? -1 : undefined);
     const star = glob.indexOf('*'), fits = star < 0 ? glob === dir : dir.startsWith(glob.slice(0, star));
-    steps.left -= 20 + (star >= 0 && fits ? glob.length * dir.length : 0);
+    steps.left -= 20 + (star >= 0 && fits ? glob.length * (dir.length + 20) : 0);
     if (steps.left < 0) return false;
     if (!fits || (star >= 0 && !globMatches(glob, dir))) continue;
     if (not) return false;

@@ -68,6 +68,9 @@ test("no manifest or config can stop the server: hostile globs, lists and nestin
   const started = performance.now();
   assert.equal(inWorkspace([`${"*a".repeat(7)}b`], name), false);
   assert.equal(inWorkspace([`${"**/".repeat(10)}z`], "a/".repeat(24)), false);
+  const steps = { left: 1e8 }, long = `*${"x*".repeat(5000)}`;
+  inWorkspace([long], "q", steps);
+  assert.ok(1e8 - steps.left > 20 * long.length, "every part of a glob counts for what it costs, also when the folder name is short");
   assert.deepEqual(pnpmPackages(`packages:\n  - a${spaces}b\n  - ${spaces}c\u2028d\n  - e # f\n`), [`a${spaces}b`, "c\u2028d", "e"]);
   assert.deepEqual(pnpmPackages(`packages: ${"[".repeat(50_000)}`), []);
   const resolve = resolver(files, { "package.json": { workspaces: ["packages/*", ...Array(2000).fill("*a*a*a*a*a*a*a*b")] }, "packages/a/package.json": { name: "a" }, [`${name}/package.json`]: { name: "b" } },
@@ -115,10 +118,31 @@ test("a config's own aliases come before those it extends and those of the confi
     assert.equal(typescript(files, configs, from, spec), expected, `TypeScript: ${name}`);
     assert.equal(resolver(files, {}, configs)(from, spec), expected, name);
   }
+  // src/config is not in the graph (generated, or of a type mining does not read): the file of that name in e2e is not the one meant.
+  const others = ["src/app.ts", "e2e/config.ts", "e2e/only.ts", "server/app.ts", "server/db.ts"], beside = { "tsconfig.json": options({ paths: at }), "tsconfig.e2e.json": options({ paths: { "@/*": ["./e2e/*"], "e2e/*": ["./e2e/*"] } }), "tsconfig.server.json": options({ paths: { "@/*": ["./server/*"] } }) }, several = resolver(others, {}, beside);
+  assert.equal(typescript(others, beside, "src/app.ts", "@/config"), null);
+  assert.equal(several("src/app.ts", "@/config"), null, "a name tsconfig.json defines is not taken from a config beside it");
+  assert.equal(several("server/app.ts", "@/db"), "server/db.ts", "a file outside src may have that config");
+  const api = ["packages/api/src/app.ts", "packages/api/src/db.ts"], inRoot = { "tsconfig.json": options({ paths: { "@/*": ["./packages/web/src/*"] } }), "tsconfig.api.json": options({ paths: { "@/*": ["./packages/api/src/*"] } }) };
+  assert.equal(resolver(api, {}, inRoot)(api[0], "@/db"), api[1], "the config beside leads nearer to the file");
+  assert.equal(several("src/app.ts", "e2e/only"), "e2e/only.ts", "a name tsconfig.json does not define");
   // Vite writes the aliases in a config tsconfig.json only refers to; the editor uses that one.
   const vite = { "tsconfig.json": { files: [], include: [], references: [{ path: "./tsconfig.app.json" }], compilerOptions: { baseUrl: ".", paths: { "@/*": ["./old/*"] } } }, "tsconfig.app.json": options({ paths: at }), "tsconfig.a.json": options({ paths: { "@/*": ["./e2e/*"], "e2e/*": ["./e2e/*"] } }) };
   assert.equal(resolver(own, {}, vite)("src/app.ts", "@/utils"), "src/utils.ts");
   assert.equal(resolver(own, {}, vite)("src/app.ts", "e2e/utils"), "e2e/utils.ts", "a name only another config has");
+});
+
+test("a folder with only a tsconfig.build.json is under the tsconfig.json above it, as in TypeScript", () => {
+  const files = ["libs/store/src/index.ts", "utils.ts", "api/utils.ts", "api/gen/db.ts", "api/src/app.ts"], from = "api/src/app.ts";
+  const root = { compilerOptions: { paths: { "@libs/*": ["./libs/*/src"], "~/*": ["./*"] } } }, up = { extends: "../tsconfig.json" };
+  for (const [name, build] of [["no aliases for the build", { compilerOptions: { paths: {} } }], ["the same with extends", { ...up, compilerOptions: { paths: {} } }], ["an alias of its own", { ...up, compilerOptions: { paths: { "gen/*": ["./gen/*"] } } }], ["its own baseUrl", { ...up, compilerOptions: { baseUrl: "." } }]]) {
+    const configs = { "tsconfig.json": root, "api/tsconfig.build.json": build };
+    for (const [spec, expected] of [["@libs/store", "libs/store/src/index.ts"], ["~/utils", "utils.ts"]]) {
+      assert.equal(typescript(files, configs, from, spec), expected, `TypeScript: ${name}, ${spec}`);
+      assert.equal(resolver(files, {}, configs)(from, spec), expected, `${name}, ${spec}`);
+    }
+    if (name === "an alias of its own") assert.equal(resolver(files, {}, configs)(from, "gen/db"), "api/gen/db.ts", "a name only the build config has");
+  }
 });
 
 test("aliases, workspaces and baseUrl count only where they are valid", () => {
@@ -127,6 +151,9 @@ test("aliases, workspaces and baseUrl count only where they are valid", () => {
   assert.equal(typescript(files, { "tsconfig.json": at, "docs/tsconfig.json": {} }, "docs/src/app.ts", "@/utils"), null);
   assert.equal(docs({}), null, "a folder with its own tsconfig.json is not under the one above");
   assert.equal(docs({ extends: "@acme/tsconfig" }), "src/utils.ts", "what it extends is not known, so the one above is the best guess");
+  const refers = (app) => resolver(files, {}, { "tsconfig.json": at, "docs/tsconfig.json": { files: [], references: [{ path: "./tsconfig.app.json" }, { path: "./tsconfig.node.json" }] }, "docs/tsconfig.app.json": app, "docs/tsconfig.node.json": { compilerOptions: { baseUrl: "." } } })("docs/src/app.ts", "@/utils");
+  assert.equal(refers({ extends: "@acme/tsconfig" }), "src/utils.ts", "nor when a config it only refers to extends it");
+  assert.equal(refers({}), null, "a config it refers to is known and has no alias");
 
   const example = "examples/monorepo", packages = ["packages/core/index.js", "packages/a/index.js", `${example}/packages/config/index.js`, `${example}/packages/app/index.js`];
   const inExample = resolver(packages, { ...ROOT, "packages/a/package.json": { name: "a" }, [`${example}/package.json`]: { workspaces: ["packages/*"] }, [`${example}/packages/config/package.json`]: { name: "config" } });
