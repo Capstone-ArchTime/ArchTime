@@ -380,6 +380,7 @@ export function createProjectRouter(
    *               force:
    *                 type: boolean
    *                 example: false
+   *                 description: "range mode: also mine again the commits of the range that are already mined"
    *     responses:
    *       200:
    *         description: Mining job đã được tạo
@@ -440,6 +441,10 @@ export function createProjectRouter(
    *       - in: query
    *         name: until
    *         schema: { type: string, format: date }
+   *       - in: query
+   *         name: force
+   *         description: true thì tính cả các commit đã mining (mining lại)
+   *         schema: { type: boolean, default: false }
    *     responses:
    *       200:
    *         description: Kết quả ước tính

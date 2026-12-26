@@ -248,7 +248,7 @@ export class MiningService {
     const pending = selectPending(commits, mined, request);
     return {
       inRange: inRange.length,
-      alreadyMined: inRange.length - (request.force ? 0 : pending.length),
+      alreadyMined: inRange.length - selectPending(commits, mined, { ...request, force: false }).length,
       toMine: pending.length,
       batchSize: batchSize(),
       batchCount: Math.ceil(pending.length / batchSize()),

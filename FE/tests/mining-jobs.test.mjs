@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cancelJobAsAdministrator, parseMiningJobs } from '../src/features/mining-jobs.ts';
+import { getMiningEstimate } from '../src/features/mining-api.ts';
 import { mockGlobal } from './mock-global.mjs';
 test('jobs accept lean Mongo IDs, missing relations and future statuses', () => {
   const [job] = parseMiningJobs({ data: { jobs: [{ _id: 'job', status: 'cancelled', projectId: null, progress: 120 }] } });
@@ -33,4 +34,14 @@ test('DS-06a: the administrator stops a job through the audited admin route', as
   assert.equal(asked.length, 1);
   assert.match(asked[0][0], /\/admin\/jobs\/job%201\/cancel$/);
   assert.equal(asked[0][1], 'POST');
+});
+
+test('the estimate asks for the commits already mined only when they are to be mined again', async (t) => {
+  const storage = () => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  mockGlobal(t, 'sessionStorage', storage()); mockGlobal(t, 'localStorage', storage());
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { asked.push(String(url).split('?')[1]); return Response.json({ success: true, data: { inRange: 3, alreadyMined: 3, toMine: 3, batchSize: 50, batchCount: 1 } }); });
+  await getMiningEstimate('p', '2026-01-01', '2026-01-31', false);
+  await getMiningEstimate('p', '2026-01-01', '2026-01-31', true);
+  assert.deepEqual(asked, ['since=2026-01-01&until=2026-01-31', 'since=2026-01-01&until=2026-01-31&force=true']);
 });

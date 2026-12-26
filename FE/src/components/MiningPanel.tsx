@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { projectHref } from '@/features/project-routes';
-import { Alert, App, Button, DatePicker, Modal, Select, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Modal, Select, Spin, Tag, Tooltip } from 'antd';
 import {
   ACTIVE_STATUSES, cancelMiningJob, getMiningEstimate, getMiningOverview, startMining, startScan,
   type MiningEstimate, type MiningOverview,
@@ -27,6 +27,7 @@ const MSG = defineMessages({
   monthLabel: '{month}: {mined} of {total} commits mined', monthTitle: '{month} · {mined}/{total} mined',
   later: 'You can choose more to mine when this job ends.', choose: 'Choose what to mine', range: 'Time range', from: 'From', to: 'To', model: 'AI model', default: '(default)', selectModel: 'Select AI model',
   estimate: '{inRange} commits, {already} already mined, {toMine} to mine in {count} batches', estimate_one: '{inRange} commits, {already} already mined, {toMine} to mine in 1 batch', counting: 'Counting…',
+  again: 'Also mine again the commits that are already mined', againHint: 'Needed when a page says that revisions were read by different versions of ArchTime.',
   started: 'Mining started.', mineRange: 'Mine this range', continueAll: 'Continue: mine all remaining', continueAllN: 'Continue: mine all remaining ({n})', mineAll: 'Mine entire history',
   releasesHint: 'Mines the tagged commits (releases) first, so the architecture at each release is ready early; then every other commit not mined yet.',
   releasesStarted: 'Mining releases first.', releases: 'Releases first, then the rest', fetching: 'Fetching new commits.', checkNew: 'Check for new commits',
@@ -46,6 +47,7 @@ const MSG = defineMessages({
   monthLabel: '{month}: đã mining {mined}/{total} commit', monthTitle: '{month} · đã mining {mined}/{total}',
   later: 'Bạn có thể chọn thêm phần cần mining khi tác vụ này xong.', choose: 'Chọn phần cần mining', range: 'Khoảng thời gian', from: 'Từ', to: 'Đến', model: 'Mô hình AI', default: '(mặc định)', selectModel: 'Chọn mô hình AI',
   estimate: '{inRange} commit, {already} đã mining, {toMine} cần mining trong {count} lô', counting: 'Đang đếm…',
+  again: 'Mining lại cả các commit đã mining', againHint: 'Cần khi một trang báo rằng các phiên bản được đọc bằng những phiên bản ArchTime khác nhau.',
   started: 'Đã bắt đầu mining.', mineRange: 'Mining khoảng này', continueAll: 'Tiếp tục: mining toàn bộ phần còn lại', continueAllN: 'Tiếp tục: mining toàn bộ phần còn lại ({n})', mineAll: 'Mining toàn bộ lịch sử',
   releasesHint: 'Mining các commit có gắn tag (bản phát hành) trước, để kiến trúc tại mỗi bản phát hành có sớm; sau đó tới mọi commit chưa mining.',
   releasesStarted: 'Đang mining các bản phát hành trước.', releases: 'Bản phát hành trước, phần còn lại sau', fetching: 'Đang lấy commit mới.', checkNew: 'Kiểm tra commit mới',
@@ -64,6 +66,7 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
   const [overview, setOverview] = useState<MiningOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<Range | null>(null);
+  const [again, setAgain] = useState(false);
   const [result, setResult] = useState<{ key: string; estimate?: MiningEstimate; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mailing, setMailing] = useState(false);
@@ -119,15 +122,15 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
   useEffect(() => {
     if (!open || !range || !hasHistory) return;
     const controller = new AbortController();
-    const key = `${range.since}|${range.until}|${minedCount}`;
+    const key = `${range.since}|${range.until}|${again}|${minedCount}`;
     const timer = setTimeout(() => {
-      getMiningEstimate(project.id, range.since, range.until, controller.signal)
+      getMiningEstimate(project.id, range.since, range.until, again, controller.signal)
         .then(next => { if (!controller.signal.aborted) setResult({ key, estimate: next }); })
         .catch(cause => { if (!controller.signal.aborted) setResult({ key, error: cause instanceof Error ? cause.message : translate(MSG, 'estimateFailed') }); });
     }, 300);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [open, range, hasHistory, project.id, minedCount]);
-  const current = range && result?.key === `${range.since}|${range.until}|${minedCount}` ? result : null;
+  }, [open, range, again, hasHistory, project.id, minedCount]);
+  const current = range && result?.key === `${range.since}|${range.until}|${again}|${minedCount}` ? result : null;
   const estimate = current?.estimate ?? null;
   const estimateError = current?.error ?? null;
 
@@ -256,9 +259,10 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
           {range && <p className="text-sm text-[var(--at-muted)]" role="status">
             <span className="text-[var(--at-text)]">{range.since} → {range.until}</span>: {estimateError ?? (estimate ? m('estimate', { inRange: estimate.inRange, already: estimate.alreadyMined, toMine: estimate.toMine, count: estimate.batchCount }) : m('counting'))}
           </p>}
+          {range && minedCount > 0 && <Tooltip title={m('againHint')}><Checkbox checked={again} onChange={e => setAgain(e.target.checked)}>{m('again')}</Checkbox></Tooltip>}
           <div className="flex flex-wrap gap-2">
             <Button type="primary" disabled={!range || estimate?.toMine === 0 || needsModel} loading={busy}
-              onClick={() => range && run(() => startMining(project.id, { mode: 'range', ...range, model: selectedModel } as any), m('started'))}>{m('mineRange')}</Button>
+              onClick={() => range && run(() => startMining(project.id, { mode: 'range', ...range, ...(again ? { force: true } : {}), model: selectedModel } as any), m('started'))}>{m('mineRange')}</Button>
             <Button disabled={fullyMined || needsModel} loading={busy} onClick={() => run(() => startMining(project.id, { mode: 'remaining', model: selectedModel } as any), m('started'))}>
               {overview.mined.count ? (overview.remaining ? m('continueAllN', { n: overview.remaining }) : m('continueAll')) : m('mineAll')}
             </Button>

@@ -139,6 +139,8 @@ test('SM-01 PENDING -> ANALYZING -> PARTIAL: mining a date range analyzes only t
   assert.deepEqual([job.total, job.processed, job.batchCount, job.progress], [2, 2, 1, 100]);
   assert.equal(fakes.snap.rows.length, 2);
   assert.equal(project.status, 'PARTIAL');
+  const all = { ...request, until: new Date('2024-12-31T00:00:00Z') }, counts = async (force) => { const e = await MiningService.estimate(project, { ...all, force }); return [e.inRange, e.alreadyMined, e.toMine]; };
+  assert.deepEqual([await counts(false), await counts(true)], [[4, 2, 2], [4, 2, 4]], 'mining again counts the mined commits as well');
   const [first, second] = [...fakes.snap.rows].sort((a, b) => a.date - b.date);
   assert.equal(first.depAdded, 0, 'no earlier mined snapshot, so there is no baseline to diff against');
   assert.equal(second.depAdded, 1);
