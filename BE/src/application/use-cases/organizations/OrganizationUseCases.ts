@@ -10,8 +10,8 @@ import type { IOrganizationRepository } from "../../../domain/interfaces/IOrgani
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
 import type { IUserRepository } from "../../../domain/interfaces/IUserRepository.js";
-import { MemberStatus, ProjectMemberRole, type IProjectMember } from "../../../domain/entities/ProjectMember.js";
-import { UserStatus } from "../../../domain/entities/User.js";
+import { MemberStatus, ProjectMemberRole, explicitProjectRole, type IProjectMember } from "../../../domain/entities/ProjectMember.js";
+import { UserRole, UserStatus } from "../../../domain/entities/User.js";
 import type { IssuedActivation } from "../AccountActivationUseCase.js";
 import {
   BadRequestError,
@@ -56,7 +56,7 @@ export interface OrganizationProjectView {
   status: string;
   createdAt: Date;
   owner: { userId: string; name: string };
-  /** Active project managers other than the owner. */
+  /** The people named project manager; the owner only when they were named too (BR-ACC-12). */
   managers: { userId: string; name: string }[];
 }
 
@@ -98,6 +98,13 @@ function parseDescription(value: unknown): string | undefined {
     throw new BadRequestError(`Description must be text of at most ${DESCRIPTION_MAX} characters.`, "VALIDATION_ERROR");
   }
   return value.trim();
+}
+
+function parseEmail(value: unknown): string {
+  if (typeof value !== "string" || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+    throw new BadRequestError("A valid email address is required.", "VALIDATION_ERROR");
+  }
+  return value.trim().toLowerCase();
 }
 
 function parseRole(value: unknown): OrganizationRole {
@@ -204,12 +211,53 @@ export class OrganizationUseCases {
     return this.access.require(organizationId, userId, "org:owner");
   }
 
-  async create(input: { userId: string; name: unknown; description?: unknown }): Promise<OrganizationSummary> {
+  /**
+   * BR-ACC-14: an organization is opened by a System Administrator, for the person who will own it. That person gets the
+   * usual invitation (an activation link when they have no account) and owns it once they accept; the administrator
+   * never becomes a member. Callers check the System Administrator role (admin routes).
+   */
+  async createForOwner(input: { adminId: string; name: unknown; description?: unknown; ownerEmail: unknown }): Promise<{ organization: IOrganization; ownerUserId: string }> {
     const name = parseName(input.name);
     const description = parseDescription(input.description);
-    const organization = await this.organizations.create({ name, description, createdBy: input.userId });
-    await this.organizations.addMember({ organizationId: organization.id, userId: input.userId, role: OrganizationRole.OWNER, status: OrganizationMemberStatus.ACTIVE });
-    return { ...organization, myRole: OrganizationRole.OWNER, myActions: [...organizationActionsOf(OrganizationRole.OWNER)], memberCount: 1 };
+    const email = parseEmail(input.ownerEmail);
+    await this.refuseAdministratorAsOwner(email);
+    const organization = await this.organizations.create({ name, description, createdBy: input.adminId });
+    try {
+      const owner = await this.invite({ organizationId: organization.id, inviterId: input.adminId, email, role: OrganizationRole.OWNER, workspaces: [] });
+      return { organization, ownerUserId: owner.userId };
+    } catch (error) {
+      // No organization without somebody asked to own it: trying again must not leave a second one behind.
+      await this.organizations.deleteIfEmpty(organization.id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * BR-ACC-14: asks someone (else) to own an organization that nobody owns yet: the first invitation expired, was
+   * declined or went to a wrong address. It replaces the owner invitations still open. Once there is an owner, the
+   * owners decide who else is one (addMember, updateMemberRole), so an administrator cannot put anyone in charge.
+   */
+  async inviteFirstOwner(input: { organizationId: string; adminId: string; email: unknown }): Promise<{ ownerUserId: string }> {
+    const email = parseEmail(input.email);
+    if (!(await this.organizations.findById(input.organizationId))) throw new NotFoundError("Organization not found.");
+    await this.refuseAdministratorAsOwner(email);
+    return this.lockOwners(input.organizationId, async () => {
+      if ((await this.organizations.listMembers(input.organizationId)).some(m => m.role === OrganizationRole.OWNER)) {
+        throw new ConflictError("This organization already has an owner. Its owners decide who else owns it.", "CONFLICT");
+      }
+      for (const open of await this.organizations.listInvited(input.organizationId)) {
+        if (open.role === OrganizationRole.OWNER) await this.organizations.removeMember(open.id);
+      }
+      const owner = await this.invite({ organizationId: input.organizationId, inviterId: input.adminId, email, role: OrganizationRole.OWNER, workspaces: [] });
+      return { ownerUserId: owner.userId };
+    });
+  }
+
+  /** System Administrators run ArchTime and see metadata only; they never own an organization. */
+  private async refuseAdministratorAsOwner(email: string): Promise<void> {
+    if ((await this.users.findByEmail(email))?.role === UserRole.SYSTEM_ADMINISTRATOR) {
+      throw new BadRequestError("A System Administrator cannot own an organization. Use the email of the person who will run it.", "VALIDATION_ERROR");
+    }
   }
 
   async listMine(userId: string): Promise<OrganizationSummary[]> {
@@ -276,9 +324,7 @@ export class OrganizationUseCases {
    */
   async addMember(input: { organizationId: string; userId: string; email: unknown; role?: unknown; workspaces?: unknown }): Promise<OrganizationMemberView> {
     const caller = await this.requireAction(input.organizationId, input.userId, "org:members");
-    if (typeof input.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
-      throw new BadRequestError("A valid email address is required.", "VALIDATION_ERROR");
-    }
+    const email = parseEmail(input.email);
     const role = parseRole(input.role);
     if (role !== OrganizationRole.MEMBER && !organizationActionsOf(caller.role).has("org:roles")) {
       throw new ForbiddenError("Only organization owners can invite someone as an owner or admin.");
@@ -288,7 +334,12 @@ export class OrganizationUseCases {
     }
     // N5: checked before anything is stored, so an invitation never promises a workspace the caller cannot open.
     const workspaces = await this.parseWorkspaces(input.organizationId, input.userId, input.workspaces);
-    const email = input.email.trim().toLowerCase();
+    return this.invite({ organizationId: input.organizationId, inviterId: input.userId, email, role, workspaces });
+  }
+
+  /** Stores the invitation, with an invited account for someone without one, and tells the person. Callers authorize it. */
+  private async invite(input: { organizationId: string; inviterId: string; email: string; role: OrganizationRole; workspaces: InvitedWorkspace[] }): Promise<OrganizationMemberView> {
+    const { email, role, workspaces } = input;
     const found = await this.users.findByEmail(email);
     if (!found && !this.invitedAccounts) throw new NotFoundError("No account uses this email. Ask the person to register first.");
     if (found) await this.clearOrRefuseExisting(input.organizationId, found.id);
@@ -316,7 +367,7 @@ export class OrganizationUseCases {
       let stored: IOrganizationMember;
       try {
         stored = await this.organizations.addMember({
-          organizationId: input.organizationId, userId: account.id, role, addedBy: input.userId, status: OrganizationMemberStatus.INVITED,
+          organizationId: input.organizationId, userId: account.id, role, addedBy: input.inviterId, status: OrganizationMemberStatus.INVITED,
           ...(workspaces.length ? { workspaces } : {}),
         });
       } catch (error) {
@@ -345,7 +396,7 @@ export class OrganizationUseCases {
     const member = this.reserveSeat ? await this.reserveSeat(input.organizationId, insertForEmail) : await insertForEmail();
     const person = invitee as Invitee | null; // set before the insert, or by it
     if (!person) throw new NotFoundError("No account uses this email. Ask the person to register first.");
-    if (this.announceInvitation) void this.announce(input.organizationId, input.userId, person, role, activationToken, workspaces);
+    if (this.announceInvitation) void this.announce(input.organizationId, input.inviterId, person, role, activationToken, workspaces);
     return { ...member, name: person.name, email: person.email, ...this.invitationExpiry(member) };
   }
 
@@ -467,7 +518,7 @@ export class OrganizationUseCases {
     const views: OrganizationProjectView[] = [];
     for (const project of projects) {
       const managers = (await this.projectMembers.findByProjectId(project.id))
-        .filter(m => m.userId && m.role === ProjectMemberRole.MAINTAINER && m.status === MemberStatus.ACTIVE && m.userId !== project.userId);
+        .filter(m => m.userId && explicitProjectRole(m, project) === ProjectMemberRole.MAINTAINER);
       views.push({
         id: project.id, name: project.name, status: project.status, createdAt: project.createdAt,
         owner: { userId: project.userId, name: await nameOf(project.userId) },
@@ -535,8 +586,9 @@ export class OrganizationUseCases {
 
   /**
    * Gives an organization project to another active Org Owner (org:owner, BR-ACC-11): the way out before an Owner who
-   * owns projects can be demoted or removed. The previous owner's own project manager membership, recorded when they
-   * created the project (no inviter), goes with the ownership; the new owner becomes a project manager, as a creator does.
+   * owns projects can be demoted or removed. The row that marks the previous owner goes with the ownership, and the new
+   * owner gets it. Ownership gives neither of them access to the content (BR-ACC-12): whoever was named project manager,
+   * the previous owner included, stays one, and the new owner is not made one.
    */
   async transferProjectOwnership(input: { organizationId: string; userId: string; projectId: string; ownerUserId: unknown }): Promise<{ projectId: string; previousOwnerId: string; ownerUserId: string }> {
     await this.requireAction(input.organizationId, input.userId, "org:owner");
@@ -557,8 +609,7 @@ export class OrganizationUseCases {
       throw new BadRequestError("The new owner must be an active owner of the organization.", "OWNER_REQUIRED");
     }
     const previousOwnerId = project.userId;
-    // The new owner is made a project manager first, so the project is never left without one (R-02). Asking again for the
-    // current owner repairs what an interrupted transfer left behind: it grants the owner and revokes stale grants.
+    // The new owner is marked first, so the project always has an owner's row (R-02). Asking again for the current owner repairs what an interrupted transfer left behind: it grants the owner and revokes stale grants.
     const granted = await this.grantOwnership(project.id, ownerUserId);
     if (previousOwnerId !== ownerUserId) {
       let changed: boolean;
@@ -580,8 +631,9 @@ export class OrganizationUseCases {
   }
 
   /**
-   * Makes the owner an active project manager, recording that ownership gave the role (and the role it replaced), so
-   * the grant can be taken back exactly when ownership moves on (R-01). Returns the row it changed, or null.
+   * Marks the owner in the project's members, recording that ownership wrote the row (and the role it replaced, which
+   * still counts), so it can be taken back exactly when ownership moves on (R-01). The mark is not a role in an
+   * organization's project (explicitProjectRole). Returns the row it changed, or null.
    */
   private async grantOwnership(projectId: string, userId: string): Promise<IProjectMember | null> {
     const existing = await this.projectMembers.findByProjectAndUserId(projectId, userId);
@@ -631,14 +683,43 @@ export class OrganizationUseCases {
 
   /**
    * assignProjectManager (BR-ACC-10, org:projects): makes an active member of the organization a manager of one of its
-   * projects. Kept apart from project membership management, which only the project's owner, an Org Owner or a
-   * manager may do. An Admin can never name themselves (BR-ACC-02: 403 SELF_GRANT_FORBIDDEN).
+   * projects. Kept apart from project membership management, which only a manager may do. An Owner may name themselves:
+   * that is how someone who both runs the organization and does the technical work gets into a project, on purpose and on
+   * record (BR-ACC-12). An Admin can never name themselves (BR-ACC-02: 403 SELF_GRANT_FORBIDDEN).
    */
   async assignProjectManager(input: { organizationId: string; userId: string; projectId: string; pmUserId: unknown }): Promise<IProjectMember> {
     await this.requireAction(input.organizationId, input.userId, "org:projects");
     // Under the owners lock (review N-03): a transfer running at the same time cannot take back the assignment it did
     // not see; the caller is checked again there.
     return this.lockOwners(input.organizationId, () => this.assignUnlocked(input));
+  }
+
+  /**
+   * Takes the project manager role back (org:projects, BR-ACC-12): the person leaves the project, unless they own it, in
+   * which case only the owner's mark stays. An Admin does this to Members only (BR-ORG-03), never to an Owner or Admin.
+   * The last manager may go: the organization's owners still see the project and can name another.
+   */
+  async unassignProjectManager(input: { organizationId: string; userId: string; projectId: string; pmUserId: string }): Promise<{ projectId: string; pmUserId: string }> {
+    await this.requireAction(input.organizationId, input.userId, "org:projects");
+    return this.lockOwners(input.organizationId, async () => {
+      const caller = await this.requireAction(input.organizationId, input.userId, "org:projects");
+      const project = await this.projects.findById(input.projectId);
+      if (!project || project.organizationId !== input.organizationId) throw new NotFoundError("Workspace not found.");
+      const row = await this.projectMembers.findByProjectAndUserId(project.id, input.pmUserId);
+      if (!row || explicitProjectRole(row, project) !== ProjectMemberRole.MAINTAINER) throw new NotFoundError("This person is not a project manager of the workspace.");
+      if (caller.role !== OrganizationRole.OWNER) {
+        const target = await this.organizations.findMember(input.organizationId, input.pmUserId);
+        if (target && target.role !== OrganizationRole.MEMBER) {
+          throw new ForbiddenError("Organization admins can take the manager role from members only, not from owners or admins.");
+        }
+      }
+      if (project.userId === input.pmUserId) {
+        await this.projectMembers.setOwnershipGrant(row.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: true });
+      } else {
+        await this.projectMembers.delete(row.id);
+      }
+      return { projectId: project.id, pmUserId: input.pmUserId };
+    });
   }
 
   private async assignUnlocked(input: { organizationId: string; userId: string; projectId: string; pmUserId: unknown }): Promise<IProjectMember> {
@@ -656,7 +737,8 @@ export class OrganizationUseCases {
     const existing = await this.projectMembers.findByProjectAndUserId(project.id, pmUserId);
     if (existing && existing.status === MemberStatus.ACTIVE) {
       // An explicit assignment is kept when ownership later moves away: the ownership marker is cleared.
-      if (existing.ownershipGrant) {
+      // So is an owner's row written before the marker existed: it names nobody who gave the role, so it counts for none.
+      if (existing.ownershipGrant || (existing.role === ProjectMemberRole.MAINTAINER && !explicitProjectRole(existing, project))) {
         const kept = await this.projectMembers.setOwnershipGrant(existing.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: false, invitedBy: input.userId });
         if (!kept) throw new NotFoundError("Member not found.");
         return kept;
@@ -770,7 +852,7 @@ export class OrganizationUseCases {
       if (typeof role !== "string" || !roles.includes(role)) throw new BadRequestError(`Workspace role must be one of: ${roles.join(", ")}.`, "VALIDATION_ERROR");
       const project = await this.projects.findById(projectId);
       if (!project || project.organizationId !== organizationId) throw new NotFoundError("Workspace not found.");
-      if (!(await this.managesWorkspace(organizationId, project.id, inviterId))) {
+      if (!(await this.managesWorkspace(organizationId, project, inviterId))) {
         throw new ForbiddenError(`You can add people only to workspaces you manage; ask a project manager of ${project.name}.`);
       }
       let pathId: string | undefined;
@@ -786,13 +868,12 @@ export class OrganizationUseCases {
     return out;
   }
 
-  /** An Org Owner, or a project manager of the workspace: who may add people to it. */
-  private async managesWorkspace(organizationId: string, projectId: string, userId: string): Promise<boolean> {
+  /** An Org Owner (membership is administration), or a project manager of the workspace: who may add people to it. */
+  private async managesWorkspace(organizationId: string, project: { id: string; userId: string }, userId: string): Promise<boolean> {
     const member = await this.organizations.findMember(organizationId, userId);
     if (!member) return false;
     if (member.role === OrganizationRole.OWNER) return true;
-    const membership = await this.projectMembers.findByProjectAndUserId(projectId, userId);
-    return !!membership && membership.status === MemberStatus.ACTIVE && membership.role === ProjectMemberRole.MAINTAINER;
+    return explicitProjectRole(await this.projectMembers.findByProjectAndUserId(project.id, userId), project) === ProjectMemberRole.MAINTAINER;
   }
 
   /**
@@ -810,7 +891,7 @@ export class OrganizationUseCases {
       try {
         const project = await this.projects.findById(w.projectId);
         if (!project || project.organizationId !== invitation.organizationId) continue;
-        if (!(await this.managesWorkspace(invitation.organizationId, project.id, invitation.addedBy))) continue;
+        if (!(await this.managesWorkspace(invitation.organizationId, project, invitation.addedBy))) continue;
         const existing = await this.projectMembers.findByProjectAndUserId(project.id, user.id);
         if (!existing || existing.status !== MemberStatus.ACTIVE) {
           if (existing) await this.projectMembers.delete(existing.id); // a pending workspace invitation is replaced

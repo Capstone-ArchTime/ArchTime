@@ -60,6 +60,35 @@ export function createAdminRouter(
    *         description: "{ organizations: [{ id, name, description, createdAt, createdBy, owners, memberCount, projectCount }] } + meta"
    *       401: { $ref: "#/components/responses/Unauthorized" }
    *       403: { $ref: "#/components/responses/Forbidden" }
+   *   post:
+   *     tags: [Admin - Organizations]
+   *     summary: Tạo tổ chức và mời người làm chủ (BR-ACC-14)
+   *     description: >
+   *       Chỉ System Administrator tạo được tổ chức. Người được mời trở thành Organization Owner khi chấp nhận; nếu chưa có
+   *       tài khoản, email chứa link kích hoạt (7 ngày) để họ tự đặt mật khẩu. Admin không trở thành thành viên. Có ghi audit log.
+   *     security: [{ BearerAuth: [] }]
+   *     requestBody:
+   *       required: true
+   *       content: { application/json: { schema: { type: object, required: [name, ownerEmail], properties: { name: { type: string, minLength: 2, maxLength: 100 }, description: { type: string, maxLength: 500 }, ownerEmail: { type: string, format: email } } } } }
+   *     responses:
+   *       201: { description: "{ organization } với invitedOwners" }
+   *       400: { $ref: "#/components/responses/ValidationError" }
+   *       403: { $ref: "#/components/responses/Forbidden" }
+   * /api/admin/organizations/{id}/owner:
+   *   post:
+   *     tags: [Admin - Organizations]
+   *     summary: Mời (lại) người làm chủ cho tổ chức chưa có chủ (BR-ACC-14)
+   *     description: Thay cho lời mời làm chủ còn mở. Bị từ chối khi tổ chức đã có chủ.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     requestBody:
+   *       required: true
+   *       content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } }
+   *     responses:
+   *       200: { description: "{ organization } với invitedOwners" }
+   *       404: { $ref: "#/components/responses/NotFound" }
+   *       409: { description: Tổ chức đã có chủ }
    * /api/admin/organizations/{id}:
    *   get:
    *     tags: [Admin - Organizations]
@@ -105,6 +134,8 @@ export function createAdminRouter(
    */
   if (organizationController) {
     router.get("/organizations", organizationController.list);
+    router.post("/organizations", organizationController.create);
+    router.post("/organizations/:id/owner", organizationController.inviteOwner);
     router.get("/organizations/:id", organizationController.get);
     router.post("/organizations/:id/suspend", organizationController.suspend);
     router.post("/organizations/:id/reactivate", organizationController.reactivate);

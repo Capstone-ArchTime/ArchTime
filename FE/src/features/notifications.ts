@@ -22,6 +22,7 @@ const MSG = defineMessages({
   inviteTitle: 'Invitation to {organization}',
   inviteBody: '{inviter} invited you as {role}. Open Organizations to accept or decline.',
   someOrganization: 'an organization', someone: 'An owner', roleOwner: 'an owner', roleMember: 'a member',
+  workspaceTitle: 'Invitation to the workspace {project}', workspaceBody: '{inviter} invited you as {role}. Open it to accept or decline.', aManager: 'A project manager', roleManager: 'a project manager',
   assignedTitle: 'New learning path: {path}',
   assignedBody: '{mentor} gave you {count} steps to learn {project}. Open it to start.',
   assignedBody_one: '{mentor} gave you 1 step to learn {project}. Open it to start.',
@@ -38,6 +39,7 @@ const MSG = defineMessages({
   inviteTitle: 'Lời mời tham gia {organization}',
   inviteBody: '{inviter} mời bạn với vai trò {role}. Mở trang Tổ chức để chấp nhận hoặc từ chối.',
   someOrganization: 'một tổ chức', someone: 'Một chủ sở hữu', roleOwner: 'chủ sở hữu', roleMember: 'thành viên',
+  workspaceTitle: 'Lời mời vào không gian làm việc {project}', workspaceBody: '{inviter} mời bạn với vai trò {role}. Mở để chấp nhận hoặc từ chối.', aManager: 'Một quản lý dự án', roleManager: 'quản lý dự án',
   assignedTitle: 'Lộ trình học mới: {path}',
   assignedBody: '{mentor} giao cho bạn {count} bước để làm quen với {project}. Mở để bắt đầu.',
   aMentor: 'Một mentor', aPath: 'một lộ trình học',
@@ -75,6 +77,13 @@ export function describeNotification(n: AppNotification, language: Language = ge
     const role = message(MSG, n.params.role === 'owner' ? 'roleOwner' : 'roleMember', undefined, language);
     return { title: message(MSG, 'inviteTitle', { organization }, language), body: message(MSG, 'inviteBody', { inviter, role }, language) };
   }
+  if (n.kind === 'workspace.invitation') {
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+    const project = text(n.params.projectName);
+    const inviter = text(n.params.invitedByName) || message(MSG, 'aManager', undefined, language);
+    const role = message(MSG, n.params.role === 'project-maintainer' ? 'roleManager' : 'roleMember', undefined, language);
+    return { title: message(MSG, 'workspaceTitle', { project }, language).trim(), body: message(MSG, 'workspaceBody', { inviter, role }, language) };
+  }
   if (n.kind.startsWith('onboarding.')) {
     const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
     const count = (v: unknown) => Math.max(1, Math.floor(Number(v)) || 1);
@@ -108,7 +117,7 @@ export function notificationTarget(n: Pick<AppNotification, 'kind' | 'params' | 
 /** Which picture the bell shows beside a notification, and whether it asks for something to be fixed. */
 export type NotificationLook = 'findings' | 'invitation' | 'learning' | 'attention' | 'done';
 export function notificationLook(kind: string): NotificationLook {
-  if (kind === 'organization.invitation') return 'invitation';
+  if (kind === 'organization.invitation' || kind === 'workspace.invitation') return 'invitation';
   if (kind === 'onboarding.assigned') return 'learning';
   if (kind === 'onboarding.steps-outdated') return 'attention';
   if (kind === 'onboarding.finished') return 'done';

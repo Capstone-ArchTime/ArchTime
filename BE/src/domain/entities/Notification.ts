@@ -3,7 +3,7 @@
 
 /** What a notification is about; each kind lists the params it carries. */
 export type NotificationKind =
-  | "conformance.findings" | "organization.invitation"
+  | "conformance.findings" | "organization.invitation" | "workspace.invitation"
   | "onboarding.assigned" | "onboarding.steps-outdated" | "onboarding.finished";
 
 /** conformance.findings: the conformance check found problems nobody was told about yet in a workspace. */
@@ -21,6 +21,15 @@ export interface OrganizationInvitationParams {
   /** Name of the owner who sent the invitation. */
   invitedByName: string;
   /** Role offered: "owner" or "member". */
+  role: string;
+}
+
+/** workspace.invitation: a project manager invited the reader to a workspace; the link answers it, as the e-mail's does. */
+export interface WorkspaceInvitationParams {
+  projectId: string;
+  projectName: string;
+  invitedByName: string;
+  /** A ProjectMemberRole. */
   role: string;
 }
 
@@ -54,7 +63,7 @@ export interface INotification {
   id: string;
   userId: string;
   kind: NotificationKind;
-  params: ConformanceFindingsParams | OrganizationInvitationParams | OnboardingAssignedParams | OnboardingStepsOutdatedParams | OnboardingFinishedParams;
+  params: ConformanceFindingsParams | OrganizationInvitationParams | WorkspaceInvitationParams | OnboardingAssignedParams | OnboardingStepsOutdatedParams | OnboardingFinishedParams;
   /** Where the notification leads in the app (a path, never an outside address). */
   link: string;
   createdAt: Date;

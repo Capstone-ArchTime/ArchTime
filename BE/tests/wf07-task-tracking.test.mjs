@@ -19,13 +19,14 @@ import { JwtTokenService } from "../src/infrastructure/services/JwtTokenService.
 import { InMemoryTaskRepository, minedCommits } from "./task-fakes.mjs";
 
 // mia maintains "shop" (personal project of owen); dev is a member; out is a stranger; admin operates the platform.
-// "org-app" belongs to organization Acme (owner olga).
+// "org-app" belongs to organization Acme (owner olga, who also named herself its project manager: BR-ACC-12).
 const user = (id, role = UserRole.USER) => ({ id, name: id, email: `${id}@x.io`, role, status: UserStatus.ACTIVE, isVerified: true, tokenVersion: 0 });
 const users = [user("owen"), user("mia"), user("dev"), user("out"), user("olga"), user("admin", UserRole.SYSTEM_ADMINISTRATOR)];
 const project = (id, userId, organizationId) => ({ id, name: id, userId, organizationId, visibility: RepoVisibility.PRIVATE, status: ProjectStatus.COMPLETED, createdAt: new Date(), updatedAt: new Date() });
 const projects = [project("shop", "owen"), project("org-app", "olga", "acme")];
 const members = [["shop", "mia", ProjectMemberRole.MAINTAINER], ["shop", "dev", ProjectMemberRole.MEMBER]]
   .map(([projectId, userId, role], i) => ({ id: `m${i}`, projectId, userId, role, status: MemberStatus.ACTIVE }));
+members.push({ id: "m-olga", projectId: "org-app", userId: "olga", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "olga" });
 const orgMembers = [{ id: "om1", organizationId: "acme", userId: "olga", role: OrganizationRole.OWNER, createdAt: new Date() }];
 
 const projectRepo = {

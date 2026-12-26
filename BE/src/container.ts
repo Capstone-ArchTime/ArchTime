@@ -70,7 +70,7 @@ import { AccountActivationUseCase, type IssuedActivation } from "./application/u
 import { withOrganizationLock } from "./infrastructure/services/OrganizationLock.js";
 import { organizationInvitationAnnouncer } from "./application/use-cases/organizations/organizationInvitationAnnouncer.js";
 import { MongoPendingInvitationStore } from "./infrastructure/repositories/MongoPendingInvitationStore.js";
-import { GetAdminOrganizationsUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
+import { GetAdminOrganizationsUseCase, OpenOrganizationUseCase, SuspendOrganizationUseCase } from "./application/use-cases/admin/GetAdminOrganizationsUseCase.js";
 import { AdminOrganizationController } from "./presentation/controllers/AdminOrganizationController.js";
 import { OrganizationCredentialUseCases } from "./application/use-cases/organizations/OrganizationCredentialUseCases.js";
 import { OrganizationController } from "./presentation/controllers/OrganizationController.js";
@@ -289,6 +289,7 @@ const registerProjectUseCase = new RegisterProjectUseCase(
     requireCredential: (organizationId, credentialId) => organizationCredentialUseCases.requireCredential(organizationId, credentialId),
   },
   userId => AiCreditService.assertCanAddWorkspace(userId),
+  entry => AuditService.log({ ...entry, targetType: "project" }),
 );
 const getAllProjectsUseCase = new GetAllProjectsUseCase(
   projectRepository,
@@ -595,10 +596,11 @@ export const agentController = new AgentController(
 export const adminLlmController = new AdminLlmController(new AdminLlmUseCases(auditLogger, systemSettings, llmDependencies()));
 
 // RF-14, UC-25: organizations for System Administrators (metadata only) and their temporary suspension.
-const adminOrganizationsUseCase = new GetAdminOrganizationsUseCase(organizationRepository, projectRepository, userRepository);
+const adminOrganizationsUseCase = new GetAdminOrganizationsUseCase(organizationRepository, projectRepository, userRepository, invitationTtlMs());
 const adminOrganizationController = new AdminOrganizationController(
   adminOrganizationsUseCase,
   new SuspendOrganizationUseCase(organizationRepository, adminOrganizationsUseCase, entry => AuditService.log({ ...entry, targetType: "organization" })),
+  new OpenOrganizationUseCase(organizationUseCases, adminOrganizationsUseCase, entry => AuditService.log({ ...entry, targetType: "organization" })),
 );
 
 export const adminControllersConfig: AdminControllersConfig = {
@@ -695,8 +697,9 @@ export const projectMaintainerController = new ProjectMaintainerController({
     memberRepository,
     userRepository,
     emailService,
-    env.corsOrigin,
+    webUrl, // one address: CORS_ORIGIN may list several, which would break the link in the e-mail
     organizationRepository,
+    list => notificationUseCases.notify(list),
   ),
   getInvitationsUseCase: new GetProjectInvitationsUseCase(projectInvitations),
   cancelInvitationUseCase: new CancelProjectInvitationUseCase(projectInvitations),

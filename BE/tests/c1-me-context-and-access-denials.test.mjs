@@ -209,7 +209,7 @@ test("GET /api/me/context needs a live session", async (t) => {
   assert.equal((await context("locked")).status, 401);
 });
 
-test("me/context: an organization owner sees the organization with every action and its workspaces", async (t) => {
+test("me/context: an organization owner sees the organization with every action, and its workspaces without their content (BR-ACC-12)", async (t) => {
   if (!connected) return t.skip("MongoDB is not reachable");
   const { status, body } = await context("olivia");
   assert.equal(status, 200);
@@ -220,7 +220,7 @@ test("me/context: an organization owner sees the organization with every action 
   assert.ok(acme.actions.includes("org:owner"));
   const api = body.data.projects.find((p) => p.name === "acme-api");
   assert.equal(api.organizationId, String(orgs.acme._id));
-  assert.deepEqual(api.actions, ["metadata", "read", "propose", "write", "admin", "owner"]);
+  assert.deepEqual(api.actions, ["metadata", "owner"]);
 });
 
 test("me/context: project roles give their actions; an organization member without a role gets no workspace", async (t) => {

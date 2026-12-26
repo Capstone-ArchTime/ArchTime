@@ -48,6 +48,7 @@ function world() {
     ],
   };
   const audit = [];
+  const grants = [];
   const uc = new TransferProjectUseCase(
     {
       findById: async id => { const p = projects.find(x => x.id === id); return p ? { ...p } : null; },
@@ -58,10 +59,13 @@ function world() {
       findById: async id => (orgMembers[id] ? { id, name: id.toUpperCase(), suspension: suspended[id] ?? null } : null),
       findMember: async (org, user) => (orgMembers[org]?.[user] ? { organizationId: org, userId: user, role: orgMembers[org][user] } : null),
     },
-    { findByProjectId: async id => projectMembers[id] ?? [] },
+    {
+      findByProjectId: async id => (projectMembers[id] ?? []).map((m, i) => ({ id: `${id}-m${i}`, ...m })),
+      setOwnershipGrant: async (id, state) => { grants.push({ id, ...state }); return { id, ...state }; },
+    },
     async e => { audit.push(e); },
   );
-  return { uc, projects, audit };
+  return { uc, projects, audit, grants };
 }
 
 test('the preview names the members who would lose access and flags a repository the organization already has', async () => {
@@ -79,6 +83,17 @@ test('the move sets the organization, keeps the project id, and is audited', asy
   assert.deepEqual([project.id, project.organizationId, projects[0].organizationId], ['p1', 'org1', 'org1']);
   assert.equal(preview.organization.name, 'ORG1');
   assert.deepEqual(audit.map(a => [a.action, a.userId, a.targetId, a.details.organizationId, a.details.membersLosingAccess]), [['PROJECT_TRANSFER', 'olga', 'p1', 'org1', ['bob']]]);
+});
+
+test('the person moving the project stays its project manager, by name and on record (BR-ACC-12)', async () => {
+  const { uc, audit, grants } = world();
+  await uc.execute({ projectId: 'p1', organizationId: 'org1', userId: 'olga' });
+  assert.deepEqual(grants, [{ id: 'p1-m0', role: 'project-maintainer', ownershipGrant: false, invitedBy: 'olga' }]);
+  assert.equal(audit[0].details.keptAsManager, true);
+  // Without a member row of their own there is nothing to keep: the move stands and says so.
+  const other = world();
+  await other.uc.execute({ projectId: 'p4', organizationId: 'org1', userId: 'olga' });
+  assert.deepEqual([other.grants.length, other.audit[0].details.keptAsManager], [0, false]);
 });
 
 test('MSG18: an organization that already has the repository refuses it, and nothing moves', async () => {

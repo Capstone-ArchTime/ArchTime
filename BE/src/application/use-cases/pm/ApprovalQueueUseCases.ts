@@ -5,7 +5,7 @@ import {
   type IApprovalRequest,
 } from "../../../domain/entities/ApprovalRequest.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
-import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
 import type { IWorkspaceDiagram } from "../../../domain/entities/Workspace.js";
 import type { LatestCommitLookup } from "../../../domain/interfaces/ILatestCommit.js";
@@ -126,6 +126,11 @@ export class ApproveRequestUseCase {
         throw new BadRequestError(
           `Cannot approve request that is already ${approval.status}.`,
         );
+      }
+      // BR-ACC-13: a request is approved by someone else than the person who made it, whatever their role. Its author may
+      // still reject (withdraw) it, and a project manager can change the diagram directly, in their own name.
+      if (approval.requestedBy === input.reviewerId) {
+        throw new ForbiddenError("You cannot approve your own request. Ask another project manager.", "SELF_APPROVAL_FORBIDDEN");
       }
 
       const ws = approval.type === ApprovalType.ARCHITECTURE_CHANGE && this.workspaceRepository ? await this.workspaceRepository.findByProjectId(input.projectId) : null;

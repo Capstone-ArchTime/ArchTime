@@ -81,3 +81,20 @@ test('a refused suspension surfaces the server message (403 for a non-administra
   t.mock.method(globalThis, 'fetch', async () => Response.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden: insufficient role.' } }, { status: 403 }));
   await assert.rejects(suspendOrganization('o1', 'Security review'), /insufficient role/);
 });
+
+// ── BR-ACC-14: a System Administrator opens an organization for its owner ────
+import { inviteOrganizationOwner, openOrganization } from '../src/features/admin-organizations.ts';
+
+test('opening an organization names its owner by e-mail, and asking another owner goes to that organization', async (t) => {
+  signedIn(t);
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    asked.push(`${init.method} ${String(url).replace(/^.*\/api/, '')} ${init.body}`);
+    return Response.json({ success: true, data: { organization: { id: 'o1', name: 'Acme', owners: [], invitedOwners: [{ userId: 'u1', name: 'olivia', email: 'o@x.io', expiresAt: '2027-01-02T00:00:00Z', expired: false }] } } });
+  });
+  const created = await openOrganization({ name: ' Acme ', ownerEmail: ' o@x.io ', description: '  ' });
+  assert.deepEqual(created.invitedOwners, [{ userId: 'u1', name: 'olivia', email: 'o@x.io', expiresAt: '2027-01-02T00:00:00Z', expired: false }]);
+  await inviteOrganizationOwner('o1', ' p@x.io ');
+  assert.deepEqual(asked, ['POST /admin/organizations {"name":"Acme","ownerEmail":"o@x.io"}', 'POST /admin/organizations/o1/owner {"email":"p@x.io"}']);
+  assert.deepEqual(toAdminOrganization({ id: 'o1' }).invitedOwners, [], 'an older server sends none');
+});

@@ -228,11 +228,17 @@ test("S06 A member of one organization cannot reach another organization or its 
   assert.equal(await status("GET", "/projects/acme-api/snapshots", "dora"), 404, "a public organization project is still members only");
 });
 
-test("S07 Project Owner manages the project: members, invitations, approvals, deletion", async (t) => {
+test("S07 An organization's owner deletes its projects; members, invitations and approvals belong to the project manager (BR-ACC-12)", async (t) => {
   const { status } = await start(t);
-  for (const [method, path] of [["POST", "/projects/acme-api/members/invite"], ["GET", "/projects/acme-api/invitations"], ["POST", "/projects/acme-api/approvals/a1/approve"], ["DELETE", "/projects/acme-api"]]) {
-    assert.equal(await status(method, path, "alice"), 200, `${method} ${path}`);
+  for (const [method, path] of [["POST", "/projects/acme-api/members/invite"], ["GET", "/projects/acme-api/invitations"], ["POST", "/projects/acme-api/approvals/a1/approve"]]) {
+    assert.equal(await status(method, path, "alice"), 403, `the owner without a project role: ${method} ${path}`);
+    assert.equal(await status(method, path, "bob"), 200, `the project manager: ${method} ${path}`);
+    assert.equal(await status(method, path.replace("acme-api", "eve-private"), "eve"), 200, `the owner of a personal project: ${method} ${path}`);
   }
+  assert.equal(await status("GET", "/projects/acme-api/snapshots", "alice"), 403, "nor does owning it open its history");
+  assert.equal(await status("GET", "/projects/acme-api", "alice"), 200, "its metadata stays visible");
+  assert.equal(await status("DELETE", "/projects/acme-api", "bob"), 403, "a project manager cannot delete it");
+  assert.equal(await status("DELETE", "/projects/acme-api", "alice"), 200);
   assert.equal(await status("DELETE", "/projects/eve-private", "eve"), 200, "personal project owner too");
 });
 
@@ -332,6 +338,10 @@ test("S13 only a System Administrator suspends or reactivates an organization, w
 test("S14 while suspended, the organization's workspaces are closed to everyone and owners cannot change it; reactivating restores access", async (t) => {
   const { call, status, w } = await start(t);
   const membersBefore = w.orgMembers.length;
+  // Alice and Dora also do the technical work: each was named project manager (BR-ACC-12).
+  for (const [projectId, userId] of [["acme-api", "alice"], ["acme-web", "alice"], ["beta-core", "dora"]]) {
+    w.projectMembers.push({ id: `pm-${projectId}-${userId}`, projectId, userId, role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: userId });
+  }
   await call("POST", "/admin/organizations/acme/suspend", "admin", { reason: "Security review" });
 
   for (const who of ["alice", "bob", "carl"]) {

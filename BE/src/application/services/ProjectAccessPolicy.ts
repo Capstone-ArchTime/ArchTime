@@ -1,7 +1,7 @@
 import type { IProject } from "../../domain/entities/Project.js";
 import { RepoVisibility, viewerAccessOf } from "../../domain/entities/Project.js";
 import { UserRole } from "../../domain/entities/User.js";
-import { MemberStatus, ProjectMemberRole } from "../../domain/entities/ProjectMember.js";
+import { MemberStatus, ProjectMemberRole, explicitProjectRole } from "../../domain/entities/ProjectMember.js";
 import { OrganizationRole, isSuspended } from "../../domain/entities/Organization.js";
 import type { IProjectRepository } from "../../domain/interfaces/IProjectRepository.js";
 import type { IProjectMemberRepository } from "../../domain/interfaces/IProjectMemberRepository.js";
@@ -14,7 +14,7 @@ import { ForbiddenError, NotFoundError } from "../../shared/errors/AppError.js";
  * propose  – ask the project managers for an architecture change (an approval request); members, not viewers
  * write    – project manager work: scan, mine, cluster, refine, ADRs, rules, diagram
  * admin    – manage the project's members, invitations and approvals
- * owner    – delete the project
+ * owner    – delete the project; says nothing about its content
  */
 export type ProjectAction = "metadata" | "read" | "propose" | "write" | "admin" | "owner";
 
@@ -41,8 +41,11 @@ const EVERYTHING = set("metadata", "read", "propose", "write", "admin", "owner")
 const MAINTAINER = set("metadata", "read", "propose", "write", "admin");
 /** A project member: reads, and proposes changes that a project manager approves or rejects (WF-04, DS-04a). */
 const MEMBER = set("metadata", "read", "propose");
+const MEMBER_AND_OWNER = set("metadata", "read", "propose", "owner");
 const READER = set("metadata", "read");
 const METADATA = set("metadata");
+/** BR-ACC-12: what an Organization Owner has on each of its projects, before any role they were given in it. */
+const GOVERNANCE = set("metadata", "owner");
 const NOTHING = set();
 
 export interface AccessUser { userId: string; role: UserRole | string }
@@ -54,19 +57,21 @@ export interface AccessUser { userId: string; role: UserRole | string }
  *    work as for anyone else.
  * 2. Organization projects are visible to members of their organization only; leaving the organization ends access,
  *    project ownership included.
- * 3. Organization Owner: project manager rights on every project of the organization, and may delete them. Organization
- *    Admin: metadata of every project of the organization; anything more only through a project role someone else
- *    granted them (BR-ACC-01/09/10).
- * 4. Project Owner: everything.
+ * 3. Administration and technical work are separate in an organization (BR-ACC-12). Organization Owner: metadata of every
+ *    project of the organization, and may delete or transfer them; reading or changing the content needs a project role
+ *    given on purpose (OrganizationUseCases.assignProjectManager, which an Owner may use for themselves and which is
+ *    audited), also in a project they own. Organization Admin: metadata of every project of the organization; anything
+ *    more only through a project role someone else granted them (BR-ACC-01/09/10).
+ * 4. Owner of a personal project: everything.
  * 5. Project Manager (role id "project-maintainer"): read, propose, write, admin. Project Member: read, propose.
  * 6. Public personal projects: read for any signed-in user (viewer), unless the owner turned viewing off (BR-17).
  */
 export class ProjectAccessPolicy {
   constructor(
-    private readonly projects: Pick<IProjectRepository, "findById" | "findByUserId" | "findByOrganizationId" | "findByIds">,
+    private readonly projects: Pick<IProjectRepository, "findById" | "findByUserId" | "findByIds">,
     private readonly members: Pick<IProjectMemberRepository, "findByProjectAndUserId" | "findByUserId">,
     // findById is optional for stores written before suspension existed; without it no organization counts as suspended.
-    private readonly organizations?: Pick<IOrganizationRepository, "findMember" | "listMembershipsOfUser"> & Partial<Pick<IOrganizationRepository, "findById">>,
+    private readonly organizations?: Pick<IOrganizationRepository, "findMember"> & Partial<Pick<IOrganizationRepository, "findById">>,
   ) {}
 
   async evaluate(project: IProject, user: AccessUser): Promise<ProjectAccess> {
@@ -91,9 +96,12 @@ export class ProjectAccessPolicy {
       const organization = this.organizations?.findById ? await this.organizations.findById(project.organizationId) : null;
       if (isSuspended(organization)) return { role: null, actions: NOTHING, suspended: true };
       if (orgMember.role === OrganizationRole.OWNER) {
-        return project.userId === user.userId
-          ? { role: "owner", actions: EVERYTHING, memberRole: "owner" }
-          : { role: "organization-owner", actions: EVERYTHING, memberRole: ProjectMemberRole.MAINTAINER };
+        const given = explicitProjectRole(await this.members.findByProjectAndUserId(project.id, user.userId), project);
+        return {
+          role: project.userId === user.userId ? "owner" : "organization-owner",
+          actions: given === ProjectMemberRole.MAINTAINER ? EVERYTHING : given ? MEMBER_AND_OWNER : GOVERNANCE,
+          ...(given ? { memberRole: given } : {}),
+        };
       }
       organizationAdmin = orgMember.role === OrganizationRole.ADMIN;
     }
@@ -103,10 +111,12 @@ export class ProjectAccessPolicy {
     if (!project.organizationId && project.userId === user.userId) return { role: "owner", actions: EVERYTHING, memberRole: "owner" };
 
     const member = await this.members.findByProjectAndUserId(project.id, user.userId);
-    if (member && member.status === MemberStatus.ACTIVE) {
-      return member.role === ProjectMemberRole.MAINTAINER
-        ? { role: "project-maintainer", actions: MAINTAINER, memberRole: member.role }
-        : { role: "developer-analyst", actions: MEMBER, memberRole: member.role };
+    // In an organization a row left by ownership is no role either; in a personal project every active row counts.
+    const role = project.organizationId ? explicitProjectRole(member, project) : member?.status === MemberStatus.ACTIVE ? member.role : null;
+    if (role) {
+      return role === ProjectMemberRole.MAINTAINER
+        ? { role: "project-maintainer", actions: MAINTAINER, memberRole: role }
+        : { role: "developer-analyst", actions: MEMBER, memberRole: role };
     }
 
     if (!project.organizationId && project.visibility === RepoVisibility.PUBLIC && viewerAccessOf(project).publicRead) {
@@ -134,22 +144,18 @@ export class ProjectAccessPolicy {
   }
 
   /**
-   * Every project the user may read, with their access: owned and joined projects, plus all projects of the
-   * organizations they own. Public projects of other people are not listed (they are opened by link).
+   * Every project the user may read, with their access: their personal projects and those they have a role in. Projects of
+   * an organization they own but have no role in are not here (BR-ACC-12): those are listed, as metadata, on the
+   * organization. Public projects of other people are not listed either (they are opened by link).
    */
   async readableProjects(user: AccessUser): Promise<{ project: IProject; access: ProjectAccess }[]> {
-    const [owned, memberships, orgMemberships] = await Promise.all([
+    const [owned, memberships] = await Promise.all([
       this.projects.findByUserId(user.userId),
       this.members.findByUserId(user.userId),
-      this.organizations ? this.organizations.listMembershipsOfUser(user.userId) : Promise.resolve([]),
     ]);
-    const ownedOrgIds = orgMemberships.filter(m => m.role === OrganizationRole.OWNER).map(m => m.organizationId);
-    const [joined, ...orgProjects] = await Promise.all([
-      this.projects.findByIds(memberships.filter(m => m.status === MemberStatus.ACTIVE).map(m => m.projectId)),
-      ...ownedOrgIds.map(id => this.projects.findByOrganizationId(id)),
-    ]);
+    const joined = await this.projects.findByIds(memberships.filter(m => m.status === MemberStatus.ACTIVE).map(m => m.projectId));
     const unique = new Map<string, IProject>();
-    for (const p of [...owned, ...joined, ...orgProjects.flat()]) unique.set(p.id, p);
+    for (const p of [...owned, ...joined]) unique.set(p.id, p);
     const evaluated = await Promise.all([...unique.values()].map(async project => ({ project, access: await this.evaluate(project, user) })));
     return evaluated.filter(e => e.access.actions.has("read"));
   }
@@ -175,6 +181,11 @@ export function deniedMessage(access: ProjectAccess, action: ProjectAction): str
     return action === "owner"
       ? "Forbidden: only the workspace owner or an owner of its organization can delete it."
       : "Forbidden: organization admins see only a workspace's metadata; ask its project manager or an organization owner for access.";
+  }
+  if (access.actions.has("owner")) {
+    return access.actions.has("read")
+      ? "Forbidden: only project managers can perform this action. An organization owner can assign one, themselves included, in the organization's workspaces."
+      : "Forbidden: owning the organization does not open its workspaces' content. Assign a project manager, or yourself, in the organization's workspaces first.";
   }
   if (action === "owner") return "Forbidden: only the workspace owner or an owner of its organization can delete it.";
   if (action === "propose") return "Forbidden: only members of this workspace can propose a change.";

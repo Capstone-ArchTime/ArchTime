@@ -29,7 +29,7 @@ import TransferProjectModal from '@/components/TransferProjectModal';
 import DeleteWorkspaceModal from '@/components/DeleteWorkspaceModal';
 import { Link } from 'react-router-dom';
 import { byRecent, getWorkspaces, hasMinedHistory, nextStep, STATUS_LABELS, type Workspace } from '@/features/workspace-summary';
-import { buildRegistration, can, listCredentials, listMembers, listOrganizations, suspensionNotice, workspaceSpaces } from '@/features/organizations-api';
+import { buildRegistration, can, listCredentials, listMembers, listOrganizationProjects, listOrganizations, managesProject, NO_MANAGER, suspensionNotice, workspaceSpaces } from '@/features/organizations-api';
 import type { Credential, Organization, OrganizationMember } from '@/features/organizations-api';
 import { translateOr, useT } from '@/i18n';
 import { useAuth } from '@/auth/auth-context';
@@ -58,7 +58,7 @@ const Projects: React.FC = () => {
   const [access, setAccess] = useState<'token' | 'credential'>('credential');
   const [credentialId, setCredentialId] = useState('');
   // BR-ACC-09: an organization workspace is owned by an Org Owner (the caller when they are one; an Admin chooses one)
-  // and may get a first manager. '' = the caller as owner / no manager yet.
+  // and may get a first manager. '' = the caller as owner / the manager not chosen yet.
   const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
   const [ownerUserId, setOwnerUserId] = useState('');
   const [pmUserId, setPmUserId] = useState('');
@@ -97,10 +97,23 @@ const Projects: React.FC = () => {
   const chooseSpace = (id: string) => { setOrganizationId(id); setOrgMembers([]); setCredentials(null); setCredentialId(''); setOwnerUserId(''); setPmUserId(''); };
   const me = user?.id ?? '';
   const ownerChoices = orgMembers.filter(x => x.role === 'owner');
-  // An Admin never names themselves manager (BR-ACC-02); the owner is a project manager already.
-  const managerChoices = orgMembers.filter(x => x.userId !== (ownerUserId || me) && !(chosenOrg?.myRole !== 'owner' && x.userId === me));
+  // An Owner may choose themselves (owning a workspace does not open it, BR-ACC-12); an Admin never does (BR-ACC-02).
+  const managerChoices = orgMembers.filter(x => x.userId !== me);
 
   const [projectsList, setProjectsList] = useState<Workspace[] | null>(null);
+  // Workspaces of the account's own organizations that it has no role in are not in the list below: say where they are.
+  const [elsewhere, setElsewhere] = useState<{ id: string; name: string; count: number }[]>([]);
+  useEffect(() => {
+    const owned = (organizations ?? []).filter(o => o.myRole === 'owner' && !o.suspension);
+    if (!owned.length || !me) return;
+    const controller = new AbortController();
+    Promise.all(owned.map(o => listOrganizationProjects(o.id, controller.signal)
+      .then(list => ({ id: o.id, name: o.name, count: list.filter(p => !managesProject(p, me) && !projectsList?.some(x => x.id === p.id)).length }))
+      .catch(() => ({ id: o.id, name: o.name, count: 0 }))))
+      .then(list => { if (!controller.signal.aborted) setElsewhere(list.filter(x => x.count > 0)); });
+    return () => controller.abort();
+  }, [organizations, me, projectsList]);
+
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchProjects = useCallback(async () => {
@@ -146,9 +159,10 @@ const Projects: React.FC = () => {
       {
         const projectId = data.data.project.id;
 
-        if (ownerUserId && ownerUserId !== user?.id) {
-          // Created for another owner (BR-ACC-09): the creator gets no access from it, so the owner starts the mining.
-          message.success(t('ws.registeredFor', { name: orgMembers.find(x => x.userId === ownerUserId)?.name ?? '' }));
+        if (organizationId && pmUserId !== me) {
+          // Only its manager opens an organization workspace (BR-ACC-12), so that person starts the mining.
+          const manager = orgMembers.find(x => x.userId === pmUserId);
+          message.success(manager ? t('ws.registeredFor', { name: manager.name }) : t('ws.registeredNoManager'));
         } else {
           // Only read the commit history here; the user chooses what to mine (a date range or everything).
           // A failed scan is not fatal: Manage mining offers it again.
@@ -217,6 +231,13 @@ const Projects: React.FC = () => {
             {suspended}
           </div>
         )}
+
+        {elsewhere.map(o => (
+          <div key={o.id} role="status" className="border border-[var(--at-line)] bg-[var(--at-panel)] p-4 text-sm text-[var(--at-muted)] flex flex-wrap items-center justify-between gap-3">
+            <span>{t('ws.noRole', { name: o.name, count: o.count })}</span>
+            <Link to={`/organizations/${encodeURIComponent(o.id)}?tab=workspaces`} className="font-semibold text-[var(--at-link)]">{t('ws.noRoleOpen')}</Link>
+          </div>
+        ))}
 
         {loadError && (
           <div role="alert" className="border border-[var(--at-danger)]/40 bg-[var(--at-danger)]/5 p-4 text-sm text-[var(--at-danger-text)] flex flex-wrap items-center justify-between gap-3">
@@ -431,7 +452,7 @@ const Projects: React.FC = () => {
                     <div className="space-y-1.5">
                       <label htmlFor="project-owner" className="at-label text-[var(--at-muted)] uppercase block"
                         style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.owner')}</label>
-                      <select id="project-owner" value={ownerUserId} onChange={(e) => { setOwnerUserId(e.target.value); setPmUserId(''); }}
+                      <select id="project-owner" value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)}
                         className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
                         {chosenOrg?.myRole === 'owner'
                           ? <option value="" className="bg-[var(--at-panel-2)]">{t('ws.create.ownerMe')}</option>
@@ -441,10 +462,14 @@ const Projects: React.FC = () => {
                     </div>
                     <div className="space-y-1.5">
                       <label htmlFor="project-manager" className="at-label text-[var(--at-muted)] uppercase block"
-                        style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.manager')} <span className="text-[var(--at-muted)]">{t('common.optional')}</span></label>
+                        style={{ fontFamily: 'var(--at-font-mono)' }}>{t('ws.create.manager')}{chosenOrg?.myRole !== 'owner' && <> <span className="text-[var(--at-muted)]">{t('common.optional')}</span></>}</label>
                       <select id="project-manager" value={pmUserId} onChange={(e) => setPmUserId(e.target.value)}
                         className="w-full h-10 bg-[var(--at-panel-2)] border border-[var(--at-line)] px-3 text-sm text-[var(--at-text)] focus:outline-none focus:border-[var(--at-accent)]/50 focus:ring-1 focus:ring-[var(--at-accent)]/20">
-                        <option value="" className="bg-[var(--at-panel-2)]">{t('ws.create.noManager')}</option>
+                        {chosenOrg?.myRole === 'owner' && <>
+                          <option value="" disabled className="bg-[var(--at-panel-2)]">{t('ws.create.chooseManager')}</option>
+                          <option value={me} className="bg-[var(--at-panel-2)]">{t('ws.create.managerMe')}</option>
+                        </>}
+                        <option value={chosenOrg?.myRole === 'owner' ? NO_MANAGER : ''} className="bg-[var(--at-panel-2)]">{t('ws.create.noManager')}</option>
                         {managerChoices.map(x => <option key={x.userId} value={x.userId} className="bg-[var(--at-panel-2)]">{x.name}</option>)}
                       </select>
                     </div>

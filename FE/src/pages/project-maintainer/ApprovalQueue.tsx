@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Empty, Form, Input, Modal, Select, Spin, Tag } from 'antd';
+import { App, Button, Empty, Form, Input, Modal, Select, Spin, Tag, Tooltip } from 'antd';
 import { CheckCircle2, XCircle, Clock, Filter, GitCommit } from 'lucide-react';
+import { useAuth } from '@/auth/auth-context';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import type { ProjectSummary } from '@/features/project-data';
 import { ManagedWorkspaces } from './managed';
@@ -28,7 +29,7 @@ const MSG = defineMessages({
   requestedBy: 'requested by {name}', details: 'Details', reject: 'REJECT', approve: 'APPROVE', proposal: 'Proposal', close: 'Close', commit: '{project} · Commit {commit}',
   requestedOn: 'Requested by {name} on {date}', reviewedOn: 'Reviewed by {name} on {date}', reason: 'Reason: {reason}', approveTitle: 'Approve this proposal?', rejectTitle: 'Reject this proposal?',
   submit: 'Submit', rejectReason: 'Reason for rejection', comment: 'Comment (optional)', createTitle: 'Create proposal', create: 'Create', titleLabel: 'Title', sha: 'Commit SHA',
-  shaInvalid: 'Enter a 7–40 character hexadecimal commit SHA.', description: 'Description',
+  ownRequest: 'You made this proposal, so another project manager has to approve it. You can still reject it to withdraw it.', shaInvalid: 'Enter a 7–40 character hexadecimal commit SHA.', description: 'Description',
 }, {
   PENDING: 'ĐANG CHỜ', APPROVED: 'ĐÃ DUYỆT', REJECTED: 'BỊ TỪ CHỐI', all: 'Tất cả', pendingF: 'Đang chờ', approvedF: 'Đã duyệt', rejectedF: 'Bị từ chối', pending: 'đang chờ', approved: 'đã duyệt', rejected: 'bị từ chối',
   title: 'Hàng đợi phê duyệt', loadFailed: 'Không tải được không gian làm việc này.', created: 'Đã tạo đề xuất.', createFailed: 'Không tạo được đề xuất.', approvedMsg: 'Đã duyệt đề xuất.', rejectedMsg: 'Đã từ chối đề xuất.',
@@ -37,7 +38,7 @@ const MSG = defineMessages({
   requestedBy: 'do {name} yêu cầu', details: 'Chi tiết', reject: 'TỪ CHỐI', approve: 'DUYỆT', proposal: 'Đề xuất', close: 'Đóng', commit: '{project} · Commit {commit}',
   requestedOn: '{name} yêu cầu lúc {date}', reviewedOn: '{name} duyệt lúc {date}', reason: 'Lý do: {reason}', approveTitle: 'Duyệt đề xuất này?', rejectTitle: 'Từ chối đề xuất này?',
   submit: 'Gửi', rejectReason: 'Lý do từ chối', comment: 'Nhận xét (không bắt buộc)', createTitle: 'Tạo đề xuất', create: 'Tạo', titleLabel: 'Tiêu đề', sha: 'SHA của commit',
-  shaInvalid: 'Hãy nhập SHA commit dạng thập lục phân dài 7–40 ký tự.', description: 'Mô tả',
+  ownRequest: 'Bạn là người tạo đề xuất này nên phải để một quản lý dự án khác duyệt. Bạn vẫn có thể từ chối để rút lại.', shaInvalid: 'Hãy nhập SHA commit dạng thập lục phân dài 7–40 ký tự.', description: 'Mô tả',
 });
 
 const statusMeta: Record<ApprovalStatus, { label: 'PENDING' | 'APPROVED' | 'REJECTED'; color: string; icon: typeof Clock }> = {
@@ -60,6 +61,7 @@ export default function ApprovalQueue() {
 
 function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
   const { message } = App.useApp();
+  const { user } = useAuth();
   const [selectedProject, setSelectedProject] = useState(() => pickWorkspace(projects));
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +98,7 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
     setRevision(v => v + 1);
   }
 
-  const pendingCount = approvals.filter(a => a.status === 'pending').length;
+  const pendingCount = approvals.filter(a => a.status === 'pending' && a.requestedBy !== user?.id).length;
   const filtered = approvals.filter(a => activeFilter === 'all' || a.status === activeFilter);
 
   async function handleCreate(values: { title: string; commit: string; description: string }) {
@@ -241,14 +243,18 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
                           >
                             {m('reject')}
                           </Button>
-                          <Button
-                            size="small"
-                            type="primary"
-                            onClick={() => startReview(item, 'approve')}
-                            style={{ fontFamily: fontFamily.mono, background: 'var(--at-success)', borderColor: 'var(--at-success)' }}
-                          >
-                            {m('approve')}
-                          </Button>
+                          {/* BR-ACC-13: nobody approves their own proposal; the server refuses it too. */}
+                          <Tooltip title={item.requestedBy === user?.id ? m('ownRequest') : undefined}>
+                            <Button
+                              size="small"
+                              type="primary"
+                              disabled={item.requestedBy === user?.id}
+                              onClick={() => startReview(item, 'approve')}
+                              style={item.requestedBy === user?.id ? { fontFamily: fontFamily.mono } : { fontFamily: fontFamily.mono, background: 'var(--at-success)', borderColor: 'var(--at-success)' }}
+                            >
+                              {m('approve')}
+                            </Button>
+                          </Tooltip>
                         </>
                       )}
                     </div>

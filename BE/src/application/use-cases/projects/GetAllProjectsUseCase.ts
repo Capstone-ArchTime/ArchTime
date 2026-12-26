@@ -5,9 +5,15 @@ import { UserRole } from "../../../domain/entities/User.js";
 import type { PaginatedResult } from "../../../shared/utils/apiResponse.js";
 import type { ProjectAccess, ProjectAccessPolicy } from "../../services/ProjectAccessPolicy.js";
 
-/** Clients know six role labels; an organization owner works as a project manager (an organization admin sees metadata only). */
-const roleLabel = (access: ProjectAccess): ProjectItemDTO["userRole"] =>
-  access.role === "organization-owner" ? "project-maintainer" : access.role ?? "viewer";
+/**
+ * The role a client shows: what the person does in the project. For an owner of an organization's project that is the role
+ * they were given there (BR-ACC-12), and "organization-owner" when they have none and see only its metadata.
+ */
+export function clientRole(project: { organizationId?: string | null }, access: ProjectAccess): ProjectItemDTO["userRole"] {
+  if (access.role !== "organization-owner" && !(access.role === "owner" && project.organizationId)) return access.role ?? "viewer";
+  if (access.actions.has("write")) return access.role === "owner" ? "owner" : "project-maintainer";
+  return access.actions.has("read") ? "developer-analyst" : "organization-owner";
+}
 
 export interface GetAllProjectsRequest {
   userId: string;
@@ -19,7 +25,7 @@ export interface GetAllProjectsRequest {
 }
 
 export interface ProjectItemDTO extends IProject {
-  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "organization-admin" | "viewer";
+  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "organization-owner" | "organization-admin" | "viewer";
   isOwner: boolean;
   isMaintainer: boolean;
 }
@@ -33,7 +39,7 @@ export class GetAllProjectsUseCase {
 
   /**
    * Lists what the user may read according to ProjectAccessPolicy: organization projects of organizations they left
-   * drop out, and organization owners see every project of their organizations.
+   * drop out, and organization owners see the projects they were given a role in (the others are on the organization).
    */
   private async listReadable(params: GetAllProjectsRequest): Promise<PaginatedResult<ProjectItemDTO>> {
     const readable = await this.accessPolicy!.readableProjects({ userId: params.userId, role: params.userRole ?? UserRole.USER });
@@ -57,7 +63,7 @@ export class GetAllProjectsUseCase {
         const access = accessById.get(project.id)!;
         return {
           ...project,
-          userRole: roleLabel(access),
+          userRole: clientRole(project, access),
           isOwner: access.role === "owner",
           isMaintainer: access.actions.has("write"),
         };

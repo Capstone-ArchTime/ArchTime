@@ -1,3 +1,4 @@
+import { ownedOrganization } from "./organization-fakes.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { UserRole } from "../src/domain/entities/User.ts";
@@ -137,14 +138,12 @@ const as = (userId, role = UserRole.USER) => ({ userId, role });
 
 // ── organizations and members ────────────────────────────────────────────────
 
-test("Organization: the creator becomes its owner; only members can see it", async () => {
+test("Organization: only members can see it", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme Engineering" });
-  assert.equal(org.myRole, OrganizationRole.OWNER);
-  assert.equal((await w.orgUC.listMine("owner")).length, 1);
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme Engineering" });
+  assert.deepEqual((await w.orgUC.listMine("owner")).map((o) => o.myRole), [OrganizationRole.OWNER]);
   assert.equal((await w.orgUC.listMine("other")).length, 0);
   await assert.rejects(w.orgUC.get(org.id, "other"), rejectsWith(404), "non-members cannot probe organization ids");
-  await assert.rejects(w.orgUC.create({ userId: "owner", name: "A" }), rejectsWith(400));
 });
 
 /** Invites a person (UC-28) and has them accept, so they are an active member. */
@@ -157,7 +156,7 @@ async function joined(w, input) {
 
 test("Organization: an invitation gives no access until it is accepted; it can be declined or withdrawn (UC-28)", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const invited = await w.orgUC.addMember({ organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   assert.equal(invited.status, "invited");
   await assert.rejects(w.orgUC.get(org.id, "dev"), rejectsWith(404));
@@ -185,7 +184,7 @@ test("Organization: an invitation gives no access until it is accepted; it can b
 
 test("Organization: owners add members by email; members cannot manage", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   assert.equal(dev.role, OrganizationRole.MEMBER);
   assert.equal(dev.name, "Dan Dev");
@@ -198,7 +197,7 @@ test("Organization: owners add members by email; members cannot manage", async (
 
 test("FE-11-TC01 (F-10): Organization: the last owner cannot be demoted or removed (MSG16)", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const self = w.orgMembers.find((m) => m.userId === "owner");
   // BR-ACC-05: nobody changes their own organization role, so the only owner cannot demote themselves either.
   await assert.rejects(w.orgUC.updateMemberRole({ organizationId: org.id, userId: "owner", memberId: self.id, role: "member" }), (e) => rejectsWith(403)(e) && e.code === "SELF_GRANT_FORBIDDEN");
@@ -212,7 +211,7 @@ test("FE-11-TC01 (F-10): Organization: the last owner cannot be demoted or remov
 
 test("FE-11-TC02 (F-10): Organization: removing a member also removes them from every project of the organization", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
   w.projectMembers.push({ id: "pm-dev", projectId: project.id, userId: "dev", role: ProjectMemberRole.MEMBER, status: MemberStatus.ACTIVE });
@@ -230,7 +229,7 @@ test("FE-11-TC02 (F-10): Organization: removing a member also removes them from 
 
 test("Organization: removing a member withdraws their pending invitations to its projects only", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
   const personal = await w.register.execute({ name: "mine", repoUrl: "https://git.example/mine", visibility: RepoVisibility.PUBLIC, userId: "owner" });
@@ -247,7 +246,7 @@ test("Organization: removing a member withdraws their pending invitations to its
 
 test("Organization projects: a project role is only handed to members of the organization", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
   const personal = await w.register.execute({ name: "mine", repoUrl: "https://git.example/mine", visibility: RepoVisibility.PUBLIC, userId: "owner" });
@@ -275,7 +274,7 @@ test("Organization projects: a project role is only handed to members of the org
 
 test("Organization projects: an invitation sent before removal can no longer be accepted", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
   await w.orgUC.removeMember({ organizationId: org.id, userId: "owner", memberId: dev.id });
@@ -302,7 +301,7 @@ test("Organization projects: an invitation sent before removal can no longer be 
 
 test("Organization: a removed member's open session loses access to the organization's projects at once", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const project = await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "owner", organizationId: org.id });
   w.projectMembers.push({ id: "pm-dev-session", projectId: project.id, userId: "dev", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "owner" });
@@ -317,7 +316,7 @@ test("Organization: a removed member's open session loses access to the organiza
 
 test("Organization: any member may leave; members cannot remove others", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const dev = await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "oscar@else.io" });
   const oscar = w.orgMembers.find((m) => m.userId === "other");
@@ -330,7 +329,7 @@ test("Organization: any member may leave; members cannot remove others", async (
 
 test("Credentials: owners only, the token is never returned, rotating keeps the id", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const cred = await w.credUC.create({ organizationId: org.id, userId: "owner", name: "GitHub bot", token: "ghp_abcdefgh1234" });
   assert.equal(cred.last4, "1234");
@@ -349,7 +348,7 @@ test("Credentials: owners only, the token is never returned, rotating keeps the 
 
 test("Credentials: a credential in use cannot be deleted", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   const cred = await w.credUC.create({ organizationId: org.id, userId: "owner", name: "bot", token: "ghp_abcdefgh1234" });
   await w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PRIVATE, userId: "owner", organizationId: org.id, credentialId: cred.id });
   await assert.rejects(w.credUC.delete({ organizationId: org.id, userId: "owner", credentialId: cred.id }), rejectsWith(409));
@@ -362,8 +361,8 @@ test("Credentials: a credential in use cannot be deleted", async () => {
 
 test("Register: a private organization project clones with the organization credential, not a personal token", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
-  const other = await w.orgUC.create({ userId: "other", name: "Else" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
+  const other = await ownedOrganization(w.organizations, { userId: "other", name: "Else" });
   const cred = await w.credUC.create({ organizationId: org.id, userId: "owner", name: "bot", token: "ghp_abcdefgh1234" });
   const base = { name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PRIVATE };
 
@@ -381,7 +380,7 @@ test("Register: a private organization project clones with the organization cred
 
 test("Register: only organization owners create projects in the organization", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   await assert.rejects(
     w.register.execute({ name: "api", repoUrl: "https://git.example/api", visibility: RepoVisibility.PUBLIC, userId: "dev", organizationId: org.id }),
@@ -414,15 +413,21 @@ test("SM-01 -> deleted (BR-20): the project owner may delete; maintainers, membe
   assert.equal((await run(w.checkRole("metadata"), as("admin", UserRole.SYSTEM_ADMINISTRATOR), p.id)).error, undefined, "admins see its metadata");
 });
 
-test("FE-11-TC03 (F-10): Organization projects: org owners act as maintainer and may delete; non-members see nothing (404), public or not", async () => {
+test("FE-11-TC03 (F-10): Organization projects: org owners may delete but read only with a project role (BR-ACC-12); non-members see nothing (404), public or not", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "owner", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "owner", name: "Acme" });
   await joined(w, { organizationId: org.id, userId: "owner", email: "dan@acme.io" });
   const p = personalProject(w, { userId: "dev", organizationId: org.id, visibility: RepoVisibility.PUBLIC });
 
   const asOrgOwner = await run(w.checkRole("owner"), as("owner"), p.id);
   assert.equal(asOrgOwner.error, undefined);
-  assert.equal(asOrgOwner.req.projectMemberRole, ProjectMemberRole.MAINTAINER);
+  assert.equal(asOrgOwner.req.projectMemberRole, undefined, "owning the organization is no project role");
+  for (const action of ["read", "propose", "write", "admin"]) {
+    const refused = (await run(w.checkRole(action), as("owner"), p.id)).error;
+    assert.equal(refused?.statusCode, 403, `org owner without a project role: ${action}`);
+    assert.match(refused.message, /Assign a project manager, or yourself/);
+  }
+  assert.equal((await run(w.checkRole("metadata"), as("owner"), p.id)).error, undefined);
   // Review C-01 (BR-ACC-09/11): Project.userId gives an organization project only to an Org Owner. A plain member
   // recorded as its owner (legacy data, or an Owner who was demoted) gets nothing from it.
   assert.equal((await run(w.checkRole("read"), as("dev"), p.id)).error?.statusCode, 404, "a member named as owner gets nothing from it");
