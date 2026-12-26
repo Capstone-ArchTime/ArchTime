@@ -39,7 +39,7 @@ test('a folder that both revisions have is not told as new or gone', async () =>
   await setLanguage('en');
   // The answer keeps the flags; anything but true is none.
   assert.deepEqual(parsePackageChanges({ changes: [added, { ...added, folderStays: 'x' }, { ...away, mostDeleted: true }, { ...away, mostDeleted: 1 }] }).changes.map(packageSentence),
-    ['src now has source files directly in it.', 'src is new.', 'Files of src are now in src/run; more were deleted than moved.', 'Files of src moved to src/run.']);
+    ['src now has source files directly in it.', 'src is new.', 'Files of src are now in src/run; more of them were deleted than moved there.', 'Files of src moved to src/run.']);
 });
 
 test('a folder that is still there is not told as merged or split away', async () => {
@@ -68,12 +68,12 @@ test('files that are mostly new or deleted are not told as moved', async () => {
   await setLanguage('en');
   assert.deepEqual([from, to, into, away].map(packageSentence), [
     'n/w is new; 1 of its files came from elsewhere.', 'old/p is gone: at least half of its files were deleted, 2 moved elsewhere.',
-    'Files of old/p are now in a/x; more were deleted than moved.', 'Files of old/p are now in new/q; more were deleted than moved.',
+    'Files of old/p are now in a/x; more of them were deleted than moved there.', 'Files of old/p are now in new/q; more of them were deleted than moved there.',
   ]);
   await setLanguage('vi');
   assert.deepEqual([from, to, into, away].map(packageSentence), [
     'n/w là package mới; 1 tệp trong đó chuyển từ nơi khác đến.', 'old/p không còn: ít nhất một nửa số tệp của nó đã bị xoá, 2 tệp chuyển sang nơi khác.',
-    'Các tệp của old/p nay nằm trong a/x; số tệp bị xoá nhiều hơn số tệp chuyển chỗ.', 'Các tệp của old/p nay nằm trong new/q; số tệp bị xoá nhiều hơn số tệp chuyển chỗ.',
+    'Các tệp của old/p nay nằm trong a/x; trong đó số tệp bị xoá nhiều hơn số tệp chuyển đến đó.', 'Các tệp của old/p nay nằm trong new/q; trong đó số tệp bị xoá nhiều hơn số tệp chuyển đến đó.',
   ]);
   await setLanguage('en');
   assert.equal(packageSentence({ ...from, moved: 9, added: 1 }), 'n/w was put together from files that were elsewhere.');

@@ -76,6 +76,17 @@ test("no manifest or config can stop the server: hostile globs, lists and nestin
   const resolve = resolver(files, { "package.json": { workspaces: ["packages/*", ...Array(2000).fill("*a*a*a*a*a*a*a*b")] }, "packages/a/package.json": { name: "a" }, [`${name}/package.json`]: { name: "b" } },
     { "fixtures/tsconfig.json": `{"files":${"[".repeat(5000)}${"]".repeat(5000)}}`, "web/tsconfig.json": { compilerOptions: { paths: { "~/*": ["./*"] } } } });
   assert.equal(resolve("web/app.ts", "a"), "packages/a/src/index.ts");
+  // Forty nested folders, each with configs that do not have the name and one that is not known, so the search goes on upwards.
+  const configs = { "tsconfig.names.json": { compilerOptions: { paths: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`${"b".repeat(i)}*!`, ["x*"]])) } } };
+  let dir = "";
+  for (let depth = 1; depth <= 40; depth++) {
+    dir += "d/";
+    configs[`${dir}tsconfig.json`] = { files: [], references: Array.from({ length: 19 }, (_, i) => ({ path: `./tsconfig.p${i}.json` })) };
+    configs[`${dir}tsconfig.p0.json`] = { extends: "@none/tsconfig" };
+    for (let i = 1; i < 19; i++) configs[`${dir}tsconfig.p${i}.json`] = { extends: `${"../".repeat(depth)}tsconfig.names.json`, compilerOptions: { baseUrl: `${i}` } };
+  }
+  const nested = resolver([`${dir}app.ts`], {}, configs);
+  for (let i = 0; i < 30; i++) assert.equal(nested(`${dir}app.ts`, `${"b".repeat(400)}${i}`), null);
   assert.ok(performance.now() - started < 1000, `${Math.round(performance.now() - started)} ms`);
 });
 
@@ -154,6 +165,10 @@ test("aliases, workspaces and baseUrl count only where they are valid", () => {
   const refers = (app) => resolver(files, {}, { "tsconfig.json": at, "docs/tsconfig.json": { files: [], references: [{ path: "./tsconfig.app.json" }, { path: "./tsconfig.node.json" }] }, "docs/tsconfig.app.json": app, "docs/tsconfig.node.json": { compilerOptions: { baseUrl: "." } } })("docs/src/app.ts", "@/utils");
   assert.equal(refers({ extends: "@acme/tsconfig" }), "src/utils.ts", "nor when a config it only refers to extends it");
   assert.equal(refers({}), null, "a config it refers to is known and has no alias");
+  // The layout create-vue writes: one config it refers to extends a package that is not read, the other has the alias. The file
+  // the alias leads to is not in the graph (a .d.ts file), and one of that name further up is not meant.
+  const vue = { "tsconfig.json": at, "docs/tsconfig.json": { files: [], references: [{ path: "./tsconfig.node.json" }, { path: "./tsconfig.app.json" }] }, "docs/tsconfig.node.json": { extends: "@tsconfig/node20/tsconfig.json" }, "docs/tsconfig.app.json": { extends: "@vue/tsconfig/tsconfig.dom.json", ...at } };
+  assert.equal(resolver(["src/types.ts", "docs/src/app.ts"], {}, vue)("docs/src/app.ts", "@/types"), null);
 
   const example = "examples/monorepo", packages = ["packages/core/index.js", "packages/a/index.js", `${example}/packages/config/index.js`, `${example}/packages/app/index.js`];
   const inExample = resolver(packages, { ...ROOT, "packages/a/package.json": { name: "a" }, [`${example}/package.json`]: { workspaces: ["packages/*"] }, [`${example}/packages/config/package.json`]: { name: "config" } });

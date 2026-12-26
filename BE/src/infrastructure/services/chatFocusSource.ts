@@ -41,9 +41,10 @@ export const chatFocusSource: FocusDescriber = {
       : focusFiles(focus, focus.kind, scope).files;
     const watched = [...new Set(ends)].slice(0, FOCUS_LIMITS.files);
     const mined = watched.length && evidenceBasis() !== "raw"
-      ? await SnapshotModel.find({ projectId, missingSince: null }).select("hash title -_id").lean<{ hash: string; title?: string }[]>()
+      ? await SnapshotModel.find({ projectId, missingSince: null }).select("hash fullHash title -_id").lean<{ hash: string; fullHash?: string; title?: string }[]>()
       : null;
-    const citable = mined ? { $expr: { $in: [{ $substrCP: ["$hash", 0, 7] }, mined.map(s => s.hash)] } } : {};
+    // Full hashes, so that the index is used; snapshots mined long ago kept only the first seven characters.
+    const citable = mined ? { hash: { $in: mined.map(s => s.fullHash || new RegExp(`^${s.hash}`)) } } : {};
     const changes = watched.length
       ? await CommitChangeModel.find({ projectId, files: { $in: watched }, date: { $lte: snapshot.date }, ...citable })
         .sort({ date: -1 }).limit(FOCUS_LIMITS.commits * 4).select("hash date files -_id").lean<{ hash: string; date: Date; files: string[] }[]>()

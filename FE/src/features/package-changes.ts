@@ -13,7 +13,7 @@ const TEXT = defineMessages({
   addedIn: '{after} now has source files directly in it.', removedIn: '{before} no longer has source files directly in it.', renamedIn: 'Files of {before} moved to {after}.',
   assembledFew: '{after} is new; {n} of its files came from elsewhere.', dissolvedFew: '{before} is gone: at least half of its files were deleted, {n} moved elsewhere.',
   nowIn: 'Files of {before} are now in {after}.', between: 'Files were moved between {after}.',
-  mostDeleted: 'Files of {before} are now in {after}; more were deleted than moved.', replaced: 'At least half of the files in {after} were replaced.',
+  mostDeleted: 'Files of {before} are now in {after}; more of them were deleted than moved there.', replaced: 'At least half of the files in {after} were replaced.',
   moved: '{n} moved', plus: '{n} new', minus: '{n} deleted', root: 'the root folder', and: ' and ', more: '{n} more',
 }, {
   added: '{after} là package mới.', assembled: '{after} được gom từ các tệp vốn nằm ở nơi khác.', removed: '{before} không còn: các tệp của nó đã bị xoá.',
@@ -22,7 +22,7 @@ const TEXT = defineMessages({
   addedIn: '{after} nay có tệp mã nguồn nằm ngay trong đó.', removedIn: '{before} không còn tệp mã nguồn nào nằm ngay trong đó.', renamedIn: 'Các tệp của {before} chuyển sang {after}.',
   assembledFew: '{after} là package mới; {n} tệp trong đó chuyển từ nơi khác đến.', dissolvedFew: '{before} không còn: ít nhất một nửa số tệp của nó đã bị xoá, {n} tệp chuyển sang nơi khác.',
   nowIn: 'Các tệp của {before} nay nằm trong {after}.', between: 'Có tệp được chuyển giữa {after}.',
-  mostDeleted: 'Các tệp của {before} nay nằm trong {after}; số tệp bị xoá nhiều hơn số tệp chuyển chỗ.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.',
+  mostDeleted: 'Các tệp của {before} nay nằm trong {after}; trong đó số tệp bị xoá nhiều hơn số tệp chuyển đến đó.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.',
   moved: '{n} tệp chuyển chỗ', plus: '{n} tệp mới', minus: '{n} tệp bị xoá', root: 'thư mục gốc', and: ' và ', more: '{n} package khác',
 });
 const tx = (key: Parameters<typeof message<typeof TEXT.en>>[1], params?: Params) => message(TEXT, key, params);

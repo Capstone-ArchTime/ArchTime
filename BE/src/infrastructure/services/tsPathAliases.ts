@@ -155,9 +155,10 @@ export function resolveAlias(sets: AliasSets, from: string, spec: string, fileFo
   // `crypto` is Node's own module also where baseUrl or `*` leads to a folder of that name; only an alias that names it wins.
   const builtIn = BUILT_IN.has(spec);
   const near = (root: string, to: string) => sharedFolders(from, p.join(root, `${to.split('*', 1)[0]}x`));
-  let tries = MAX_TRIES, missed: { root: string; to: string }[] = [];
+  let tries = MAX_TRIES, asked = 0, missed: { root: string; to: string }[] = [];
   /** Only a path to a folder that has `least` folders in common with the importing file counts. `missed`: paths without a file. */
   const ask = ({ names, root, baseUrl }: Aliases, least = 0): string | null => {
+    if (++asked > 2 * MAX_CONFIGS) return null; // over all folders above the file together
     for (const { paths, start, star } of names?.fitting(spec, builtIn ? 1 : 0) ?? []) for (const to of paths) {
       if (tries-- <= 0) return null;
       const hit = !least || near(root, to) >= least ? fileFor(p.join(root, filled(to, star))) : null;
@@ -176,10 +177,12 @@ export function resolveAlias(sets: AliasSets, from: string, spec: string, fileFo
     for (const aliases of set.main) { const hit = ask(aliases); if (hit) return hit; }
     // When tsconfig.json has the name and leads to the part of its folder the importing file is in (`./src/*`, a file in `src`),
     // it means a file the graph does not hold, not one of that name in `e2e`: a config beside it must lead nearer to the file.
+    const named = missed.length > 0;
     const beside = aside ? [] : set.beside, nearest = beside.length ? Math.max(0, ...missed.map(m => near(m.root, m.to))) : 0;
     const least = nearest > sharedFolders(from, `${dir}/`) ? nearest + 1 : 0;
     for (const aliases of beside) { const hit = ask(aliases, least); if (hit) return hit; }
-    if (set.ends) break;
+    // A name this folder defines itself is not one of the same name further up, also when its file is not in the graph.
+    if (set.ends || named) break;
   }
   for (const aliases of aside ?? []) { const hit = ask(aliases); if (hit) return hit; }
   return null;
