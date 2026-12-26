@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
-import { clusterFiles } from '../architecture/cluster.js';
+import { ALGORITHM_VERSION } from '../architecture/buildView.js';
+import { CLUSTER_ALGORITHMS, clusterFiles, type ClusterAlgorithm } from '../architecture/cluster.js';
 import { describeGroups, titleCase } from '../architecture/naming.js';
 import type { MappingInput } from './components.js';
 import type { ComponentMappingInfo, RelationshipEvidence } from './types.js';
 
-/** adaptive-v2: component ids no longer hash the member list (see componentId). adaptive-v3: files without key words are grouped by cluster-louvain-2. */
-export const C3_GROUPING_VERSION = 'adaptive-v3';
+/**
+ * The name of a proposal, by the algorithm that groups files without key words. adaptive-v2: component ids no longer hash
+ * the member list (see componentId). adaptive-v3: the same with cluster-louvain-2.
+ */
+export const C3_GROUPING_VERSIONS: Record<ClusterAlgorithm, string> = { 'cluster-louvain-1': 'adaptive-v2', 'cluster-louvain-2': 'adaptive-v3' };
 type Edge = { source: string; target: string };
 type Scores = Map<string, number>;
 type Proposal = { components: MappingInput[]; info: ComponentMappingInfo };
@@ -68,7 +72,7 @@ function httpSignals(evidence: Iterable<RelationshipEvidence[]>, files: Set<stri
   return new Map([...resources].filter(([, keys]) => keys.size === 1).map(([p, keys]) => [p, [...keys][0]]));
 }
 
-export function proposeContainerGroups(owned: string[], dependencies: Edge[], evidence: Iterable<RelationshipEvidence[]>): Proposal {
+export function proposeContainerGroups(owned: string[], dependencies: Edge[], evidence: Iterable<RelationshipEvidence[]>, algorithm: ClusterAlgorithm = ALGORITHM_VERSION): Proposal {
   const local = new Set(owned);
   const files = [...local].sort();
   const edges = dependencies.filter(e => local.has(e.source) && local.has(e.target) && e.source !== e.target)
@@ -171,7 +175,7 @@ export function proposeContainerGroups(owned: string[], dependencies: Edge[], ev
     }
   }
   const lexical = groups.size >= 2;
-  const partitions = lexical ? [...groups.values()] : clusterFiles({files,edges},{minComponents:8,maxComponents:15}).groups;
+  const partitions = lexical ? [...groups.values()] : clusterFiles({files,edges},{minComponents:8,maxComponents:15,...CLUSTER_ALGORITHMS[algorithm]}).groups;
   const keys = [...groups.keys()];
   const importance = new Map(files.map(p => [p,incoming.get(p)!.size]));
   const usedNames = new Set<string>();
@@ -189,6 +193,6 @@ export function proposeContainerGroups(owned: string[], dependencies: Edge[], ev
     return {id:componentId(lexical ? key : undefined, memberIds, importance),name,memberIds,role:g.role,label:'INFERENCE',description:g.description,naming};
   });
   return {components,info:{source:'proposed',generator:lexical ? 'feature-imports' : 'container-louvain',
-    algorithmVersion:C3_GROUPING_VERSION,stale:false,confirmed:null,
+    algorithmVersion:C3_GROUPING_VERSIONS[algorithm],stale:false,confirmed:null,
     signals:{repeated, files:files.length, dominant, apiFiles:lexical ? usedApi : 0, preservedFolders:lexical ? preservedFolders : 0}}};
 }

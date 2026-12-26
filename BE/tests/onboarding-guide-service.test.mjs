@@ -188,7 +188,9 @@ test('J3: a change a manager confirmed becomes a commit step beside the componen
     { snapshotId: 'BEFORE', components: [{ id: 'c1', memberIds: files(6) }, { id: 'c2', memberIds: ['src/dom/d.ts', ...files(5)] }] },
     { snapshotId: SNAP, components: [{ id: 'c3', memberIds: [...files(11), 'src/dom/d.ts'] }] },
   ];
+  let regrouped = false;
   t.mock.method(ArchitectureService, 'match', async () => ({
+    regrouped,
     before: { snapshot: { id: 'BEFORE' }, components: [{ id: 'c1', name: 'Sales', files: 6 }, { id: 'c2', name: 'Orders', files: 6 }] },
     after: { snapshot: { id: SNAP }, components: [{ id: 'c3', name: 'Commerce', files: 12 }] },
   }));
@@ -201,6 +203,9 @@ test('J3: a change a manager confirmed becomes a commit step beside the componen
     assert.match(change.body, /confirmed the version it belongs to/);
     const at = draft.steps.indexOf(change);
     assert.equal(draft.steps[at - 1].componentId, 'core', 'right after the component its files are in');
+    // One of the two was since grouped in a way that does not compare: the change can no longer be told from ArchTime's own.
+    regrouped = true;
+    assert.equal((await OnboardingGuideService.draft(PROJECT, 'en')).steps.some(s => s.kind === 'commit'), false);
   } finally {
     reviews = []; confirmedVersions = []; mappings = [];
   }

@@ -208,7 +208,8 @@ export class OnboardingGuideService {
 
   /**
    * J3: the changes a manager confirmed, with their sizes and names from Compare and the diagram components their files
-   * fall under. A pair of snapshots that can no longer be compared (its components were removed) is left out.
+   * fall under. A pair of snapshots that can no longer be compared (its components were removed, or ArchTime made the two
+   * groupings in ways that do not compare) is left out.
    */
   private static async confirmedChanges(projectId: string, ownerOf: (file: string) => string | null): Promise<DraftChange[]> {
     const reviews = await ChangeReviewModel.find({ projectId, status: "confirmed" }).sort({ updatedAt: -1 }).limit(this.MAX_REVIEWED_CHANGES).lean();
@@ -232,7 +233,7 @@ export class OnboardingGuideService {
         matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId, { askGit: false }).catch(() => null));
       }
       const match = matches.get(pair);
-      if (!match) continue;
+      if (!match || match.regrouped) continue;
       const split = (ids: string) => ids.split(",").filter(Boolean);
       const sides = (ids: string[], side: typeof match.before) => ids.map(id => {
         const c = side.components.find(x => x.id === id);

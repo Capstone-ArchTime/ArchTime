@@ -590,7 +590,7 @@ export function createProjectRouter(
    *         description: >
    *           Luôn có { label: "INFERENCE", note, evidence, snapshot, baseline, hasBaseline, fileChanges: { pairsAdded, pairsRemoved, filesAdded, filesRemoved }, grouped }.
    *           Nếu snapshot chưa có mapping thì grouped=false kèm reason (và chỉ có số liệu file thô ở fileChanges).
-   *           Nếu có (grouped=true) thì thêm mapping: { generator, createdAt, stale },
+   *           Nếu có (grouped=true) thì thêm mapping: { generator, createdAt, stale, staleReasons (graph-changed, algorithm-changed; chỉ có khi stale) },
    *           components: [{ id, filesAdded, filesRemoved, pairsAdded, pairsRemoved }],
    *           componentEdges: [{ id, kind (cross, internal hoặc unmapped), source, target, added, removed }] với added/removed = { totalFilePairs, filePairs: [{ source, target }] } (tối đa 10 cặp file mỗi bên),
    *           unmappedFiles: { total, files } (tối đa 20 file) và unmappedPairs (dependency mà cả hai file đều không thuộc component).
@@ -919,7 +919,7 @@ export function createProjectRouter(
    *         description: ID snapshot cần xem (mặc định snapshot mới nhất)
    *     responses:
    *       200:
-   *         description: Architecture map data
+   *         description: "Architecture map data; mapping: { generator, algorithmVersion, createdAt, stale, staleReasons (graph-changed, algorithm-changed; chỉ có khi stale), confirmed (PM đã xác nhận cách nhóm này), receipt }"
    *       401:
    *         $ref: '#/components/responses/Unauthorized'
    */
@@ -1075,7 +1075,7 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
+   *       200: { description: "{ before, after, regrouped (hai cách nhóm do ArchTime tạo theo cách không so sánh được: thay đổi có thể không đến từ mã nguồn, không xác nhận hay bác bỏ được), matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
    *       400: { description: Thiếu snapshot, hai snapshot trùng nhau, hoặc snapshot chưa có component }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/packages:
@@ -1164,6 +1164,7 @@ export function createProjectRouter(
    *     responses:
    *       200: { description: "{ review }" }
    *       400: { description: Dữ liệu sai }
+   *       409: { description: "Hai snapshot được ArchTime nhóm theo cách không so sánh được (regrouped): tạo lại component của cả hai rồi quyết định" }
    */
   router.get("/:id/architecture/versions", checkRole("read"), projectController.getArchitectureVersions);
   router.put("/:id/architecture/versions/:snapshotId", checkRole("admin"), projectController.setArchitectureVersion);

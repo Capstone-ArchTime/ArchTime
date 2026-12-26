@@ -1,6 +1,7 @@
 import { apiRequest } from '../api/client.ts';
 import { defineMessages, message } from '../i18n/define.ts';
 import type { Params } from '../i18n/index.ts';
+import type { Staleness } from './architecture/grouping-state.ts';
 
 const TEXT = defineMessages({
   kept: 'Kept', renamed: 'Renamed', split: 'Split', merged: 'Merged', restructured: 'Restructured', removed: 'Removed', added: 'Added',
@@ -27,7 +28,7 @@ export type ChangeKind = 'kept' | 'renamed' | 'split' | 'merged' | 'restructured
 export interface ComponentLink { before: string; after: string; shared: string[]; forward: number; backward: number }
 export interface ComponentChange { kind: ChangeKind; before: string[]; after: string[]; reason?: 'deleted' | 'dissolved' | 'new-files' | 'assembled' }
 export interface MatchedComponent { id: string; name: string; role: string; files: number }
-export interface MatchedSide { snapshot: { id: string; hash: string; title: string; date: string }; stale: boolean; components: MatchedComponent[] }
+export interface MatchedSide extends Staleness { snapshot: { id: string; hash: string; title: string; date: string }; components: MatchedComponent[] }
 
 export interface ComponentMatchResult {
   before: MatchedSide;
@@ -44,6 +45,8 @@ export interface ComponentMatchResult {
   };
   /** BIZ-03A: false when the two revisions were read by different extractor versions (absent from older servers). */
   extraction?: { comparable: boolean; before: string; after: string };
+  /** ArchTime made the two groupings in ways that do not compare, so the changes may not come from the code and none can be decided on (absent from older servers). */
+  regrouped?: boolean;
 }
 
 export async function getComponentMatch(projectId: string, baseId: string, targetId: string, signal?: AbortSignal): Promise<ComponentMatchResult> {

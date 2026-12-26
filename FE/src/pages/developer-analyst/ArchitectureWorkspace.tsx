@@ -36,6 +36,7 @@ import type { Evolution, LineagePayload } from '@/features/architecture/evolutio
 import { exportFileBase } from '@/features/architecture/export-file';
 import type { ExportMeta } from '@/features/architecture/export-file';
 import type { IssueAction } from '@/features/architecture/issues';
+import { onlyAlgorithmChanged } from '@/features/architecture/grouping-state';
 import { parseHash } from '@/features/architecture/url-state';
 import type { ViewerState } from '@/features/architecture/url-state';
 import { useFocusMode } from '@/features/architecture/useFocusMode';
@@ -69,7 +70,7 @@ const MSG = defineMessages({
   tlUnmined: '{branch}: line not mined', tlUnminedHelp: 'None of the commits on the first-parent line of {branch}, the default branch, is mined yet, so the newest snapshot by date is shown: it may not be on that line, and the evolution of {branch} is not inferred from it. Mine the commits of {branch} to follow it.',
   noLineMapped: 'No snapshot on the first-parent line of {branch}, the default branch, has components yet, so no evolution is followed. Groupings off that line are not chained here: open them from the list or use Compare.',
   offTimeline: 'This commit is not on the first-parent line of {branch}, the default branch. You can still open it and compare it; evolution is followed along that line only.',
-  regrouped: 'This snapshot and the one before it were read or grouped by different versions of ArchTime, so their components cannot be compared. Mine the project again and regenerate the older one to follow the evolution.',
+  regrouped: 'ArchTime read or grouped this snapshot and the one before it in different ways, so their components cannot be compared. Mine the project again if needed, then regenerate the components of both to follow the evolution.',
   offTimelineCount: 'Following the first-parent line of {branch}: {n} snapshots with components off that line are not followed here.',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
@@ -102,7 +103,7 @@ const MSG = defineMessages({
   tlUnmined: '{branch}: chưa mine dòng first-parent', tlUnminedHelp: 'Chưa có commit nào trên dòng first-parent của {branch}, nhánh mặc định, được mine nên đang hiển thị phiên bản mới nhất theo ngày: phiên bản này có thể không nằm trên dòng đó và không được dùng để suy ra tiến hóa của {branch}. Mine các commit của {branch} để theo dõi nhánh này.',
   noLineMapped: 'Chưa có phiên bản nào trên dòng first-parent của {branch}, nhánh mặc định, được nhóm thành phần nên chưa theo dõi tiến hóa. Nhóm thành phần ngoài dòng này không được nối vào đây: mở chúng từ danh sách hoặc dùng So sánh.',
   offTimeline: 'Commit này không nằm trên dòng first-parent của nhánh mặc định {branch}. Bạn vẫn có thể mở và so sánh commit này; tiến hóa chỉ được theo dõi dọc dòng đó.',
-  regrouped: 'Phiên bản này và phiên bản trước được đọc hoặc nhóm bằng hai phiên bản khác nhau của ArchTime nên không so sánh được các thành phần. Hãy mine lại dự án và tạo lại nhóm của phiên bản cũ hơn để theo dõi tiến hóa.',
+  regrouped: 'ArchTime đã đọc hoặc nhóm phiên bản này và phiên bản trước theo cách khác nhau nên không so sánh được các thành phần. Hãy mine lại dự án nếu cần, rồi tạo lại các thành phần của cả hai để theo dõi tiến hóa.',
   offTimelineCount: 'Đang theo dòng first-parent của {branch}: {n} phiên bản có thành phần nằm ngoài dòng này không được theo dõi ở đây.',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
@@ -333,10 +334,10 @@ export default function ArchitectureWorkspace() {
   // The issues are about the suggested components; the Folder view is the repository as it is.
   const issueContext = useMemo(() => (showFolder
     ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
-    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, staleReasons: payload?.mapping?.staleReasons, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
-    if (action === 'regenerate') { if (!busy) void arch.generate(); } else openReference.current?.();
+    if (action === 'regenerate') { if (!busy) arch.generate(); } else openReference.current?.();
   };
   // Exports are named after the workspace and snapshot, not after the view's title (which is the commit title).
   const snapshot = payload?.snapshot;
@@ -485,7 +486,7 @@ export default function ArchitectureWorkspace() {
       <h3 className={sectionTitle}>{w('manageGrouping')}</h3>
       <div className="flex flex-wrap items-center gap-2">{aiControls(true)}</div>
       {payload?.llm?.enabled && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
-      <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('regenerate')}</Button>
+      <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('regenerate')}</Button>
       <p className="text-[var(--at-muted)]">{w('regenerateTip')}</p>
     </section>
   </div>;
@@ -561,7 +562,7 @@ export default function ArchitectureWorkspace() {
           {canMaintain && payload?.status === 'ready' && <Popover trigger="click" placement="bottomRight" content={manageMenu()}>
             <Button size="small" icon={<Settings2 size={13} />} loading={busy} aria-label={w('manage')} title={w('manageTip')}><span className="hidden sm:inline">{w('manage')}</span> <ChevronDown size={12} aria-hidden /></Button>
           </Popover>}
-          {canMaintain && payload?.status === 'ready' && payload.mapping?.stale && <Tooltip title={w('regenerateTip')}><Button size="small" icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('regenerate')}</Button></Tooltip>}
+          {canMaintain && payload?.status === 'ready' && payload.mapping?.stale && !onlyAlgorithmChanged(payload.mapping) && <Tooltip title={w('regenerateTip')}><Button size="small" icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('regenerate')}</Button></Tooltip>}
           {canMaintain && payload?.status !== 'ready' && <Tooltip title={w('mineTip')}><Button size="small" icon={<Pickaxe size={13} />} aria-label={w('mine')} onClick={() => setMining(true)}><span className="hidden lg:inline">{w('mine')}</span></Button></Tooltip>}
           {canMaintain && payload && payload.status !== 'ready' && aiControls()}
           <Dropdown trigger={['click']} menu={{ items: [
@@ -584,7 +585,7 @@ export default function ArchitectureWorkspace() {
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
       {tab === 'map' && <h1 className="sr-only">{w('lvDependencies')}</h1>}
       {tab === 'map' && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
-        onGroup={canMaintain && payload?.status === 'missing' ? { run: () => void arch.generate(), busy: arch.generating || busy } : undefined} />}
+        onGroup={canMaintain && payload?.status === 'missing' ? { run: () => arch.generate(), busy: arch.generating || busy } : undefined} />}
       {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
 
       <div className="flex min-h-0 flex-1">
@@ -627,7 +628,7 @@ export default function ArchitectureWorkspace() {
               <code className="text-[var(--at-link)]">{payload.snapshot.hash}</code> · {payload.snapshot.title.split('\n')[0]}
             </p>}
             <p className="mt-3 text-sm text-[var(--at-muted)]">{canMaintain ? w('groupHint') : w('notGrouped')}</p>
-            {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => void arch.generate()}>{w('groupFiles')}</Button>}
+            {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('groupFiles')}</Button>}
           </section>
         </div>}
         </>}

@@ -5,6 +5,8 @@ import type { ArchitectureView, Evidence, ValidationIssue } from './types.ts';
 import { message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
 import { ISSUE_TEXT } from './issue-messages.ts';
+import { onlyAlgorithmChanged } from './grouping-state.ts';
+import type { StaleReason } from './grouping-state.ts';
 
 const t = (key: Parameters<typeof message<typeof ISSUE_TEXT.en>>[1], params?: Record<string, string | number>) => message(ISSUE_TEXT, key, params);
 /** A component role in the page language (ROLE_LABEL keeps the English names). */
@@ -48,8 +50,9 @@ export interface IssueInput {
   /** The verifier's warnings (errors stop the view from being drawn at all). */
   warnings?: ValidationIssue[];
   layoutIssues?: ValidationIssue[];
-  /** The snapshot changed after the components were made. */
+  /** The components may no longer fit: the snapshot changed after they were made, or ArchTime groups with another algorithm now (staleReasons says which). */
   stale?: boolean;
+  staleReasons?: StaleReason[];
   receipt?: Pick<RefineReceipt, 'accepted' | 'fallbackReason' | 'notes'> | null;
   /** The person may regenerate the components and edit the reference architecture. */
   canEdit?: boolean;
@@ -209,7 +212,16 @@ export function issuesFor(input: IssueInput): Issue[] {
     }
   }
 
-  if (input.stale) {
+  if (input.stale && onlyAlgorithmChanged({ stale: true, staleReasons: input.staleReasons })) {
+    // The components still match the files, so there is nothing to fix.
+    add({
+      id: 'stale', type: 'stale', kind: 'hint', severity: 'low',
+      title: t('olderTitle'),
+      explanation: t('olderExplanation'),
+      suggestion: maintainer(t('olderSuggestionEdit'), t('olderSuggestionView')),
+      ...(canEdit ? { action: 'regenerate' as const } : {}),
+    });
+  } else if (input.stale) {
     add({
       id: 'stale', type: 'stale', severity: 'medium',
       title: t('staleTitle'),

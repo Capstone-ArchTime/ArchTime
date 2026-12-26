@@ -1,6 +1,10 @@
+import './register-tsx.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { changeRows, getComponentMatch, hasStructuralChange, linkStrength } from '../src/features/component-matching.ts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { mockGlobal } from './mock-global.mjs';
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined });
@@ -66,4 +70,21 @@ test('the request passes both revisions and surfaces the server reason', async t
 
   t.mock.method(globalThis, 'fetch', async () => Response.json({ success: false, error: { code: 'BAD_REQUEST', message: 'Snapshot bbb has no components yet. Generate its architecture first.' } }, { status: 400 }));
   await assert.rejects(getComponentMatch('p1', 'b1', 't1'), /has no components yet/);
+});
+
+test('two revisions that ArchTime grouped in different ways: the page says so and offers no confirm or reject', async () => {
+  const { default: Panel } = await import('../src/components/compare/ComponentMatchPanel.tsx');
+  const show = over => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Panel, { projectId: 'p', baseId: 'id-aaa', targetId: 'id-bbb', result: { ...result, ...over }, error: null, loading: false, canReview: true })));
+  const older = { ...result.before, stale: true, staleReasons: ['algorithm-changed'] };
+  const same = show({ regrouped: false, before: older });
+  assert.match(same, />Confirm</);
+  assert.match(same, />Reject</);
+  assert.doesNotMatch(same, /older analysis|in different ways/, 'both sides came from the same version, so they compare');
+  const regrouped = show({ regrouped: true, before: older });
+  assert.match(regrouped, /grouped these two revisions in different ways/);
+  assert.match(regrouped, /regenerate the components of both revisions/);
+  assert.doesNotMatch(regrouped, />Confirm<|>Reject<|A manager confirms or rejects them here/);
+  assert.match(regrouped, /Shop/, 'the comparison is still shown');
+  assert.match(show({ regrouped: true, extraction: { comparable: false, before: 'current', after: 'package-links' } }), /mine the project again/);
+  assert.match(show({ before: { ...result.before, stale: true, staleReasons: ['graph-changed'] } }), /components of aaa were grouped from an older analysis/);
 });

@@ -32,7 +32,7 @@ export interface LineagePayload {
   lineages: { id: string; members: LineageMember[] }[];
   /** snapshotId -> componentId -> lineage id */
   byComponent: Record<string, Record<string, string>>;
-  /** regrouped: ArchTime read or grouped the two snapshots with different versions of itself, so no change is claimed. */
+  /** regrouped: ArchTime read or grouped the two snapshots in ways that do not compare, so no change is claimed. */
   steps: { from: string; to: string; changes: LineageChange[]; regrouped?: boolean }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
@@ -86,7 +86,7 @@ const timelineOf = (raw: unknown): { timeline: NonNullable<LineagePayload['timel
  *   inferred from the lineage, which holds only its most recent window; review PR3-02);
  * - 'no-line': mining read the default branch but none of its snapshots has components yet, so nothing is followed
  *   (groupings of other branches are never chained instead; review PR3-01);
- * - 'regrouped': ArchTime read or grouped the snapshot and the one before it with different versions of itself.
+ * - 'regrouped': ArchTime read or grouped the snapshot and the one before it in ways that do not compare.
  */
 export function lineageNote(lineage: LineagePayload | null, snapshot: SnapshotSummary | null | undefined, hasEvolution: boolean): 'off-timeline' | 'no-line' | 'regrouped' | null {
   if (hasEvolution) return null;

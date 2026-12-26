@@ -13,13 +13,12 @@ import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
 import { pageEvidence } from "../../domain/c4/evidencePage.js";
 import { proposeContainerGroups } from "../../domain/c4/grouping.js";
 import { componentFiles, httpCallStats, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
-import { fileDependencies, graphHash, staleReasons as reasonsOf, type SnapshotGraph } from "../../domain/architecture/buildView.js";
+import { fileDependencies, graphHash, type SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { groupingAlgorithm } from "../../config/method.js";
 import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, HttpCallStat, RelationshipEvidence, StoredFile, StoredRoute } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
-import { ArchitectureVersionModel } from "../database/models/ArchitectureReviewModels.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { JobKind, JobStatus, MiningJobModel } from "../database/models/MiningJobModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
@@ -27,6 +26,7 @@ import { MiningService } from "../services/MiningService.js";
 import { health } from "./health.js";
 import { timelineContext } from "./timelineContext.js";
 import { chooseSnapshot, projectTimeline } from "../services/snapshotPolicy.js";
+import { groupingState } from "../services/groupingState.js";
 import { analyzeFacts } from "./analyze.js";
 import { resolveCommit } from "./gitTree.js";
 import { readCommitFacts } from "./repositoryFacts.js";
@@ -310,26 +310,22 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     if (!saved && owned.length > MAX_GROUPED_FILES) return { status: "unavailable", reason: "too-many-files" };
     const dependencies = fileDependencies(graph).edges;
     if (saved) {
-      const reasons = reasonsOf(saved, graph, groupingAlgorithm());
+      const { staleness, confirmed } = await groupingState(projectId, snapshotId, saved, graph);
       const savedAt = (saved as { updatedAt?: Date }).updatedAt ?? (saved as { createdAt?: Date }).createdAt;
-      const version = await ArchitectureVersionModel.findOne({ projectId, snapshotId, confirmedBy: { $ne: null } }).lean();
-      // Someone confirmed these components for this graph: a newer grouping algorithm does not undo that, a changed graph does.
-      const confirmed = !reasons.includes("graph-changed") && version?.confirmedBy && version.confirmedAt && savedAt && new Date(version.confirmedAt) >= new Date(savedAt)
-        ? { by: version.confirmedBy, at: new Date(version.confirmedAt).toISOString() } : null;
-      const staleReasons = confirmed ? [] : reasons;
       return {
         dependencies, components: saved.components.map(c => ({ id: c.id, name: c.name, role: c.role, label: c.label, description: c.description ?? "", memberIds: c.memberIds ?? [] })),
         info: {
           source: "saved", generator: saved.generator, algorithmVersion: saved.algorithmVersion, ...(savedAt ? { updatedAt: new Date(savedAt).toISOString() } : {}),
-          stale: staleReasons.length > 0, ...(staleReasons.length ? { staleReasons } : {}), confirmed,
+          ...staleness, confirmed,
         },
       };
     }
     if (!graph.nodes.length) return { status: "unavailable", reason: "no-dependency-graph" };
-    const key = JSON.stringify([projectId, snapshotId, containerId, stored.fullHash, stored.computedAt, graphHash(graph)]);
+    const algorithm = groupingAlgorithm();
+    const key = JSON.stringify([projectId, snapshotId, containerId, stored.fullHash, stored.computedAt, graphHash(graph), algorithm]);
     let proposal = this.proposals.get(key);
     if (!proposal) {
-      proposal = proposeContainerGroups(owned, dependencies, new Map(stored.evidence).values());
+      proposal = proposeContainerGroups(owned, dependencies, new Map(stored.evidence).values(), algorithm);
       this.proposals.set(key, proposal);
       while (this.proposals.size > 6) this.proposals.delete(this.proposals.keys().next().value!);
     }

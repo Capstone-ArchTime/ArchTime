@@ -8,6 +8,7 @@ import { parseAiReading } from './ai-reading';
 import type { AiReading } from './ai-reading';
 import { parseSnapshotChanges } from './heat';
 import type { SnapshotChanges } from './heat';
+import type { Staleness } from './grouping-state';
 
 /** onTimeline (decision Q-30): whether the snapshot sits on the default branch's first-parent line (not branch membership: a merged commit can be off it); absent before mining read it. */
 export interface SnapshotSummary { id: string; hash: string; title: string; date: string; onTimeline?: boolean }
@@ -37,7 +38,8 @@ export interface ArchitecturePayload {
   snapshot: SnapshotSummary | null;
   view: ArchitectureView | null;
   validation: ValidationResult | null;
-  mapping: { generator: string; algorithmVersion: string; createdAt: string; stale: boolean; receipt: RefineReceipt | null } | null;
+  /** confirmed: a manager confirmed these components (absent from older servers). */
+  mapping: ({ generator: string; algorithmVersion: string; createdAt: string; confirmed?: boolean; receipt: RefineReceipt | null } & Staleness) | null;
   llm: LlmCapability;
   /** How meaningful the view is; null for older servers. */
   quality?: ViewQuality | null;

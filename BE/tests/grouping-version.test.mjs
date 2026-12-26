@@ -4,10 +4,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { CLUSTER_ALGORITHMS, clusterFiles } from '../src/domain/architecture/cluster.ts';
 import { ALGORITHM_VERSION, graphHash, proposeMapping, staleReasons } from '../src/domain/architecture/buildView.ts';
+import { regroupedBetween } from '../src/domain/architecture/regrouped.ts';
 import { groupingAlgorithm } from '../src/config/method.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
 import { ArchitectureMappingModel } from '../src/infrastructure/database/models/ArchitectureMappingModel.ts';
+import { EvidenceModel } from '../src/infrastructure/database/models/EvidenceModel.ts';
+import { ArchitectureReviewService } from '../src/infrastructure/services/ArchitectureReviewService.ts';
 
 // cluster-louvain-2 (the product) keeps the number of components in range on code whose parts import nothing from each
 // other; cluster-louvain-1 stays exactly what the published results were made with.
@@ -30,6 +33,13 @@ after(async () => {
   if (!unavailable) await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 });
+
+/** Runs `body` as the frozen research method (ARCHTIME_METHOD=v1). */
+async function frozen(body) {
+  const method = process.env.ARCHTIME_METHOD;
+  process.env.ARCHTIME_METHOD = 'v1';
+  try { return await body(); } finally { if (method === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = method; }
+}
 
 /** `count` packages that import nothing from each other; the first one is much larger than the others. */
 function monorepo(count, size, big) {
@@ -163,6 +173,28 @@ test('a mapping made by another version of the algorithm is old, one a person ma
   assert.deepEqual(of('manual', 'cluster-louvain-1', 'other'), ['graph-changed']);
 });
 
+test('the map and the evidence page say why a grouping is old, and a confirmed one is not old because of a newer algorithm', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const projectId = 'p-confirmed', graph = { nodes: ['a', 'b', 'c'].map(n => ({ id: `src/${n}.ts`, name: n, type: 'file' })), edges: [] };
+  const snapshotId = String((await SnapshotModel.create({ projectId, hash: 'v300001', title: 'one', author: 'dev', date: new Date('2026-01-01'), ...graph }))._id);
+  await ArchitectureMappingModel.create({ projectId, snapshotId, generator: 'cluster+llm', algorithmVersion: 'cluster-louvain-1', graphHash: graphHash(graph), options: { minComponents: 2, maxComponents: 10 },
+    components: [{ id: 'core', name: 'Core', role: 'service', label: 'INFERENCE', memberIds: graph.nodes.map(n => n.id) }] });
+  const evidence = await EvidenceModel.create({ projectId, changeTitle: 'one', type: 'DEPENDENCY CHANGE', repository: 'r', commit: 'v300001', files: 1, date: new Date('2026-01-01'), summary: 's' });
+  const read = async () => {
+    const map = (await ArchitectureService.get(projectId, snapshotId)).mapping, page = (await ArchitectureService.evidenceImpact(projectId, String(evidence._id))).mapping;
+    assert.deepEqual([page.stale, page.staleReasons], [map.stale, map.staleReasons], 'both pages say the same');
+    return [map.stale, map.staleReasons, map.confirmed];
+  };
+  assert.deepEqual(await read(), [true, ['algorithm-changed'], false]);
+  await ArchitectureReviewService.setVersion(projectId, { snapshotId, milestone: true, confirmed: true }, 'pm');
+  assert.deepEqual(await read(), [false, undefined, true]);
+  // The confirmation was for these files: mined again with one more, it no longer holds, and neither does it after a regrouping.
+  await SnapshotModel.updateOne({ _id: snapshotId }, { $push: { nodes: { id: 'src/d.ts', name: 'd', type: 'file' } } });
+  assert.deepEqual(await read(), [true, ['graph-changed', 'algorithm-changed'], false]);
+  await ArchitectureService.generate(projectId, snapshotId);
+  assert.deepEqual(await read(), [false, undefined, false]);
+});
+
 test('no change of the code is claimed between groupings made by different versions of the algorithm', async t => {
   if (unavailable) return t.skip(unavailable);
   const projectId = 'p-versions', files = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => `src/${n}.ts`);
@@ -188,5 +220,59 @@ test('no change of the code is claimed between groupings made by different versi
   assert.deepEqual((await ArchitectureService.groupingSteps(projectId, [all[0], all[2], all[1]])).map(s => s.regrouped), [false, true, false]);
   // Compare still answers, with the older side marked as old so that the page can say so.
   const match = await ArchitectureService.match(projectId, s1, s3);
-  assert.deepEqual([match.before.stale, match.after.stale], [true, false]);
+  assert.deepEqual([match.before.stale, match.after.stale, match.regrouped], [true, false, true]);
+  // None of these changes can be decided on: they may be ArchTime's own. Taking an earlier decision back is allowed.
+  const review = status => ArchitectureReviewService.review(projectId, { before: s1, after: s3, changeKey: 'renamed:all>left', status }, 'pm');
+  await assert.rejects(review('confirmed'), err => err.statusCode === 409 && /grouped these two snapshots in different ways/.test(err.message));
+  await assert.rejects(review('rejected'), err => err.statusCode === 409);
+  assert.equal((await review('detected')).status, 'detected');
+  // The frozen method compares every pair, as when the results were published.
+  assert.deepEqual(await frozen(async () => [(await ArchitectureService.match(projectId, s1, s3)).regrouped, (await review('confirmed')).status]), [false, 'confirmed']);
+});
+
+test('two groupings do not compare either when only one of them is from an earlier reading of its snapshot', async t => {
+  const one = (over = {}, snapshot = {}) => ({ generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: 'g', ...over, snapshot: { graphHash: 'g', nodes: [{ id: 'a.ts' }], ...snapshot } });
+  const old = one({}, { graphHash: 'read again' });
+  assert.equal(regroupedBetween(one(), one()), false);
+  assert.deepEqual([regroupedBetween(one(), old), regroupedBetween(old, one())], [true, true]);
+  assert.equal(regroupedBetween(old, old), false, 'both from the earlier reading');
+  assert.equal(regroupedBetween(one(), one({ algorithmVersion: 'cluster-louvain-1' })), true);
+  assert.equal(regroupedBetween(one({}, { extractor: 'current' }), one({}, { extractor: 'package-links' })), true);
+  for (const other of [old, one({ algorithmVersion: 'cluster-louvain-1' })]) assert.equal(regroupedBetween(one({ generator: 'manual' }), other), false, 'a person made it');
+  assert.equal(regroupedBetween(one(), null), false, 'not grouped');
+
+  if (unavailable) return t.skip(unavailable);
+  const projectId = 'p-read-again', graph = { nodes: ['a', 'b', 'c'].map(n => ({ id: `src/${n}.ts`, name: n, type: 'file' })), edges: [] }, ids = [];
+  for (const [i, hash] of ['v400001', 'v400002'].entries()) {
+    const snapshotId = String((await SnapshotModel.create({ projectId, hash, title: hash, author: 'dev', date: new Date(2026, i, 1), ...graph }))._id);
+    await ArchitectureMappingModel.create({ projectId, snapshotId, generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(graph), options: { minComponents: 2, maxComponents: 10 },
+      components: [{ id: 'all', name: 'All', role: 'service', label: 'INFERENCE', memberIds: graph.nodes.map(n => n.id) }] });
+    ids.push(snapshotId);
+  }
+  const answers = async () => [(await ArchitectureService.match(projectId, ...ids)).regrouped, await ArchitectureService.regrouped(projectId, ...ids), (await ArchitectureService.groupingSteps(projectId, ids))[1].regrouped, !!(await ArchitectureService.lineage(projectId)).steps[0].regrouped];
+  const readAgain = id => SnapshotModel.updateOne({ _id: id }, { $set: { edges: [{ source: 'src/a.ts', target: 'src/b.ts', type: 'imports' }] } });
+  assert.deepEqual(await answers(), [false, false, false, false]);
+  await readAgain(ids[1]);
+  assert.deepEqual(await answers(), [true, true, true, true]);
+  assert.deepEqual(await frozen(answers), [false, false, false, false]);
+  await readAgain(ids[0]);
+  assert.deepEqual(await answers(), [false, false, false, false]);
+});
+
+test('the stability of a grouping is not measured against one made by another version', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const projectId = 'p-stability', { files, edges } = monorepo(30, 8, 8), graph = list => ({ nodes: list.map(id => ({ id, name: id, type: 'file' })), edges: edges.map(e => ({ ...e, type: 'imports' })) });
+  const add = async (hash, date, g) => {
+    const snapshotId = String((await SnapshotModel.create({ projectId, hash, title: hash, author: 'dev', date: new Date(date), ...g }))._id);
+    await ArchitectureMappingModel.create({ projectId, snapshotId, generator: 'cluster-only', algorithmVersion: 'cluster-louvain-1', graphHash: graphHash(g), options: { minComponents: 8, maxComponents: 15 }, components: proposeMapping(g, {}, 'cluster-louvain-1').components });
+    return snapshotId;
+  };
+  const s1 = await add('v500001', '2026-01-01', graph(files)), s2 = await add('v500002', '2026-02-01', graph([...files, 'packages/libs/p1/src/new.ts', 'packages/libs/p2/src/new.ts']));
+  const stability = async () => (await ArchitectureService.get(projectId, s2)).quality.stability;
+  assert.equal((await stability()).score, 1);
+  assert.equal((await ArchitectureService.generate(projectId, s2)).quality.stability, undefined);
+  assert.equal(await stability(), undefined);
+  assert.equal((await frozen(stability)).snapshotId, s1, 'the frozen method measures it as before');
+  await ArchitectureService.generate(projectId, s1);
+  assert.equal((await stability()).snapshotId, s1, 'both are from the current version again');
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { THRESHOLDS, issueEvidence, issuesFor, loopCut, nameList, planShow, summarize } from '../src/features/architecture/issues.ts';
+import { lostByRegenerating } from '../src/features/architecture/grouping-state.ts';
 import { getFixture } from '../src/features/architecture/fixtures.ts';
 
 // A small layered system: web (controller) -> orders (service) -> store (repository), plus a billing service.
@@ -227,6 +228,12 @@ test('stale components, an AI fallback and notes', () => {
   assert.deepEqual([stale[0].type, stale[0].severity, stale[0].action], ['stale', 'medium', 'regenerate']);
   assert.match(issuesFor({ view: view(), stale: true })[0].suggestion, /Ask a project manager/);
   assert.equal(issuesFor({ view: view(), stale: false }).length, 0);
+  // Only the grouping algorithm is newer: the files did not change, so nothing is wrong and regenerating is a choice.
+  const [older] = issuesFor({ view: view(), stale: true, staleReasons: ['algorithm-changed'], canEdit: true });
+  assert.deepEqual([older.type, older.kind, older.severity, older.action], ['stale', 'hint', 'low', 'regenerate']);
+  assert.match(older.explanation, /The files did not change/);
+  assert.match(older.suggestion, /Regenerate only if you want/);
+  for (const staleReasons of [['graph-changed'], ['graph-changed', 'algorithm-changed']]) assert.deepEqual(issuesFor({ view: view(), stale: true, staleReasons, canEdit: true }), stale);
 
   const fallback = issuesFor({ view: view(), receipt: { accepted: false, fallbackReason: 'The model returned invalid JSON.' }, canEdit: true });
   assert.equal(fallback[0].type, 'ai-fallback');
@@ -289,6 +296,13 @@ test('issues are ranked: severity first, problems before hints, then by kind and
   assert.deepEqual(s.bySeverity, { high: 2, medium: 3, low: 3 });
   // The same data gives the same list, in the same order.
   assert.deepEqual(issuesFor({ view: v, quality: quality({ acyclicity: { score: 0.5, cycles: [['billing', 'orders']] } }) }), issuesFor({ view: v, quality: quality({ acyclicity: { score: 0.5, cycles: [['billing', 'orders']] } }) }));
+});
+
+test('regenerating asks first when an AI named the components or a manager confirmed them', () => {
+  assert.deepEqual(lostByRegenerating({ generator: 'cluster-only' }), { confirmed: false, refined: false });
+  assert.deepEqual(lostByRegenerating({ generator: 'cluster+llm', confirmed: false }), { confirmed: false, refined: true });
+  assert.deepEqual(lostByRegenerating({ generator: 'cluster-only', confirmed: true }), { confirmed: true, refined: false });
+  assert.deepEqual(lostByRegenerating(null), { confirmed: false, refined: false }, 'nothing is grouped yet');
 });
 
 test('bigger loops and heavier edges rank first within the same severity', () => {

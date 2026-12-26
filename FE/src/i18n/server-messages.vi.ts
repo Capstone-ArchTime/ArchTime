@@ -153,6 +153,7 @@ export const serverMessagesVi: Record<string, string> = {
 
   // ── Snapshots, commits, comparisons ──
   'Choose two different snapshots.': 'Hãy chọn hai ảnh chụp khác nhau.',
+  'ArchTime read or grouped these two snapshots in different ways, so this change may not come from the code. Mine the project again if needed, regenerate the components of both snapshots, then decide.': 'ArchTime đã đọc hoặc nhóm hai ảnh chụp này theo cách khác nhau, nên thay đổi này có thể không đến từ mã nguồn. Hãy mine lại dự án nếu cần, tạo lại các thành phần của cả hai ảnh chụp rồi quyết định.',
   'Missing required query parameters: baseId, targetId.': 'Hãy chọn hai phiên bản để so sánh.',
   'Invalid snapshotId.': 'Mã ảnh chụp không hợp lệ.',
   'Invalid snapshot ID format': 'Mã ảnh chụp không hợp lệ.',

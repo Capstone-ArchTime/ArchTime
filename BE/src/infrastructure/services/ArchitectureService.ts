@@ -6,7 +6,7 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { assessView } from "../../domain/architecture/quality.js";
 import type { ReferenceComponent, ViewAssessment } from "../../domain/architecture/quality.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
-import { buildView, fileDependencies, graphHash, isAnalyzable, proposeMapping, staleReasons } from "../../domain/architecture/buildView.js";
+import { buildView, fileDependencies, graphHash, isAnalyzable, proposeMapping } from "../../domain/architecture/buildView.js";
 import { CLUSTER_ALGORITHMS, type ClusterAlgorithm } from "../../domain/architecture/cluster.js";
 import { evidenceBasis, groupingAlgorithm } from "../../config/method.js";
 import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/buildView.js";
@@ -24,6 +24,7 @@ import { chooseSnapshot, followsTimeline, projectTimeline, timelineInfo } from "
 import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/architecture/matching.js";
 import type { ComponentMatching, FileMove, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
 import { packageChanges } from "../../domain/architecture/packageChanges.js";
+import { regroupedBetween, type StoredGrouping } from "../../domain/architecture/regrouped.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
 import { anchorSequence } from "../../domain/architecture/anchored.js";
 import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.js";
@@ -32,6 +33,7 @@ import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { MiningService } from "./MiningService.js";
 import { gitRenames } from "./gitRenames.js";
+import { groupingState } from "./groupingState.js";
 import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
@@ -52,6 +54,10 @@ const MAX_LINEAGE_SNAPSHOTS = 60;
  * the page gives up after 15 seconds. Lists already read are kept, so the next request gets further.
  */
 const LINEAGE_RENAMES_MS = 4_000;
+/** What groupingOf reads of a snapshot. The edges are only for one mined before its graph's hash was kept. */
+const GROUPING_FIELDS = "extractor graphHash nodes.id edges.source edges.target";
+/** What groupingOf reads of a stored grouping. */
+const GROUPED_BY = "snapshotId generator algorithmVersion graphHash";
 
 
 type QualityContext = { reference: ReferenceComponent[] | null; previous: { snapshotId: string; components: { id: string; memberIds: string[] }[] } | null };
@@ -112,9 +118,10 @@ export class ArchitectureService {
 
   /**
    * What a view is compared with: the project's reference architecture and the components of the closest earlier snapshot
-   * that has them. Without a database (unit tests, scripts) there is nothing to compare with.
+   * that has them, unless ArchTime made them in a way that does not compare with `mapping`, the snapshot's own: the number
+   * would then measure ArchTime. Without a database (unit tests, scripts) there is nothing to compare with.
    */
-  private static async qualityContext(projectId: string, snapshot: any): Promise<QualityContext> {
+  private static async qualityContext(projectId: string, snapshot: any, mapping: any): Promise<QualityContext> {
     if (mongoose.connection.readyState !== 1) return { reference: null, previous: null };
     const [reference, earlier] = await Promise.all([
       ArchitectureReferenceModel.findOne({ projectId }).lean(),
@@ -124,21 +131,24 @@ export class ArchitectureService {
         : SnapshotModel.find({ projectId, date: { $lt: snapshot.date } }, { _id: 1 }).sort({ date: -1 }).limit(50).lean(),
     ]);
     const ids = earlier.map(s => String(s._id));
-    const mappings = ids.length ? await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: ids } }, { snapshotId: 1, components: 1 }).lean() : [];
+    const mappings = ids.length ? await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: ids } }).select(`${GROUPED_BY} components`).lean() : [];
     const bySnapshot = new Map(mappings.map(m => [String(m.snapshotId), m]));
     const closest = ids.map(id => bySnapshot.get(id)).find(Boolean);
+    const own = closest ? this.groupingOf(snapshot, mapping) : null;
+    const before = own ? this.groupingOf(await SnapshotModel.findOne({ _id: closest!.snapshotId, projectId }).select(GROUPING_FIELDS).lean(), closest) : null;
     return {
       reference: reference?.components?.length ? reference.components : null,
-      previous: closest ? { snapshotId: String(closest.snapshotId), components: closest.components } : null,
+      previous: closest && !regroupedBetween(before, own) ? { snapshotId: String(closest.snapshotId), components: closest.components } : null,
     };
   }
 
-  private static payload(snapshot: any, graph: SnapshotGraph, mapping: any, llm: LlmCapability, context?: QualityContext): ArchitecturePayload {
+  private static async payload(snapshot: any, graph: SnapshotGraph, mapping: any, llm: LlmCapability, context?: QualityContext): Promise<ArchitecturePayload> {
     const view = buildView(
       { projectId: String(snapshot.projectId), snapshotId: String(snapshot._id), title: `${snapshot.title?.split("\n")[0] ?? "Snapshot"} (${snapshot.hash})`, generator: mapping.generator },
       graph,
       mapping.components,
     );
+    const { staleness, confirmed } = await groupingState(String(snapshot.projectId), String(snapshot._id), mapping, graph);
     return {
       status: "ready",
       snapshot: this.summary(snapshot),
@@ -146,7 +156,7 @@ export class ArchitectureService {
       validation: validateView(view, mapping.options),
       mapping: {
         generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, createdAt: mapping.updatedAt ?? mapping.createdAt,
-        stale: staleReasons(mapping, graph, groupingAlgorithm()).length > 0, receipt: mapping.receipt ?? null,
+        ...staleness, confirmed: !!confirmed, receipt: mapping.receipt ?? null,
       },
       llm,
       quality: context ? assessView(view, context) : null,
@@ -159,7 +169,7 @@ export class ArchitectureService {
     const llm = await LlmModelRegistry.capability();
     const timeline = await this.timelineOf(projectId, snapshotId, snapshot);
     if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, llm, ...timeline };
-    return { ...this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot)), ...timeline };
+    return { ...await this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot, mapping)), ...timeline };
   }
 
   public static async overview(projectId: string, snapshotId?: string, depthInput?: unknown): Promise<ArchitectureOverviewPayload> {
@@ -211,7 +221,7 @@ export class ArchitectureService {
   public static async generate(projectId: string, snapshotId?: string, options: ArchitectureOptions = {}): Promise<ArchitecturePayload> {
     const { snapshot, graph, minComponents, maxComponents, components } = await this.prepare(projectId, snapshotId, options);
     const mapping = await this.store(projectId, snapshot, graph, { generator: "cluster-only", options: { minComponents, maxComponents }, components, receipt: null });
-    return this.payload(snapshot, graph, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot));
+    return this.payload(snapshot, graph, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
   }
 
   /**
@@ -246,7 +256,7 @@ export class ArchitectureService {
     const components = result.components as MappingComponent[];
     const view = buildView({ projectId, snapshotId: String(snapshot._id), title: snapshot.title ?? "Snapshot", generator: result.generator }, graph, components);
     const validation = validateView(view, { minComponents, maxComponents });
-    const compareWith = await this.qualityContext(projectId, snapshot);
+    const compareWith = await this.qualityContext(projectId, snapshot, { generator: result.generator, algorithmVersion: groupingAlgorithm(), graphHash: graphHash(graph) });
     const assessment = assessView(view, compareWith);
     const receipt: RefineReceipt = { ...result.receipt, modelId: resolved.modelId ?? undefined };
     const run = await LlmRunService.record({
@@ -263,6 +273,18 @@ export class ArchitectureService {
       generator: result.generator, options: { minComponents, maxComponents }, components, receipt,
     });
     return this.payload(snapshot, graph, mapping, llm, compareWith);
+  }
+
+  /**
+   * A stored grouping and its snapshot, as regroupedBetween reads them. Null when there is none, and under the frozen
+   * research method (ARCHTIME_METHOD=v1), which compares every pair, as the published results were made.
+   */
+  private static groupingOf(snapshot: any, mapping: any): StoredGrouping | null {
+    if (!snapshot || !mapping || evidenceBasis() === "raw") return null;
+    return {
+      generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, graphHash: mapping.graphHash,
+      snapshot: { graphHash: snapshot.graphHash ?? graphHash(this.toGraph(snapshot)), extractor: snapshot.extractor, nodes: snapshot.nodes ?? [] },
+    };
   }
 
   /** The stored components of a snapshot as they appear in its view, without the unassigned-files bucket. */
@@ -292,20 +314,21 @@ export class ArchitectureService {
    * Which component of one snapshot became which of the other (see domain/architecture/matching.ts). The earlier snapshot
    * by commit date is "before", whichever order the ids come in. Both snapshots need stored components. Files that moved
    * are the ones Git finds in the workspace's clone, else those with the same unique name; `matching.moveSource` says which.
-   * A caller that reads only the two sides passes `askGit: false` and does not wait for Git.
+   * A caller that reads only the two sides passes `askGit: false` and does not wait for Git. `regrouped` says that ArchTime
+   * made the two groupings in ways that do not compare, so the changes may not come from the code.
    */
   public static async match(projectId: string, firstId: string, secondId: string, { askGit = true }: { askGit?: boolean } = {}): Promise<ArchitectureMatchPayload> {
     const [earlier, later] = await this.pairOf(projectId, firstId, secondId);
     const mappings = await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: [String(earlier._id), String(later._id)] } }).lean();
-    const side = (snapshot: any) => {
-      const mapping = mappings.find(m => String(m.snapshotId) === String(snapshot._id));
+    const mappingOf = (snapshot: any) => mappings.find(m => String(m.snapshotId) === String(snapshot._id));
+    const side = async (snapshot: any) => {
+      const mapping = mappingOf(snapshot);
       if (!mapping) throw new BadRequestError(`Snapshot ${snapshot.hash} has no components yet. Generate its architecture first.`);
-      const graph = this.toGraph(snapshot);
       const { components, described } = this.matchable(snapshot, mapping);
-      const stale = staleReasons(mapping, graph, groupingAlgorithm()).length > 0;
-      return { components, info: { snapshot: this.summary(snapshot), stale, components: described } as MatchedSide };
+      const { staleness } = await groupingState(projectId, String(snapshot._id), mapping, this.toGraph(snapshot));
+      return { components, info: { snapshot: this.summary(snapshot), ...staleness, components: described } as MatchedSide };
     };
-    const a = side(earlier), b = side(later);
+    const a = await side(earlier), b = await side(later);
     // BIZ-03A: groupings computed from graphs read by different extractor versions differ because of the extractor, not
     // only the code. The matching is still given (it compares files), with the flag so the page can say so.
     const extraction = {
@@ -314,7 +337,8 @@ export class ArchitectureService {
     };
     const moves = askGit ? await this.gitMoves(projectId, earlier, later) : null;
     const matching: ComponentMatching = { ...matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE, moves }), moveSource: moves ? "git" : "names" };
-    return { before: a.info, after: b.info, extraction, matching };
+    const regrouped = regroupedBetween(this.groupingOf(earlier, mappingOf(earlier)), this.groupingOf(later, mappingOf(later)));
+    return { before: a.info, after: b.info, regrouped, extraction, matching };
   }
 
   /**
@@ -391,41 +415,49 @@ export class ArchitectureService {
 
   /**
    * How each snapshot's grouping follows from the one before it in the list: the files Git reads as moved (null, once the
-   * time for Git runs out, until a later request has read them), and whether ArchTime made the two groupings with different
-   * versions of the algorithm, or on graphs read by extractor versions that do not compare.
+   * time for Git runs out, until a later request has read them), and whether ArchTime made the two groupings in ways that do
+   * not compare (regroupedBetween).
    */
   private static async stepsOf(projectId: string, snapshots: any[], bySnapshot: Map<string, any>): Promise<GroupingStep[]> {
+    const groupings = snapshots.map(s => this.groupingOf(s, bySnapshot.get(String(s?._id))));
     const until = Date.now() + LINEAGE_RENAMES_MS;
-    const graph = (s: any) => ({ nodes: s.nodes ?? [], extractor: s.extractor });
     const steps: GroupingStep[] = [];
     for (const [i, later] of snapshots.entries()) {
       const earlier = snapshots[i - 1];
       if (!earlier) { steps.push({ moves: null, regrouped: false }); continue; }
-      const a = bySnapshot.get(String(earlier._id)), b = bySnapshot.get(String(later._id));
-      const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual"
-        && (a.algorithmVersion !== b.algorithmVersion || !sameExtraction(graph(earlier), graph(later)));
-      steps.push({ moves: Date.now() < until ? await this.gitMoves(projectId, earlier, later) : null, regrouped });
+      steps.push({ moves: Date.now() < until ? await this.gitMoves(projectId, earlier, later) : null, regrouped: regroupedBetween(groupings[i - 1], groupings[i]) });
     }
     return steps;
   }
 
-  /** stepsOf for snapshots named by their id, in the order given (the mentor's evolution events). */
-  public static async groupingSteps(projectId: string, snapshotIds: string[]): Promise<GroupingStep[]> {
+  /** Snapshots named by their id, in the order given, with what stepsOf reads of them and of their stored groupings. */
+  private static async groupedSnapshots(projectId: string, snapshotIds: string[]): Promise<{ snapshots: any[]; bySnapshot: Map<string, any> }> {
     const [snapshots, mappings] = await Promise.all([
-      SnapshotModel.find({ projectId, _id: { $in: snapshotIds } }).select("hash fullHash extractor nodes.id").lean(),
-      ArchitectureMappingModel.find({ projectId, snapshotId: { $in: snapshotIds } }).select("snapshotId generator algorithmVersion").lean(),
+      SnapshotModel.find({ projectId, _id: { $in: snapshotIds } }).select(`hash fullHash ${GROUPING_FIELDS}`).lean(),
+      ArchitectureMappingModel.find({ projectId, snapshotId: { $in: snapshotIds } }).select(GROUPED_BY).lean(),
     ]);
     const byId = new Map(snapshots.map(s => [String(s._id), s]));
-    return this.stepsOf(projectId, snapshotIds.map(id => byId.get(id)!), new Map(mappings.map(m => [String(m.snapshotId), m])));
+    return { snapshots: snapshotIds.map(id => byId.get(id)!), bySnapshot: new Map(mappings.map(m => [String(m.snapshotId), m])) };
+  }
+
+  /** stepsOf for snapshots named by their id, in the order given (the mentor's evolution events). */
+  public static async groupingSteps(projectId: string, snapshotIds: string[]): Promise<GroupingStep[]> {
+    const { snapshots, bySnapshot } = await this.groupedSnapshots(projectId, snapshotIds);
+    return this.stepsOf(projectId, snapshots, bySnapshot);
+  }
+
+  /** `regrouped` of match() for two snapshots, without comparing them. */
+  public static async regrouped(projectId: string, firstId: string, secondId: string): Promise<boolean> {
+    const { snapshots: [first, second], bySnapshot } = await this.groupedSnapshots(projectId, [firstId, secondId]);
+    return regroupedBetween(this.groupingOf(first, bySnapshot.get(firstId)), this.groupingOf(second, bySnapshot.get(secondId)));
   }
 
   /**
    * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
    * mining read it (timelineMappedSnapshots). Each step uses the evidence rule and the moved files of Compare, so the
    * Architecture Map shows the same split, merge and restructuring as Compare does for the same pair (steps left when the
-   * time for Git runs out use the file names, until a later request has read them). Between two groupings computed with
-   * different versions of the algorithm, or on graphs read by extractor versions that do not compare, no change is
-   * claimed: the files were regrouped by ArchTime, not by the project.
+   * time for Git runs out use the file names, until a later request has read them). Between two groupings that ArchTime made
+   * in ways that do not compare (regroupedBetween) no change is claimed: ArchTime regrouped the files, not the project.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
@@ -547,9 +579,10 @@ export class ArchitectureService {
       return { ...head, grouped: false, reason: "This commit has not been grouped into components yet. Open it in the Architecture Map and group its files." };
     }
     const { label: _label, hasBaseline: _hasBaseline, fileChanges: _fileChanges, ...rest } = projectImpact(diff, ownerMapOf(mapping.components));
+    const { staleness } = await groupingState(projectId, String(snapshot._id), mapping, graph);
     return {
       ...head, grouped: true, ...rest,
-      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, stale: staleReasons(mapping, graph, groupingAlgorithm()).length > 0 },
+      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, ...staleness },
     };
   }
 

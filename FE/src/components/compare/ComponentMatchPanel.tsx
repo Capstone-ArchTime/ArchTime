@@ -6,6 +6,7 @@ import { changeKey, getChangeReviews, isLowEvidence, reviewChange, reviewCounts,
 import type { ChangeReview, ReviewStatus } from '@/features/change-review';
 import { CHANGE_KINDS, CHANGE_LABELS, changeRows, hasStructuralChange, linkStrength } from '@/features/component-matching';
 import type { ChangeKind, ChangeRow, ComponentMatchResult, MatchedComponent } from '@/features/component-matching';
+import { onlyAlgorithmChanged } from '@/features/architecture/grouping-state';
 import { serializeHash } from '@/features/architecture/url-state';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -16,6 +17,9 @@ const MSG = defineMessages({
   intro: 'Which component became which. Components are matched through the files they share, not by name, so a component renamed by a new grouping is still recognised.',
   matching: 'Matching components…', openBase: 'Open base revision in workspace', openTarget: 'Open target revision in workspace', label: 'Component matching',
   swapped: 'The target revision is older than the base, so it is shown as "before".', stale: 'The components of {list} were grouped from an older analysis; regenerate them in the workspace for an exact match.', and: ' and ',
+  regrouped: 'ArchTime read or grouped these two revisions in different ways, so the changes below may come from ArchTime and not from the code. They cannot be confirmed or rejected.',
+  regroupedGenerate: 'To compare them, regenerate the components of both revisions in the workspace.',
+  regroupedMine: 'To compare them, mine the project again, then regenerate the components of both revisions in the workspace.',
   kept_files: '{n} files kept', moved: '{n} moved', noStructural: 'No structural change: every component continues with the same files.',
   hideKept: 'Hide unchanged components', showKept: 'Show {count} unchanged components', showKept_one: 'Show 1 unchanged component',
   moves: '{n} files treated as moved (same unique file name in a new folder)', movesGit: '{n} files moved or renamed (Git recognises them by their content)',
@@ -34,6 +38,9 @@ const MSG = defineMessages({
   intro: 'Thành phần nào trở thành thành phần nào. Thành phần được đối chiếu qua các tệp dùng chung, không theo tên, nên thành phần bị đổi tên do cách nhóm mới vẫn được nhận ra.',
   matching: 'Đang đối chiếu thành phần…', openBase: 'Mở phiên bản gốc trong không gian làm việc', openTarget: 'Mở phiên bản đích trong không gian làm việc', label: 'Đối chiếu thành phần',
   swapped: 'Phiên bản đích cũ hơn bản gốc, nên được hiển thị là "trước".', stale: 'Các thành phần của {list} được nhóm từ một lần phân tích cũ hơn; hãy tạo lại trong không gian làm việc để đối chiếu chính xác.', and: ' và ',
+  regrouped: 'ArchTime đã đọc hoặc nhóm hai phiên bản này theo cách khác nhau, nên các thay đổi dưới đây có thể đến từ ArchTime chứ không phải từ mã nguồn. Không thể xác nhận hay bác bỏ chúng.',
+  regroupedGenerate: 'Để đối chiếu, hãy tạo lại các thành phần của cả hai phiên bản trong không gian làm việc.',
+  regroupedMine: 'Để đối chiếu, hãy mine lại dự án, rồi tạo lại các thành phần của cả hai phiên bản trong không gian làm việc.',
   kept_files: '{n} tệp giữ nguyên', moved: '{n} chuyển chỗ', noStructural: 'Không có thay đổi cấu trúc: mọi thành phần vẫn giữ các tệp như cũ.',
   hideKept: 'Ẩn các thành phần không đổi', showKept: 'Hiện {count} thành phần không đổi',
   moves: '{n} tệp được coi là chuyển chỗ (cùng tên tệp duy nhất ở thư mục mới)', movesGit: '{n} tệp chuyển chỗ hoặc đổi tên (Git nhận ra qua nội dung)',
@@ -99,7 +106,8 @@ function Files({ files }: { files: string[] }) {
 
 const STATUS_COLOR: Record<ReviewStatus, string | undefined> = { detected: undefined, confirmed: 'green', rejected: 'red' };
 
-function Row({ row, review, onReview }: { row: ChangeRow; review?: ChangeReview; onReview?: (status: ReviewStatus) => Promise<void> }) {
+/** `regrouped`: the change cannot be decided on (ComponentMatchResult.regrouped); an earlier decision can still be taken back. */
+function Row({ row, review, onReview, regrouped }: { row: ChangeRow; review?: ChangeReview; onReview?: (status: ReviewStatus) => Promise<void>; regrouped?: boolean }) {
   const shared = row.links.reduce((n, l) => n + l.shared.length, 0);
   const m = useMessages(MSG);
   const [busy, setBusy] = useState(false);
@@ -112,8 +120,8 @@ function Row({ row, review, onReview }: { row: ChangeRow; review?: ChangeReview;
         {row.structural && <Tooltip title={review?.note || (status !== 'detected' ? m('reviewedBy') : undefined)}><Tag className="m-0" color={STATUS_COLOR[status]}>{m(`st_${status}`)}</Tag></Tooltip>}
         {row.structural && status !== 'detected' && review?.stale && <Tooltip title={m('olderGroupingTip')}><Tag className="m-0" color="orange">{m('olderGrouping')}</Tag></Tooltip>}
         {row.structural && isLowEvidence(row) && <Tooltip title={m('lowEvidenceTip', { n: LOW_EVIDENCE_FILES })}><Tag className="m-0" color="gold">{m('lowEvidence')}</Tag></Tooltip>}
-        {row.structural && onReview && <span className="ml-auto flex gap-1">
-          {status === 'detected' || review?.stale ? <>
+        {row.structural && onReview && !(regrouped && status === 'detected') && <span className="ml-auto flex gap-1">
+          {!regrouped && (status === 'detected' || review?.stale) ? <>
             <Button size="small" icon={<Check size={13} />} loading={busy} onClick={() => decide('confirmed')}>{m('confirm')}</Button>
             <Button size="small" icon={<X size={13} />} loading={busy} onClick={() => decide('rejected')}>{m('reject')}</Button>
             {status !== 'detected' && <Button size="small" type="text" icon={<Undo2 size={13} />} loading={busy} onClick={() => decide('detected')}>{m('undo')}</Button>}
@@ -222,15 +230,17 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
   const visible = showKept ? rows : rows.filter(r => r.structural);
   const { summary, files } = result.matching;
   const swapped = result.before.snapshot.id !== baseId;
-  const stale = [result.before, result.after].filter(s => s.stale).map(s => s.snapshot.hash);
+  // A grouping that is old only because the algorithm is newer still matches its files: `regrouped` says when it does not compare.
+  const stale = [result.before, result.after].filter(s => s.stale && !onlyAlgorithmChanged(s)).map(s => s.snapshot.hash);
 
   return (
     <section className="shrink-0" aria-label={m('label')}>
       {header}
 
-      {(swapped || stale.length > 0) && (
+      {(swapped || result.regrouped || stale.length > 0) && (
         <div className="mb-3 space-y-1 text-xs text-[var(--at-warn)]">
           {swapped && <p>{m('swapped')}</p>}
+          {result.regrouped && <p className="max-w-3xl">{m('regrouped')} {m(result.extraction?.comparable === false ? 'regroupedMine' : 'regroupedGenerate')}</p>}
           {stale.length > 0 && <p>{m('stale', { list: stale.join(m('and')) })}</p>}
         </div>
       )}
@@ -252,7 +262,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
 
       {!hasStructuralChange(summary) ? (
         <p className="mb-3 text-xs text-[var(--at-muted)]">{m('noStructural')}</p>
-      ) : (() => {
+      ) : !result.regrouped && (() => {
         const c = reviewCounts(rows, decisions);
         return <div className="mb-3 space-y-1 text-xs">
           <p className="font-mono text-[var(--at-text)]" style={mono}>{m('counts', c)}{c.lowEvidence ? m('countsLow', { n: c.lowEvidence }) : ''}</p>
@@ -261,7 +271,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
       })()}
 
       <div className="bg-[var(--at-panel)] border border-[var(--at-line)] overflow-hidden divide-y divide-[var(--at-line)]">
-        {visible.map(r => <Row key={r.key} row={r} review={decisions.get(changeKey(r))} onReview={canReview ? status => review(r, status) : undefined} />)}
+        {visible.map(r => <Row key={r.key} row={r} review={decisions.get(changeKey(r))} onReview={canReview ? status => review(r, status) : undefined} regrouped={result.regrouped} />)}
         {kept > 0 && (
           <button type="button" onClick={() => setShowKept(v => !v)} className="w-full p-3 text-xs text-[var(--at-link)] hover:bg-[var(--at-panel-2)]/50 text-left">
             {showKept ? m('hideKept') : m('showKept', { count: kept })}

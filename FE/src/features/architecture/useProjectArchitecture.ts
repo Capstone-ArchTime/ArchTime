@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { App } from 'antd';
 import { generateArchitecture, getArchitecture, getSnapshotSummaries, refineArchitecture } from './api';
 import type { ArchitecturePayload, SnapshotSummary } from './api';
+import { lostByRegenerating } from './grouping-state';
 import { serializeHash } from './url-state';
 import type { ViewerState } from './url-state';
 import { getMiningOverview } from '@/features/mining-api';
@@ -18,6 +19,10 @@ const MSG = defineMessages({
   sendEstimate: 'Expected use: about {tokens} tokens.',
   sendOk: 'Send and refine', sendCancel: 'Cancel',
   loadFailed: 'Could not load the architecture.', refineFailed: 'Could not start the refinement.',
+  replaceTitle: 'Replace these components?',
+  replaceRefined: 'An AI model or a person named and refined these components. Regenerating groups the files again by their dependencies only, so these names are lost and components may hold other files.',
+  replaceConfirmed: 'A project manager confirmed these components. The new ones will not be confirmed.',
+  replaceOk: 'Regenerate', replaceCancel: 'Keep them',
   generated: 'Components generated.', generateFailed: 'Generating the components failed.',
 }, {
   sendTitle: 'Gửi đường dẫn tệp tới dịch vụ AI bên ngoài?',
@@ -25,6 +30,10 @@ const MSG = defineMessages({
   sendEstimate: 'Dự kiến dùng khoảng {tokens} token.',
   sendOk: 'Gửi và tinh chỉnh', sendCancel: 'Hủy',
   loadFailed: 'Không tải được kiến trúc.', refineFailed: 'Không bắt đầu được việc tinh chỉnh.',
+  replaceTitle: 'Thay các thành phần này?',
+  replaceRefined: 'Mô hình AI hoặc một người đã đặt tên và tinh chỉnh các thành phần này. Khi tạo lại, các tệp chỉ được nhóm theo phụ thuộc, nên các tên này sẽ mất và các thành phần có thể chứa tệp khác.',
+  replaceConfirmed: 'Quản lý dự án đã xác nhận các thành phần này. Các thành phần mới sẽ chưa được xác nhận.',
+  replaceOk: 'Tạo lại', replaceCancel: 'Giữ nguyên',
   generated: 'Đã tạo các thành phần.', generateFailed: 'Tạo các thành phần không thành công.',
 });
 
@@ -144,7 +153,19 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     });
   }
 
-  async function generate() {
+  /** Groups the files again. Asks first when that takes away names from an AI or a person, or a manager's confirmation. */
+  function generate() {
+    const lost = lostByRegenerating(payload?.status === 'ready' ? payload.mapping : null);
+    if (!lost.confirmed && !lost.refined) { void startGenerate(); return; }
+    modal.confirm({
+      title: m('replaceTitle'),
+      content: [lost.refined && m('replaceRefined'), lost.confirmed && m('replaceConfirmed')].filter(Boolean).join(' '),
+      okText: m('replaceOk'), cancelText: m('replaceCancel'), okButtonProps: { danger: true },
+      onOk: () => startGenerate(),
+    });
+  }
+
+  async function startGenerate() {
     if (!projectId) return;
     setGenerating(true);
     try {
