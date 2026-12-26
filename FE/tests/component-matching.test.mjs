@@ -93,11 +93,12 @@ test('two revisions that ArchTime grouped in different ways: the page says so an
   assert.match(same, />Confirm</);
   assert.match(same, />Reject</);
   assert.doesNotMatch(same, /older analysis|in different ways/, 'both sides came from the same version, so they compare');
-  const regrouped = show({ regrouped: true, before: older });
+  const regrouped = show({ regrouped: true, regenerate: ['before'], before: older });
   assert.match(regrouped, /grouped these two revisions in different ways/);
-  assert.match(regrouped, /regenerate the components of both revisions/);
+  assert.match(regrouped, /regenerate the components of aaa in the workspace/, 'bbb keeps its names and its confirmation');
+  assert.match(show({ regrouped: true, regenerate: ['before', 'after'] }), /regenerate the components of aaa and bbb in the workspace/);
   assert.doesNotMatch(regrouped, />Confirm<|>Reject<|A manager confirms or rejects them here/);
   assert.match(regrouped, /Shop/, 'the comparison is still shown');
-  assert.match(show({ regrouped: true, extraction: { comparable: false, before: 'current', after: 'package-links' } }), /mine the project again/);
+  assert.match(show({ regrouped: true, extraction: { comparable: false, before: 'current', after: 'package-links' } }), /mine both revisions again/);
   assert.match(show({ before: { ...result.before, stale: true, staleReasons: ['graph-changed'] } }), /components of aaa were grouped from an older analysis/);
 });

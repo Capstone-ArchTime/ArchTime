@@ -11,6 +11,7 @@ import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotMod
 import { ArchitectureMappingModel } from '../src/infrastructure/database/models/ArchitectureMappingModel.ts';
 import { EvidenceModel } from '../src/infrastructure/database/models/EvidenceModel.ts';
 import { ArchitectureReviewService } from '../src/infrastructure/services/ArchitectureReviewService.ts';
+import { MiningService } from '../src/infrastructure/services/MiningService.ts';
 
 // cluster-louvain-2 (the product) keeps the number of components in range on code whose parts import nothing from each
 // other; cluster-louvain-1 stays exactly what the published results were made with.
@@ -220,7 +221,11 @@ test('no change of the code is claimed between groupings made by different versi
   assert.deepEqual((await ArchitectureService.groupingSteps(projectId, [all[0], all[2], all[1]])).map(s => s.regrouped), [false, true, false]);
   // Compare still answers, with the older side marked as old so that the page can say so.
   const match = await ArchitectureService.match(projectId, s1, s3);
-  assert.deepEqual([match.before.stale, match.after.stale, match.regrouped], [true, false, true]);
+  assert.deepEqual([match.before.stale, match.after.stale, match.regrouped, match.regenerate], [true, false, true, ['before']]);
+  // Confirmed, it is not marked as old any more, but it is still the side to regenerate.
+  await ArchitectureReviewService.setVersion(projectId, { snapshotId: s1, milestone: true, confirmed: true }, 'pm');
+  const confirmed = await ArchitectureService.match(projectId, s1, s3);
+  assert.deepEqual([confirmed.before.stale, confirmed.regrouped, confirmed.regenerate], [false, true, ['before']]);
   // None of these changes can be decided on: they may be ArchTime's own. Taking an earlier decision back is allowed.
   const review = status => ArchitectureReviewService.review(projectId, { before: s1, after: s3, changeKey: 'renamed:all>left', status }, 'pm');
   await assert.rejects(review('confirmed'), err => err.statusCode === 409 && /grouped these two snapshots in different ways/.test(err.message));
@@ -231,11 +236,17 @@ test('no change of the code is claimed between groupings made by different versi
 });
 
 test('two groupings do not compare either when only one of them is from an earlier reading of its snapshot', async t => {
-  const one = (over = {}, snapshot = {}) => ({ generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: 'g', ...over, snapshot: { graphHash: 'g', nodes: [{ id: 'a.ts' }], ...snapshot } });
+  const one = (over = {}, snapshot = {}) => ({ generator: 'cluster-only', algorithmVersion: ALGORITHM_VERSION, graphHash: 'g', savedAt: 3, ...over, snapshot: { graphHash: 'g', readAt: 2, nodes: [{ id: 'a.ts' }], ...snapshot } });
   const old = one({}, { graphHash: 'read again' });
   assert.equal(regroupedBetween(one(), one()), false);
   assert.deepEqual([regroupedBetween(one(), old), regroupedBetween(old, one())], [true, true]);
   assert.equal(regroupedBetween(old, old), false, 'both from the earlier reading');
+  const unchanged = one({ savedAt: 1 });
+  assert.deepEqual([regroupedBetween(unchanged, old), regroupedBetween(old, unchanged)], [false, false], 'mined again, one graph changed, neither grouped since');
+  // The unchanged one has imports through an alias: the other was grouped before ArchTime linked those, or may have been.
+  const readBy = extractor => ({ extractor });
+  assert.equal(regroupedBetween(one({ savedAt: 1 }, readBy('package-links')), one({}, { graphHash: 'read again', ...readBy('package-links') })), true);
+  assert.equal(regroupedBetween(one({ savedAt: 1 }, readBy('no-package-links')), one({}, { graphHash: 'read again', ...readBy('package-links') })), false);
   assert.equal(regroupedBetween(one(), one({ algorithmVersion: 'cluster-louvain-1' })), true);
   assert.equal(regroupedBetween(one({}, { extractor: 'current' }), one({}, { extractor: 'package-links' })), true);
   for (const other of [old, one({ algorithmVersion: 'cluster-louvain-1' })]) assert.equal(regroupedBetween(one({ generator: 'manual' }), other), false, 'a person made it');
@@ -250,13 +261,26 @@ test('two groupings do not compare either when only one of them is from an earli
     ids.push(snapshotId);
   }
   const answers = async () => [(await ArchitectureService.match(projectId, ...ids)).regrouped, await ArchitectureService.regrouped(projectId, ...ids), (await ArchitectureService.groupingSteps(projectId, ids))[1].regrouped, !!(await ArchitectureService.lineage(projectId)).steps[0].regrouped];
-  const readAgain = id => SnapshotModel.updateOne({ _id: id }, { $set: { edges: [{ source: 'src/a.ts', target: 'src/b.ts', type: 'imports' }] } });
-  assert.deepEqual(await answers(), [false, false, false, false]);
-  await readAgain(ids[1]);
-  assert.deepEqual(await answers(), [true, true, true, true]);
-  assert.deepEqual(await frozen(answers), [false, false, false, false]);
-  await readAgain(ids[0]);
-  assert.deepEqual(await answers(), [false, false, false, false]);
+  // Mining again, as MiningService does it: both commits are written anew, and those in `linked` have one more import.
+  const mineAgain = async (...linked) => {
+    await new Promise(done => setTimeout(done, 5));
+    await MiningService.replaceSnapshots(projectId, ['v400001', 'v400002'].map((hash, i) => ({ projectId, hash, title: hash, author: 'dev', date: new Date(2026, i, 1), nodes: graph.nodes,
+      edges: linked.includes(i) ? [{ source: 'src/a.ts', target: 'src/b.ts', type: 'imports' }] : [] })));
+    await new Promise(done => setTimeout(done, 5));
+  };
+  const [compared, notCompared] = [[false, false, false, false], [true, true, true, true]];
+  assert.deepEqual(await answers(), compared);
+  await mineAgain(1);
+  assert.deepEqual(await answers(), compared, 'only one graph changed, but both groupings are from the earlier reading');
+  await ArchitectureService.generate(projectId, ids[0]);
+  assert.deepEqual(await answers(), notCompared, 'the first one is from the last reading now');
+  assert.deepEqual((await ArchitectureService.match(projectId, ...ids)).regenerate, ['after']);
+  assert.deepEqual(await frozen(answers), compared);
+  await ArchitectureService.generate(projectId, ids[1]);
+  assert.deepEqual(await answers(), compared);
+  assert.equal((await ArchitectureService.match(projectId, ...ids)).regenerate, undefined);
+  await mineAgain();
+  assert.deepEqual(await answers(), compared);
 });
 
 test('the stability of a grouping is not measured against one made by another version', async t => {

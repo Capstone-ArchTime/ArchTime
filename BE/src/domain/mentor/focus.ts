@@ -59,6 +59,8 @@ export interface FocusInput {
   decisions: FocusDecision[];
   /** Commits that changed any of the focus's files, newest first. */
   commits: FocusCommit[];
+  /** The commits are the mined ones only: the block says so, as a commit that was not mined can be the last change. */
+  minedOnly?: boolean;
 }
 
 export interface FocusContext {
@@ -128,6 +130,7 @@ function commitLines(files: string[], input: FocusInput): string[] {
 /** The FOCUS block for the mentor's PROJECT DATA. Names written by the AI are marked as generated. */
 export function focusContext(input: FocusInput): FocusContext {
   const { focus } = input;
+  const which = input.minedOnly ? " (mined commits only)" : "";
   const at = `snapshot \`${short(input.snapshot.hash)}\``;
   const lines: string[] = ["FOCUS (the user asked while looking at this element of the architecture map)"];
 
@@ -149,7 +152,7 @@ export function focusContext(input: FocusInput): FocusContext {
     lines.push(`Imports the other way (${toName} to ${fromName}): ${back}`);
     const files = [...new Set([...imports.map(e => e.source), ...imports.map(e => e.target)])];
     const commits = commitLines(files, input);
-    if (commits.length) lines.push("Recent commits that changed these files:", ...commits.map(c => `- ${c}`));
+    if (commits.length) lines.push(`Recent commits that changed these files${which}:`, ...commits.map(c => `- ${c}`));
     return { text: lines.join("\n"), files, found: true };
   }
 
@@ -182,7 +185,7 @@ export function focusContext(input: FocusInput): FocusContext {
   const decisions = decisionsFor(files, input);
   if (decisions.length) lines.push(`Design decisions about it: ${decisions.join("; ")}`);
   const commits = commitLines(files, input);
-  lines.push(commits.length ? "Recent commits that changed it:" : "Recent commits that changed it: none recorded");
+  lines.push(`Recent commits that changed it${which}:${commits.length ? "" : " none recorded"}`);
   lines.push(...commits.map(c => `- ${c}`));
   return { text: lines.join("\n"), files, found: true };
 }

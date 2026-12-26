@@ -38,7 +38,10 @@ export interface ContextMilestone {
 export interface GroupingStep {
   /** The files that moved in between, as Git reads them; null: they are searched by their unique names. */
   moves: FileMove[] | null;
-  /** ArchTime made the two with different versions of its algorithm or import reader: their difference says nothing about the code. */
+  /**
+   * ArchTime made the two in ways that do not compare (regroupedBetween in architecture/regrouped.ts): other versions of its
+   * algorithm or import reader, or one from an earlier reading of its commit. Their difference says nothing about the code.
+   */
   regrouped: boolean;
 }
 
@@ -245,7 +248,7 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
     : !o.snapshot ? 'FOLDERS of the latest snapshot: none recorded'
     : `FOLDERS of the latest snapshot \`${short(o.snapshot.hash)}\` (${latestFiles.length} analyzable files, ${o.snapshot.sourceFiles} source files${short(o.snapshot.hash) === short(latest.hash) ? '' : `; another commit than the newest milestone \`${short(latest.hash)}\``}):`;
   // One line for all steps that were not compared, above the events: it is no event, takes none of their places and is not counted with them.
-  const skipped = notCompared.length ? `\nNot compared, because ArchTime grouped the two commits with different versions of its method, so their difference says nothing about the project: ${notCompared.join('; ')}.` : '';
+  const skipped = notCompared.length ? `\nNot compared, because ArchTime read or grouped the two commits in different ways, so their difference says nothing about the project: ${notCompared.join('; ')}.` : '';
   const sections = [
     section(foldersHeader, folders, o.maxFolders, 'folders', room * SHARE.folders),
     section(`COMPONENTS at milestone \`${short(latest.hash)}\` ${day(latest.date)} (${comps.length} components${unassigned ? `, ${unassigned} files unassigned` : ''}):`, compLines, o.maxComponents, 'components', room * SHARE.components),

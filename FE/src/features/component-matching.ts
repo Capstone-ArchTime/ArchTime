@@ -47,6 +47,8 @@ export interface ComponentMatchResult {
   extraction?: { comparable: boolean; before: string; after: string };
   /** ArchTime made the two groupings in ways that do not compare, so the changes may not come from the code and none can be decided on (absent from older servers). */
   regrouped?: boolean;
+  /** With `regrouped`: the sides whose components have to be regenerated before the two compare (absent from older servers: both). */
+  regenerate?: ('before' | 'after')[];
 }
 
 export async function getComponentMatch(projectId: string, baseId: string, targetId: string, signal?: AbortSignal): Promise<ComponentMatchResult> {

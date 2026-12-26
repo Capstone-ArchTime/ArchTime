@@ -79,8 +79,8 @@ export interface MentorDataSource {
   /**
    * Product only: every mined commit (still in the repository, any branch) whose 7-character hash is among `shortHashes`,
    * so a question about a specific commit keeps its data when the snapshot list follows the default branch's first-parent
-   * line. Commits sharing those 7 characters all come back: `resolveNamedCommits` tells them apart. The research source
-   * leaves it out.
+   * line. Commits sharing those 7 characters all come back: `resolveNamedCommits` tells them apart. 1.4 also asks here
+   * which extractor read the commits of the evidence. The research source leaves it out.
    */
   namedSnapshots?(projectId: string, shortHashes: string[]): Promise<ChatSnapshot[]>;
 }
@@ -166,8 +166,13 @@ export async function mentorProjectData(
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
   const found = withheld ? null : await architectureForMentor(data, projectId, latest, version);
   // Snapshots labelled "current", "v1" or not at all may come from before Kotlin was read (config/method.ts): the label does not say whether files were left out.
-  const noKotlin = latest?.nodes?.some(n => /\.kt$/.test(n.name))
-    ? [...snapshots, ...namedFound, ...(found?.commits ?? [])].filter(s => !s.extractor || s.extractor === "v1" || s.extractor === "current").map(s => s.hash) : [];
+  // Every commit of the data is asked for, those that stand in CHANGE EVIDENCE alone too: a commit left out would pass for complete.
+  const read = [...snapshots, ...namedFound, ...(found?.commits ?? [])];
+  const kotlin = version === "1.4" && !!latest?.nodes?.some(n => /\.kt$/.test(n.name));
+  const seen = new Set(read.map(s => shortHash(s.hash)));
+  const evidenceOnly = kotlin ? [...new Set(evidences.map(e => shortHash(e.commit)))].filter(h => !seen.has(h)) : [];
+  if (evidenceOnly.length) read.push(...await data.namedSnapshots?.(projectId, evidenceOnly) ?? []);
+  const noKotlin = kotlin ? read.filter(s => !s.extractor || s.extractor === "v1" || s.extractor === "current").map(s => s.hash) : [];
   const base = buildProjectContext({ ...contextInput, noKotlin }, { version, counts, topChanges: found?.topChanges ?? null });
   return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...namedFound], evidences, counts };
 }

@@ -1,6 +1,7 @@
 import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { focusContext, focusFiles, FOCUS_LIMITS, type ChatFocus, type FocusCommit, type FocusComponent, type FocusContext } from "../../domain/mentor/focus.js";
 import type { FocusDescriber } from "../../application/use-cases/llm/ProjectChatUseCase.js";
+import { evidenceBasis } from "../../config/method.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { CommitChangeModel } from "../database/models/CommitChangeModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
@@ -31,19 +32,25 @@ export const chatFocusSource: FocusDescriber = {
       id: c.id, name: c.name, role: c.role, description: c.description, memberIds: c.memberIds ?? [],
     }));
 
-    // The commits worth naming are those that changed the focus's files, up to the snapshot shown.
+    // The commits worth naming are those that changed the focus's files, up to the snapshot shown. CommitChange records
+    // every commit of the history, but the citation check knows the mined ones still in the repository only, so no other
+    // commit is given. ARCHTIME_METHOD=v1 names every recorded commit, as published.
     const scope = { files, components };
     const ends = focus.kind === "dependency"
       ? [...focusFiles(focus, "component", scope).files, ...focusFiles(focus.to!, "component", scope).files]
       : focusFiles(focus, focus.kind, scope).files;
     const watched = [...new Set(ends)].slice(0, FOCUS_LIMITS.files);
+    const mined = watched.length && evidenceBasis() !== "raw"
+      ? await SnapshotModel.find({ projectId, missingSince: null }).select("hash title -_id").lean<{ hash: string; title?: string }[]>()
+      : null;
+    const citable = mined ? { $expr: { $in: [{ $substrCP: ["$hash", 0, 7] }, mined.map(s => s.hash)] } } : {};
     const changes = watched.length
-      ? await CommitChangeModel.find({ projectId, files: { $in: watched }, date: { $lte: snapshot.date } })
+      ? await CommitChangeModel.find({ projectId, files: { $in: watched }, date: { $lte: snapshot.date }, ...citable })
         .sort({ date: -1 }).limit(FOCUS_LIMITS.commits * 4).select("hash date files -_id").lean<{ hash: string; date: Date; files: string[] }[]>()
       : [];
-    const titles = changes.length
+    const titles = mined ?? (changes.length
       ? await SnapshotModel.find({ projectId, hash: { $in: [...new Set(changes.map(c => c.hash.slice(0, 7)))] } }).select("hash title -_id").lean<{ hash: string; title?: string }[]>()
-      : [];
+      : []);
     const titleOf = new Map(titles.map(t => [t.hash, t.title]));
     const commits: FocusCommit[] = changes.map(c => ({ hash: c.hash, date: c.date, title: titleOf.get(c.hash.slice(0, 7)), files: c.files ?? [] }));
 
@@ -51,7 +58,7 @@ export const chatFocusSource: FocusDescriber = {
       focus, snapshot: { hash: snapshot.hash }, files, edges, components,
       diagram: workspace?.diagram?.components ?? [],
       decisions: (workspace?.decisions ?? []).map(d => ({ number: d.number, title: d.title, status: d.status, componentIds: d.componentIds ?? [] })),
-      commits,
+      commits, ...(mined ? { minedOnly: true } : {}),
     });
   },
 };

@@ -18,8 +18,8 @@ const MSG = defineMessages({
   matching: 'Matching components…', openBase: 'Open base revision in workspace', openTarget: 'Open target revision in workspace', label: 'Component matching',
   swapped: 'The target revision is older than the base, so it is shown as "before".', stale: 'The components of {list} were grouped from an older analysis; regenerate them in the workspace for an exact match.', and: ' and ',
   regrouped: 'ArchTime read or grouped these two revisions in different ways, so the changes below may come from ArchTime and not from the code. They cannot be confirmed or rejected.',
-  regroupedGenerate: 'To compare them, regenerate the components of both revisions in the workspace.',
-  regroupedMine: 'To compare them, mine the project again, then regenerate the components of both revisions in the workspace.',
+  regroupedGenerate: 'To compare them, regenerate the components of {list} in the workspace.',
+  regroupedMine: 'To compare them, mine both revisions again. This page then names the components to regenerate, if any.',
   kept_files: '{n} files kept', moved: '{n} moved', noStructural: 'No structural change: every component continues with the same files.',
   hideKept: 'Hide unchanged components', showKept: 'Show {count} unchanged components', showKept_one: 'Show 1 unchanged component',
   moves: '{n} files treated as moved (same unique file name in a new folder)', movesGit: '{n} files moved or renamed (Git recognises them by their content)',
@@ -39,8 +39,8 @@ const MSG = defineMessages({
   matching: 'Đang đối chiếu thành phần…', openBase: 'Mở phiên bản gốc trong không gian làm việc', openTarget: 'Mở phiên bản đích trong không gian làm việc', label: 'Đối chiếu thành phần',
   swapped: 'Phiên bản đích cũ hơn bản gốc, nên được hiển thị là "trước".', stale: 'Các thành phần của {list} được nhóm từ một lần phân tích cũ hơn; hãy tạo lại trong không gian làm việc để đối chiếu chính xác.', and: ' và ',
   regrouped: 'ArchTime đã đọc hoặc nhóm hai phiên bản này theo cách khác nhau, nên các thay đổi dưới đây có thể đến từ ArchTime chứ không phải từ mã nguồn. Không thể xác nhận hay bác bỏ chúng.',
-  regroupedGenerate: 'Để đối chiếu, hãy tạo lại các thành phần của cả hai phiên bản trong không gian làm việc.',
-  regroupedMine: 'Để đối chiếu, hãy mine lại dự án, rồi tạo lại các thành phần của cả hai phiên bản trong không gian làm việc.',
+  regroupedGenerate: 'Để đối chiếu, hãy tạo lại các thành phần của {list} trong không gian làm việc.',
+  regroupedMine: 'Để đối chiếu, hãy mine lại cả hai phiên bản. Sau đó trang này nêu các thành phần cần tạo lại, nếu có.',
   kept_files: '{n} tệp giữ nguyên', moved: '{n} chuyển chỗ', noStructural: 'Không có thay đổi cấu trúc: mọi thành phần vẫn giữ các tệp như cũ.',
   hideKept: 'Ẩn các thành phần không đổi', showKept: 'Hiện {count} thành phần không đổi',
   moves: '{n} tệp được coi là chuyển chỗ (cùng tên tệp duy nhất ở thư mục mới)', movesGit: '{n} tệp chuyển chỗ hoặc đổi tên (Git nhận ra qua nội dung)',
@@ -232,6 +232,8 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
   const swapped = result.before.snapshot.id !== baseId;
   // A grouping that is old only because the algorithm is newer still matches its files: `regrouped` says when it does not compare.
   const stale = [result.before, result.after].filter(s => s.stale && !onlyAlgorithmChanged(s)).map(s => s.snapshot.hash);
+  // Regenerating takes away the AI names and the confirmation, so only the sides that need it are named.
+  const regenerate = (result.regenerate ?? ['before', 'after'] as const).map(side => result[side].snapshot.hash);
 
   return (
     <section className="shrink-0" aria-label={m('label')}>
@@ -240,7 +242,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
       {(swapped || result.regrouped || stale.length > 0) && (
         <div className="mb-3 space-y-1 text-xs text-[var(--at-warn)]">
           {swapped && <p>{m('swapped')}</p>}
-          {result.regrouped && <p className="max-w-3xl">{m('regrouped')} {m(result.extraction?.comparable === false ? 'regroupedMine' : 'regroupedGenerate')}</p>}
+          {result.regrouped && <p className="max-w-3xl">{m('regrouped')} {result.extraction?.comparable === false ? m('regroupedMine') : m('regroupedGenerate', { list: regenerate.join(m('and')) })}</p>}
           {stale.length > 0 && <p>{m('stale', { list: stale.join(m('and')) })}</p>}
         </div>
       )}

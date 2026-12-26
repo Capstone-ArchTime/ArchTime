@@ -17,7 +17,7 @@ const snapshotId = (value: unknown, name: string): string => {
   return value;
 };
 
-const REGROUPED = "ArchTime read or grouped these two snapshots in different ways, so this change may not come from the code. Mine the project again if needed, regenerate the components of both snapshots, then decide.";
+const REGROUPED = "ArchTime read or grouped these two snapshots in different ways, so this change may not come from the code. Mine the project again if needed, regenerate the components that were made the older way, then decide.";
 
 type Groupings = { before: Date | null; after: Date | null };
 

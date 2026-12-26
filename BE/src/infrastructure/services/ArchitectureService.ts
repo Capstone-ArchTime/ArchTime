@@ -24,7 +24,7 @@ import { chooseSnapshot, followsTimeline, projectTimeline, timelineInfo } from "
 import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/architecture/matching.js";
 import type { ComponentMatching, FileMove, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
 import { packageChanges } from "../../domain/architecture/packageChanges.js";
-import { regroupedBetween, type StoredGrouping } from "../../domain/architecture/regrouped.js";
+import { madeOtherwise, regroupedBetween, type StoredGrouping } from "../../domain/architecture/regrouped.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
 import { anchorSequence } from "../../domain/architecture/anchored.js";
 import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.js";
@@ -55,9 +55,9 @@ const MAX_LINEAGE_SNAPSHOTS = 60;
  */
 const LINEAGE_RENAMES_MS = 4_000;
 /** What groupingOf reads of a snapshot. The edges are only for one mined before its graph's hash was kept. */
-const GROUPING_FIELDS = "extractor graphHash nodes.id edges.source edges.target";
+const GROUPING_FIELDS = "extractor graphHash createdAt nodes.id edges.source edges.target";
 /** What groupingOf reads of a stored grouping. */
-const GROUPED_BY = "snapshotId generator algorithmVersion graphHash";
+const GROUPED_BY = "snapshotId generator algorithmVersion graphHash createdAt updatedAt";
 
 
 type QualityContext = { reference: ReferenceComponent[] | null; previous: { snapshotId: string; components: { id: string; memberIds: string[] }[] } | null };
@@ -282,8 +282,9 @@ export class ArchitectureService {
   private static groupingOf(snapshot: any, mapping: any): StoredGrouping | null {
     if (!snapshot || !mapping || evidenceBasis() === "raw") return null;
     return {
-      generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, graphHash: mapping.graphHash,
-      snapshot: { graphHash: snapshot.graphHash ?? graphHash(this.toGraph(snapshot)), extractor: snapshot.extractor, nodes: snapshot.nodes ?? [] },
+      generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, graphHash: mapping.graphHash, savedAt: mapping.updatedAt ?? mapping.createdAt,
+      // Mining again writes the snapshot anew, which sets createdAt; the updates of a scan do not.
+      snapshot: { graphHash: snapshot.graphHash ?? graphHash(this.toGraph(snapshot)), readAt: snapshot.createdAt, extractor: snapshot.extractor, nodes: snapshot.nodes ?? [] },
     };
   }
 
@@ -315,7 +316,8 @@ export class ArchitectureService {
    * by commit date is "before", whichever order the ids come in. Both snapshots need stored components. Files that moved
    * are the ones Git finds in the workspace's clone, else those with the same unique name; `matching.moveSource` says which.
    * A caller that reads only the two sides passes `askGit: false` and does not wait for Git. `regrouped` says that ArchTime
-   * made the two groupings in ways that do not compare, so the changes may not come from the code.
+   * made the two groupings in ways that do not compare, so the changes may not come from the code; `regenerate` then names
+   * the sides to group again.
    */
   public static async match(projectId: string, firstId: string, secondId: string, { askGit = true }: { askGit?: boolean } = {}): Promise<ArchitectureMatchPayload> {
     const [earlier, later] = await this.pairOf(projectId, firstId, secondId);
@@ -337,8 +339,10 @@ export class ArchitectureService {
     };
     const moves = askGit ? await this.gitMoves(projectId, earlier, later) : null;
     const matching: ComponentMatching = { ...matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE, moves }), moveSource: moves ? "git" : "names" };
-    const regrouped = regroupedBetween(this.groupingOf(earlier, mappingOf(earlier)), this.groupingOf(later, mappingOf(later)));
-    return { before: a.info, after: b.info, regrouped, extraction, matching };
+    const groupings = { before: this.groupingOf(earlier, mappingOf(earlier)), after: this.groupingOf(later, mappingOf(later)) };
+    const regrouped = regroupedBetween(groupings.before, groupings.after);
+    const regenerate = (["before", "after"] as const).filter(side => regrouped && madeOtherwise(groupings[side]!, groupingAlgorithm()));
+    return { before: a.info, after: b.info, regrouped, ...(regrouped ? { regenerate } : {}), extraction, matching };
   }
 
   /**

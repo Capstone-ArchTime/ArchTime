@@ -1075,7 +1075,7 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, regrouped (hai cách nhóm do ArchTime tạo theo cách không so sánh được: thay đổi có thể không đến từ mã nguồn, không xác nhận hay bác bỏ được), matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
+   *       200: { description: "{ before, after, regrouped (hai cách nhóm do ArchTime tạo theo cách không so sánh được: thay đổi có thể không đến từ mã nguồn, không xác nhận hay bác bỏ được), regenerate (chỉ khi regrouped: before và/hoặc after, bên cần tạo lại component), matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
    *       400: { description: Thiếu snapshot, hai snapshot trùng nhau, hoặc snapshot chưa có component }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/packages:
@@ -1168,7 +1168,7 @@ export function createProjectRouter(
    *     responses:
    *       200: { description: "{ review }" }
    *       400: { description: Dữ liệu sai }
-   *       409: { description: "Hai snapshot được ArchTime nhóm theo cách không so sánh được (regrouped): tạo lại component của cả hai rồi quyết định" }
+   *       409: { description: "Hai snapshot được ArchTime nhóm theo cách không so sánh được (regrouped): tạo lại component của bên mà /architecture/match nêu trong regenerate rồi quyết định" }
    */
   router.get("/:id/architecture/versions", checkRole("read"), projectController.getArchitectureVersions);
   router.put("/:id/architecture/versions/:snapshotId", checkRole("admin"), projectController.setArchitectureVersion);

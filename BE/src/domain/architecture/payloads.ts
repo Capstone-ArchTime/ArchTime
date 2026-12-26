@@ -58,6 +58,11 @@ export interface ArchitectureMatchPayload {
   before: MatchedSide; after: MatchedSide; matching: ComponentMatching;
   /** ArchTime made the two groupings in ways that do not compare (regrouped.ts): the changes may not come from the code, and none can be confirmed or rejected. */
   regrouped: boolean;
+  /**
+   * With `regrouped`: the sides whose components have to be made again before the two compare; the other side can keep its names
+   * and its confirmation. Mining again, which `extraction` asks for when it does not compare, can add a side.
+   */
+  regenerate?: ("before" | "after")[];
   /** Whether both graphs were read alike (domain/mining/baseline.ts sameExtraction); false: groupings differ partly because of the extractor. */
   extraction: { comparable: boolean; before: string; after: string };
 }

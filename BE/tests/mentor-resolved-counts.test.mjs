@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { buildProjectContext, citedEvidence } from '../src/application/use-cases/llm/ProjectChatContext.ts';
 import { mentorProjectData } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
+import { chatFocusSource } from '../src/infrastructure/services/chatFocusSource.ts';
 import { mentorData, productMentorData } from '../src/infrastructure/services/projectChatSources.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
+import { CommitChangeModel } from '../src/infrastructure/database/models/CommitChangeModel.ts';
 import { EvidenceModel } from '../src/infrastructure/database/models/EvidenceModel.ts';
 
 // ARCH-02A (decision Q-29): the product's mentor gives file dependencies first and names raw imports apart, the same way in
@@ -144,6 +146,30 @@ test('evidence of a commit that left the repository is not given in the product;
     assert.deepEqual(await read(mentorData, 'gone'), [['5555555', '4444444'], 2]);
     process.env.ARCHTIME_METHOD = 'v1';
     assert.deepEqual(await read(productMentorData, 'gone'), [['5555555', '4444444'], 2]);
+  } finally {
+    if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
+  }
+});
+
+test('the FOCUS block names only commits a citation can stand on: mined ones still in the repository; v1 lists every record', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const nodes = [{ id: 'src/a.ts', name: 'a.ts', type: 'module' }];
+  const at = (d) => new Date(Date.UTC(2026, 9, d));
+  const full = (n) => String(n).padStart(7, '0').padEnd(40, 'a');
+  const row = (n, extra) => ({ projectId: 'focus', hash: full(n).slice(0, 7), fullHash: full(n), title: `commit ${n}`, author: 'a', date: at(n), branches: [], nodes, edges: [], ...extra });
+  // Commit 28 was squashed away and 3 to 27 were never mined: more of them than the block reads records.
+  await SnapshotModel.insertMany([row(1), row(2), row(28, { missingSince: new Date() }), row(30)]);
+  await CommitChangeModel.insertMany(Array.from({ length: 28 }, (_, i) => ({ projectId: 'focus', hash: full(i + 1), date: at(i + 1), files: ['src/a.ts'], parents: [] })));
+  const named = async () => {
+    const { text } = await chatFocusSource.describe('focus', { kind: 'file', id: 'src/a.ts' });
+    return text.slice(text.indexOf('Recent commits')).split('\n').map(l => l.replace(/^- `0*(\d+)`.*?( "commit \d+")? \(changed.*$/, '$1$2'));
+  };
+  const saved = process.env.ARCHTIME_METHOD;
+  delete process.env.ARCHTIME_METHOD;
+  try {
+    assert.deepEqual(await named(), ['Recent commits that changed it (mined commits only):', '2 "commit 2"', '1 "commit 1"']);
+    process.env.ARCHTIME_METHOD = 'v1';
+    assert.deepEqual(await named(), ['Recent commits that changed it:', '28 "commit 28"', '27', '26', '25', '24']);
   } finally {
     if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
   }

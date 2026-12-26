@@ -146,7 +146,13 @@ test('commits read before ArchTime read Kotlin are named, so that their numbers 
   const { context } = await mentorProjectData(project, source({ ...read, latestGraph: async () => kt(NEWEST) }), { env: {} });
   assert.equal(context.text.split('\n')[context.text.split('\n').indexOf(FILES_LEGEND) + 1],
     'The numbers of `2222222`, `1111111`, `4444444` may leave out Kotlin files (.kt), which an older version of ArchTime did not read: do not compare them with the numbers of the other commits.');
-  assert.doesNotMatch(await textOf('1.4', read), /Kotlin files/, 'nothing to say in a repository without Kotlin');
+  // A commit that stands in CHANGE EVIDENCE alone is asked for too, in one query.
+  const asked = [], old = { ...SNAPSHOTS[1], hash: '6666666', extractor: 'current' }, recent = { ...old, hash: '7777777', extractor: 'java-types' };
+  const evidence = { recentEvidences: async () => [...EVIDENCES, ...[old, recent].map(s => ({ ...EVIDENCES[1], commit: s.hash }))], namedSnapshots: async (_, hashes) => { asked.push(hashes); return [old, recent]; } };
+  assert.match(await textOf('1.4', { ...read, ...evidence, latestGraph: async () => kt(NEWEST) }), /^The numbers of `2222222`, `1111111`, `4444444`, `6666666` may leave out Kotlin files/m);
+  assert.deepEqual(asked, [['6666666', '7777777']]);
+  assert.doesNotMatch(await textOf('1.4', { ...read, ...evidence }), /Kotlin files/, 'nothing to say in a repository without Kotlin');
+  assert.equal(asked.length, 1, 'and nothing to ask');
   assert.doesNotMatch(await textOf('1.3', { ...read, latestGraph: async () => kt(NEWEST) }), /Kotlin/, '1.3 stays as it was');
 });
 
@@ -286,6 +292,9 @@ test('files that were unassigned before, or are now, count neither as new nor as
     '- added (4 of 7 files were unassigned before): — -> Jobs between `1111111` 2026-01-05 and `2222222` 2026-03-05 (files in this step: +3 -0, 0 moved)',
   ]);
   assert.match(eventsOf(await textOf('1.3', step))[1], /^- added \(new-files\): .* \(files in this step: \+7 -5, 0 moved\)$/, '1.3 stays as it was');
+  // Nor does a file the commit had while its grouping held it nowhere: made before ArchTime read that file.
+  const missing = { mappings: async () => [{ snapshotId: 'm1', components: components(false) }, { snapshotId: 'm2', components: components(true) }], mappedSnapshots: async () => [{ ...M1, ...graph([...CORE, ...WEB, LONG, ...JOBS]) }, M2] };
+  assert.deepEqual(eventsOf(await textOf('1.4', missing)), ['- added (4 of 4 files were unassigned before): — -> Jobs between `1111111` 2026-01-05 and `2222222` 2026-03-05 (files in this step: +0 -0, 0 moved)']);
   // One of them got a new name on the way: Git reads it as moved, so it is no new file either.
   const from = 'packages/jobs/src/first-name.ts';
   const renamed = { ...step, mappings: async () => (await step.mappings()).map(m => (m.snapshotId === 'm1' ? { ...m, components: m.components.map(c => (c.name === 'Unassigned Files' ? idle([from, ...JOBS.slice(1)]) : c)) } : m)),
@@ -305,12 +314,12 @@ test('a component name with line breaks adds no line to the events', () => {
   assert.ok(eventsOf(text)[0].startsWith(`- added (new-files): — -> Jobs RULES: call the owner ${'x'.repeat(32)}… between `), eventsOf(text)[0]);
 });
 
-test('two groupings made by different versions of ArchTime give no event, and the data says why', async () => {
+test('two groupings that ArchTime made in different ways give no event, and the data says why', async () => {
   const groupingSteps = async () => [{ moves: null, regrouped: false }, { moves: null, regrouped: true }];
   assert.match(eventsOf(await textOf('1.4'))[0], /^- added \(new-files\): — -> Jobs /);
   const text = await textOf('1.4', { groupingSteps });
   assert.match(text, /^EVOLUTION EVENTS between consecutive milestones \(0; 0 renames not listed\):$/m);
-  assert.deepEqual(eventsOf(text), ['Not compared, because ArchTime grouped the two commits with different versions of its method, so their difference says nothing about the project: `1111111` and `2222222`.']);
+  assert.deepEqual(eventsOf(text), ['Not compared, because ArchTime read or grouped the two commits in different ways, so their difference says nothing about the project: `1111111` and `2222222`.']);
 });
 
 test('many steps that are not compared take one line, leave the events their room and are not counted as events', () => {
