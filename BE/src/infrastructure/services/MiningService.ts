@@ -75,6 +75,11 @@ const isEvident = (basis: EvidenceBasis, diff: Counts) =>
 const SNAPSHOTS_PER_INSERT = 5;
 /** Git for Windows refuses paths over 260 characters without it; elsewhere it changes nothing. */
 const LONG_PATHS = ['-c', 'core.longpaths=true'];
+/**
+ * Git prints a path with letters outside ASCII in quotes, each byte as a number ("src/\304\220..."), unless it is told
+ * not to; such a name is the name of no file in the snapshot. The frozen method (ARCHTIME_METHOD=v1) keeps the names it was run with.
+ */
+export const plainPaths = () => (evidenceBasis() === 'raw' ? [] : ['-c', 'core.quotepath=false']);
 const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
 /** Commits per `git log --no-walk` call when recording changed files: their hashes must fit on one command line. */
 const COMMITS_PER_LOG = 300;
@@ -652,7 +657,7 @@ export class MiningService {
    */
   private static async assessRepository(projectId: string, git: SimpleGit, tags: number): Promise<void> {
     try {
-      const files = (await git.raw(['ls-tree', '-r', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
+      const files = (await git.raw([...plainPaths(), 'ls-tree', '-r', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
       let packageJson: Record<string, unknown> | null = null;
       if (files.includes('package.json')) {
         try { packageJson = JSON.parse(await git.raw(['show', 'HEAD:package.json'])); } catch { packageJson = null; }
@@ -763,7 +768,7 @@ export class MiningService {
       for (let i = 0; i < parts.length; i++) {
         await onStage(`Recording changed files (${Math.min((i + 1) * COMMITS_PER_LOG, missing.length)} of ${missing.length} commits)`);
         const out = await git.raw([
-          'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x01%H%x09%cI%x09%P', ...parts[i].map(c => c.hash), '--',
+          ...plainPaths(), 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x01%H%x09%cI%x09%P', ...parts[i].map(c => c.hash), '--',
         ]);
         const docs = parseChangedFiles(out).map(c => ({
           projectId, hash: c.hash, parents: c.parents, date: c.date,
@@ -859,10 +864,10 @@ export class MiningService {
     try {
       if (scope === 'commit') {
         patch = capPatch(await git.show([commit.hash, '--patch']));
-        changedFiles = (await git.show([commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
+        changedFiles = (await git.raw([...plainPaths(), 'show', commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
       } else {
         patch = capPatch(await git.raw(['diff', baseHash, commit.hash]));
-        changedFiles = (await git.raw(['diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
+        changedFiles = (await git.raw([...plainPaths(), 'diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
       }
     } catch { /* evidence is best-effort */ }
     let type = 'DEPENDENCY CHANGE';

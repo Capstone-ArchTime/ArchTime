@@ -76,7 +76,7 @@ test.after(() => {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mining-checkout-'));
 const home = process.cwd();
 process.chdir(tmp);
-test.after(() => { process.chdir(home); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+test.after(() => { process.chdir(home); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* On Windows the compiler tsx started from this folder (after a source file changed) keeps it until the process ends. */ } });
 const { ProjectModel } = await import(src('infrastructure/database/models/ProjectModel.ts'));
 const { MiningJobModel } = await import(src('infrastructure/database/models/MiningJobModel.ts'));
 const { SnapshotModel } = await import(src('infrastructure/database/models/SnapshotModel.ts'));
@@ -88,8 +88,9 @@ Object.assign(ProjectModel, { findById: fakes.project.findById, findOne: fakes.p
 Object.assign(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
 Object.assign(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, bulkWrite: fakes.snap.bulkWrite, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
 Object.assign(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
-// The changed files recorded for the onboarding hotspots (J1) are not what this file checks: nothing is recorded.
-Object.assign(CommitChangeModel, { find: () => ({ select: () => ({ lean: async () => [] }) }), bulkWrite: async () => ({}) });
+// The changed files recorded for the onboarding hotspots (J1) are only noted.
+const recorded = [];
+Object.assign(CommitChangeModel, { find: () => ({ select: () => ({ lean: async () => [] }) }), bulkWrite: async (ops) => { recorded.push(...ops.map(o => o.updateOne.update.$setOnInsert)); } });
 
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.io', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.io' };
 const settled = async (jobId) => {
@@ -166,4 +167,21 @@ test('a git.exe that a repository brings along is not run', { skip: process.plat
   const hash = commit(repo, HISTORY[0][1], null, 'one');
   fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(repo, 'git.exe'));
   assert.equal(await resolveCommit(repo, hash), hash);
+});
+
+test('file names with letters outside ASCII are recorded as the snapshot has them', async () => {
+  const history = [
+    ['one', { 'src/Đơn hàng.ts': 'export {};', 'src/a.ts': 'export {};' }],
+    ['two', { 'src/Đơn hàng.ts': "import './a';", 'src/a.ts': 'export {};' }],
+  ];
+  const names = async (name) => {
+    const p = await project(name, history);
+    recorded.length = 0;
+    await mine(p, { mode: 'all' });
+    const [evidence] = fakes.evid.rows.filter((e) => e.projectId === p._id);
+    assert.deepEqual(filesOf(p, 'two'), ['src/a.ts', 'src/Đơn hàng.ts']);
+    return [evidence.sourceFiles, recorded.flatMap((r) => r.files).sort()];
+  };
+  assert.deepEqual(await names('viet'), [['src/Đơn hàng.ts'], ['src/a.ts', 'src/Đơn hàng.ts', 'src/Đơn hàng.ts'].sort()]);
+  await asV1(async () => assert.match((await names('viet-v1'))[0][0], /^"src\/\\304/, 'the frozen method keeps the names it was run with'));
 });

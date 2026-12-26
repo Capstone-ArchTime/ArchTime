@@ -19,7 +19,7 @@ import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/
 import { ArchitectureService } from "./ArchitectureService.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { basisOf, chooseArchitecture } from "./OnboardingArchitecture.js";
-import { MiningService } from "./MiningService.js";
+import { MiningService, plainPaths } from "./MiningService.js";
 import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft, SnapshotChanges } from "../../domain/onboarding/guideView.js";
 
 const MAX_FILES = 20_000;
@@ -58,7 +58,7 @@ export class OnboardingGuideService {
     const dir = MiningService.cloneDir(projectId);
     if (!fs.existsSync(path.join(dir, ".git")) && !fs.existsSync(path.join(dir, "HEAD"))) return null;
     const out = await simpleGit(dir).raw([
-      "log", "--no-merges", "--no-renames", "--name-only", `--max-count=${MAX_COMMITS + 1}`,
+      ...plainPaths(), "log", "--no-merges", "--no-renames", "--name-only", `--max-count=${MAX_COMMITS + 1}`,
       `--since=${since.toISOString()}`, `--until=${until.toISOString()}`, "--format=%x01%H%x09%cI", rev, "--",
     ]);
     const changes: FileChange[] = [];

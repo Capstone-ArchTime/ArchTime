@@ -12,7 +12,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-'));
 const home = process.cwd();
 process.chdir(tmp); // the clone cache (mining-cache/) is read from here
 // Windows can still hold a file of a Git process that has just ended: try again for a moment.
-after(() => { process.chdir(home); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+after(() => { process.chdir(home); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* On Windows the compiler tsx started from this folder (after a source file changed) keeps it until the process ends. */ } });
 
 const { OnboardingGuideService } = await import('../src/infrastructure/services/OnboardingGuideService.ts');
 const { OnboardingGuideUseCase } = await import('../src/application/use-cases/onboarding/OnboardingGuideUseCase.ts');
