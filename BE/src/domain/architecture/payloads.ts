@@ -60,7 +60,11 @@ export interface ArchitectureMatchPayload {
 }
 
 /** What changed between two snapshots in packages; moveSource says who paired the moved files (MoveSource in matching.ts). */
-export type ArchitecturePackagesPayload = PackageChanges & { before: SnapshotSummary; after: SnapshotSummary; moveSource: MoveSource };
+export type ArchitecturePackagesPayload = PackageChanges & {
+  before: SnapshotSummary; after: SnapshotSummary; moveSource: MoveSource;
+  /** As in ArchitectureMatchPayload. sameFiles false: Kotlin files may have been read on one side only, so they may only look new or deleted. */
+  extraction: ArchitectureMatchPayload["extraction"] & { sameFiles: boolean };
+};
 
 export interface ArchitectureLineagePayload {
   snapshots: SnapshotSummary[];

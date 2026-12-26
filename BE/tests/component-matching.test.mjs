@@ -128,6 +128,22 @@ test('given moves that do not fit the two snapshots are left out, whatever order
   assert.deepEqual(matchComponents(before, after, { moves: [...moves].reverse() }), m);
 });
 
+test('a few moved files, all that survived of a component, do not make the component they went to its continuation', () => {
+  const pair = n => ({ from: `billing/F${n}.java`, to: `search/M${n}.java` });
+  const search = moved => [...moved.map(m => m.to), ...files('search', 5)];
+  const step = moves => matchComponents([comp('billing', files('billing', 4)), comp('web', files('web', 5))], [comp('search', search(moves)), comp('web', files('web', 5))], { moves });
+  // One of its four files was paired with a file of another component, the other three were deleted.
+  assert.deepEqual(kinds(step([pair(0)])), ['removed:billing>', 'kept:web>web', 'added:>search']);
+  assert.equal(step([pair(0)]).successor.billing, null);
+  assert.deepEqual(kinds(step([pair(0), pair(1)])), ['renamed:billing>search', 'kept:web>web'], 'half of it is enough');
+  // A part that moved out makes the new component, however large the rest is.
+  const shop = files('shop', 12), out = shop.slice(0, 3).map((from, i) => ({ from, to: `cart/C${i}.java` }));
+  assert.deepEqual(kinds(matchComponents([comp('shop', shop)], [comp('shop', shop.slice(3)), comp('cart', out.map(m => m.to))], { moves: out })), ['split:shop>cart+shop']);
+  // Files that kept their place are the component itself, and a search by names keeps its rule.
+  assert.deepEqual(kinds(matchComponents([comp('shop', shop)], [comp('store', [...shop.slice(0, 3), ...files('new', 9)])], { moves: [] })), ['renamed:shop>store']);
+  assert.deepEqual(kinds(matchComponents([comp('b', ['b/Tax.java', ...files('b', 3)])], [comp('s', ['s/Tax.java', ...files('s', 3).map(f => f.replace('F', 'N'))])])), ['renamed:b>s']);
+});
+
 test('the result does not depend on input order', () => {
   const all = files('shop', 10), extra = files('x', 3);
   const before = [comp('shop', all), comp('x', extra)];

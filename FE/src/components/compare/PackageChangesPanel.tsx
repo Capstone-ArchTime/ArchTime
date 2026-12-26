@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Alert } from 'antd';
 import { FolderTree } from 'lucide-react';
 import { getPackageChanges, packageEvidence, packageSentence, PACKAGE_KINDS } from '@/features/package-changes';
 import type { PackageChangeKind, PackageChangesResult } from '@/features/package-changes';
@@ -9,12 +10,14 @@ const MSG = defineMessages({
   intro: 'Packages are the folders of the repository, up to {depth} levels deep. Many real changes are smaller than one component of the map and do not show there; this list has what was moved, added or removed between the two revisions.',
   loading: 'Comparing packages…', none: 'No package was added, removed, moved, split or merged.', showAll: 'Show all {n} changes', showFewer: 'Show fewer',
   byGit: 'Moved files are the ones Git recognises by their content.', byNames: 'Moved files are guessed from their unique names, because the clone of this repository could not be asked.',
+  otherFiles: 'Kotlin files may have been read in only one of these two revisions, because they were mined by different versions of ArchTime. Kotlin files shown as new or deleted may be in both. Mine both revisions again with the same version to compare them.',
   added: 'Added', removed: 'Removed', renamed: 'Moved', split: 'Split', merged: 'Merged', restructured: 'Restructured', counts: '{before} packages before, {after} after',
 }, {
   title: 'Thay đổi theo package',
   intro: 'Package là các thư mục của repository, sâu tối đa {depth} cấp. Nhiều thay đổi thật nhỏ hơn một thành phần trên bản đồ nên không hiện ở đó; danh sách này cho biết những gì đã được chuyển chỗ, thêm hay bỏ giữa hai phiên bản.',
   loading: 'Đang so sánh các package…', none: 'Không có package nào được thêm, xoá, chuyển chỗ, tách hay gộp.', showAll: 'Hiện cả {n} thay đổi', showFewer: 'Thu gọn',
   byGit: 'Tệp chuyển chỗ là các tệp mà Git nhận ra qua nội dung.', byNames: 'Tệp chuyển chỗ được đoán qua tên tệp duy nhất, vì không hỏi được bản clone của repository này.',
+  otherFiles: 'Có thể tệp Kotlin chỉ được đọc ở một trong hai phiên bản này, vì chúng được mine bằng hai phiên bản ArchTime khác nhau. Tệp Kotlin hiện là mới hay bị xoá có thể vốn có ở cả hai. Hãy mine lại cả hai bằng cùng một phiên bản để so sánh.',
   added: 'Thêm', removed: 'Xoá', renamed: 'Chuyển chỗ', split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', counts: '{before} package trước, {after} package sau',
 });
 
@@ -53,6 +56,7 @@ export default function PackageChangesPanel({ projectId, baseId, targetId }: { p
         <p className="mt-1 max-w-3xl text-xs text-[var(--at-muted)]">{m('intro', { depth: result?.depth ?? 3 })}</p>
       </div>
       {!result ? <div className="border border-[var(--at-line)] bg-[var(--at-panel)] p-5 text-xs text-[var(--at-muted)]" role="status">{error ?? m('loading')}</div> : <>
+        {!result.sameFiles && <Alert type="warning" showIcon className="mb-3" title={m('otherFiles')} />}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {PACKAGE_KINDS.map(k => ({ k, n: changes.filter(c => c.kind === k).length })).filter(x => x.n).map(({ k, n }) => <Badge key={k} kind={k} count={n} />)}
           <span className="at-caption text-[var(--at-muted)]">{m('counts', result.packages)}</span>

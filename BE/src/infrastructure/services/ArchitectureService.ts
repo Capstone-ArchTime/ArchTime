@@ -324,8 +324,15 @@ export class ArchitectureService {
   public static async packageChanges(projectId: string, firstId: string, secondId: string): Promise<ArchitecturePackagesPayload> {
     const [earlier, later] = await this.pairOf(projectId, firstId, secondId);
     const files = (snapshot: any) => this.toGraph(snapshot).nodes.map(n => n.id).filter(isAnalyzable);
+    // The versions differ in the files they read only for Kotlin, so sameExtraction is asked once more with those files alone;
+    // the other differences are in the imports, which no package depends on.
+    const alike = (read: (id: string) => boolean) => {
+      const graph = (snapshot: any) => ({ nodes: this.toGraph(snapshot).nodes.filter(n => read(n.id)), extractor: snapshot.extractor });
+      return sameExtraction(graph(earlier), graph(later));
+    };
+    const extraction = { comparable: alike(() => true), before: earlier.extractor ?? "v1", after: later.extractor ?? "v1", sameFiles: alike(id => id.endsWith(".kt")) };
     const moves = await this.gitMoves(projectId, earlier, later);
-    return { before: this.summary(earlier), after: this.summary(later), moveSource: moves ? "git" : "names", ...packageChanges(files(earlier), files(later), moves) };
+    return { before: this.summary(earlier), after: this.summary(later), extraction, moveSource: moves ? "git" : "names", ...packageChanges(files(earlier), files(later), moves) };
   }
 
   /** Two snapshots of the project, the earlier one by commit date first. */

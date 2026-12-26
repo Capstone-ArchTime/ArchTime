@@ -15,11 +15,15 @@ export const RENAMES_TIME_LIMIT_MS = 6_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 /**
- * Answers of this process. Two commits never change, so neither does their list; and a pair that ran out of time (null)
- * is not tried again, so one hopeless pair does not cost its time limit on every page load. The oldest goes first.
+ * Answers of this process. Two commits never change, so neither does their list. A pair that ran out of time (null) is not
+ * tried again before `until`: one hopeless pair does not cost its time limit on every page load, and one that was slow only
+ * because the computer was busy gets its list later. The oldest goes first.
  */
-const known = new Map<string, FileMove[] | null>();
+const known = new Map<string, { moves: FileMove[] | null; until: number }>();
 const MAX_KNOWN = 200;
+export const RETRY_AFTER_MS = 10 * 60_000;
+/** Comparisons Git is working on. Compare asks for components and packages at once, with the same two commits. */
+const running = new Map<string, Promise<FileMove[] | null>>();
 
 // Same rule as MiningService: git variables and programs git could run are not passed on from the server's environment.
 const GIT_GUARDED_ENV = /^(git_.*|editor|visual|pager|prefix|ssh_askpass)$/i;
@@ -61,17 +65,27 @@ export async function gitRenames(cloneDir: string, fromHash: string, toHash: str
   // Kept under the hashes as given: a pair that is known starts no Git at all, also when the snapshots hold short hashes.
   const key = `${cloneDir}\0${fromHash}\0${toHash}`;
   const answer = known.get(key);
-  if (answer !== undefined) return answer;
+  if (answer && Date.now() < answer.until) return answer.moves;
+  let asked = running.get(key);
+  if (!asked) {
+    asked = askGit(key, cloneDir, fromHash, toHash, timeoutMs).finally(() => running.delete(key));
+    running.set(key, asked);
+  }
+  return asked;
+}
+
+async function askGit(key: string, cloneDir: string, fromHash: string, toHash: string, timeoutMs: number): Promise<FileMove[] | null> {
   const from = await fullHash(cloneDir, fromHash, timeoutMs), to = await fullHash(cloneDir, toHash, timeoutMs);
   if (!from || !to) return null;
 
   // Both hashes are 40 hex digits here, so neither can be read as an option or a path. -l0: no limit on the number of
-  // files; with one, Git silently falls back to files that are equal or keep their name.
-  const { error, out } = await git(cloneDir, ["diff-tree", "-r", "-z", "--name-status", "-M50%", "-l0", "--diff-filter=R", from, to], timeoutMs);
+  // files; with one, Git silently falls back to files that are equal or keep their name. Two empty files are no move.
+  const { error, out } = await git(cloneDir, ["diff-tree", "-r", "-z", "--name-status", "-M50%", "-l0", "--no-rename-empty", "--diff-filter=R", from, to], timeoutMs);
   const moves = error ? null : parseRenames(out);
   if (moves || error?.killed) {
+    known.delete(key); // so that an answer tried again is the newest
     if (known.size >= MAX_KNOWN) known.delete(known.keys().next().value!);
-    known.set(key, moves);
+    known.set(key, { moves, until: moves ? Infinity : Date.now() + RETRY_AFTER_MS });
   }
   return moves;
 }

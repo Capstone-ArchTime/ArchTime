@@ -61,7 +61,8 @@ export function groupByDirectory(files: string[], depth: number): MatchComponent
   const groups = new Map<string, string[]>();
   for (const f of [...new Set(files)].sort()) {
     const folder = componentFolder(root, f, depth + (rootIsChain ? 1 : 0));
-    groups.set(folder, [...(groups.get(folder) ?? []), f]);
+    const group = groups.get(folder);
+    if (group) group.push(f); else groups.set(folder, [f]);
   }
   return [...groups].map(([folder, memberIds]) => ({ id: folder || '(root)', name: folder.split('/').pop() || '(root)', memberIds }));
 }

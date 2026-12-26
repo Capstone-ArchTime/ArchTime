@@ -1082,14 +1082,19 @@ export function createProjectRouter(
    *   get:
    *     tags: [Projects]
    *     summary: Các package (thư mục, tối đa 3 cấp) đổi gì giữa hai snapshot
-   *     description: Không cần snapshot đã có component và không dùng AI. Cho thấy những thay đổi nhỏ hơn một component.
+   *     description: >
+   *       Không cần snapshot đã có component và không dùng AI. Cho thấy những thay đổi nhỏ hơn một component. Hai snapshot
+   *       được cắt package theo cùng một cây thư mục. folderStays: thư mục được báo mới, mất hay chuyển đi vẫn có file ở
+   *       snapshot kia (chỉ các file nằm ngay trong đó thay đổi). reason "replaced": thư mục có ở cả hai snapshot nhưng ít
+   *       nhất một nửa số file đã là file khác. extraction.sameFiles = false: hai snapshot do hai phiên bản extractor đọc,
+   *       và có thể chỉ một bên đọc file Kotlin, nên file .kt báo mới hay bị xoá có thể vốn có ở cả hai.
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, depth, packages, files, moveSource, changes: [{ kind, before, after, reason, moved, added, removed }] }" }
+   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after, reason, folderStays, moved, added, removed }] }" }
    *       400: { description: Thiếu snapshot hoặc hai snapshot trùng nhau }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/lineage:

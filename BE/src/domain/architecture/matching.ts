@@ -19,7 +19,8 @@ export interface MatchOptions {
   /**
    * The files that moved, when someone who can read the files knows them (Git compares their content). Used instead of the
    * search by name, whatever `detectMoves` says; an empty list means that no file moved. Pairs that do not fit the two
-   * snapshots are left out (see fittingMoves). Null or absent: not known, so `detectMoves` decides.
+   * snapshots are left out (see fittingMoves), and a few moved files alone do not make a link (see tooFewMoved). Null or
+   * absent: not known, so `detectMoves` decides.
    */
   moves?: FileMove[] | null;
   /**
@@ -97,7 +98,8 @@ export function detectMoves(removed: string[], added: string[]): FileMove[] {
     for (const p of paths) {
       const key = baseName(p);
       if (GENERIC_NAMES.has(stem(p))) continue;
-      out.set(key, [...(out.get(key) ?? []), p]);
+      const same = out.get(key);
+      if (same) same.push(p); else out.set(key, [p]);
     }
     return out;
   };
@@ -154,19 +156,30 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
       alive++;
       inherited.add(g);
       const key = `${a.id}\u0000${ownerAfter.get(g)}`;
-      sharedFiles.set(key, [...(sharedFiles.get(key) ?? []), g]);
+      const list = sharedFiles.get(key);
+      if (list) list.push(g); else sharedFiles.set(key, [g]);
     }
     survivors.set(a.id, alive);
   }
+  const sizeBefore = new Map(earlier.map(a => [a.id, new Set(a.memberIds).size]));
   const sizeAfter = new Map(later.map(b => [b.id, new Set(b.memberIds).size]));
   const preexisting = new Map(later.map(b => [b.id, new Set(b.memberIds.filter(f => inherited.has(f))).size]));
+
+  const movedIn = new Set(moves.map(m => m.to));
+  /**
+   * Git pairs small files that look alike (a licence header, a one-line index), and one such pair can be all that is left of
+   * a component whose other files were deleted. With a given list, moved files alone therefore make no link when they are
+   * fewer than `dominance` of the whole earlier component and do not dominate the later one.
+   */
+  const tooFewMoved = (files: string[], a: string, backward: number) =>
+    !!given && backward <= dominance && files.length < dominance * sizeBefore.get(a)! && files.every(f => movedIn.has(f));
 
   const links: ComponentLink[] = [];
   for (const [key, files] of sharedFiles) {
     const [a, b] = key.split('\u0000');
     const forward = files.length / survivors.get(a)!;
     const backward = files.length / sizeAfter.get(b)!;
-    if (forward > dominance || backward > dominance) {
+    if ((forward > dominance || backward > dominance) && !tooFewMoved(files, a, backward)) {
       links.push({ before: a, after: b, shared: files.sort(byText), forward: round(forward), backward: round(backward) });
     }
   }
@@ -175,7 +188,6 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
   let changes = classify(earlier, later, links, survivors, preexisting);
   if (evidence) {
     // churn: files of a component that are gone or moved (earlier side), or new or moved in (later side)
-    const movedIn = new Set(moves.map(m => m.to));
     const churn = new Map<string, number>();
     for (const a of earlier) churn.set(`a:${a.id}`, new Set(a.memberIds).size - (survivors.get(a.id) ?? 0) + a.memberIds.filter(f => movedTo.has(f)).length);
     for (const b of later) churn.set(`b:${b.id}`, b.memberIds.filter(f => !inherited.has(f) || movedIn.has(f)).length);

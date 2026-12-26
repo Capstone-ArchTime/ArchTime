@@ -5,13 +5,14 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gitRenames, parseRenames } from '../src/infrastructure/services/gitRenames.ts';
+import { gitRenames, parseRenames, RETRY_AFTER_MS } from '../src/infrastructure/services/gitRenames.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
 import { MiningService } from '../src/infrastructure/services/MiningService.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
 import { ArchitectureMappingModel } from '../src/infrastructure/database/models/ArchitectureMappingModel.ts';
 import { ALGORITHM_VERSION, graphHash } from '../src/domain/architecture/buildView.ts';
 import { detectMoves } from '../src/domain/architecture/matching.ts';
+import { packageChanges } from '../src/domain/architecture/packageChanges.ts';
 
 // Git's list of moved files, read from small repositories made here, and what Compare and the lineage do with it. No
 // database: the few queries they make are answered by stand-ins.
@@ -101,7 +102,7 @@ test('no clone, a missing commit and anything that is not a hash give null, so t
   assert.equal(await gitRenames(shop.dir, name, second), null);
 });
 
-test('a comparison that takes too long is stopped, gives null, and is not tried again', async () => {
+test('a comparison that takes too long is stopped, gives null, and is not tried again at once', async () => {
   // 250 files replaced by 250 others: Git must compare 62,500 pairs of 40 KB files, far longer than the limit given here.
   const big = side => Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`${side}/F${side}${i}.txt`, Array.from({ length: 1000 }, (_, l) => `${side} ${i} ${l} ${(i * 7919 + l * 104729) % 1_000_003} some text`).join('\n')]));
   const { dir, hashes } = repository('big', [big('x'), big('y')]);
@@ -109,6 +110,23 @@ test('a comparison that takes too long is stopped, gives null, and is not tried 
   const started = Date.now();
   assert.equal(await gitRenames(dir, hashes[0], hashes[1], 60_000), null, 'remembered');
   assert.ok(Date.now() - started < 1_000);
+});
+
+test('after a while a comparison that took too long is tried again', async t => {
+  const { dir, hashes: [first, second] } = repository('slow', [{ 'a/One.ts': text('one') }, { 'b/Two.ts': text('one') }]);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.equal(await gitRenames(dir, first, second, 1), null, 'no Git starts within a millisecond');
+  t.mock.timers.tick(RETRY_AFTER_MS - 1);
+  assert.equal(await gitRenames(dir, first, second), null, 'remembered');
+  t.mock.timers.tick(1);
+  assert.deepEqual(await gitRenames(dir, first, second), [{ from: 'a/One.ts', to: 'b/Two.ts' }]);
+});
+
+test('equal requests at the same time share one comparison', async () => {
+  const { dir, hashes: [first, second] } = repository('twice', [{ 'a/One.ts': text('one') }, { 'b/Two.ts': text('one') }]);
+  const [a, b] = await Promise.all([gitRenames(dir, first, second), gitRenames(dir, first, second)]);
+  assert.deepEqual(a, [{ from: 'a/One.ts', to: 'b/Two.ts' }]);
+  assert.equal(a, b, 'the same list, so Git was asked once');
 });
 
 test('a pair that is known is answered without Git, also when only short hashes are known', async () => {
@@ -119,6 +137,18 @@ test('a pair that is known is answered without Git, also when only short hashes 
   renameSync(path.join(dir, '.git', 'objects'), path.join(dir, '.git', 'gone')); // Git can answer nothing here any more
   assert.deepEqual(await gitRenames(dir, first, second), moves);
   assert.equal(await gitRenames(dir, second, first), null);
+});
+
+test('a small file that both an old and a new package have does not make the one the other', async () => {
+  const licence = '# Copyright 2024 The Shop Authors.\n# Licensed under the Apache License, Version 2.0.\n';
+  for (const [name, init] of [['empty', ''], ['licence', licence]]) {
+    const first = { 'app/billing/__init__.py': init, 'app/billing/pay.py': text('pay'), 'app/billing/tax.py': text('tax'), 'app/billing/vat.py': text('vat') };
+    const second = { 'app/search/__init__.py': init, 'app/search/query.py': text('query'), 'app/search/rank.py': text('rank'), 'app/search/words.py': text('words') };
+    const { dir, hashes } = repository(`init-${name}`, [first, second]);
+    const moves = await gitRenames(dir, hashes[0], hashes[1]);
+    assert.deepEqual(moves, init ? [{ from: 'app/billing/__init__.py', to: 'app/search/__init__.py' }] : [], name);
+    assert.deepEqual(packageChanges(Object.keys(first), Object.keys(second), moves).changes.map(c => c.kind).sort(), ['added', 'removed'], name);
+  }
 });
 
 test('a git.exe that a repository brings along is not run', { skip: process.platform !== 'win32' && 'only Windows looks for programs in the current folder' }, async () => {
