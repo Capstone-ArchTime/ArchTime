@@ -142,11 +142,22 @@ export class ArchitectureUseCase {
   }
 
   public async match(projectId: string, userId: string, query: { baseId?: unknown; targetId?: unknown }) {
+    const { baseId, targetId } = await this.pairIn(projectId, query);
+    return this.deps.views.match(projectId, baseId, targetId);
+  }
+
+  /** What changed between two snapshots in packages (folders down to a fixed depth); no stored grouping is needed. */
+  public async packageChanges(projectId: string, userId: string, query: { baseId?: unknown; targetId?: unknown }) {
+    const { baseId, targetId } = await this.pairIn(projectId, query);
+    return this.deps.views.packageChanges(projectId, baseId, targetId);
+  }
+
+  private async pairIn(projectId: string, query: { baseId?: unknown; targetId?: unknown }) {
     await loadProject(this.deps.projects, projectId);
     const baseId = snapshotIdOf(query.baseId), targetId = snapshotIdOf(query.targetId);
     if (!baseId || !targetId) throw new BadRequestError("Missing required query parameters: baseId, targetId.");
     if (baseId === targetId) throw new BadRequestError("Choose two different snapshots.");
-    return this.deps.views.match(projectId, baseId, targetId);
+    return { baseId, targetId };
   }
 
   /** What one commit's evidence changed, in components of its snapshot's grouping (never creates a grouping). */

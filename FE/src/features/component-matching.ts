@@ -37,6 +37,8 @@ export interface ComponentMatchResult {
     changes: ComponentChange[];
     successor: Record<string, string | null>;
     moves: { from: string; to: string }[];
+    /** Who paired the moved files: Git, by content, or ArchTime, by unique names (absent from older servers: names). */
+    moveSource?: 'git' | 'names';
     files: { common: number; added: number; removed: number; moved: number };
     summary: Record<ChangeKind, number>;
   };

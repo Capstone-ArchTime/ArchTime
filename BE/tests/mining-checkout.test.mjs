@@ -74,7 +74,9 @@ test.after(() => {
   for (const [k, v] of Object.entries(savedEnv)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mining-checkout-'));
+const home = process.cwd();
 process.chdir(tmp);
+test.after(() => { process.chdir(home); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 const { ProjectModel } = await import(src('infrastructure/database/models/ProjectModel.ts'));
 const { MiningJobModel } = await import(src('infrastructure/database/models/MiningJobModel.ts'));
 const { SnapshotModel } = await import(src('infrastructure/database/models/SnapshotModel.ts'));

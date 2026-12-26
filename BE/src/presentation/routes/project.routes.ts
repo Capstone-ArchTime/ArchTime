@@ -1075,8 +1075,22 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, matching: { links, changes, successor, moves, files, summary } }" }
+   *       200: { description: "{ before, after, matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
    *       400: { description: Thiếu snapshot, hai snapshot trùng nhau, hoặc snapshot chưa có component }
+   *       404: { description: Snapshot không thuộc workspace này }
+   * /api/projects/{id}/architecture/packages:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Các package (thư mục, tối đa 3 cấp) đổi gì giữa hai snapshot
+   *     description: Không cần snapshot đã có component và không dùng AI. Cho thấy những thay đổi nhỏ hơn một component.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: baseId, required: true, schema: { type: string } }
+   *       - { in: query, name: targetId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ before, after, depth, packages, files, moveSource, changes: [{ kind, before, after, reason, moved, added, removed }] }" }
+   *       400: { description: Thiếu snapshot hoặc hai snapshot trùng nhau }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/lineage:
    *   get:
@@ -1087,6 +1101,7 @@ export function createProjectRouter(
    *     responses: { 200: { description: "{ snapshots, lineages, byComponent, steps }" } }
    */
   router.get("/:id/architecture/match", checkRole("read"), projectController.getArchitectureMatch);
+  router.get("/:id/architecture/packages", checkRole("read"), projectController.getArchitecturePackages);
 
   /**
    * @swagger

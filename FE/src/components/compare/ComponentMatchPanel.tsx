@@ -18,7 +18,7 @@ const MSG = defineMessages({
   swapped: 'The target revision is older than the base, so it is shown as "before".', stale: 'The components of {list} were grouped from an older analysis; regenerate them in the workspace for an exact match.', and: ' and ',
   kept_files: '{n} files kept', moved: '{n} moved', noStructural: 'No structural change: every component continues with the same files.',
   hideKept: 'Hide unchanged components', showKept: 'Show {count} unchanged components', showKept_one: 'Show 1 unchanged component',
-  moves: '{n} files treated as moved (same unique file name in a new folder)',
+  moves: '{n} files treated as moved (same unique file name in a new folder)', movesGit: '{n} files moved or renamed (Git recognises them by their content)',
   // CF-07: review of detected changes (design 09 §4)
   st_detected: 'Detected', st_confirmed: 'Confirmed', st_rejected: 'Rejected', lowEvidence: 'Low evidence',
   lowEvidenceTip: 'Touches a component of fewer than {n} files: such changes were often not real in the evaluation.',
@@ -36,7 +36,7 @@ const MSG = defineMessages({
   swapped: 'Phiên bản đích cũ hơn bản gốc, nên được hiển thị là "trước".', stale: 'Các thành phần của {list} được nhóm từ một lần phân tích cũ hơn; hãy tạo lại trong không gian làm việc để đối chiếu chính xác.', and: ' và ',
   kept_files: '{n} tệp giữ nguyên', moved: '{n} chuyển chỗ', noStructural: 'Không có thay đổi cấu trúc: mọi thành phần vẫn giữ các tệp như cũ.',
   hideKept: 'Ẩn các thành phần không đổi', showKept: 'Hiện {count} thành phần không đổi',
-  moves: '{n} tệp được coi là chuyển chỗ (cùng tên tệp duy nhất ở thư mục mới)',
+  moves: '{n} tệp được coi là chuyển chỗ (cùng tên tệp duy nhất ở thư mục mới)', movesGit: '{n} tệp chuyển chỗ hoặc đổi tên (Git nhận ra qua nội dung)',
   st_detected: 'Phát hiện', st_confirmed: 'Đã xác nhận', st_rejected: 'Bị bác bỏ', lowEvidence: 'Ít bằng chứng',
   lowEvidenceTip: 'Chạm tới thành phần có ít hơn {n} tệp: trong đánh giá, các thay đổi như vậy thường không có thật.',
   confirm: 'Xác nhận', reject: 'Bác bỏ', undo: 'Hoàn tác', reviewFailed: 'Không lưu được quyết định.', reviewedBy: 'Do người quản lý quyết định',
@@ -272,7 +272,7 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
       {result.matching.moves.length > 0 && (
         <details className="mt-3">
           <summary className="cursor-pointer text-xs text-[var(--at-link)] select-none">
-            {m('moves', { n: result.matching.moves.length })}
+            {m(result.matching.moveSource === 'git' ? 'movesGit' : 'moves', { n: result.matching.moves.length })}
           </summary>
           <ul className="mt-2 space-y-0.5 at-caption font-mono text-[var(--at-muted)] break-all" style={mono}>
             {result.matching.moves.map(mv => <li key={mv.from}>{mv.from} → {mv.to}</li>)}

@@ -10,13 +10,12 @@ import { buildLine, createReader, readStep, sharedApps, traceComponent, type Evo
 import { Result } from './C4Compare';
 import { compareDrawing } from '@/features/c4/compareDrawing';
 import { prepareSequence } from '@/features/c4/viewport';
+import { readBy } from '@/features/extractor';
 
 type Props = { project: string; projectName: string; snapshots: Point[]; versions: ArchitectureVersion[];
   initial?: string; initialContainer?: string; vi: boolean };
 const day = (p: Point, vi: boolean) => new Date(p.date).toLocaleDateString(vi ? 'vi-VN' : 'en-GB');
 const label = (s: Step, vi: boolean) => [s.hash, day(s, vi), ...(s.tags ?? []), s.milestone?.label, s.title].filter(Boolean).join(' · ');
-/** The extractor version that read a step. "no-package-links" is the same version as "package-links": it found none to link. */
-const readBy = (extractor = 'v1') => extractor.replace(/^no-(?=package-links$)/, '');
 const errorText = (err: unknown) => err instanceof Error ? err.message : 'error';
 const eventName = (e: Evolution, vi: boolean) => (vi ? { split:'Tách', merge:'Gộp', rename:'Đổi tên' }
   : { split:'Split', merge:'Merge', rename:'Rename' })[e.type];

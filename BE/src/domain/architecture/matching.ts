@@ -17,6 +17,12 @@ export interface MatchOptions {
   /** Pair a vanished file with an appeared file of the same, otherwise unique, name as one file that moved. */
   detectMoves: boolean;
   /**
+   * The files that moved, when someone who can read the files knows them (Git compares their content). Used instead of the
+   * search by name, whatever `detectMoves` says; an empty list means that no file moved. Pairs that do not fit the two
+   * snapshots are left out (see fittingMoves). Null or absent: not known, so `detectMoves` decides.
+   */
+  moves?: FileMove[] | null;
+  /**
    * When set, a split, merge or restructuring is reported only when files behind it were added, deleted or moved and every
    * component in it holds at least `minPartFiles` files; an added component assembled from old files, or a removed one whose
    * files survive elsewhere, is reported only when at least half of its files are new or gone. Anything else is the same
@@ -31,6 +37,8 @@ export const DEFAULT_MATCH_OPTIONS: MatchOptions = { dominance: 0.5, detectMoves
 export const EVIDENCE_RULE = { minPartFiles: 3 } as const;
 
 export interface FileMove { from: string; to: string }
+/** Who paired the moved files: Git, by their content, or detectMoves, by their names. */
+export type MoveSource = 'git' | 'names';
 
 export interface ComponentLink {
   before: string;
@@ -64,6 +72,8 @@ export interface ComponentMatching {
   /** The later component that continues each earlier one (one-to-one), or null when none does. */
   successor: Record<string, string | null>;
   moves: FileMove[];
+  /** Said by a caller that has the choice (Compare, ArchitectureService.match); matchComponents itself never sets it. */
+  moveSource?: MoveSource;
   files: { common: number; added: number; removed: number; moved: number };
   summary: Record<ChangeKind, number>;
 }
@@ -101,11 +111,25 @@ export function detectMoves(removed: string[], added: string[]): FileMove[] {
 }
 
 /**
+ * The given moves that fit the two snapshots: the old file is gone, and the new one was not there before. A file named by
+ * two different pairs cannot have moved both ways and nothing here says which pair is right, so all of them are left out,
+ * as detectMoves leaves out names that are not unique. The order of the list and repeated pairs make no difference.
+ */
+function fittingMoves(given: FileMove[], removed: string[], added: string[]): FileMove[] {
+  const gone = new Set(removed), appeared = new Set(added);
+  const pairs = new Map<string, FileMove>();
+  for (const { from, to } of given) if (gone.has(from) && appeared.has(to)) pairs.set(`${from}\u0000${to}`, { from, to });
+  const named = new Map<string, number>();
+  for (const { from, to } of pairs.values()) for (const f of [from, to]) named.set(f, (named.get(f) ?? 0) + 1);
+  return [...pairs.values()].filter(m => named.get(m.from) === 1 && named.get(m.to) === 1).sort((a, b) => byText(a.from, b.from));
+}
+
+/**
  * Matches the components of an earlier snapshot (`before`) with those of a later one (`after`).
  * Components with no files are ignored.
  */
 export function matchComponents(before: MatchComponent[], after: MatchComponent[], options: Partial<MatchOptions> = {}): ComponentMatching {
-  const { dominance, detectMoves: findMoves, evidence } = { ...DEFAULT_MATCH_OPTIONS, ...options };
+  const { dominance, detectMoves: findMoves, moves: given, evidence } = { ...DEFAULT_MATCH_OPTIONS, ...options };
   const earlier = [...before].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
   const later = [...after].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
 
@@ -114,7 +138,7 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
   const filesBefore = new Set(earlier.flatMap(c => c.memberIds));
   const removedFiles = [...filesBefore].filter(f => !ownerAfter.has(f)).sort(byText);
   const addedFiles = [...ownerAfter.keys()].filter(f => !filesBefore.has(f)).sort(byText);
-  const moves = findMoves ? detectMoves(removedFiles, addedFiles) : [];
+  const moves = given ? fittingMoves(given, removedFiles, addedFiles) : findMoves ? detectMoves(removedFiles, addedFiles) : [];
   const movedTo = new Map(moves.map(m => [m.from, m.to]));
 
   /** Where an earlier file is in the later snapshot, or null when it is gone. */
@@ -228,7 +252,12 @@ function successors(earlier: MatchComponent[], links: ComponentLink[]): Record<s
   return out;
 }
 
-export interface LineageSnapshot { snapshotId: string; components: MatchComponent[] }
+export interface LineageSnapshot {
+  snapshotId: string;
+  components: MatchComponent[];
+  /** The files that moved since the snapshot before this one, when known (MatchOptions.moves). */
+  moves?: FileMove[] | null;
+}
 
 export interface Lineage {
   /** `<first snapshot>:<component id there>`. Stable as long as the history before it is unchanged. */
@@ -263,7 +292,7 @@ export function trackLineages(snapshots: LineageSnapshot[], options: Partial<Mat
       for (const c of live) here[c.id] = start(snap.snapshotId, c);
     } else {
       const prev = snapshots[i - 1];
-      const matching = matchComponents(prev.components, snap.components, options);
+      const matching = matchComponents(prev.components, snap.components, snap.moves ? { ...options, moves: snap.moves } : options);
       steps.push({ from: prev.snapshotId, to: snap.snapshotId, matching });
       const continues = new Map<string, string>();
       for (const [a, b] of Object.entries(matching.successor)) if (b) continues.set(b, byComponent[prev.snapshotId][a]);

@@ -6,9 +6,9 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { assessView } from "../../domain/architecture/quality.js";
 import type { ReferenceComponent, ViewAssessment } from "../../domain/architecture/quality.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
-import { buildView, fileDependencies, graphHash, proposeMapping, staleReasons } from "../../domain/architecture/buildView.js";
+import { buildView, fileDependencies, graphHash, isAnalyzable, proposeMapping, staleReasons } from "../../domain/architecture/buildView.js";
 import { CLUSTER_ALGORITHMS, type ClusterAlgorithm } from "../../domain/architecture/cluster.js";
-import { groupingAlgorithm } from "../../config/method.js";
+import { evidenceBasis, groupingAlgorithm } from "../../config/method.js";
 import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { compactImpact, diffResolved, fileChangeTotals, IMPACT_LABEL, ownerMapOf, projectImpact, resolveGraph } from "../../domain/architecture/bridge.js";
 import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/bridge.js";
@@ -22,20 +22,23 @@ import { refineWithCoverage, type RepositorySuitability } from "../../domain/min
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { chooseSnapshot, followsTimeline, projectTimeline, timelineInfo } from "./snapshotPolicy.js";
 import { EVIDENCE_RULE, matchComponents, trackLineages } from "../../domain/architecture/matching.js";
-import type { ComponentMatching, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
+import type { ComponentMatching, FileMove, Lineage, MatchComponent } from "../../domain/architecture/matching.js";
+import { packageChanges } from "../../domain/architecture/packageChanges.js";
 import { evaluateEvolution, UNASSIGNED_COMPONENT } from "../../domain/architecture/evaluation.js";
 import { anchorSequence } from "../../domain/architecture/anchored.js";
 import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.js";
 import type { LlmCapability } from "../llm/runtime.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
+import { MiningService } from "./MiningService.js";
+import { gitRenames } from "./gitRenames.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
-  ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
+  ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitecturePackagesPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
 } from "../../domain/architecture/payloads.js";
 export type {
-  ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
+  ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitecturePackagesPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
 };
 
 // Clustering runs in the request: it takes a few tens of milliseconds for typical repositories, so it only needs a size
@@ -43,6 +46,11 @@ export type {
 const MAX_FILES = 20_000;
 /** Snapshots followed by a lineage request (the most recent ones that have components). */
 const MAX_LINEAGE_SNAPSHOTS = 60;
+/**
+ * A lineage request asks Git for no further list of moved files after this time: with a full window that is 59 lists, and
+ * the page gives up after 15 seconds. Lists already read are kept, so the next request gets further.
+ */
+const LINEAGE_RENAMES_MS = 4_000;
 
 
 type QualityContext = { reference: ReferenceComponent[] | null; previous: { snapshotId: string; components: { id: string; memberIds: string[] }[] } | null };
@@ -271,16 +279,22 @@ export class ArchitectureService {
   }
 
   /**
-   * Which component of one snapshot became which of the other (see domain/architecture/matching.ts). The earlier snapshot
-   * by commit date is "before", whichever order the ids come in. Both snapshots need stored components.
+   * The files Git reads as moved from one snapshot to a later one, or null when they are to be searched by their names: Git
+   * cannot say (see gitRenames), or the server runs the frozen research method (ARCHTIME_METHOD=v1), which knows only names.
    */
-  public static async match(projectId: string, firstId: string, secondId: string): Promise<ArchitectureMatchPayload> {
-    const [first, second] = await Promise.all([
-      SnapshotModel.findOne({ _id: firstId, projectId }).lean(),
-      SnapshotModel.findOne({ _id: secondId, projectId }).lean(),
-    ]);
-    if (!first || !second) throw new NotFoundError("One or both snapshots not found in this workspace");
-    const [earlier, later] = new Date(first.date) <= new Date(second.date) ? [first, second] : [second, first];
+  private static async gitMoves(projectId: string, earlier: any, later: any): Promise<FileMove[] | null> {
+    if (evidenceBasis() === "raw") return null;
+    return gitRenames(MiningService.cloneDir(projectId), earlier.fullHash ?? earlier.hash, later.fullHash ?? later.hash);
+  }
+
+  /**
+   * Which component of one snapshot became which of the other (see domain/architecture/matching.ts). The earlier snapshot
+   * by commit date is "before", whichever order the ids come in. Both snapshots need stored components. Files that moved
+   * are the ones Git finds in the workspace's clone, else those with the same unique name; `matching.moveSource` says which.
+   * A caller that reads only the two sides passes `askGit: false` and does not wait for Git.
+   */
+  public static async match(projectId: string, firstId: string, secondId: string, { askGit = true }: { askGit?: boolean } = {}): Promise<ArchitectureMatchPayload> {
+    const [earlier, later] = await this.pairOf(projectId, firstId, secondId);
     const mappings = await ArchitectureMappingModel.find({ projectId, snapshotId: { $in: [String(earlier._id), String(later._id)] } }).lean();
     const side = (snapshot: any) => {
       const mapping = mappings.find(m => String(m.snapshotId) === String(snapshot._id));
@@ -297,7 +311,30 @@ export class ArchitectureService {
       comparable: sameExtraction({ nodes: earlier.nodes ?? [], extractor: (earlier as any).extractor }, { nodes: later.nodes ?? [], extractor: (later as any).extractor }),
       before: (earlier as any).extractor ?? "v1", after: (later as any).extractor ?? "v1",
     };
-    return { before: a.info, after: b.info, extraction, matching: matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE }) };
+    const moves = askGit ? await this.gitMoves(projectId, earlier, later) : null;
+    const matching: ComponentMatching = { ...matchComponents(a.components, b.components, { evidence: EVIDENCE_RULE, moves }), moveSource: moves ? "git" : "names" };
+    return { before: a.info, after: b.info, extraction, matching };
+  }
+
+  /**
+   * What changed between two snapshots in packages, the folders of the repository down to a fixed depth (see
+   * domain/architecture/packageChanges.ts). It needs no stored components and no AI, and shows what is too small for them.
+   */
+  public static async packageChanges(projectId: string, firstId: string, secondId: string): Promise<ArchitecturePackagesPayload> {
+    const [earlier, later] = await this.pairOf(projectId, firstId, secondId);
+    const files = (snapshot: any) => this.toGraph(snapshot).nodes.map(n => n.id).filter(isAnalyzable);
+    const moves = await this.gitMoves(projectId, earlier, later);
+    return { before: this.summary(earlier), after: this.summary(later), moveSource: moves ? "git" : "names", ...packageChanges(files(earlier), files(later), moves) };
+  }
+
+  /** Two snapshots of the project, the earlier one by commit date first. */
+  private static async pairOf(projectId: string, firstId: string, secondId: string): Promise<[any, any]> {
+    const [first, second] = await Promise.all([
+      SnapshotModel.findOne({ _id: firstId, projectId }).lean(),
+      SnapshotModel.findOne({ _id: secondId, projectId }).lean(),
+    ]);
+    if (!first || !second) throw new NotFoundError("One or both snapshots not found in this workspace");
+    return new Date(first.date) <= new Date(second.date) ? [first, second] : [second, first];
   }
 
   /** The most recent snapshots that have stored components, oldest first, with their mappings. */
@@ -346,14 +383,18 @@ export class ArchitectureService {
 
   /**
    * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
-   * mining read it (timelineMappedSnapshots). Each step uses the evidence rule of Compare, so the Architecture Map shows
-   * the same split, merge and restructuring as Compare does for the same pair. Between two groupings computed with
+   * mining read it (timelineMappedSnapshots). Each step uses the evidence rule and the moved files of Compare, so the
+   * Architecture Map shows the same split, merge and restructuring as Compare does for the same pair (steps left when the
+   * time for Git runs out use the file names, until a later request has read them). Between two groupings computed with
    * different versions of the algorithm, or on graphs read by extractor versions that do not compare, no change is
    * claimed: the files were regrouped by ArchTime, not by the project.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
-    const tracked = trackLineages(snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components })), { evidence: EVIDENCE_RULE });
+    const until = Date.now() + LINEAGE_RENAMES_MS;
+    const moves: (FileMove[] | null)[] = [];
+    for (const [i, s] of snapshots.entries()) moves.push(i && Date.now() < until ? await this.gitMoves(projectId, snapshots[i - 1], s) : null);
+    const tracked = trackLineages(snapshots.map((s, i) => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components, moves: moves[i] })), { evidence: EVIDENCE_RULE });
     const readAs = new Map(snapshots.map(s => [String(s._id), { nodes: s.nodes ?? [], extractor: (s as any).extractor }]));
     return {
       snapshots: snapshots.map(s => this.summary(s)),

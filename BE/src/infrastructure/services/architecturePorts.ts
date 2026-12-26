@@ -20,6 +20,7 @@ export const architectureViews: IArchitectureViews = {
   getReference: (projectId) => ArchitectureService.getReference(projectId),
   saveReference: (projectId, components, userId) => ArchitectureService.saveReference(projectId, components, userId),
   match: (projectId, firstId, secondId) => ArchitectureService.match(projectId, firstId, secondId),
+  packageChanges: (projectId, firstId, secondId) => ArchitectureService.packageChanges(projectId, firstId, secondId),
   evidenceImpact: (projectId, evidenceId) => ArchitectureService.evidenceImpact(projectId, evidenceId),
   commitImpacts: (projectId, snapshotId, limit) => ArchitectureService.commitImpacts(projectId, snapshotId, limit),
   lineage: (projectId) => ArchitectureService.lineage(projectId),

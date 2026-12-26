@@ -92,6 +92,42 @@ test('moves are only inferred from unique, specific file names', () => {
   assert.deepEqual(detectMoves(['a/Order.java', 'c/Order.java'], ['b/Order.java']), []);
 });
 
+test('a given list of moves replaces the search by names: files with a new or a common name count as moved', () => {
+  const before = ['old/OrderService.ts', 'old/index.ts', 'old/Price.ts'];
+  const after = ['sales/SaleService.ts', 'sales/index.ts', 'sales/Price.ts'];
+  const moves = before.map((from, i) => ({ from, to: after[i] })).slice(0, 2);
+  const m = matchComponents([comp('old', before)], [comp('sales', after)], { moves });
+  assert.deepEqual(kinds(m), ['renamed:old>sales']);
+  assert.deepEqual(m.moves, [{ from: 'old/OrderService.ts', to: 'sales/SaleService.ts' }, { from: 'old/index.ts', to: 'sales/index.ts' }]
+    .sort((a, b) => (a.from < b.from ? -1 : 1)), 'Price.ts has the same unique name, but the list does not have it');
+  assert.deepEqual(m.files, { common: 0, added: 1, removed: 1, moved: 2 });
+  assert.equal('moveSource' in m, false, 'who made the list is for the caller to say');
+  // The list counts whatever detectMoves says; an empty one says that nothing moved, and none at all leaves it to the names.
+  assert.deepEqual(matchComponents([comp('old', before)], [comp('sales', after)], { moves, detectMoves: false }), m);
+  assert.deepEqual(kinds(matchComponents([comp('old', before)], [comp('sales', after)], { moves: [] })), ['removed:old>', 'added:>sales']);
+  const byNames = matchComponents([comp('old', before)], [comp('sales', after)]);
+  assert.deepEqual(byNames.moves, [{ from: 'old/Price.ts', to: 'sales/Price.ts' }]);
+  assert.deepEqual(matchComponents([comp('old', before)], [comp('sales', after)], { moves: null }), byNames);
+});
+
+test('given moves that do not fit the two snapshots are left out, whatever order they come in', () => {
+  const before = [comp('a', ['a/One.ts', 'a/Two.ts', 'a/Three.ts', 'a/Stay.ts'])];
+  const after = [comp('b', ['b/One.ts', 'b/Two.ts', 'b/Three.ts', 'b/Four.ts', 'a/Stay.ts'])];
+  const good = { from: 'a/One.ts', to: 'b/One.ts' };
+  const moves = [
+    good, { ...good }, // the same pair twice is one move
+    { from: 'a/One.ts', to: 'b/NotRead.ts' }, { from: 'a/NotRead.ts', to: 'b/One.ts' }, // files the snapshots do not have
+    { from: 'a/Stay.ts', to: 'b/Four.ts' }, // the old file still exists
+    { from: 'a/Two.ts', to: 'a/Stay.ts' }, // the new file was there before
+    { from: 'a/Two.ts', to: 'b/Two.ts' }, { from: 'a/Two.ts', to: 'b/Four.ts' }, // one file, two places
+    { from: 'a/Three.ts', to: 'b/Four.ts' }, // and b/Four.ts from two files
+  ];
+  const m = matchComponents(before, after, { moves });
+  assert.deepEqual(m.moves, [good]);
+  assert.deepEqual(m.files, { common: 1, added: 3, removed: 2, moved: 1 });
+  assert.deepEqual(matchComponents(before, after, { moves: [...moves].reverse() }), m);
+});
+
 test('the result does not depend on input order', () => {
   const all = files('shop', 10), extra = files('x', 3);
   const before = [comp('shop', all), comp('x', extra)];
@@ -114,6 +150,17 @@ test('lineages follow a component through renames and splits across snapshots', 
   assert.equal(byComponent.s3.web, 's1:web');
   assert.equal(byComponent.s3.infra, 's3:infra');
   assert.deepEqual(lineages.find(l => l.id === 's1:core').members.map(m => m.name), ['Core', 'Domain', 'Domain']);
+});
+
+test('a lineage uses the moves known for a step, and searches by names in the steps without a list', () => {
+  const at = (folder, names) => names.map(n => `${folder}/${n}.ts`);
+  const a = at('a', ['Cart', 'Line', 'Vat']), b = at('b', ['Basket', 'Row', 'Tax']), c = at('c', ['Basket', 'Row', 'Tax']);
+  const snapshots = [a, b, c].map((memberIds, i) => ({ snapshotId: `s${i}`, components: [comp(`c${i}`, memberIds, 'Shop')] }));
+  const moves = a.map((from, i) => ({ from, to: b[i] }));
+  const followed = trackLineages([snapshots[0], { ...snapshots[1], moves }, { ...snapshots[2], moves: null }]);
+  assert.equal(followed.byComponent.s2.c2, 's0:c0');
+  assert.deepEqual(followed.steps.map(s => s.matching.files.moved), [3, 3]);
+  assert.equal(trackLineages(snapshots).byComponent.s2.c2, 's1:c1', 'names alone lose the component in the first step');
 });
 
 test('evidence rule: a split needs files added, deleted or moved and parts of at least minPartFiles files', () => {

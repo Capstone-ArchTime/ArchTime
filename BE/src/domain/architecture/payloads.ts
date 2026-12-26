@@ -6,7 +6,8 @@ import type { ReferenceComponent, ViewAssessment } from "./quality.js";
 import type { ArchitectureIdentification } from "./identify.js";
 import type { RepositorySuitability } from "../mining/suitability.js";
 import type { TimelineInfo } from "../mining/timeline.js";
-import type { ComponentMatching, Lineage } from "./matching.js";
+import type { ComponentMatching, Lineage, MoveSource } from "./matching.js";
+import type { PackageChanges } from "./packageChanges.js";
 import type { EvolutionEvaluation } from "./evaluation.js";
 import type { compactImpact, IMPACT_LABEL, ImpactProjection } from "./bridge.js";
 
@@ -57,6 +58,9 @@ export interface ArchitectureMatchPayload {
   /** Whether both graphs were read alike (domain/mining/baseline.ts sameExtraction); false: groupings differ partly because of the extractor. */
   extraction: { comparable: boolean; before: string; after: string };
 }
+
+/** What changed between two snapshots in packages; moveSource says who paired the moved files (MoveSource in matching.ts). */
+export type ArchitecturePackagesPayload = PackageChanges & { before: SnapshotSummary; after: SnapshotSummary; moveSource: MoveSource };
 
 export interface ArchitectureLineagePayload {
   snapshots: SnapshotSummary[];

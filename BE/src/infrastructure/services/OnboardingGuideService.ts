@@ -229,7 +229,7 @@ export class OnboardingGuideService {
       if (!parsed) continue;
       const pair = `${review.beforeSnapshotId}|${review.afterSnapshotId}`;
       if (!matches.has(pair)) {
-        matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId).catch(() => null));
+        matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId, { askGit: false }).catch(() => null));
       }
       const match = matches.get(pair);
       if (!match) continue;
