@@ -33,6 +33,7 @@ const USERS = [
   { key: "orgowner", name: "Org Owner" },               // owner of organization Acme
   { key: "mentor", name: "Mentor" },                    // Acme member; maintainer (mentor) of acme-api
   { key: "newcomer", name: "Newcomer" },                // Acme member; member (newcomer) of acme-api
+  { key: "newcomer2", name: "Newcomer 2" },             // no organization yet: a second newcomer, invited during a demo
   { key: "orgmember", name: "Org Member" },             // Acme member; maintainer of acme-web; to be removed in a test
   { key: "betaowner", name: "Beta Org Owner" },         // owner of organization Beta
   { key: "owner", name: "Project Owner" },              // no organization; owns personal workspaces
@@ -55,6 +56,9 @@ const ORGS = [
   { key: "acme", name: "Acme (test)", owner: "orgowner", members: ["mentor", "newcomer", "orgmember"], teamSeats: 10 },
   { key: "beta", name: "Beta (test)", owner: "betaowner", members: [] },
 ] as const;
+
+/** Accounts whose personal space runs on the Pro plan for a year (more workspaces and AI credit). */
+const PRO_USERS: readonly Key[] = ["owner"];
 
 /** Public repositories, so they can be scanned and mined without a token. */
 const PROJECTS = [
@@ -152,6 +156,14 @@ async function seed() {
     );
   }
 
+  for (const key of PRO_USERS) {
+    await SpaceAccountModel.updateOne(
+      { spaceKey: spaceKeyOf({ kind: "personal", userId: ids[key] }) },
+      { $set: { plan: "pro", seats: 0, validUntil: new Date(Date.now() + 365 * 86_400_000), period: "year" }, $setOnInsert: { topupCredits: 0 } },
+      { upsert: true },
+    );
+  }
+
   console.log(`Ready. Password for every account: ${PASSWORD}`);
   console.table(USERS.map(u => ({ email: email(u.key), name: u.name, system_role: "role" in u ? u.role : UserRole.USER, status: "status" in u ? u.status : UserStatus.ACTIVE })));
   console.table(PROJECTS.map(p => ({ workspace: p.name, owner: email(p.owner), organization: "org" in p ? ORGS.find(o => o.key === p.org)!.name : "(personal)", visibility: p.visibility, repo: p.repoUrl })));
@@ -194,7 +206,10 @@ async function remove() {
     if (projectIds.length) related += (await db.collection(name).deleteMany({ projectId: { $in: projectIds } })).deletedCount;
     if (orgIds.length) related += (await db.collection(name).deleteMany({ organizationId: { $in: orgIds } })).deletedCount;
   }
-  await SpaceAccountModel.deleteMany({ spaceKey: { $in: orgIds.map(organizationId => spaceKeyOf({ kind: "organization", organizationId })) } });
+  await SpaceAccountModel.deleteMany({ spaceKey: { $in: [
+    ...orgIds.map(organizationId => spaceKeyOf({ kind: "organization", organizationId })),
+    ...userIds.map(userId => spaceKeyOf({ kind: "personal", userId })),
+  ] } });
   await ProjectModel.deleteMany({ _id: { $in: projectIds } });
   await OrganizationModel.deleteMany({ _id: { $in: orgIds } });
   await UserModel.deleteMany({ _id: { $in: userIds } });

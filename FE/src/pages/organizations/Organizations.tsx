@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Form, Input, Modal, Skeleton, Tag } from 'antd';
 import { Building2, Plus } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
@@ -21,6 +21,11 @@ export default function Organizations() {
   const [form] = Form.useForm<{ name: string; description?: string }>();
   const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
   const [answering, setAnswering] = useState<string | null>(null);
+  const [invitationsLoaded, setInvitationsLoaded] = useState(false);
+  // ?invitation=<organization id>: a notification opened this invitation (notificationTarget).
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('invitation');
+  const forget = () => setParams(p => { const next = new URLSearchParams(p); next.delete('invitation'); return next; }, { replace: true });
   const m = useMessages(ORG);
 
   useEffect(() => {
@@ -28,14 +33,33 @@ export default function Organizations() {
     listOrganizations(controller.signal)
       .then(list => setOrganizations([...list].sort((a, b) => a.name.localeCompare(b.name))))
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : translate(ORG, 'loadListFailed')); });
-    listMyInvitations(controller.signal).then(setInvitations).catch(() => { /* the list of organizations still shows */ });
+    listMyInvitations(controller.signal).then(setInvitations).catch(() => { /* the list of organizations still shows */ })
+      .finally(() => { if (!controller.signal.aborted) setInvitationsLoaded(true); });
     return () => controller.abort();
   }, [attempt]);
+
+  // The invitation a notification opened: brought into view while it waits; once answered, its organization (or a word
+  // that it is gone) instead of a page with nothing to accept.
+  useEffect(() => {
+    if (!wanted || !invitationsLoaded || organizations === null) return;
+    if (invitations.some(i => i.organizationId === wanted)) {
+      document.getElementById(`invitation-${wanted}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    forget();
+    const joined = organizations.find(o => o.id === wanted);
+    if (joined) {
+      message.info(m('invitationAnswered', { name: joined.name }));
+      navigate(`/organizations/${encodeURIComponent(joined.id)}`, { replace: true });
+    } else message.warning(m('invitationGone'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, invitationsLoaded, organizations, invitations]);
 
   async function answer(invitation: OrganizationInvitation, accept: boolean) {
     setAnswering(invitation.organizationId);
     try {
       const { workspaceIds } = await answerInvitation(invitation.organizationId, accept);
+      if (wanted === invitation.organizationId) forget();
       // N5: one answer, and the person lands where to start in the first workspace the invitation opened.
       const first = accept ? workspaceIds[0] : undefined;
       if (first) {
@@ -82,7 +106,8 @@ export default function Organizations() {
       {invitations.length > 0 && (
         <ul className={`${featurePanel} mb-4 divide-y divide-[var(--at-line)]`} aria-label={m('invitations')}>
           {invitations.map(i => (
-            <li key={i.organizationId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <li key={i.organizationId} id={`invitation-${i.organizationId}`}
+              className={`flex flex-wrap items-center justify-between gap-3 py-3${wanted === i.organizationId ? ' -mx-3 px-3 bg-[var(--at-accent)]/10 outline outline-1 outline-[var(--at-accent)]' : ''}`}>
               <div className="min-w-0">
                 <p className="font-medium break-words">{m('invitationTo', { name: i.organizationName })}</p>
                 <p className="text-xs text-[var(--at-muted)]">{m(i.role === 'owner' ? 'asOwner' : i.role === 'admin' ? 'asAdmin' : 'asMember')}{i.invitedBy ? m('from', { name: i.invitedBy }) : ''}{m('acceptNote')}</p>

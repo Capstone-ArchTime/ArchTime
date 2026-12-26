@@ -3,7 +3,7 @@ import { App, Popover } from 'antd';
 import { BadgeCheck, Bell, BellRing, CheckCheck, GraduationCap, ShieldAlert, TriangleAlert, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
-  describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, notificationLook, timeAgo,
+  describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, notificationLook, notificationTarget, timeAgo,
   type AppNotification,
 } from '@/features/notifications';
 import { refreshUnread } from '@/features/unread-findings';
@@ -57,7 +57,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
       setUnread(c => Math.max(0, c - 1));
       void markNotificationRead(n.id).then(setUnread).catch(() => { /* the count corrects itself on the next load */ });
     }
-    navigate(n.link);
+    navigate(notificationTarget(n));
   }, [navigate]);
 
   // The list on start and whenever the tab comes back; new ones arrive over the stream in between.

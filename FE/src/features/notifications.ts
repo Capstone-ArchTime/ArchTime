@@ -95,6 +95,16 @@ export function describeNotification(n: AppNotification, language: Language = ge
   return { title: message(MSG, 'unknownTitle', undefined, language), body: message(MSG, 'unknownBody', undefined, language) };
 }
 
+/**
+ * Where a click on a notification leads. An organization invitation opens that invitation on the Organizations page
+ * (which accepts it, or, once answered, leads into the organization); every other kind follows the link it was stored with.
+ */
+export function notificationTarget(n: Pick<AppNotification, 'kind' | 'params' | 'link'>): string {
+  const id = n.params.organizationId;
+  if (n.kind === 'organization.invitation' && typeof id === 'string' && id.trim()) return `/organizations?invitation=${encodeURIComponent(id.trim())}`;
+  return n.link;
+}
+
 /** Which picture the bell shows beside a notification, and whether it asks for something to be fixed. */
 export type NotificationLook = 'findings' | 'invitation' | 'learning' | 'attention' | 'done';
 export function notificationLook(kind: string): NotificationLook {

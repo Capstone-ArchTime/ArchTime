@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createEventParser, describeNotification, notificationLook, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead,
+  createEventParser, describeNotification, notificationLook, notificationTarget, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead,
   parseNotification, reconnectDelay, timeAgo,
 } from '../src/features/notifications.ts';
 import { mockGlobal } from './mock-global.mjs';
@@ -141,4 +141,11 @@ test('learning-path notices read in English and Vietnamese, one or many, with fa
   assert.equal(describeNotification(parseNotification(raw({ kind: 'onboarding.later' })), 'en').title, 'New activity');
   assert.deepEqual(['conformance.findings', 'organization.invitation', 'onboarding.assigned', 'onboarding.steps-outdated', 'onboarding.finished', 'later'].map(notificationLook),
     ['findings', 'invitation', 'learning', 'attention', 'done', 'findings']);
+});
+
+test('an organization invitation opens that invitation; other kinds follow their stored link', () => {
+  const invite = { kind: 'organization.invitation', params: { organizationId: 'org 1', organizationName: 'Acme' }, link: '/organizations' };
+  assert.equal(notificationTarget(invite), '/organizations?invitation=org%201');
+  assert.equal(notificationTarget({ ...invite, params: {} }), '/organizations', 'an older notification without the id still leads to the page');
+  assert.equal(notificationTarget(raw()), '/project-maintainer/conformance?project=p1');
 });
