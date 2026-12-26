@@ -12,7 +12,7 @@ export type Workspace = {
   id: string; name: string; description: string; repoUrl: string; status: WorkspaceStatus; role: string;
   /** Commits found by the last scan; null until the history has been read. */
   totalCommits: number | null; firstCommitDate: string | null; lastCommitDate: string | null; updatedAt: string | null;
-  /** May scan, mine and define the architecture (the server's isMaintainer: owner, project manager, organization owner). */
+  /** May scan, mine and define the architecture (the server's isMaintainer: project manager, or owner of a personal workspace). */
   canMaintain: boolean;
   /** A public workspace in a personal space: the only kind that has viewers (BR-17). */
   personalPublic: boolean;

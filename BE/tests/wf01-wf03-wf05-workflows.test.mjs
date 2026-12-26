@@ -18,6 +18,7 @@ process.chdir(tmp); // the mining worker clones into ./mining-cache
 
 const { startWorkflowApp } = await import("./workflow-harness.mjs");
 const { ProjectMemberRole } = await import("../src/domain/entities/ProjectMember.ts");
+const { UserRole } = await import("../src/domain/entities/User.ts");
 const { RepoVisibility } = await import("../src/domain/entities/Project.ts");
 const { MiningJobModel } = await import("../src/infrastructure/database/models/MiningJobModel.ts");
 const { SnapshotModel } = await import("../src/infrastructure/database/models/SnapshotModel.ts");
@@ -117,17 +118,20 @@ test("WF-01 end to end (DS-01a, DS-01b): the owner registers a repository, scans
 
 // ── WF-03 ────────────────────────────────────────────────────────────────────
 
-test("WF-03 end to end (DS-03a, DS-03b): the owner creates an organization, adds a credential and invites a person, who joins on accepting; a private workspace uses the credential; an outsider gets 404 for both", async (t) => {
+test("WF-03 end to end (DS-03a, DS-03b): the administrator opens an organization for its owner (BR-ACC-14), who adds a credential and invites a person, who joins on accepting; a private workspace uses the credential; an outsider gets 404 for both", async (t) => {
   if (unavailable) return t.skip(unavailable);
   const owner = await h.user("wf03owner");
   const dev = await h.user("wf03dev");
   const outsider = await h.user("wf03outsider");
   const [ownerToken, devToken, outsiderToken] = await Promise.all([h.tokenOf(owner), h.tokenOf(dev), h.tokenOf(outsider)]);
 
-  const created = await h.call(ownerToken, "POST", "/organizations", { name: "Acme Engineering" });
+  const adminToken = await h.tokenOf(await h.user("wf03admin", { role: UserRole.SYSTEM_ADMINISTRATOR }));
+  const created = await h.call(adminToken, "POST", "/admin/organizations", { name: "Acme Engineering", ownerEmail: owner.email });
   assert.equal(created.status, 201, created.text);
-  const org = created.body.data.organization ?? created.body.data;
-  assert.equal(org.myRole, "owner");
+  const org = created.body.data.organization;
+  const joined = await h.call(ownerToken, "POST", `/organizations/${org.id}/invitation/accept`);
+  assert.equal(joined.status, 200, joined.text);
+  assert.equal((await h.call(ownerToken, "GET", `/organizations/${org.id}`)).body.data.organization.myRole, "owner");
   const O = `/organizations/${org.id}`;
 
   const cred = await h.call(ownerToken, "POST", `${O}/credentials`, { name: "GitHub bot", token: "ghp_wf03secret1234" });

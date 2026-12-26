@@ -2,7 +2,7 @@ import './register-tsx.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mockGlobal } from './mock-global.mjs';
-const { teamRows, filterTeamRows } = await import('../src/pages/project-maintainer/team-rows.ts');
+const { teamRows, filterTeamRows, inviteCandidates, matchesCandidate } = await import('../src/pages/project-maintainer/team-rows.ts');
 const { updateMemberRole, removeMember } = await import('../src/features/pm-api.ts');
 
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
@@ -55,4 +55,18 @@ test('role changes and removals go to the member route of the chosen workspace',
   await updateMemberRole('b', 'm-sam-b', 'developer-analyst');
   await removeMember('b', 'm-sam-b');
   assert.deepEqual(calls, [['PATCH', '/projects/b/members/m-sam-b'], ['DELETE', '/projects/b/members/m-sam-b']]);
+});
+
+test('an invitation suggests the active members of the organization who are not in that workspace', () => {
+  const person = (userId, name, email, status = 'active') => ({ userId, name, email, status });
+  const people = [
+    person('o', 'Olivia', 'olivia@test'), person('s', 'Sam', 'SAM@test'), person('me', 'Mia', 'mia@test'),
+    person('d', 'Đặng Thị Ánh', 'anh@test'), person('b', 'Bao', 'bao@test'),
+    person('x', 'Suspended', 'x@test', 'suspended'), person('i', 'Invited', 'i@test', 'invited'),
+  ];
+  const got = inviteCandidates(people, teamRows([owner, sam]), 'a', 'me', ['Bao@test']);
+  assert.deepEqual(got.map(c => [c.email, c.waiting]), [['bao@test', true], ['anh@test', false]], 'not the owner, a member, oneself, or anyone not active');
+  assert.deepEqual(inviteCandidates(people, teamRows([]), 'c', 'me').length, 4, 'another workspace has its own list');
+  const anh = got[1];
+  assert.deepEqual(['dang thi', 'ÁNH', 'anh@', 'sam'].map(q => matchesCandidate(anh, q)), [true, true, true, false], 'found by name or address, with or without accents');
 });

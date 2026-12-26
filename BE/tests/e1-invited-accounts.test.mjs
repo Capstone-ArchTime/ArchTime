@@ -1,6 +1,7 @@
 // E1 / CF-05 / US-ORG-02: inviting someone without an account creates an invited account (no sign-in), holds a seat,
 // e-mails an activation link valid 7 days; activating it sets the password and accepts the invitation.
 import "./setup-env.mjs";
+import { ownedOrganization } from "./organization-fakes.mjs";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -118,7 +119,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 
 test("Inviting an email without an account creates an invited account, holds a seat and sends an activation link (AT-02)", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   const member = await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "New.Person@Acme.io" });
   await flush();
   const account = w.users.users.find((u) => u.email === "new.person@acme.io");
@@ -137,7 +138,7 @@ test("Inviting an email without an account creates an invited account, holds a s
 
 test("Activation sets the password, activates the account and accepts the waiting invitation", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "nina@acme.io" });
   await flush();
   const token = w.notices[0].activationToken;
@@ -156,7 +157,7 @@ test("Activation sets the password, activates the account and accepts the waitin
 
 test("An activation link older than 7 days is 410 ACTIVATION_EXPIRED and activates nothing", async () => {
   const w = world({ ttlMs: -1 });
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "late@acme.io" });
   await flush();
   await assert.rejects(
@@ -168,8 +169,8 @@ test("An activation link older than 7 days is 410 ACTIVATION_EXPIRED and activat
 
 test("A second organization inviting the same invited person renews the link; activation accepts both invitations", async () => {
   const w = world();
-  const a = await w.orgUC.create({ userId: "olivia", name: "Acme" });
-  const b = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  const a = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
+  const b = await ownedOrganization(w.organizations, { userId: "olivia", name: "Beta" });
   await w.orgUC.addMember({ organizationId: a.id, userId: "olivia", email: "sam@acme.io" });
   await w.orgUC.addMember({ organizationId: b.id, userId: "olivia", email: "sam@acme.io" });
   await flush();
@@ -184,7 +185,7 @@ test("A second organization inviting the same invited person renews the link; ac
 test("An existing account is invited as before, without an activation link", async () => {
   const w = world();
   w.users.users.push({ id: "dan", name: "Dan", email: "dan@acme.io", status: UserStatus.ACTIVE, isVerified: true, role: UserRole.USER });
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "dan@acme.io" });
   await flush();
   assert.equal(w.notices[0].activationToken, undefined);
@@ -194,7 +195,7 @@ test("An existing account is invited as before, without an activation link", asy
 test("The member list says when each invitation expires; an expired one is marked, and inviting again replaces it", async () => {
   const w = world();
   w.users.users.push({ id: "dan", name: "Dan", email: "dan@acme.io", status: UserStatus.ACTIVE, isVerified: true, role: UserRole.USER });
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   const invited = await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "dan@acme.io" });
   const days = (invited.expiresAt.getTime() - Date.now()) / 86_400_000;
   assert.ok(days > 6.9 && days <= 7, "a new invitation expires after the 7-day lifetime");
@@ -239,7 +240,7 @@ test("An invited account has no usable password and cannot sign in", async () =>
 
 test("C-02: an invited account gets no sign-up code, cannot verify one, and cannot refresh a session", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
   const otps = [];
   const otpRepo = {
@@ -266,7 +267,7 @@ test("C-02: an invited account gets no sign-up code, cannot verify one, and cann
 
 test("C-08: registering an invited email answers exactly like any registered email", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
   const register = new RegisterUseCase(w.users, {}, quickHasher, {}, {});
   const messages = [];
@@ -278,7 +279,7 @@ test("C-08: registering an invited email answers exactly like any registered ema
 
 test("C-05: a failed invitation never leaves an invited account behind, nor breaks the link the person already has", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   // A new email whose invitation cannot be stored: the account made for it is taken back.
   const addMember = w.organizations.addMember;
   w.organizations.addMember = async () => { throw Object.assign(new Error("write failed"), { code: 11000 }); };
@@ -286,7 +287,7 @@ test("C-05: a failed invitation never leaves an invited account behind, nor brea
   assert.equal(w.users.users.find((u) => u.email === "gone@acme.io"), undefined);
   w.organizations.addMember = addMember;
   // An account still invited by another organization: a failing second invitation keeps its first link working.
-  const other = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  const other = await ownedOrganization(w.organizations, { userId: "olivia", name: "Beta" });
   await w.orgUC.addMember({ organizationId: other.id, userId: "olivia", email: "kept@acme.io" });
   await flush();
   const firstToken = w.notices.at(-1).activationToken;
@@ -298,7 +299,7 @@ test("C-05: a failed invitation never leaves an invited account behind, nor brea
 
 test("C-06/C-09: activation reports what it accepted; an invitation expired at that moment is not accepted", async () => {
   const w = world();
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   await w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "ivy@acme.io" });
   await flush();
   const joined = await w.activation.activate({ email: "ivy@acme.io", token: w.notices[0].activationToken, password: "Long-Enough-1", confirmPassword: "Long-Enough-1" });
@@ -306,7 +307,7 @@ test("C-06/C-09: activation reports what it accepted; an invitation expired at t
   assert.equal(joined.invitationsPending, false);
 
   const late = world();
-  const org2 = await late.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org2 = await ownedOrganization(late.organizations, { userId: "olivia", name: "Acme" });
   await late.orgUC.addMember({ organizationId: org2.id, userId: "olivia", email: "late@acme.io" });
   await flush();
   late.orgMembers.find((m) => m.status === "invited").createdAt = new Date(Date.now() - 8 * 86_400_000); // the invitation expired, the link not yet
@@ -390,7 +391,7 @@ test("MongoOrganizationRepository: a suspended member gives no access and change
 
 test("R-03: two invitations to the same new email at once leave one account, one invitation and a working link", async () => {
   const w = world({ serialSeats: true });
-  const org = await w.orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
   const results = await Promise.allSettled([
     w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "twice@acme.io" }),
     w.orgUC.addMember({ organizationId: org.id, userId: "olivia", email: "twice@acme.io" }),
@@ -419,8 +420,8 @@ test("R-03: issue() reports created only for an account it created, never for a 
 
 test("C-09: an invitation that fails on activation does not hide the ones already accepted", async () => {
   const w = world();
-  const a = await w.orgUC.create({ userId: "olivia", name: "Acme" });
-  const b = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  const a = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
+  const b = await ownedOrganization(w.organizations, { userId: "olivia", name: "Beta" });
   await w.orgUC.addMember({ organizationId: a.id, userId: "olivia", email: "two@acme.io" });
   await w.orgUC.addMember({ organizationId: b.id, userId: "olivia", email: "two@acme.io" });
   await flush();
@@ -451,8 +452,8 @@ test("MongoProjectMemberRepository.setOwnershipGrant records and clears the owne
 
 test("R-03: an invitation that fails never deletes an account another organization has invited meanwhile", async () => {
   const w = world();
-  const a = await w.orgUC.create({ userId: "olivia", name: "Acme" });
-  const b = await w.orgUC.create({ userId: "olivia", name: "Beta" });
+  const a = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
+  const b = await ownedOrganization(w.organizations, { userId: "olivia", name: "Beta" });
   const add = w.organizations.addMember;
   w.organizations.addMember = async (d) => {
     if (d.organizationId !== a.id) return add(d);
@@ -468,8 +469,8 @@ test("R-03: an invitation that fails never deletes an account another organizati
 
 test("A5: two organizations inviting the same new email at once create one account; each keeps its invitation", async () => {
   const w = world({ serialEmails: true });
-  const acme = await w.orgUC.create({ userId: "olivia", name: "Acme" });
-  const globex = await w.orgUC.create({ userId: "olivia", name: "Globex" });
+  const acme = await ownedOrganization(w.organizations, { userId: "olivia", name: "Acme" });
+  const globex = await ownedOrganization(w.organizations, { userId: "olivia", name: "Globex" });
   const results = await Promise.allSettled([
     w.orgUC.addMember({ organizationId: acme.id, userId: "olivia", email: "Shared@Acme.io" }),
     w.orgUC.addMember({ organizationId: globex.id, userId: "olivia", email: "shared@acme.io" }),

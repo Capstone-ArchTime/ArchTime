@@ -44,7 +44,7 @@ const MSG = defineMessages({
   signOutAllTitle: 'Sign out of all devices?', signOutAllBody: 'This ends every session of your account, including this one. You will need to sign in again everywhere.',
   signOutEverywhere: 'Sign out everywhere', signedOutAll: 'You were signed out of all devices.', signOutAllFailed: 'Could not sign you out of all devices. Please retry.',
   title: 'My profile', description: 'Your account, memberships and sign-in.', yourAccount: 'Your account', overview: 'Overview',
-  organizations: 'Organizations', noOrgYet: 'You do not belong to an organization yet.', startOne: 'Start one', seeAllMore: 'See all ({more} more)', seeAll: 'See all',
+  organizations: 'Organizations', noOrgYet: 'You do not belong to an organization yet.', seeInvitations: 'See invitations', seeAllMore: 'See all ({more} more)', seeAll: 'See all',
   workspaces: 'Workspaces', openWorkspaces: 'Open workspaces', myWork: 'My work', learning: 'Learning', noPaths: 'No learning paths given to you yet.',
   stepsDone: 'Steps done across your learning paths', pathsFinished: '{finished} of {count} paths finished', pathsFinished_one: '{finished} of 1 path finished', continue: 'Continue: {title}',
   aiUsage: 'AI usage', runs: '{count} runs', runs_one: '1 run', usageLine: '{tokens} tokens · {cost} · all time', seeDetails: 'See details',
@@ -71,7 +71,7 @@ const MSG = defineMessages({
   signOutAllTitle: 'Đăng xuất khỏi mọi thiết bị?', signOutAllBody: 'Mọi phiên đăng nhập của tài khoản sẽ kết thúc, kể cả phiên này. Bạn sẽ phải đăng nhập lại ở mọi nơi.',
   signOutEverywhere: 'Đăng xuất mọi nơi', signedOutAll: 'Bạn đã được đăng xuất khỏi mọi thiết bị.', signOutAllFailed: 'Không đăng xuất khỏi mọi thiết bị được. Hãy thử lại.',
   title: 'Hồ sơ của tôi', description: 'Tài khoản, tư cách thành viên và cách đăng nhập của bạn.', yourAccount: 'Tài khoản của bạn', overview: 'Tổng quan',
-  organizations: 'Tổ chức', noOrgYet: 'Bạn chưa thuộc tổ chức nào.', startOne: 'Tạo một tổ chức', seeAllMore: 'Xem tất cả (thêm {more})', seeAll: 'Xem tất cả',
+  organizations: 'Tổ chức', noOrgYet: 'Bạn chưa thuộc tổ chức nào.', seeInvitations: 'Xem lời mời', seeAllMore: 'Xem tất cả (thêm {more})', seeAll: 'Xem tất cả',
   workspaces: 'Không gian làm việc', openWorkspaces: 'Mở không gian làm việc', myWork: 'Việc của tôi', learning: 'Học tập', noPaths: 'Bạn chưa được giao lộ trình học nào.',
   stepsDone: 'Số bước đã xong trên các lộ trình học', pathsFinished: 'Xong {finished}/{count} lộ trình', continue: 'Học tiếp: {title}',
   aiUsage: 'Mức dùng AI', runs: '{count} lượt chạy', usageLine: '{tokens} token · {cost} · từ trước tới nay', seeDetails: 'Xem chi tiết',
@@ -375,7 +375,7 @@ export default function Profile() {
             const chipClass = 'inline-flex max-w-full items-center gap-1.5 rounded border border-[var(--at-line)] px-2 py-1 text-xs text-[var(--at-text)]';
             return <li key={org.id} className="max-w-full">{canOpen(to) ? <Link to={to} className={`${chipClass} hover:border-[var(--at-accent)] hover:text-[var(--at-link-hover)]`}>{chip}</Link> : <span className={chipClass}>{chip}</span>}</li>;
           })}</ul>}
-          <TileLinks role={role} links={[['/organizations', !o.count ? m('startOne') : o.more ? m('seeAllMore', { more: o.more }) : m('seeAll')]]} />
+          <TileLinks role={role} links={[['/organizations', !o.count ? m('seeInvitations') : o.more ? m('seeAllMore', { more: o.more }) : m('seeAll')]]} />
         </>;
       }}</Tile>}
 

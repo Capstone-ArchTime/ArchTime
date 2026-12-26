@@ -25,8 +25,8 @@ export function createMeRouter(controller: MeController, jwtTokenService: JwtTok
    *       - `organizations`: các tổ chức người dùng là thành viên đang hoạt động. Lời mời chưa nhận, người bị tạm ngưng
    *         trong tổ chức hay đã rời tổ chức thì không có tổ chức đó, cũng không có dự án của nó.
    *         `suspended: true` khi System Administrator đang khóa tổ chức; khi đó `actions` chỉ còn `org:read`.
-   *       - `projects`: các dự án người dùng đọc được (chủ, thành viên, Owner của tổ chức), và với Organization Admin thì
-   *         mọi dự án của tổ chức ở mức `metadata`. Dự án public của người khác không liệt kê (mở bằng link).
+   *       - `projects`: các dự án người dùng đọc được (chủ dự án cá nhân, người có vai trò trong dự án), và với Organization
+   *         Owner hay Admin thì mọi dự án của tổ chức: chưa được giao vai trò thì chỉ `metadata` (Owner thêm `owner`). Dự án public của người khác không liệt kê (mở bằng link).
    *         `role`: owner, organization-owner, organization-admin, project-maintainer (Project manager),
    *         developer-analyst (Member), system-administrator, viewer. `actions`: metadata, read, propose, write, admin, owner.
    *     security: [{ BearerAuth: [] }]

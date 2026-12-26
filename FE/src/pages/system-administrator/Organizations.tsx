@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Modal, Skeleton, Table, Tag } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Empty, Form, Input, Modal, Skeleton, Table, Tag } from 'antd';
 import FeaturePage from '@/components/FeaturePage';
 import { tablePanel } from './admin-ui';
 import PaginationBar from '@/components/PaginationBar';
 import {
-  getAdminOrganization, listAdminOrganizations, personLabel, reactivateOrganization, suspendOrganization, suspensionReasonError, SUSPENSION_REASON,
+  getAdminOrganization, inviteOrganizationOwner, listAdminOrganizations, openOrganization, personLabel, reactivateOrganization, suspendOrganization, suspensionReasonError, SUSPENSION_REASON,
   type AdminOrganization, type AdminOrganizationDetail,
 } from '@/features/admin-organizations';
 
+import { DESCRIPTION_MAX, NAME_MAX, checkDescription, checkOrganizationName } from '@/features/organizations-api';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
@@ -22,8 +23,13 @@ const MSG = defineMessages({
   metadataBody: 'System Administrators see who belongs to an organization and how its workspaces are doing, never their repositories, code, evidence, maps or decisions.',
   status: 'Status', description: 'Description', created: 'Created', createdBy: '{date} by {by}', size: 'Size', sizeValue: '{members}, {workspaces}', membersTitle: 'Members', name: 'Name', deleted: 'Deleted account',
   email: 'Email', role: 'Role', owner: 'Owner', admin: 'Admin', member: 'Member', joined: 'Joined', workspacesTitle: 'Workspaces', noWorkspaces: 'No workspaces yet', mining: 'Mining', visibility: 'Visibility', commits: 'Commits',
-  loadFailed: 'Could not load organizations.', title: 'Organizations', intro: 'Every organization on the platform, its owner and its size.', refresh: 'Refresh', search: 'Search organizations',
+  loadFailed: 'Could not load organizations.', title: 'Organizations', intro: 'Every organization in the system, its owner and its size. Only administrators open one.', refresh: 'Refresh', search: 'Search organizations',
   searchPlaceholder: 'Organization name', noMatch: 'No organization matches this name', none: 'No organizations yet', owners: 'Owners', noOwner: 'No owner', details: 'Details',
+  newOrg: 'New organization', create: 'Create and invite', nameLabel: 'Organization name', descriptionOptional: 'Description (optional)', ownerEmail: "Owner's email",
+  ownerNote: 'The owner gets an e-mail. Someone without an account chooses their own password through its link. They own the organization once they accept; you do not become a member.',
+  emailInvalid: 'Enter a valid email address.', opened: '{name} created. {email} was invited to own it.', createFailed: 'Could not create the organization.',
+  waiting: 'Invited: {person}', waitingExpired: 'Invitation expired: {person}', noOwnerTitle: 'Nobody owns this organization yet', noOwnerBody: 'Its workspaces and members can be managed once someone accepts to own it.',
+  waitingUntil: '{person} can accept until {date}.', waitingLapsed: 'The invitation of {person} expired on {date}.', inviteOwner: 'Invite an owner', inviteNote: 'This replaces the invitation still open, if any.', ownerInvited: '{email} was invited to own {name}.', inviteFailed: 'Could not invite this person.',
 }, {
   suspended: 'Bị tạm ngưng', active: 'Hoạt động', isSuspended: 'Đã tạm ngưng {name}.', suspendFailed: 'Không tạm ngưng được tổ chức.', reactivateTitle: 'Kích hoạt lại {name}?',
   reactivateBody: 'Thành viên lấy lại các không gian làm việc như trước, và chủ sở hữu quản lý lại được.', reactivate: 'Kích hoạt lại', activeAgain: '{name} đã hoạt động lại.', reactivateFailed: 'Không kích hoạt lại được tổ chức.',
@@ -35,8 +41,13 @@ const MSG = defineMessages({
   metadataBody: 'Quản trị viên hệ thống thấy ai thuộc tổ chức và tình trạng các không gian làm việc, không bao giờ thấy repository, mã, bằng chứng, bản đồ hay quyết định.',
   status: 'Trạng thái', description: 'Mô tả', created: 'Tạo', createdBy: '{date} bởi {by}', size: 'Quy mô', sizeValue: '{members}, {workspaces}', membersTitle: 'Thành viên', name: 'Tên', deleted: 'Tài khoản đã xoá',
   email: 'Email', role: 'Vai trò', owner: 'Chủ sở hữu', admin: 'Quản trị viên', member: 'Thành viên', joined: 'Tham gia', workspacesTitle: 'Không gian làm việc', noWorkspaces: 'Chưa có không gian làm việc nào', mining: 'Mining', visibility: 'Hiển thị', commits: 'Commit',
-  loadFailed: 'Không tải được các tổ chức.', title: 'Tổ chức', intro: 'Mọi tổ chức trên nền tảng, chủ sở hữu và quy mô.', refresh: 'Làm mới', search: 'Tìm tổ chức',
+  loadFailed: 'Không tải được các tổ chức.', title: 'Tổ chức', intro: 'Mọi tổ chức trong hệ thống, chủ sở hữu và quy mô. Chỉ quản trị viên mới tạo được tổ chức.', refresh: 'Làm mới', search: 'Tìm tổ chức',
   searchPlaceholder: 'Tên tổ chức', noMatch: 'Không có tổ chức nào khớp tên này', none: 'Chưa có tổ chức nào', owners: 'Chủ sở hữu', noOwner: 'Không có chủ', details: 'Chi tiết',
+  newOrg: 'Tổ chức mới', create: 'Tạo và mời', nameLabel: 'Tên tổ chức', descriptionOptional: 'Mô tả (không bắt buộc)', ownerEmail: 'Email của chủ tổ chức',
+  ownerNote: 'Chủ tổ chức nhận được email. Người chưa có tài khoản tự đặt mật khẩu qua link trong đó. Họ làm chủ sau khi chấp nhận; bạn không trở thành thành viên.',
+  emailInvalid: 'Hãy nhập địa chỉ email hợp lệ.', opened: 'Đã tạo {name}. Đã mời {email} làm chủ.', createFailed: 'Không tạo được tổ chức.',
+  waiting: 'Đã mời: {person}', waitingExpired: 'Lời mời hết hạn: {person}', noOwnerTitle: 'Tổ chức này chưa có chủ', noOwnerBody: 'Khi có người nhận làm chủ thì mới quản lý được không gian làm việc và thành viên.',
+  waitingUntil: '{person} có thể chấp nhận tới {date}.', waitingLapsed: 'Lời mời của {person} đã hết hạn ngày {date}.', inviteOwner: 'Mời người làm chủ', inviteNote: 'Lời mời mới thay cho lời mời còn mở, nếu có.', ownerInvited: 'Đã mời {email} làm chủ {name}.', inviteFailed: 'Không mời được người này.',
 });
 
 const PAGE_SIZE = 10;
@@ -96,6 +107,75 @@ function SuspensionControls({ detail, onChanged }: { detail: AdminOrganizationDe
   </section>;
 }
 
+const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+const rule = (check: (value: string) => string | null) => [{ validator: (_: unknown, value?: string) => { const problem = check(value ?? ''); return problem ? Promise.reject(new Error(problem)) : Promise.resolve(); } }];
+
+/** BR-ACC-14: only a System Administrator opens an organization, for the person who will own it. */
+function NewOrganization({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (created: AdminOrganizationDetail) => void }) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm<{ name: string; ownerEmail: string; description?: string }>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const m = useMessages(MSG);
+  const close = () => { setError(null); form.resetFields(); onClose(); };
+
+  async function create(values: { name: string; ownerEmail: string; description?: string }) {
+    setSaving(true); setError(null);
+    try {
+      const created = await openOrganization(values);
+      message.success(m('opened', { name: created.name, email: values.ownerEmail.trim() }));
+      close();
+      onCreated(created);
+    } catch (e) { setError(e instanceof Error ? e.message : m('createFailed')); }
+    finally { setSaving(false); }
+  }
+
+  return <Modal open={open} title={m('newOrg')} okText={m('create')} confirmLoading={saving} onOk={() => form.submit()} onCancel={close} destroyOnHidden>
+    <Form form={form} layout="vertical" requiredMark={false} onFinish={create}>
+      <Form.Item name="name" label={m('nameLabel')} rules={rule(checkOrganizationName)}><Input maxLength={NAME_MAX} autoFocus /></Form.Item>
+      <Form.Item name="ownerEmail" label={m('ownerEmail')} rules={rule(v => (isEmail(v) ? null : m('emailInvalid')))}><Input type="email" maxLength={254} autoComplete="off" /></Form.Item>
+      <Form.Item name="description" label={m('descriptionOptional')} rules={rule(checkDescription)}><Input.TextArea rows={2} maxLength={DESCRIPTION_MAX} showCount /></Form.Item>
+      <p className="text-xs text-[var(--at-muted)]">{m('ownerNote')}</p>
+      {error && <Alert className="!mt-3" type="error" showIcon title={error} />}
+    </Form>
+  </Modal>;
+}
+
+/** An organization nobody owns yet: who was asked, and a way to ask again or ask someone else. */
+function OwnerPending({ detail, onChanged }: { detail: AdminOrganizationDetail; onChanged: (next: AdminOrganizationDetail) => void }) {
+  const { message } = App.useApp();
+  const [email, setEmail] = useState(detail.invitedOwners[0]?.email ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const m = useMessages(MSG);
+
+  async function invite() {
+    setSaving(true); setError(null);
+    try {
+      const next = await inviteOrganizationOwner(detail.id, email);
+      message.success(m('ownerInvited', { email: email.trim(), name: detail.name }));
+      onChanged(next);
+    } catch (e) { setError(e instanceof Error ? e.message : m('inviteFailed')); }
+    finally { setSaving(false); }
+  }
+
+  return <section aria-label={m('inviteOwner')} className="space-y-3">
+    <Alert type="warning" showIcon title={m('noOwnerTitle')} description={<>
+      {m('noOwnerBody')}
+      {detail.invitedOwners.map(p => <span key={p.userId} className="block">{m(p.expired ? 'waitingLapsed' : 'waitingUntil', { person: personLabel(p), date: day(p.expiresAt) })}</span>)}
+    </>} />
+    <div>
+      <label htmlFor="owner-email" className="block text-xs text-[var(--at-muted)] mb-1">{m('ownerEmail')}</label>
+      <div className="flex flex-wrap gap-2">
+        <Input id="owner-email" type="email" className="!w-72" maxLength={254} autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} />
+        <Button type="primary" loading={saving} disabled={!isEmail(email)} onClick={invite}>{m('inviteOwner')}</Button>
+      </div>
+      <p className="mt-1 text-xs text-[var(--at-muted)]">{m('inviteNote')}</p>
+    </div>
+    {error && <Alert type="error" showIcon title={error} />}
+  </section>;
+}
+
 /** Who runs an organization and how big it is. The content of its workspaces stays with its members. */
 function OrganizationDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   // What was loaded, and for which organization: anything loaded for another id reads as "still loading".
@@ -119,6 +199,7 @@ function OrganizationDrawer({ id, onClose, onChanged }: { id: string | null; onC
     {detail && <div className="space-y-6">
       <Alert type="info" showIcon title={m('metadata')}
         description={m('metadataBody')} />
+      {detail.owners.length === 0 && <OwnerPending key={detail.id} detail={detail} onChanged={next => { setLoaded({ id: detail.id, detail: next, error: null }); onChanged(); }} />}
       <SuspensionControls detail={detail} onChanged={next => { setLoaded({ id: detail.id, detail: next, error: null }); onChanged(); }} />
       <Descriptions column={1} size="small" bordered items={[
         { key: 'status', label: m('status'), children: <StatusTag org={detail} /> },
@@ -155,6 +236,7 @@ export default function Organizations() {
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const m = useMessages(MSG);
   // The last answer and the request it answered; loading is "the answer is for another request".
   const request = `${search}\u0000${page}\u0000${revision}`;
@@ -173,7 +255,7 @@ export default function Organizations() {
   const error = answer?.error ?? null;
 
   return <FeaturePage title={m('title')} description={m('intro')} error={error}
-    actions={<Button loading={loading} onClick={() => setRevision(v => v + 1)}>{m('refresh')}</Button>}>
+    actions={<><Button loading={loading} onClick={() => setRevision(v => v + 1)}>{m('refresh')}</Button><Button type="primary" onClick={() => setCreating(true)}>{m('newOrg')}</Button></>}>
     <Input.Search className="max-w-sm" aria-label={m('search')} placeholder={m('searchPlaceholder')} allowClear
       onSearch={value => { setPage(1); setSearch(value); }} />
     <div className={tablePanel}>
@@ -183,7 +265,9 @@ export default function Organizations() {
         columns={[
           { title: m('organization'), render: (_, o) => <div><p className="font-medium">{o.name}</p>{o.description && <p className="text-xs text-[var(--at-muted)] line-clamp-1">{o.description}</p>}</div> },
           { title: m('status'), render: (_, o) => <StatusTag org={o} /> },
-          { title: m('owners'), render: (_, o) => o.owners.length ? o.owners.map(personLabel).join(', ') : <Tag color="red">{m('noOwner')}</Tag> },
+          { title: m('owners'), render: (_, o) => o.owners.length ? o.owners.map(personLabel).join(', ')
+            : o.invitedOwners.length ? <Tag color={o.invitedOwners[0].expired ? 'red' : 'gold'}>{m(o.invitedOwners[0].expired ? 'waitingExpired' : 'waiting', { person: o.invitedOwners[0].email ?? personLabel(o.invitedOwners[0]) })}</Tag>
+            : <Tag color="red">{m('noOwner')}</Tag> },
           { title: m('membersTitle'), dataIndex: 'memberCount', align: 'right' },
           { title: m('workspacesTitle'), dataIndex: 'projectCount', align: 'right' },
           { title: m('created'), dataIndex: 'createdAt', render: day },
@@ -191,6 +275,7 @@ export default function Organizations() {
         ]} />
     </div>
     {total > PAGE_SIZE && <PaginationBar current={page} pageSize={PAGE_SIZE} total={total} onChange={p => setPage(p)} />}
+    <NewOrganization open={creating} onClose={() => setCreating(false)} onCreated={() => { setSearch(''); setPage(1); setRevision(v => v + 1); }} />
     <OrganizationDrawer id={open} onClose={() => setOpen(null)} onChanged={() => setRevision(v => v + 1)} />
   </FeaturePage>;
 }

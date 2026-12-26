@@ -58,7 +58,7 @@ Tất cả nằm dưới `/api/projects/{id}`, cần đăng nhập (Bearer JWT).
 | DELETE | `/tasks/jira` | write | Ngắt kết nối, xoá token. Task đã đồng bộ vẫn giữ nguyên |
 | POST | `/tasks/jira/sync` | write | Đồng bộ theo JQL đã lưu. Trả `{ issues, created, updated, unchanged, removed, restored, sprints, sprintsRemoved, links }` |
 
-Quyền *write* thuộc về chủ workspace, Project Maintainer và Organization Owner. Project Member chỉ có *read*: thấy bảng task nhưng không thấy, không sửa và không đồng bộ được kết nối (403). Người ngoài nhận 404, người chưa đăng nhập nhận 401. Ngay cả việc **đọc** kết nối cũng cần *write*, vì kết nối cho biết token thuộc tài khoản nào.
+Quyền *write* thuộc về Project Maintainer và chủ workspace cá nhân. Organization Owner chỉ có khi được gán làm Project Maintainer (BR-ACC-12). Project Member chỉ có *read*: thấy bảng task nhưng không thấy, không sửa và không đồng bộ được kết nối (403). Người ngoài nhận 404, người chưa đăng nhập nhận 401. Ngay cả việc **đọc** kết nối cũng cần *write*, vì kết nối cho biết token thuộc tài khoản nào.
 
 ## 3. Luồng 1: nhập file JSON export
 
@@ -122,7 +122,7 @@ Server không cần biến môi trường riêng cho Jira. Server chỉ cần `L
 
 | Phía | Quyền |
 |---|---|
-| ArchTime | *write* trên workspace (chủ workspace, Project Maintainer, Organization Owner), xem §2 |
+| ArchTime | *write* trên workspace (Project Maintainer, chủ workspace cá nhân), xem §2 |
 | Jira | Tài khoản của token phải **xem được** các issue mà JQL trả về (quyền *Browse projects* trên các project đó). Server chỉ đọc (`/myself`, `/field`, `/search/jql`) và không ghi gì lên Jira |
 
 > **Cần nhóm xác nhận:** Jira không báo lỗi về những issue mà tài khoản không có quyền xem. Theo cách Jira tìm kiếm thông thường, các issue đó chỉ **vắng mặt** trong kết quả. Nếu vậy, lần đồng bộ sau sẽ đánh dấu chúng là removed. Code không xử lý riêng trường hợp này. Nhóm cần kiểm chứng trên một site thật trước khi ghi điều này vào tài liệu hướng dẫn người dùng.

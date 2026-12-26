@@ -7,7 +7,7 @@ import { translate, translateOr, type MessageKey } from '../i18n/index.ts';
 export type OrganizationRole = 'owner' | 'admin' | 'member';
 export type MyOrganization = { id: string; name: string; description: string; myRole: OrganizationRole; memberCount: number };
 
-export type WorkspaceRole = 'owner' | 'project-maintainer' | 'developer-analyst' | 'system-administrator' | 'viewer';
+export type WorkspaceRole = 'owner' | 'project-maintainer' | 'developer-analyst' | 'system-administrator' | 'organization-owner' | 'viewer';
 export type WorkspaceStatus = 'PENDING' | 'ANALYZING' | 'PARTIAL' | 'COMPLETED' | 'FAILED';
 export type MyWorkspace = {
   id: string; name: string; description: string; status: WorkspaceStatus | string; userRole: WorkspaceRole;
@@ -59,7 +59,8 @@ export async function getMyWorkspaces(signal?: AbortSignal): Promise<{ workspace
 export const ORGANIZATION_ROLE_LABELS: Record<OrganizationRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 
 export const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: 'Owner', 'project-maintainer': 'Project manager', 'developer-analyst': 'Member', 'system-administrator': 'Administrator', viewer: 'Viewer',
+  owner: 'Owner', 'project-maintainer': 'Project manager', 'developer-analyst': 'Member', 'system-administrator': 'Administrator',
+  'organization-owner': 'Organization owner', viewer: 'Viewer',
 };
 
 export const STATUS_VIEW: Record<WorkspaceStatus, { label: string; color: string }> = {

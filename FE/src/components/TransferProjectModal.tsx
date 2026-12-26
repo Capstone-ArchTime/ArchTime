@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Alert, App, Modal, Select, Spin } from 'antd';
 import { listOrganizations } from '@/features/organizations-api';
 import type { Organization } from '@/features/organizations-api';
@@ -10,14 +9,14 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 const MSG = defineMessages({
   orgsFailed: 'Could not load your organizations.', checkFailed: 'Could not check the move.', moved: '{name} now belongs to {org}.', theOrg: 'the organization', moveFailed: 'The workspace could not be moved.',
   title: 'Move {name} into an organization', move: 'Move workspace',
-  intro: "The commit history, evidence, component diagram with its paths, rules, decisions and findings move with it. Its members keep their roles, but an organization's workspaces are visible to the organization's members only. This cannot be undone from here.",
-  noOrg: 'You do not own an organization.', createOrg: 'Create an organization', firstOwners: '{link} first; only its owners can move workspaces into it.', organization: 'Organization', choose: 'Choose an organization you own',
+  intro: "The commit history, evidence, component diagram with its paths, rules, decisions and findings move with it. You stay its project manager. Its members keep their roles, but an organization's workspaces are visible to the organization's members only. This cannot be undone from here.",
+  noOrg: 'You do not own an organization.', firstOwners: 'Only the owners of an organization can move workspaces into it. Organizations are opened by the system administrator.', organization: 'Organization', choose: 'Choose an organization you own',
   nobodyLoses: 'Everyone with access now is a member of {org}: nobody loses access.',
 }, {
   orgsFailed: 'Không tải được các tổ chức của bạn.', checkFailed: 'Không kiểm tra được việc chuyển.', moved: '{name} giờ thuộc về {org}.', theOrg: 'tổ chức', moveFailed: 'Không chuyển được không gian làm việc.',
   title: 'Chuyển {name} vào một tổ chức', move: 'Chuyển không gian làm việc',
-  intro: 'Lịch sử commit, bằng chứng, sơ đồ thành phần cùng các lộ trình, quy tắc, quyết định và phát hiện sẽ chuyển theo. Thành viên giữ nguyên vai trò, nhưng không gian làm việc của tổ chức chỉ thành viên tổ chức mới thấy. Không thể hoàn tác từ đây.',
-  noOrg: 'Bạn chưa sở hữu tổ chức nào.', createOrg: 'Tạo tổ chức', firstOwners: '{link} trước; chỉ chủ sở hữu mới chuyển được không gian làm việc vào đó.', organization: 'Tổ chức', choose: 'Chọn một tổ chức bạn sở hữu',
+  intro: 'Lịch sử commit, bằng chứng, sơ đồ thành phần cùng các lộ trình, quy tắc, quyết định và phát hiện sẽ chuyển theo. Bạn vẫn là người quản lý. Thành viên giữ nguyên vai trò, nhưng không gian làm việc của tổ chức chỉ thành viên tổ chức mới thấy. Không thể hoàn tác từ đây.',
+  noOrg: 'Bạn chưa sở hữu tổ chức nào.', firstOwners: 'Chỉ chủ sở hữu tổ chức mới chuyển được không gian làm việc vào đó. Tổ chức do quản trị viên hệ thống tạo.', organization: 'Tổ chức', choose: 'Chọn một tổ chức bạn sở hữu',
   nobodyLoses: 'Mọi người đang có quyền truy cập đều là thành viên của {org}: không ai mất quyền truy cập.',
 });
 
@@ -70,7 +69,7 @@ export default function TransferProjectModal({ project, onClose, onMoved }: { pr
       {organizations === null
         ? <div className="py-4 flex justify-center"><Spin /></div>
         : !organizations.length
-          ? <Alert type="info" showIcon title={m('noOrg')} description={<>{m.rich('firstOwners', { link: <Link key="l" to="/organizations" onClick={onClose}>{m('createOrg')}</Link> })}</>} />
+          ? <Alert type="info" showIcon title={m('noOrg')} description={m('firstOwners')} />
           : <div>
             <label htmlFor="transfer-organization" className="block text-xs text-[var(--at-muted)] mb-1">{m('organization')}</label>
             <Select id="transfer-organization" className="w-full" placeholder={m('choose')} value={organizationId}

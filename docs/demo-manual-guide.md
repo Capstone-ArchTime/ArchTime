@@ -254,7 +254,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer $env:ARCHTIME_A
 
 ## 7. Chuyển workspace vào tổ chức (Project Owner) — D8
 
-1. *Organizations* → tạo tổ chức `Owner Org` (Project Owner là owner).
+1. Đăng nhập quản trị viên hệ thống → *Organizations* → **New organization** → tên `Owner Org`, email của Project Owner (BR-ACC-14:
+   chỉ quản trị viên hệ thống tạo được tổ chức). Đăng nhập lại Project Owner → *Organizations* → **Accept**.
 2. *Workspaces* → trên thẻ *Shop Demo* bấm biểu tượng tòa nhà (**Move into an organization**) → chọn `Owner Org`.
 3. **Mong đợi:** cảnh báo *2 members of this workspace are not in Owner Org and will lose access: Mentor, Newcomer
    Newcomer…*; nút **Move workspace** màu đỏ.

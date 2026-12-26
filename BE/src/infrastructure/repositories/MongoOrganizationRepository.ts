@@ -62,6 +62,11 @@ export class MongoOrganizationRepository implements IOrganizationRepository {
     return this.toOrganization(doc.toObject() as unknown as Record<string, unknown>);
   }
 
+  async deleteIfEmpty(id: string): Promise<boolean> {
+    if (!validId(id) || (await OrganizationMemberModel.exists({ organizationId: id }))) return false;
+    return (await OrganizationModel.deleteOne({ _id: id })).deletedCount === 1;
+  }
+
   async findById(id: string): Promise<IOrganization | null> {
     if (!validId(id)) return null;
     const doc = await OrganizationModel.findById(id).lean();

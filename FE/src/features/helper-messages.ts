@@ -29,6 +29,7 @@ export const HELPER_TEXT = defineMessages({
   nameAndUrl: 'Workspace name and repository URL are required.', chooseCredential: "Choose one of the organization's credentials, or use a personal token.",
   tokenRequired: 'A personal access token is required for a private repository.',
   chooseOwner: 'Choose an owner of the organization to own this workspace.',
+  chooseManager: 'Choose who manages this workspace: you, someone else, or nobody for now.',
   // tasks
   noTasks: 'No tasks', done: '{done} / {total} done ({pct} %)', created: '{n} new', updated: '{n} updated', unchanged: '{n} unchanged', markedRemoved: '{n} marked removed', restored: '{n} restored',
   imported: 'Imported: {parts}. {count} new commit links.', imported_one: 'Imported: {parts}. 1 new commit link.', unknownKeys: ' Commits also name {keys}, which are not tasks here.',
@@ -68,6 +69,7 @@ export const HELPER_TEXT = defineMessages({
   nameAndUrl: 'Cần có tên không gian làm việc và URL repository.', chooseCredential: 'Hãy chọn một thông tin xác thực của tổ chức, hoặc dùng token cá nhân.',
   tokenRequired: 'Repository riêng tư cần token truy cập cá nhân.',
   chooseOwner: 'Hãy chọn một chủ sở hữu của tổ chức làm chủ không gian làm việc này.',
+  chooseManager: 'Hãy chọn người quản lý không gian làm việc này: bạn, người khác, hoặc tạm thời chưa có ai.',
   noTasks: 'Không có task', done: '{done} / {total} xong ({pct} %)', created: '{n} mới', updated: '{n} cập nhật', unchanged: '{n} không đổi', markedRemoved: '{n} đánh dấu đã xoá', restored: '{n} khôi phục',
   imported: 'Đã nhập: {parts}. {count} liên kết commit mới.', unknownKeys: ' Các commit còn nhắc tới {keys}, nhưng đó không phải task ở đây.',
   noCommit: 'Chưa có commit nào nhắc tới task này.', depsLine: '{added} phụ thuộc được thêm, {removed} bị xoá',

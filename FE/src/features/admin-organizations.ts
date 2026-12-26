@@ -7,7 +7,10 @@ import { apiRequest } from '../api/client.ts';
 export type AdminPerson = { userId: string; name: string | null; email: string | null };
 export type AdminOrganization = {
   id: string; name: string; description: string | null; createdAt: string;
-  createdBy: AdminPerson; owners: AdminPerson[]; memberCount: number; projectCount: number;
+  createdBy: AdminPerson; owners: AdminPerson[];
+  /** Asked to own it and not answered yet (BR-ACC-14). */
+  invitedOwners: (AdminPerson & { expiresAt: string; expired: boolean })[];
+  memberCount: number; projectCount: number;
   /** RF-14: suspended by a System Administrator, with when, by whom and why. */
   status: 'active' | 'suspended';
   suspension: { at: string; by: AdminPerson; reason: string } | null;
@@ -31,6 +34,7 @@ export function toAdminOrganization(raw: unknown): AdminOrganization {
   return {
     id: text(o.id), name: text(o.name), description: text(o.description) || null, createdAt: text(o.createdAt),
     createdBy: person(o.createdBy), owners: Array.isArray(o.owners) ? o.owners.map(person) : [],
+    invitedOwners: (Array.isArray(o.invitedOwners) ? o.invitedOwners : []).map(p => ({ ...person(p), expiresAt: text((p as Record<string, unknown>)?.expiresAt), expired: (p as Record<string, unknown>)?.expired === true })),
     memberCount: count(o.memberCount), projectCount: count(o.projectCount),
     ...suspensionOf(o),
   };
@@ -85,6 +89,23 @@ export async function listAdminOrganizations(params: { search?: string; page: nu
 export async function getAdminOrganization(id: string, signal?: AbortSignal): Promise<AdminOrganizationDetail> {
   const res = await apiRequest<{ data?: { organization?: unknown } }>(`/admin/organizations/${encodeURIComponent(id)}`, { signal });
   if (!res?.data?.organization) throw new Error('The server returned an invalid organization.');
+  return toAdminOrganizationDetail(res.data.organization);
+}
+
+const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+/** BR-ACC-14: opens an organization for the person who will own it; they are invited by e-mail and own it once they accept. */
+export async function openOrganization(input: { name: string; description?: string; ownerEmail: string }): Promise<AdminOrganizationDetail> {
+  const description = input.description?.trim();
+  const res = await apiRequest<{ data?: { organization?: unknown } }>('/admin/organizations', post({ name: input.name.trim(), ...(description ? { description } : {}), ownerEmail: input.ownerEmail.trim() }));
+  if (!res?.data?.organization) throw new Error('The server did not confirm the new organization.');
+  return toAdminOrganizationDetail(res.data.organization);
+}
+
+/** Asks someone to own an organization nobody owns yet; it replaces the open owner invitation. */
+export async function inviteOrganizationOwner(id: string, email: string): Promise<AdminOrganizationDetail> {
+  const res = await apiRequest<{ data?: { organization?: unknown } }>(`/admin/organizations/${encodeURIComponent(id)}/owner`, post({ email: email.trim() }));
+  if (!res?.data?.organization) throw new Error('The server did not confirm the invitation.');
   return toAdminOrganizationDetail(res.data.organization);
 }
 

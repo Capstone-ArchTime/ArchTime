@@ -2,7 +2,7 @@ import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepo
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
 import type { IOrganizationRepository } from "../../../domain/interfaces/IOrganizationRepository.js";
 import type { IProject } from "../../../domain/entities/Project.js";
-import { MemberStatus } from "../../../domain/entities/ProjectMember.js";
+import { MemberStatus, ProjectMemberRole } from "../../../domain/entities/ProjectMember.js";
 import { OrganizationRole, isSuspended } from "../../../domain/entities/Organization.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
 
@@ -37,7 +37,7 @@ export class TransferProjectUseCase {
   constructor(
     private readonly projects: Pick<IProjectRepository, "findById" | "findByOrganizationId" | "moveToOrganization">,
     private readonly organizations: Pick<IOrganizationRepository, "findById" | "findMember">,
-    private readonly members: Pick<IProjectMemberRepository, "findByProjectId">,
+    private readonly members: Pick<IProjectMemberRepository, "findByProjectId"> & Partial<Pick<IProjectMemberRepository, "setOwnershipGrant">>,
     private readonly audit: TransferAudit = async () => {},
   ) {}
 
@@ -87,10 +87,26 @@ export class TransferProjectUseCase {
     }
     const moved = await this.projects.moveToOrganization(project.id, input.userId, preview.organization.id);
     if (!moved) throw new ConflictError("The workspace changed while it was being moved. Reload and try again.", "CONFLICT");
+    const keptAsManager = await this.keepAsManager(project.id, input.userId);
     await this.audit({
       action: "PROJECT_TRANSFER", userId: input.userId, targetId: project.id,
-      details: { organizationId: preview.organization.id, organizationName: preview.organization.name, membersLosingAccess: preview.membersLosingAccess.map(m => m.userId) },
+      details: { organizationId: preview.organization.id, organizationName: preview.organization.name, keptAsManager, membersLosingAccess: preview.membersLosingAccess.map(m => m.userId) },
     }).catch(() => undefined);
     return { project: moved, preview };
+  }
+
+  /**
+   * In an organization owning a workspace does not open it (BR-ACC-12), but the person moving it did its technical work
+   * until now, so the move names them its project manager, on record; the organization can take the role back later.
+   * When this cannot be written the move stands: an owner can still name a manager in the organization.
+   */
+  private async keepAsManager(projectId: string, userId: string): Promise<boolean> {
+    try {
+      const own = (await this.members.findByProjectId(projectId)).find(m => m.userId === userId && m.status === MemberStatus.ACTIVE);
+      if (!own || !this.members.setOwnershipGrant) return false;
+      return !!(await this.members.setOwnershipGrant(own.id, { role: ProjectMemberRole.MAINTAINER, ownershipGrant: false, invitedBy: userId }));
+    } catch {
+      return false;
+    }
   }
 }

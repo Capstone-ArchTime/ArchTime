@@ -1,24 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, App, Button, Empty, Form, Input, Modal, Skeleton, Tag } from 'antd';
-import { Building2, Plus } from 'lucide-react';
+import { Alert, App, Button, Empty, Skeleton, Tag } from 'antd';
+import { Building2 } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
-import { DESCRIPTION_MAX, NAME_MAX, answerInvitation, checkDescription, checkOrganizationName, createOrganization, listMyInvitations, listOrganizations } from '@/features/organizations-api';
+import { answerInvitation, listMyInvitations, listOrganizations } from '@/features/organizations-api';
 import type { Organization, OrganizationInvitation } from '@/features/organizations-api';
 import { message as translate, useMessages } from '@/i18n/define';
 import { startHref } from '@/features/workspace-start';
 import { ORG } from './messages';
 
-/** The organizations the signed-in account belongs to, and a way to start one. */
+/** The organizations the signed-in account belongs to, and its invitations. A System Administrator opens organizations (BR-ACC-14). */
 export default function Organizations() {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [organizations, setOrganizations] = useState<Organization[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm<{ name: string; description?: string }>();
   const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
   const [answering, setAnswering] = useState<string | null>(null);
   const [invitationsLoaded, setInvitationsLoaded] = useState(false);
@@ -78,21 +75,6 @@ export default function Organizations() {
     }
   }
 
-  async function create(values: { name: string; description?: string }) {
-    setSaving(true);
-    try {
-      const org = await createOrganization({ name: values.name.trim(), description: values.description?.trim() || undefined });
-      message.success(m('created', { name: org.name }));
-      setCreating(false);
-      form.resetFields();
-      navigate(`/organizations/${encodeURIComponent(org.id)}`);
-    } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : m('createFailed'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   const retry = () => { setError(null); setOrganizations(null); setAttempt(a => a + 1); };
 
   return (
@@ -101,7 +83,6 @@ export default function Organizations() {
       description={m('intro')}
       details={<p>{m('details')}</p>}
       demo={false}
-      actions={<Button type="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>{m('newOrg')}</Button>}
     >
       {invitations.length > 0 && (
         <ul className={`${featurePanel} mb-4 divide-y divide-[var(--at-line)]`} aria-label={m('invitations')}>
@@ -127,9 +108,7 @@ export default function Organizations() {
         : !organizations ? <Skeleton active paragraph={{ rows: 3 }} />
         : !organizations.length ? (
           <div className={featurePanel}>
-            <Empty description={m('noOrgs')}>
-              <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>{m('newOrg')}</Button>
-            </Empty>
+            <Empty description={m('noOrgs')} />
           </div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -148,18 +127,6 @@ export default function Organizations() {
             ))}
           </div>
         )}
-
-      <Modal title={m('newOrg')} open={creating} onCancel={() => setCreating(false)} onOk={() => form.submit()} okText={m('create')} confirmLoading={saving} destroyOnHidden>
-        <Form form={form} layout="vertical" onFinish={create} requiredMark={false}>
-          <Form.Item name="name" label={m('name')} rules={[{ validator: (_, v) => { const p = checkOrganizationName(v ?? ''); return p ? Promise.reject(new Error(p)) : Promise.resolve(); } }]}>
-            <Input maxLength={NAME_MAX} placeholder={m('namePlaceholder')} autoFocus />
-          </Form.Item>
-          <Form.Item name="description" label={m('descriptionOptional')} rules={[{ validator: (_, v) => { const p = checkDescription(v ?? ''); return p ? Promise.reject(new Error(p)) : Promise.resolve(); } }]}>
-            <Input.TextArea rows={3} maxLength={DESCRIPTION_MAX} showCount placeholder={m('descriptionPlaceholder')} />
-          </Form.Item>
-          <p className="text-xs text-[var(--at-muted)]">{m('ownerNote')}</p>
-        </Form>
-      </Modal>
     </FeaturePage>
   );
 }
