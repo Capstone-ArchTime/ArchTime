@@ -1,3 +1,6 @@
+import { ALGORITHM_VERSION } from "../domain/architecture/buildView.js";
+import type { ClusterAlgorithm } from "../domain/architecture/cluster.js";
+
 // Which version of the dependency extractor mining runs (decision Q-28, 16/12/2026).
 //
 // v1 is the extractor frozen for the research evaluation (ARCHTIME_METHOD=v1, tag eval-frozen-v1, docs/rq1-protocol.md):
@@ -47,4 +50,13 @@ export type EvidenceBasis = "resolved" | "raw";
 
 export function evidenceBasis(env: NodeJS.ProcessEnv = process.env): EvidenceBasis {
   return isV1(env.ARCHTIME_METHOD) ? "raw" : "resolved";
+}
+
+// Which grouping a snapshot's files get (domain/architecture/cluster.ts CLUSTER_ALGORITHMS, 26/12/2026).
+//
+// "cluster-louvain-2" (the product default) keeps the number of components in the asked range on code with many parts that
+// import nothing from each other. "cluster-louvain-1" (ARCHTIME_METHOD=v1) is the grouping every published result was made
+// with. A stored mapping names its version: one made with the other version is shown as old, not as a change of the code.
+export function groupingAlgorithm(env: NodeJS.ProcessEnv = process.env): ClusterAlgorithm {
+  return isV1(env.ARCHTIME_METHOD) ? "cluster-louvain-1" : ALGORITHM_VERSION;
 }

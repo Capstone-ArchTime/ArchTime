@@ -13,7 +13,8 @@ import { C4_ANALYSIS_VERSION } from "../../domain/c4/assemble.js";
 import { pageEvidence } from "../../domain/c4/evidencePage.js";
 import { proposeContainerGroups } from "../../domain/c4/grouping.js";
 import { componentFiles, httpCallStats, projectComponents, type MappingInput, type Projection, type ProjectionInput } from "../../domain/c4/components.js";
-import { ALGORITHM_VERSION, fileDependencies, graphHash, type SnapshotGraph } from "../../domain/architecture/buildView.js";
+import { fileDependencies, graphHash, staleReasons as reasonsOf, type SnapshotGraph } from "../../domain/architecture/buildView.js";
+import { groupingAlgorithm } from "../../config/method.js";
 import type { C4Result, ComponentMappingInfo, ComponentView, ContainerView, FileView, HttpCallStat, RelationshipEvidence, StoredFile, StoredRoute } from "../../domain/c4/types.js";
 import type { EvidencePageRequest, IContainerAnalysis } from "../../domain/interfaces/IContainerAnalysis.js";
 import { ArchitectureContainerAnalysisModel } from "../database/models/ArchitectureContainerAnalysisModel.js";
@@ -309,13 +310,13 @@ export class ContainerAnalysisService implements IContainerAnalysis {
     if (!saved && owned.length > MAX_GROUPED_FILES) return { status: "unavailable", reason: "too-many-files" };
     const dependencies = fileDependencies(graph).edges;
     if (saved) {
-      const staleReasons: ("graph-changed" | "algorithm-changed")[] = [];
-      if (saved.graphHash !== graphHash(graph)) staleReasons.push("graph-changed");
-      if (saved.algorithmVersion !== ALGORITHM_VERSION) staleReasons.push("algorithm-changed");
+      const reasons = reasonsOf(saved, graph, groupingAlgorithm());
       const savedAt = (saved as { updatedAt?: Date }).updatedAt ?? (saved as { createdAt?: Date }).createdAt;
       const version = await ArchitectureVersionModel.findOne({ projectId, snapshotId, confirmedBy: { $ne: null } }).lean();
-      const confirmed = !staleReasons.length && version?.confirmedBy && version.confirmedAt && savedAt && new Date(version.confirmedAt) >= new Date(savedAt)
+      // Someone confirmed these components for this graph: a newer grouping algorithm does not undo that, a changed graph does.
+      const confirmed = !reasons.includes("graph-changed") && version?.confirmedBy && version.confirmedAt && savedAt && new Date(version.confirmedAt) >= new Date(savedAt)
         ? { by: version.confirmedBy, at: new Date(version.confirmedAt).toISOString() } : null;
+      const staleReasons = confirmed ? [] : reasons;
       return {
         dependencies, components: saved.components.map(c => ({ id: c.id, name: c.name, role: c.role, label: c.label, description: c.description ?? "", memberIds: c.memberIds ?? [] })),
         info: {

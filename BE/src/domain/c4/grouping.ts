@@ -4,8 +4,8 @@ import { describeGroups, titleCase } from '../architecture/naming.js';
 import type { MappingInput } from './components.js';
 import type { ComponentMappingInfo, RelationshipEvidence } from './types.js';
 
-/** adaptive-v2: same grouping as v1; component ids no longer hash the member list (see componentId). */
-export const C3_GROUPING_VERSION = 'adaptive-v2';
+/** adaptive-v2: component ids no longer hash the member list (see componentId). adaptive-v3: files without key words are grouped by cluster-louvain-2. */
+export const C3_GROUPING_VERSION = 'adaptive-v3';
 type Edge = { source: string; target: string };
 type Scores = Map<string, number>;
 type Proposal = { components: MappingInput[]; info: ComponentMappingInfo };

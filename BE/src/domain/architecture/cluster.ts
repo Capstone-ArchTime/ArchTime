@@ -15,7 +15,25 @@ export interface ClusterOptions {
   minSize: number;
   /** Strength of the pull between files in the same folder (a dependency counts as 1). */
   folderAffinity: number;
+  /**
+   * Also links every folder to the folder it lies in, with the same strength. Without it, parts of the code that import
+   * nothing from each other (the packages of a monorepo, a language whose imports are not read) stay apart whatever their
+   * number, so the count of components misses the range and one group can end up with most of the files.
+   */
+  folderTree: boolean;
+  /** Splits a group with more than a quarter of the files before small groups are folded, and folds into another one while it can. */
+  splitFirst: boolean;
 }
+
+/**
+ * The versions of the grouping. A stored mapping keeps the name of the one it was computed with.
+ * cluster-louvain-1 is the method frozen for the research evaluation (ARCHTIME_METHOD=v1, config/method.ts).
+ */
+export type ClusterAlgorithm = 'cluster-louvain-1' | 'cluster-louvain-2';
+export const CLUSTER_ALGORITHMS: Record<ClusterAlgorithm, Pick<ClusterOptions, 'folderTree' | 'splitFirst'>> = {
+  'cluster-louvain-1': { folderTree: false, splitFirst: false },
+  'cluster-louvain-2': { folderTree: true, splitFirst: true },
+};
 export interface ClusterResult {
   groups: string[][];
   /** Files that connect to nothing else and could not be placed with confidence. */
@@ -23,7 +41,7 @@ export interface ClusterResult {
   resolution: number;
 }
 
-export const DEFAULT_CLUSTER_OPTIONS: ClusterOptions = { minComponents: 8, maxComponents: 15, minSize: 2, folderAffinity: 0.5 };
+export const DEFAULT_CLUSTER_OPTIONS: ClusterOptions = { minComponents: 8, maxComponents: 15, minSize: 2, folderAffinity: 0.5, ...CLUSTER_ALGORITHMS['cluster-louvain-2'] };
 
 type Adj = Map<number, number>[];
 
@@ -82,6 +100,17 @@ function louvain(n: number, links: Adj, gamma: number): number[] {
   return membership.map(c => { if (!renumber.has(c)) renumber.set(c, renumber.size); return renumber.get(c)!; });
 }
 
+const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+/** Files with no dependency and no other file in the same top-level folder: with folderTree only the root would hold them, which says nothing. */
+function lonelyFiles(graph: ClusterGraph): Set<string> {
+  const files = new Set(graph.files), linked = new Set<string>(), perTop = new Map<string, number>();
+  for (const e of graph.edges) if (e.source !== e.target && files.has(e.source) && files.has(e.target)) linked.add(e.source).add(e.target);
+  const top = (f: string) => f.slice(0, Math.max(0, f.indexOf('/')));
+  for (const f of files) perTop.set(top(f), (perTop.get(top(f)) ?? 0) + 1);
+  return new Set([...files].filter(f => !linked.has(f) && perTop.get(top(f)) === 1));
+}
+
 interface Model {
   /** Node ids: real files first, then virtual folder hubs. */
   ids: string[];
@@ -89,10 +118,12 @@ interface Model {
   adj: Adj;
 }
 
-function buildModel(graph: ClusterGraph, folderAffinity: number): Model {
+function buildModel(graph: ClusterGraph, folderAffinity: number, folderTree: boolean): Model {
   const files = [...new Set(graph.files)].sort();
   const index = new Map(files.map((f, i) => [f, i]));
-  const folders = [...new Set(files.map(f => f.slice(0, Math.max(0, f.lastIndexOf('/')))))].sort();
+  const used = new Set(files.map(parentOf));
+  if (folderTree) for (const d of [...used]) for (let up = d; up; up = parentOf(up)) used.add(parentOf(up));
+  const folders = [...used].sort();
   const ids = [...files, ...folders.map(d => `folder:${d}`)];
   const adj: Adj = ids.map(() => new Map());
   const link = (a: number, b: number, w: number) => {
@@ -109,7 +140,8 @@ function buildModel(graph: ClusterGraph, folderAffinity: number): Model {
     if (a !== undefined && b !== undefined) link(a, b, (e.weight ?? 1) / Math.sqrt((degree.get(e.source) ?? 1) * (degree.get(e.target) ?? 1)));
   }
   const folderIndex = new Map(folders.map((d, i) => [d, files.length + i]));
-  files.forEach((f, i) => link(i, folderIndex.get(f.slice(0, Math.max(0, f.lastIndexOf('/'))))!, folderAffinity));
+  files.forEach((f, i) => link(i, folderIndex.get(parentOf(f))!, folderAffinity));
+  if (folderTree) folders.forEach((d, i) => { if (d) link(files.length + i, folderIndex.get(parentOf(d))!, folderAffinity); });
   return { ids, realCount: files.length, adj };
 }
 
@@ -162,8 +194,9 @@ const LADDER_UP = [1.4, 2, 3, 5, 8];
 
 export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOptions> = {}): ClusterResult {
   const o = { ...DEFAULT_CLUSTER_OPTIONS, ...options };
-  const model = buildModel(graph, o.folderAffinity);
-  if (model.realCount === 0) return { groups: [], leftovers: [], resolution: 1 };
+  const lonely = o.folderTree ? lonelyFiles(graph) : new Set<string>();
+  const model = buildModel(lonely.size ? { ...graph, files: graph.files.filter(f => !lonely.has(f)) } : graph, o.folderAffinity, o.folderTree);
+  if (model.realCount === 0) return { groups: [], leftovers: [...lonely].sort(), resolution: 1 };
 
   // Start at the standard resolution. Lowering it would glue whole subsystems together, so too many groups are
   // folded together afterwards instead; too few are first retried at a finer resolution.
@@ -181,21 +214,37 @@ export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOption
     gamma = best.gamma; groups = best.groups;
   }
 
-  // Too many: fold the smallest group into its closest neighbour.
+  // No group should hold more than a quarter of the files.
+  const giant = Math.max(o.minSize * 2, Math.ceil(model.realCount * 0.25));
+  if (o.splitFirst) {
+    const whole = new Set<number>();
+    for (;;) {
+      const top = groups.map((g, k) => ({ k, size: realSize(model, g), first: g[0] })).filter(x => x.size > giant && !whole.has(x.first)).sort((a, b) => b.size - a.size || a.first - b.first)[0];
+      if (!top) break;
+      const parts = split(model, groups[top.k], o);
+      if (parts.length < 2) { whole.add(top.first); continue; }
+      groups.splice(top.k, 1, ...parts);
+      groups.sort((a, b) => a[0] - b[0]);
+    }
+  }
+
+  // Too many: fold the smallest group into its closest neighbour (with splitFirst, one that stays below a quarter if there is one).
   while (effective(groups) > o.maxComponents) {
-    const order = groups.map((g, k) => ({ k, size: realSize(model, g), first: g[0] })).sort((a, b) => a.size - b.size || a.first - b.first);
+    const sizes = groups.map(g => realSize(model, g));
+    const order = groups.map((g, k) => ({ k, size: sizes[k], first: g[0] })).sort((a, b) => a.size - b.size || a.first - b.first);
     let done = false;
-    for (const { k } of order) {
-      let best = -1, bestW = 0;
-      groups.forEach((other, i) => { if (i !== k) { const w = connection(model, groups[k], other); if (w > bestW + 1e-12) { best = i; bestW = w; } } });
-      if (best >= 0) { mergeInto(groups, k, best); done = true; break; }
+    for (const limit of o.splitFirst ? [giant, Infinity] : [Infinity]) {
+      for (const { k } of order) {
+        let best = -1, bestW = 0;
+        groups.forEach((other, i) => { if (i !== k && sizes[i] + sizes[k] <= limit) { const w = connection(model, groups[k], other); if (w > bestW + 1e-12) { best = i; bestW = w; } } });
+        if (best >= 0) { mergeInto(groups, k, best); done = true; break; }
+      }
+      if (done) break;
     }
     if (!done) break;
   }
 
   // Too few, or one group holds a quarter of all files: split the largest group that can be split into useful parts.
-  const total = model.realCount;
-  const giant = Math.max(o.minSize * 2, Math.ceil(total * 0.25));
   const unsplittable = new Set<number>();
   for (;;) {
     const count = effective(groups);
@@ -209,7 +258,7 @@ export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOption
   }
 
   const kept: string[][] = [];
-  const leftovers: string[] = [];
+  const leftovers: string[] = [...lonely];
   for (const g of groups) {
     const files = g.filter(i => i < model.realCount).map(i => model.ids[i]).sort();
     if (!files.length) continue;

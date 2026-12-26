@@ -19,7 +19,8 @@ import { ArchitectureService } from "../src/infrastructure/services/Architecture
 import { ArchitectureMappingModel } from "../src/infrastructure/database/models/ArchitectureMappingModel.js";
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.js";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.js";
-import { ALGORITHM_VERSION, graphHash } from "../src/domain/architecture/buildView.js";
+import { graphHash } from "../src/domain/architecture/buildView.js";
+import { groupingAlgorithm } from "../src/config/method.js";
 import { spreadEvenly, workspaceSlug } from "../src/domain/evaluation/rq1.js";
 
 interface Args { project: string; tags: RegExp | null; count: number; mode: "cluster" | "refine"; model: string | null; dryRun: boolean; out: string }
@@ -66,7 +67,7 @@ async function main() {
   for (const s of chosen) {
     const id = String(s._id);
     const existing = await ArchitectureMappingModel.findOne({ projectId: opt.project, snapshotId: id }, { generator: 1, algorithmVersion: 1, graphHash: 1 }).lean();
-    if (existing && existing.generator === generator && existing.algorithmVersion === ALGORITHM_VERSION) {
+    if (existing && existing.generator === generator && existing.algorithmVersion === groupingAlgorithm()) {
       const full = await SnapshotModel.findById(id, { nodes: 1, edges: 1 }).lean();
       if (full && existing.graphHash === graphHash({ nodes: (full.nodes ?? []) as never, edges: (full.edges ?? []) as never })) { kept++; continue; }
     }

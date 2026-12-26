@@ -6,7 +6,9 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { assessView } from "../../domain/architecture/quality.js";
 import type { ReferenceComponent, ViewAssessment } from "../../domain/architecture/quality.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
-import { ALGORITHM_VERSION, buildView, fileDependencies, graphHash, proposeMapping } from "../../domain/architecture/buildView.js";
+import { buildView, fileDependencies, graphHash, proposeMapping, staleReasons } from "../../domain/architecture/buildView.js";
+import { CLUSTER_ALGORITHMS, type ClusterAlgorithm } from "../../domain/architecture/cluster.js";
+import { groupingAlgorithm } from "../../config/method.js";
 import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { compactImpact, diffResolved, fileChangeTotals, IMPACT_LABEL, ownerMapOf, projectImpact, resolveGraph } from "../../domain/architecture/bridge.js";
 import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/bridge.js";
@@ -135,7 +137,7 @@ export class ArchitectureService {
       validation: validateView(view, mapping.options),
       mapping: {
         generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, createdAt: mapping.updatedAt ?? mapping.createdAt,
-        stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION, receipt: mapping.receipt ?? null,
+        stale: staleReasons(mapping, graph, groupingAlgorithm()).length > 0, receipt: mapping.receipt ?? null,
       },
       llm,
       quality: context ? assessView(view, context) : null,
@@ -183,7 +185,7 @@ export class ArchitectureService {
     if (graph.nodes.length > MAX_FILES) throw new BadRequestError(`This snapshot has ${graph.nodes.length} files; grouping is limited to ${MAX_FILES}`);
     const minComponents = clampInt(options.minComponents, 2, 30, 8);
     const maxComponents = clampInt(options.maxComponents, minComponents, 40, Math.max(15, minComponents));
-    const proposal = proposeMapping(graph, { minComponents, maxComponents });
+    const proposal = proposeMapping(graph, { minComponents, maxComponents }, groupingAlgorithm());
     if (proposal.components.length === 0) throw new BadRequestError("No analyzable source files were found in this snapshot");
     return { snapshot, graph, minComponents, maxComponents, components: proposal.components };
   }
@@ -191,7 +193,7 @@ export class ArchitectureService {
   private static async store(projectId: string, snapshot: any, graph: SnapshotGraph, set: Record<string, unknown>) {
     return ArchitectureMappingModel.findOneAndUpdate(
       { projectId, snapshotId: String(snapshot._id) },
-      { $set: { algorithmVersion: ALGORITHM_VERSION, graphHash: graphHash(graph), ...set } },
+      { $set: { algorithmVersion: groupingAlgorithm(), graphHash: graphHash(graph), ...set } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).lean();
   }
@@ -285,7 +287,7 @@ export class ArchitectureService {
       if (!mapping) throw new BadRequestError(`Snapshot ${snapshot.hash} has no components yet. Generate its architecture first.`);
       const graph = this.toGraph(snapshot);
       const { components, described } = this.matchable(snapshot, mapping);
-      const stale = mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION;
+      const stale = staleReasons(mapping, graph, groupingAlgorithm()).length > 0;
       return { components, info: { snapshot: this.summary(snapshot), stale, components: described } as MatchedSide };
     };
     const a = side(earlier), b = side(later);
@@ -345,7 +347,8 @@ export class ArchitectureService {
   /**
    * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
    * mining read it (timelineMappedSnapshots). Each step uses the evidence rule of Compare, so the Architecture Map shows
-   * the same split, merge and restructuring as Compare does for the same pair.
+   * the same split, merge and restructuring as Compare does for the same pair. Between two groupings computed with
+   * different versions of the algorithm no change is claimed: the files were regrouped by ArchTime, not by the project.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
@@ -354,7 +357,11 @@ export class ArchitectureService {
       snapshots: snapshots.map(s => this.summary(s)),
       lineages: tracked.lineages,
       byComponent: tracked.byComponent,
-      steps: tracked.steps.map(st => ({ from: st.from, to: st.to, summary: st.matching.summary, changes: st.matching.changes })),
+      steps: tracked.steps.map(st => {
+        const a = bySnapshot.get(st.from), b = bySnapshot.get(st.to);
+        const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual" && a.algorithmVersion !== b.algorithmVersion;
+        return { from: st.from, to: st.to, summary: st.matching.summary, changes: regrouped ? [] : st.matching.changes, ...(regrouped ? { regrouped } : {}) };
+      }),
       ...(truncated ? { truncated: { window: MAX_LINEAGE_SNAPSHOTS } } : {}),
       timeline: timeline ?? { basis: "latest-date", branch: null, offTimeline: 0 },
     };
@@ -381,9 +388,10 @@ export class ArchitectureService {
       const view = buildView(meta, graph, mapping.components);
       const variants: Record<string, MatchComponent[]> = {};
       if (options.clustering) {
-        // The deterministic clustering alone, with the component range the stored grouping was made with.
+        // The deterministic clustering alone, with the component range and the version the stored grouping was made with.
         const range = { minComponents: mapping.options?.minComponents ?? 8, maxComponents: mapping.options?.maxComponents ?? 15 };
-        variants.clustering = asMatch(buildView({ ...meta, generator: "cluster-only" }, graph, proposeMapping(graph, range).components).components);
+        const algorithm = mapping.algorithmVersion in CLUSTER_ALGORITHMS ? mapping.algorithmVersion as ClusterAlgorithm : groupingAlgorithm();
+        variants.clustering = asMatch(buildView({ ...meta, generator: "cluster-only" }, graph, proposeMapping(graph, range, algorithm).components).components);
       }
       return {
         snapshotId: String(s._id), components: asMatch(view.components), generator: mapping.generator, variants,
@@ -463,7 +471,7 @@ export class ArchitectureService {
     const { label: _label, hasBaseline: _hasBaseline, fileChanges: _fileChanges, ...rest } = projectImpact(diff, ownerMapOf(mapping.components));
     return {
       ...head, grouped: true, ...rest,
-      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, stale: mapping.graphHash !== graphHash(graph) || mapping.algorithmVersion !== ALGORITHM_VERSION },
+      mapping: { generator: mapping.generator, createdAt: (mapping as any).updatedAt ?? (mapping as any).createdAt, stale: staleReasons(mapping, graph, groupingAlgorithm()).length > 0 },
     };
   }
 

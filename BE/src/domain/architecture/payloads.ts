@@ -62,7 +62,8 @@ export interface ArchitectureLineagePayload {
   snapshots: SnapshotSummary[];
   lineages: Lineage[];
   byComponent: Record<string, Record<string, string>>;
-  steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"] }[];
+  /** regrouped: the two groupings come from different versions of the algorithm, so `changes` is left empty (nothing can be said about the code). */
+  steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"]; regrouped?: boolean }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
   /**

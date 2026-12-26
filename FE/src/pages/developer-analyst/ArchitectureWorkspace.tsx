@@ -69,6 +69,7 @@ const MSG = defineMessages({
   tlUnmined: '{branch}: line not mined', tlUnminedHelp: 'None of the commits on the first-parent line of {branch}, the default branch, is mined yet, so the newest snapshot by date is shown: it may not be on that line, and the evolution of {branch} is not inferred from it. Mine the commits of {branch} to follow it.',
   noLineMapped: 'No snapshot on the first-parent line of {branch}, the default branch, has components yet, so no evolution is followed. Groupings off that line are not chained here: open them from the list or use Compare.',
   offTimeline: 'This commit is not on the first-parent line of {branch}, the default branch. You can still open it and compare it; evolution is followed along that line only.',
+  regrouped: 'This snapshot and the one before it were grouped by different versions of ArchTime, so their components cannot be compared. Regenerate the older one to follow the evolution.',
   offTimelineCount: 'Following the first-parent line of {branch}: {n} snapshots with components off that line are not followed here.',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
@@ -101,6 +102,7 @@ const MSG = defineMessages({
   tlUnmined: '{branch}: chưa mine dòng first-parent', tlUnminedHelp: 'Chưa có commit nào trên dòng first-parent của {branch}, nhánh mặc định, được mine nên đang hiển thị phiên bản mới nhất theo ngày: phiên bản này có thể không nằm trên dòng đó và không được dùng để suy ra tiến hóa của {branch}. Mine các commit của {branch} để theo dõi nhánh này.',
   noLineMapped: 'Chưa có phiên bản nào trên dòng first-parent của {branch}, nhánh mặc định, được nhóm thành phần nên chưa theo dõi tiến hóa. Nhóm thành phần ngoài dòng này không được nối vào đây: mở chúng từ danh sách hoặc dùng So sánh.',
   offTimeline: 'Commit này không nằm trên dòng first-parent của nhánh mặc định {branch}. Bạn vẫn có thể mở và so sánh commit này; tiến hóa chỉ được theo dõi dọc dòng đó.',
+  regrouped: 'Phiên bản này và phiên bản trước được nhóm bằng hai phiên bản khác nhau của ArchTime nên không so sánh được các thành phần. Hãy tạo lại nhóm của phiên bản cũ hơn để theo dõi tiến hóa.',
   offTimelineCount: 'Đang theo dòng first-parent của {branch}: {n} phiên bản có thành phần nằm ngoài dòng này không được theo dõi ở đây.',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
@@ -495,7 +497,7 @@ export default function ArchitectureWorkspace() {
   const lead = !showFolder && payload?.status === 'ready' && payload.view && projectId && (evolution || note)
     ? evolution
       ? <EvolutionSummary evolution={evolution} followed={lineageData?.timeline} onFocus={id => commit({ ...base, focus: id })} />
-      : <Folded title={w('evolution')}><p className="text-xs text-[var(--at-muted)]">{w(note === 'no-line' ? 'noLineMapped' : 'offTimeline', { branch: lineageData?.timeline?.branch ?? '' })}</p></Folded>
+      : <Folded title={w('evolution')}><p className="text-xs text-[var(--at-muted)]">{w(note === 'no-line' ? 'noLineMapped' : note === 'regrouped' ? 'regrouped' : 'offTimeline', { branch: lineageData?.timeline?.branch ?? '' })}</p></Folded>
     : null;
   // One folded section: the snapshot itself is named in the strip above the map, so it is not repeated here (UX-08).
   const overview = !showFolder && payload?.status === 'ready' && payload.view && projectId ? <Folded title={w('sourceQuality')}>

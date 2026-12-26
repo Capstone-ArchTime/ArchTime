@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evolutionAt, historyOf, parseLineage } from '../src/features/architecture/evolution.ts';
+import { evolutionAt, historyOf, lineageNote, parseLineage } from '../src/features/architecture/evolution.ts';
 
 // Three snapshots as GET /architecture/lineage answers them (BE ArchitectureService.lineage): Shop splits into Catalog and
 // Cart, Users is renamed Accounts, Search is added, and Legacy is removed.
@@ -126,4 +126,13 @@ test('V-16: boxes and row toggles of the map show where keyboard focus is', asyn
   const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
   assert.match(css, /\[data-node\]\[role="button"\]:focus-visible > rect:first-of-type \{ stroke: var\(--at-link-hover\) !important; stroke-width: 3; \}/);
   assert.match(css, /\[data-tier\]\[role="button"\]:focus-visible > text/);
+});
+
+test('nothing is claimed between snapshots grouped by different versions of ArchTime, and the page says why', () => {
+  const regrouped = parseLineage({ ...lineage, steps: [{ ...lineage.steps[0], changes: [], regrouped: true }, { ...lineage.steps[1], regrouped: 'yes' }] });
+  assert.equal(evolutionAt(regrouped, 's2'), null);
+  assert.equal(lineageNote(regrouped, { id: 's2', hash: 'bbbbbbb222', title: '', date: '' }, false), 'regrouped');
+  assert.equal(regrouped.steps[1].regrouped, undefined, 'only true counts');
+  assert.equal(evolutionAt(regrouped, 's3').items.length, 2, 'the next step is compared as usual');
+  assert.equal(lineageNote(regrouped, { id: 's3', hash: 'ccccccc333', title: '', date: '' }, true), null);
 });
