@@ -11,14 +11,14 @@ const TEXT = defineMessages({
   added: '{after} is new.', assembled: '{after} was put together from files that were elsewhere.', assembledFew: '{after} is new; {n} of its files came from elsewhere.',
   removed: '{before} is gone: its files were deleted.', dissolved: '{before} is gone: most of its files were deleted, {n} moved elsewhere.', dissolvedTo: '{before} is gone: most of its files were deleted, others moved to {after}.',
   renamed: '{before} moved to {after}.', renamedIn: 'Files of {before} moved to {after}.', split: '{before} was split into {after}.', splitOff: '{after} was split off from {before}.',
-  merged: '{before} were merged into {after}.', mergedOne: '{before} was merged into {after}.', nowIn: 'Files of {before} are now in {after}.', replaced: 'At least half of the files in {after} were replaced.',
+  merged: '{before} were merged into {after}.', mergedOne: '{before} was merged into {after}.', nowIn: 'Files of {before} are now in {after}.', replaced: 'At least half of the files in {after} were replaced.', replacedDirect: 'At least half of the files directly in {after} were replaced.',
   inPackage: 'Inside {before}: {after}.', addedN: '{n} added', removedN: '{n} removed', renamedN: '{n} moved', splitN: '{n} split', mergedN: '{n} merged', restructuredN: '{n} replaced',
   moved: '{n} moved', plus: '{n} new', minus: '{n} deleted', root: 'the root folder', and: ' and ', more: '{n} more', holds: 'Folders in it: {after}',
 }, {
   added: '{after} là thư mục mới.', assembled: '{after} được gom từ các tệp vốn nằm ở nơi khác.', assembledFew: '{after} là thư mục mới; {n} tệp trong đó chuyển từ nơi khác đến.',
   removed: '{before} không còn: các tệp của nó đã bị xoá.', dissolved: '{before} không còn: phần lớn tệp của nó đã bị xoá, {n} tệp chuyển sang nơi khác.', dissolvedTo: '{before} không còn: phần lớn tệp của nó đã bị xoá, số khác chuyển sang {after}.',
   renamed: '{before} chuyển thành {after}.', renamedIn: 'Có tệp của {before} chuyển sang {after}.', split: '{before} được tách thành {after}.', splitOff: '{after} được tách ra từ {before}.',
-  merged: '{before} được gộp vào {after}.', mergedOne: '{before} được gộp vào {after}.', nowIn: 'Các tệp của {before} nay nằm trong {after}.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.',
+  merged: '{before} được gộp vào {after}.', mergedOne: '{before} được gộp vào {after}.', nowIn: 'Các tệp của {before} nay nằm trong {after}.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.', replacedDirect: 'Ít nhất một nửa số tệp nằm ngay trong {after} đã được thay bằng tệp khác.',
   inPackage: 'Bên trong {before}: {after}.', addedN: '{n} thư mục mới', removedN: '{n} thư mục bị xoá', renamedN: '{n} lần chuyển chỗ', splitN: '{n} lần tách', mergedN: '{n} lần gộp', restructuredN: '{n} thư mục thay tệp',
   moved: '{n} tệp chuyển chỗ', plus: '{n} tệp mới', minus: '{n} tệp bị xoá', root: 'thư mục gốc', and: ' và ', more: '{n} thư mục khác', holds: 'Các thư mục bên trong: {after}',
 });
@@ -34,6 +34,8 @@ export interface PackageChange {
   reason?: string;
   /** Moved, merged or split: the earlier folder still holds files, or some of its files went elsewhere. */
   folderStays?: boolean;
+  /** Replaced: only the files directly in the folder are meant; the folders below it are packages of their own. */
+  direct?: boolean;
   /** The package that all of it lies in, when only something inside that package changed. */
   within?: string;
   moved: number;
@@ -67,7 +69,7 @@ export function parsePackageChanges(raw: unknown): PackageChangesResult {
     depth: num(r.depth) || 3, packages: { before: num(r.packages?.before), after: num(r.packages?.after) }, moveSource: r.moveSource === 'git' ? 'git' : 'names',
     sameFiles: r.extraction?.sameFiles !== false,
     changes: r.changes.filter(c => PACKAGE_KINDS.includes(c?.kind)).map(c => ({
-      kind: c.kind, before: sides(c.before), after: sides(c.after), ...(typeof c.reason === 'string' ? { reason: c.reason } : {}), ...(c.folderStays === true ? { folderStays: true } : {}), ...(typeof c.within === 'string' && c.within ? { within: c.within } : {}), moved: num(c.moved), added: num(c.added), removed: num(c.removed),
+      kind: c.kind, before: sides(c.before), after: sides(c.after), ...(typeof c.reason === 'string' ? { reason: c.reason } : {}), ...(c.folderStays === true ? { folderStays: true } : {}), ...(c.direct === true ? { direct: true } : {}), ...(typeof c.within === 'string' && c.within ? { within: c.within } : {}), moved: num(c.moved), added: num(c.added), removed: num(c.removed),
     })),
   };
 }
@@ -90,7 +92,7 @@ const splitOff = (c: PackageChange) => c.kind === 'split' && others(c).length < 
 const sentenceOf = (c: PackageChange) => {
   if (c.kind === 'added') return !c.moved ? 'added' : c.added > c.moved ? 'assembledFew' : 'assembled';
   if (c.kind === 'removed') return !c.moved ? 'removed' : c.after.length ? 'dissolvedTo' : 'dissolved';
-  if (c.kind === 'restructured') return 'replaced';
+  if (c.kind === 'restructured') return c.direct ? 'replacedDirect' : 'replaced';
   if (splitOff(c)) return 'splitOff';
   if (c.kind === 'renamed') return c.folderStays ? 'renamedIn' : 'renamed';
   return c.folderStays ? 'nowIn' : c.kind === 'merged' && c.before.length === 1 ? 'mergedOne' : c.kind;

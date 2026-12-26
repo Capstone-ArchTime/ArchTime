@@ -159,7 +159,7 @@ function folderChange(c: PackageChange): string {
   const names = (list: PackageSide[]) => list.map(p => oneLine(p.folder)).join(' + '), n = (files: number) => `${files} file${files === 1 ? '' : 's'}`;
   if (c.kind === 'added') return `new ${names(c.after)} (${n(c.added + c.moved)}${c.moved ? `, ${c.moved} of them moved there` : ''})`;
   if (c.kind === 'removed') return `gone ${names(c.before)} (${c.removed} deleted${c.moved ? `, ${c.moved} moved${c.after.length ? ` to ${names(c.after)}` : ' elsewhere'}` : ''})`;
-  if (c.kind === 'restructured') return `replaced files in ${names(c.after)} (${c.added} new, ${c.removed} deleted, ${c.moved} moved)`;
+  if (c.kind === 'restructured') return `replaced files ${c.direct ? 'directly ' : ''}in ${names(c.after)} (${c.added} new, ${c.removed} deleted, ${c.moved} moved)`;
   const told = c.kind === 'renamed' ? (c.folderStays ? 'part of' : 'moved') : c.kind;
   return `${told} ${names(c.before)} -> ${names(c.after)} (${n(c.moved)} moved)`;
 }

@@ -15,14 +15,14 @@ test('every kind of change is told in one sentence with the files behind it', as
     change('renamed', [p('lib/ui')], [p('code/lib/ui')], { moved: 3 }), change('renamed', [p('src', 9)], [p('src/run', 2)], { moved: 4, folderStays: true }),
     change('merged', [p('a'), p('b')], [p('c')], { moved: 6 }), change('merged', [p('a')], [p('c', 9)], { moved: 3 }), change('merged', [p('a'), p('b')], [p('c')], { moved: 5, folderStays: true }),
     change('split', [p('(root)')], ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(x => p(x)), { moved: 21 }), change('split', [p('src/pay', 12)], [p('src/pay'), p('src/billing', 9)], { moved: 9 }), change('split', [p('src', 6)], [p('src/cli'), p('src/run')], { moved: 6, folderStays: true }),
-    change('restructured', [p('a', 12)], [p('a', 9)], { reason: 'replaced', moved: 9, added: 6 }),
+    change('restructured', [p('a', 12)], [p('a', 9)], { reason: 'replaced', moved: 9, added: 6 }), change('restructured', [p('(root)', 4)], [p('(root)', 4)], { reason: 'replaced', added: 3, removed: 3, direct: true }),
   ];
   await setLanguage('en');
   assert.deepEqual(list.map(packageSentence), [
     'code/lib/csf is new.', 'n/w is new; 1 of its files came from elsewhere.', 'n/w was put together from files that were elsewhere.',
     'code/lib/ui is gone: its files were deleted.', 'old/p is gone: most of its files were deleted, 2 moved elsewhere.', 'old/p is gone: most of its files were deleted, others moved to a/x and b.',
     'lib/ui moved to code/lib/ui.', 'Files of src moved to src/run.', 'a and b were merged into c.', 'a was merged into c.', 'Files of a and b are now in c.',
-    'the root folder was split into a, b, c, d and 3 more.', 'src/billing was split off from src/pay.', 'Files of src are now in src/cli and src/run.', 'At least half of the files in a were replaced.',
+    'the root folder was split into a, b, c, d and 3 more.', 'src/billing was split off from src/pay.', 'Files of src are now in src/cli and src/run.', 'At least half of the files in a were replaced.', 'At least half of the files directly in the root folder were replaced.',
   ]);
   assert.equal(packageEvidence(change('merged', [], [], { moved: 4, added: 2 })), '4 moved · 2 new');
   await setLanguage('vi');
@@ -30,7 +30,7 @@ test('every kind of change is told in one sentence with the files behind it', as
     'code/lib/csf là thư mục mới.', 'n/w là thư mục mới; 1 tệp trong đó chuyển từ nơi khác đến.', 'n/w được gom từ các tệp vốn nằm ở nơi khác.',
     'code/lib/ui không còn: các tệp của nó đã bị xoá.', 'old/p không còn: phần lớn tệp của nó đã bị xoá, 2 tệp chuyển sang nơi khác.', 'old/p không còn: phần lớn tệp của nó đã bị xoá, số khác chuyển sang a/x và b.',
     'lib/ui chuyển thành code/lib/ui.', 'Có tệp của src chuyển sang src/run.', 'a và b được gộp vào c.', 'a được gộp vào c.', 'Các tệp của a và b nay nằm trong c.',
-    'thư mục gốc được tách thành a, b, c, d và 3 thư mục khác.', 'src/billing được tách ra từ src/pay.', 'Các tệp của src nay nằm trong src/cli và src/run.', 'Ít nhất một nửa số tệp trong a đã được thay bằng tệp khác.',
+    'thư mục gốc được tách thành a, b, c, d và 3 thư mục khác.', 'src/billing được tách ra từ src/pay.', 'Các tệp của src nay nằm trong src/cli và src/run.', 'Ít nhất một nửa số tệp trong a đã được thay bằng tệp khác.', 'Ít nhất một nửa số tệp nằm ngay trong thư mục gốc đã được thay bằng tệp khác.',
   ]);
   assert.equal(packageEvidence(change('removed', [], [], { removed: 7 })), '7 tệp bị xoá');
   await setLanguage('en');

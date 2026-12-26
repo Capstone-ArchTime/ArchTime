@@ -1094,7 +1094,7 @@ export function createProjectRouter(
    *       còn lại chuyển đến. folderStays (renamed, merged, split): thư mục cũ vẫn còn file, hoặc một phần file của nó đi
    *       nơi khác. Một hai file rời một thư mục còn lại thì không báo. within: package (thư mục tối đa 3 cấp) có ở cả hai
    *       snapshot mà thay đổi nằm gọn bên trong. restructured, reason "replaced": package có ở cả hai snapshot nhưng ít
-   *       nhất một nửa số file đã là file khác. extraction.sameFiles = false: có thể một trong hai snapshot do bản ArchTime
+   *       nhất một nửa số file đã là file khác (direct: chỉ tính các file nằm ngay trong thư mục đó). extraction.sameFiles = false: có thể một trong hai snapshot do bản ArchTime
    *       cũ đọc, bản này bỏ qua file Kotlin, nên file .kt báo mới hay bị xoá có thể vốn có ở cả hai; cũng có thể là false
    *       khi cùng một bản đọc cả hai.
    *     security: [{ BearerAuth: [] }]
@@ -1103,7 +1103,7 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after (mỗi bên: { folder, files, inside, insideTotal }), reason, folderStays, within, moved, added, removed }] }" }
+   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after (mỗi bên: { folder, files, inside, insideTotal }), reason, folderStays, direct, within, moved, added, removed }] }" }
    *       400: { description: Thiếu snapshot hoặc hai snapshot trùng nhau }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/lineage:
