@@ -21,7 +21,7 @@ export interface ClusterOptions {
    * number, so the count of components misses the range and one group can end up with most of the files.
    */
   folderTree: boolean;
-  /** Splits a group with more than a quarter of the files before small groups are folded, and folds into another one while it can. */
+  /** Splits a group with more than a quarter of the files before small groups are folded, and folds them so that none grows past a quarter while there is another way (foldTo). */
   splitFirst: boolean;
 }
 
@@ -102,13 +102,28 @@ function louvain(n: number, links: Adj, gamma: number): number[] {
 
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
-/** Files with no dependency and no other file in the same top-level folder: with folderTree only the root would hold them, which says nothing. */
+/** The deepest folder that holds both of these folders. */
+function sharedFolder(a: string, b: string): string {
+  while (a && b !== a && !b.startsWith(`${a}/`)) a = parentOf(a);
+  return a;
+}
+
+/**
+ * Files with no dependency and no other file in the same top-level folder: with folderTree only the root would hold them,
+ * which says nothing. A folder that all files lie in (src/, BE/src/) is no top-level folder, unless leaving it out would
+ * make many files lonely: then the folders are all there is to go by.
+ */
 function lonelyFiles(graph: ClusterGraph): Set<string> {
-  const files = new Set(graph.files), linked = new Set<string>(), perTop = new Map<string, number>();
+  const files = new Set(graph.files), linked = new Set<string>();
   for (const e of graph.edges) if (e.source !== e.target && files.has(e.source) && files.has(e.target)) linked.add(e.source).add(e.target);
-  const top = (f: string) => f.slice(0, Math.max(0, f.indexOf('/')));
-  for (const f of files) perTop.set(top(f), (perTop.get(top(f)) ?? 0) + 1);
-  return new Set([...files].filter(f => !linked.has(f) && perTop.get(top(f)) === 1));
+  const under = (skip: number) => {
+    const top = (f: string) => f.slice(skip, Math.max(skip, f.indexOf('/', skip))), perTop = new Map<string, number>();
+    for (const f of files) perTop.set(top(f), (perTop.get(top(f)) ?? 0) + 1);
+    return new Set([...files].filter(f => !linked.has(f) && perTop.get(top(f)) === 1));
+  };
+  const common = files.size ? [...files].map(parentOf).reduce(sharedFolder) : '';
+  const inside = under(common ? common.length + 1 : 0);
+  return inside.size <= files.size * 0.1 ? inside : under(0);
 }
 
 interface Model {
@@ -148,7 +163,7 @@ function buildModel(graph: ClusterGraph, folderAffinity: number, folderTree: boo
 /** Sizes count real files only. */
 function groupsOf(model: Model, comm: number[]): number[][] {
   const map = new Map<number, number[]>();
-  comm.forEach((c, i) => map.set(c, [...(map.get(c) ?? []), i]));
+  comm.forEach((c, i) => { const g = map.get(c); if (g) g.push(i); else map.set(c, [i]); });
   return [...map.values()].sort((a, b) => a[0] - b[0]);
 }
 const realSize = (model: Model, g: number[]) => g.filter(i => i < model.realCount).length;
@@ -228,18 +243,15 @@ export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOption
     }
   }
 
-  // Too many: fold the smallest group into its closest neighbour (with splitFirst, one that stays below a quarter if there is one).
-  while (effective(groups) > o.maxComponents) {
-    const sizes = groups.map(g => realSize(model, g));
-    const order = groups.map((g, k) => ({ k, size: sizes[k], first: g[0] })).sort((a, b) => a.size - b.size || a.first - b.first);
+  // Too many: fold the smallest group into its closest neighbour.
+  if (o.splitFirst) groups = foldTo(model, groups, o.maxComponents, giant, o.minSize);
+  else while (effective(groups) > o.maxComponents) {
+    const order = groups.map((g, k) => ({ k, size: realSize(model, g), first: g[0] })).sort((a, b) => a.size - b.size || a.first - b.first);
     let done = false;
-    for (const limit of o.splitFirst ? [giant, Infinity] : [Infinity]) {
-      for (const { k } of order) {
-        let best = -1, bestW = 0;
-        groups.forEach((other, i) => { if (i !== k && sizes[i] + sizes[k] <= limit) { const w = connection(model, groups[k], other); if (w > bestW + 1e-12) { best = i; bestW = w; } } });
-        if (best >= 0) { mergeInto(groups, k, best); done = true; break; }
-      }
-      if (done) break;
+    for (const { k } of order) {
+      let best = -1, bestW = 0;
+      groups.forEach((other, i) => { if (i !== k) { const w = connection(model, groups[k], other); if (w > bestW + 1e-12) { best = i; bestW = w; } } });
+      if (best >= 0) { mergeInto(groups, k, best); done = true; break; }
     }
     if (!done) break;
   }
@@ -251,8 +263,11 @@ export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOption
     const candidates = groups.map((g, k) => ({ k, size: realSize(model, g), first: g[0] })).filter(x => x.size >= o.minSize * 2 && !unsplittable.has(x.first)).sort((a, b) => b.size - a.size || a.first - b.first);
     const top = candidates[0];
     if (!top || count >= o.maxComponents || (count >= o.minComponents && top.size <= giant)) break;
-    const parts = split(model, groups[top.k], o);
-    if (parts.length < 2 || effective(groups) - 1 + parts.length > o.maxComponents) { unsplittable.add(top.first); continue; }
+    let parts = split(model, groups[top.k], o);
+    const room = o.maxComponents - (count - 1);
+    // More parts than fit: as many as the minimum asks for, instead of leaving the group whole.
+    if (o.splitFirst && parts.length > room && room >= 2) parts = foldTo(model, parts, Math.max(2, Math.min(room, o.minComponents - (count - 1))), giant, o.minSize);
+    if (parts.length < 2 || parts.length > room) { unsplittable.add(top.first); continue; }
     groups.splice(top.k, 1, ...parts);
     groups.sort((a, b) => a[0] - b[0]);
   }
@@ -266,6 +281,44 @@ export function clusterFiles(graph: ClusterGraph, options: Partial<ClusterOption
   }
   kept.sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1));
   return { groups: kept, leftovers: leftovers.sort(), resolution: gamma };
+}
+
+/**
+ * Folds the smallest group into another one until `target` are left: into the one it is most connected to (dependencies, and
+ * files of one folder), else, for parts that share neither, into the one nearest in the folder tree (the smallest of several).
+ * A merge that passes `limit` files is made only when the smallest group fits nowhere. The links from folder to folder do not
+ * count here: the group that happens to hold a parent folder would be the neighbour of every package below it and take them all.
+ */
+function foldTo(model: Model, groups: number[][], target: number, limit: number, minSize: number): number[][] {
+  interface Part { ids: number[]; size: number; first: number; home: string; near: Map<Part, number> }
+  const all: Part[] = groups.map(ids => ({ ids, size: realSize(model, ids), first: ids[0], home: ids.filter(i => i < model.realCount).map(i => parentOf(model.ids[i])).reduce((a, b) => sharedFolder(a, b), parentOf(model.ids[ids[0]])), near: new Map() }));
+  let parts = all.filter(p => p.size > 0); // the others hold folders only
+  let count = parts.filter(p => p.size >= minSize).length;
+  if (count <= target) return groups;
+  const owner = new Map<number, Part>(parts.flatMap(p => p.ids.map(i => [i, p] as const)));
+  for (const p of parts) for (const i of p.ids) for (const [j, w] of model.adj[i]) {
+    const other = owner.get(j);
+    if ((i < model.realCount || j < model.realCount) && other && other !== p) p.near.set(other, (p.near.get(other) ?? 0) + w);
+  }
+  const depth = (a: Part, b: Part) => { const f = sharedFolder(a.home, b.home); return f ? f.split('/').length : 0; };
+  const before = (a: Part, b: Part) => a.size - b.size || a.first - b.first;
+  const choose = (from: Part, max: number): Part | null => {
+    let best: Part | null = null, bestW = 0;
+    for (const [p, w] of from.near) if (from.size + p.size <= max && (w > bestW + 1e-12 || (best && w > bestW - 1e-12 && p.first < best.first))) { best = p; bestW = w; }
+    if (best) return best;
+    let bestDepth = -1;
+    for (const p of parts) if (p !== from && from.size + p.size <= max) { const d = depth(from, p); if (d > bestDepth || (d === bestDepth && before(p, best!) < 0)) { best = p; bestDepth = d; } }
+    return best;
+  };
+  while (count > target && parts.length > 1) {
+    // The smallest group has the most room: when it fits nowhere, no other one does.
+    const from = parts.reduce((a, b) => (before(b, a) < 0 ? b : a)), to = choose(from, limit) ?? choose(from, Infinity)!;
+    for (const [p, w] of from.near) { p.near.delete(from); if (p !== to) { p.near.set(to, (p.near.get(to) ?? 0) + w); to.near.set(p, (to.near.get(p) ?? 0) + w); } }
+    count -= [from.size, to.size].filter(n => n >= minSize).length - (from.size + to.size >= minSize ? 1 : 0);
+    to.ids.push(...from.ids); to.home = sharedFolder(to.home, from.home); to.size += from.size; to.first = Math.min(to.first, from.first);
+    parts = parts.filter(p => p !== from);
+  }
+  return [...parts, ...all.filter(p => !p.size)].map(p => p.ids.sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]);
 }
 
 const distance = (count: number, o: ClusterOptions) => (count < o.minComponents ? o.minComponents - count : count > o.maxComponents ? count - o.maxComponents : 0);

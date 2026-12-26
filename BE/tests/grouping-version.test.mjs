@@ -52,11 +52,50 @@ test('packages that import nothing from each other still give a readable number 
   assert.ok(clusterFiles({ files, edges }, FROZEN).groups.length > 15, 'the frozen version leaves the range here');
 });
 
+/** `count` packages of `size` files side by side in one folder; `linked`: the files of a package import its first one. */
+function siblings(count, size, linked = true, root = 'packages') {
+  const files = Array.from({ length: count }, (_, p) => Array.from({ length: size }, (_, i) => `${root}/pkg${p}/src/f${i}.ts`));
+  return { files: files.flat(), edges: linked ? files.flatMap(names => names.slice(1).map(source => ({ source, target: names[0] }))) : [] };
+}
+const largest = ({ groups }) => Math.max(...groups.map(g => g.length));
+
+test('many packages in one folder are spread over the components: none of them takes the rest', () => {
+  for (const linked of [true, false]) for (const [count, size] of [[20, 10], [30, 10], [60, 10], [200, 5]]) {
+    const graph = siblings(count, size, linked), result = clusterFiles(graph), what = `${count} packages of ${size}, ${linked ? 'with' : 'without'} imports`;
+    assert.ok(result.groups.length >= 8 && result.groups.length <= 15, `${what}: ${result.groups.length} components`);
+    assert.ok(largest(result) <= graph.files.length / 4, `${what}: the largest component has ${largest(result)} files`);
+    assert.deepEqual([...result.groups.flat(), ...result.leftovers].sort(), [...graph.files].sort());
+  }
+});
+
+test('thousands of files in hundreds of packages are grouped at once', () => {
+  const graph = siblings(1000, 5), start = Date.now(), result = clusterFiles(graph);
+  assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms; the server answers nobody else meanwhile`);
+  assert.ok(result.groups.length >= 8 && result.groups.length <= 15);
+});
+
+test('few packages with more folders than there is room for are still split into the asked number', () => {
+  for (const [packages, modules, size, linked] of [[4, 13, 3, true], [5, 20, 3, true], [7, 20, 6, true], [6, 13, 2, false], [7, 40, 3, false]]) {
+    const files = [], edges = [];
+    for (let p = 0; p < packages; p++) for (let m = 0; m < modules; m++) for (let i = 0; i < size; i++) {
+      files.push(`packages/p${p}/src/m${m}/f${i}.ts`);
+      if (linked) edges.push({ source: files.at(-1), target: `packages/p${p}/src/m0/f0.ts` });
+    }
+    const { groups } = clusterFiles({ files, edges });
+    assert.ok(groups.length >= 8 && groups.length <= 15, `${packages} packages x ${modules} folders: ${groups.length} components`);
+  }
+});
+
 test('files with no dependency and nothing near them are still listed apart, not guessed into a component', () => {
   const { files, edges } = monorepo(10, 6, 30);
   const { groups, leftovers } = clusterFiles({ files: [...files, 'tools/once.ts', 'Makefile.ts'], edges });
   assert.deepEqual(leftovers, ['Makefile.ts', 'tools/once.ts']);
   assert.equal(groups.flat().length, files.length);
+  // The same when all code lies in one folder.
+  const inside = clusterFiles({ files: [...files, 'tools/once.ts', 'Makefile.ts'].map(f => `BE/src/${f}`), edges: edges.map(e => ({ source: `BE/src/${e.source}`, target: `BE/src/${e.target}` })) });
+  assert.deepEqual(inside.leftovers, ['BE/src/Makefile.ts', 'BE/src/tools/once.ts']);
+  // But not when that would leave most files over: the folders are then all there is to go by.
+  assert.deepEqual(clusterFiles({ files: Array.from({ length: 40 }, (_, i) => `src/m${i}/f.xyz`), edges: [] }).leftovers, []);
   // Two files of one folder hold each other, as before.
   assert.deepEqual(clusterFiles({ files: [...files, 'tools/a.ts', 'tools/b.ts'], edges }).leftovers, []);
   assert.deepEqual(clusterFiles({ files: ['a/x.ts', 'b/y.ts'], edges: [] }), { groups: [], leftovers: ['a/x.ts', 'b/y.ts'], resolution: 1 });
