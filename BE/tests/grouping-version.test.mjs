@@ -63,8 +63,32 @@ test('many packages in one folder are spread over the components: none of them t
   for (const linked of [true, false]) for (const [count, size] of [[20, 10], [30, 10], [60, 10], [200, 5]]) {
     const graph = siblings(count, size, linked), result = clusterFiles(graph), what = `${count} packages of ${size}, ${linked ? 'with' : 'without'} imports`;
     assert.ok(result.groups.length >= 8 && result.groups.length <= 15, `${what}: ${result.groups.length} components`);
-    assert.ok(largest(result) <= graph.files.length / 4, `${what}: the largest component has ${largest(result)} files`);
+    assert.ok(largest(result) <= graph.files.length * 0.15, `${what}: the largest component has ${largest(result)} files`);
     assert.deepEqual([...result.groups.flat(), ...result.leftovers].sort(), [...graph.files].sort());
+  }
+});
+
+test('a package that all others import does not take more than a quarter of the files', () => {
+  const graph = siblings(30, 10);
+  for (let p = 1; p < 30; p++) graph.edges.push({ source: `packages/pkg${p}/src/f0.ts`, target: 'packages/pkg0/src/f0.ts' });
+  assert.ok(largest(clusterFiles(graph)) <= graph.files.length / 4);
+});
+
+test('packages of one file are spread over the components too', () => {
+  for (const [ones, threes] of [[30, 10], [40, 20], [100, 0]]) {
+    const files = [...siblings(ones, 1, false, 'libs').files, ...siblings(threes, 3, false, 'libs/more').files], result = clusterFiles({ files, edges: [] });
+    assert.ok(result.groups.length >= 8 && result.groups.length <= 15, `${ones} + ${threes}: ${result.groups.length} components`);
+    assert.ok(largest(result) <= files.length / 4, `${ones} + ${threes}: the largest component has ${largest(result)} of ${files.length} files`);
+  }
+});
+
+test('a new package that nothing imports leaves most components as they were', () => {
+  const names = files => new Set(clusterFiles({ files, edges: [] }).groups.map(g => g.join()));
+  for (const step of [3, 7]) {
+    const files = Array.from({ length: 40 }, (_, p) => Array.from({ length: 3 + (p * step) % 13 }, (_, i) => `packages/p${String(p).padStart(2, '0')}/src/f${i}.ts`)).flat();
+    const before = names(files), after = names([...files, ...['a', 'b', 'c'].map(n => `packages/p12x/src/${n}.ts`)]);
+    const same = [...before].filter(g => after.has(g)).length;
+    assert.ok(same >= before.size - 4, `${same} of ${before.size} components are unchanged`);
   }
 });
 
@@ -94,6 +118,9 @@ test('files with no dependency and nothing near them are still listed apart, not
   // The same when all code lies in one folder.
   const inside = clusterFiles({ files: [...files, 'tools/once.ts', 'Makefile.ts'].map(f => `BE/src/${f}`), edges: edges.map(e => ({ source: `BE/src/${e.source}`, target: `BE/src/${e.target}` })) });
   assert.deepEqual(inside.leftovers, ['BE/src/Makefile.ts', 'BE/src/tools/once.ts']);
+  // And when a config file lies beside that folder.
+  const modules = Array.from({ length: 60 }, (_, i) => `src/m${i % 10}/f${i}.ts`), links = modules.slice(10).map((source, i) => ({ source, target: modules[i % 10] }));
+  assert.deepEqual(clusterFiles({ files: [...modules, 'src/tools/once.ts', 'vite.config.ts'], edges: links }).leftovers, ['src/tools/once.ts', 'vite.config.ts']);
   // But not when that would leave most files over: the folders are then all there is to go by.
   assert.deepEqual(clusterFiles({ files: Array.from({ length: 40 }, (_, i) => `src/m${i}/f.xyz`), edges: [] }).leftovers, []);
   // Two files of one folder hold each other, as before.
