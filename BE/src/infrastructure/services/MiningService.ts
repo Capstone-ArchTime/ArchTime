@@ -39,7 +39,8 @@ import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../..
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
-import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel } from '../../config/method.js';
+import '../../config/processGuards.js';
+import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel, type ExtractorVersion } from '../../config/method.js';
 import { graphHash } from '../../domain/architecture/buildView.js';
 import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
@@ -72,6 +73,8 @@ const isEvident = (basis: EvidenceBasis, diff: Counts) =>
  * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
  */
 const SNAPSHOTS_PER_INSERT = 5;
+/** Git for Windows refuses paths over 260 characters without it; elsewhere it changes nothing. */
+const LONG_PATHS = ['-c', 'core.longpaths=true'];
 const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
 /** Commits per `git log --no-walk` call when recording changed files: their hashes must fit on one command line. */
 const COMMITS_PER_LOG = 300;
@@ -351,6 +354,27 @@ export class MiningService {
 
   // ---------- worker ----------
 
+  /**
+   * Puts one commit's files in the clone. A checkout that fails half way (a path too long for Windows, a full disk) leaves
+   * the files it had written, and Git does not take them away later because no commit it checked out has them: they were
+   * read as part of every commit after it. They are removed, and long paths are allowed. The frozen method
+   * (ARCHTIME_METHOD=v1) keeps the plain checkout its results were mined with.
+   */
+  private static async checkout(git: SimpleGit, hash: string, version: ExtractorVersion) {
+    if (version === 'v1') { await git.raw(['checkout', '--force', '--quiet', hash]); return; }
+    try {
+      await git.raw([...LONG_PATHS, 'checkout', '--force', '--quiet', hash]);
+    } catch (error) {
+      await this.removeLeftovers(git);
+      throw error;
+    }
+  }
+
+  /** Removes what no checked-out commit put in the clone; the clone holds nothing else (it is a cache, made here). */
+  private static async removeLeftovers(git: SimpleGit) {
+    try { await git.raw([...LONG_PATHS, 'clean', '-ffdxq']); } catch (error) { console.warn('[mining] files left by a stopped checkout could not be removed:', String((error as Error)?.message ?? error).slice(0, 200)); }
+  }
+
   private static repoDir(projectId: string) {
     return path.join(CACHE_ROOT, String(projectId));
   }
@@ -488,6 +512,8 @@ export class MiningService {
       let firstFailure = '';
       let lastWrite = 0;
 
+      if (batches.length && version !== 'v1') await this.removeLeftovers(git); // of a run that was stopped inside a checkout
+
       for (let b = 0; b < batches.length; b++) {
         checkCancel();
         const snapshotDocs: any[] = [];
@@ -502,7 +528,7 @@ export class MiningService {
           }
 
           try {
-            await git.raw(['checkout', '--force', '--quiet', commit.hash]);
+            await this.checkout(git, commit.hash, version);
             const current = version !== 'v1';
             const { nodes, edges, packageLinks } = extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current });
             const extractor = extractorLabel(version, nodes, packageLinks);

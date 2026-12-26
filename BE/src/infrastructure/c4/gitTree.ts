@@ -1,6 +1,7 @@
 // Reads a repository's files at one commit straight from git objects (ls-tree, cat-file --batch): the working tree is
 // never checked out or touched, so a mining job using the same clone is not disturbed and no file of another commit is
 // mixed in. Environment files and files that look like keys or credentials are never listed, so never read.
+import "../../config/processGuards.js";
 import { spawn } from "node:child_process";
 
 // Same rule as MiningService: git variables and programs git could run are not passed on from the server's environment.
