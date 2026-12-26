@@ -2,8 +2,9 @@
 //
 // A map of 8 to 15 components is made to be read: most of what a release changes (a package added, moved, merged into
 // another) is smaller than one component and does not show in it. The folders developers made, down to a fixed depth, are
-// small enough to show it, need no grouping, and are the same for everyone. In the evaluation of 26/12/2026 this level
-// found more of the changes maintainers had written down than the map did (research/improvement-2026-12).
+// small enough to show it, need no grouping, and are the same for everyone. In the evaluation of 26/12/2026 (Storybook, seen
+// data) this level found 5 of 11 changes that maintainers had written down, the map 1, and folders of the same depth without the
+// rules below 6 (research/improvement-2026-12): the rules are there to say rightly what happened, not to find more.
 // Pure and deterministic.
 
 import { groupByDirectory } from './baseline.js';
