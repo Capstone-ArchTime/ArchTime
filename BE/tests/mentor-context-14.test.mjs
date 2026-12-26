@@ -367,6 +367,8 @@ test('every kind of folder change is told in words, and changes of one or two fi
   };
   assert.deepEqual(step([...rest, ...old], go(old, 'lib/new/')), ['moved lib/old -> lib/new (8 files moved)']);
   assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/y/')), ['split lib/old -> lib/old + web/y (3 files moved)']);
+  assert.deepEqual(step([...rest, ...old], [...go(old.slice(0, 4), 'web/y/'), ...go(old.slice(4, 7), 'web/z/'), ...go(old.slice(7), 'web/x/')]), ['split lib/old -> web/y (4) + web/z (3) (7 files moved, 1 elsewhere)']);
+  assert.deepEqual(step([...rest, ...old.slice(0, 3)], ['web/y/', 'web/z/', 'web/w/'].flatMap((to, i) => go(old.slice(i, i + 1), to))), ['scattered lib/old -> web/w (1) + web/y (1) + web/z (1) (3 files moved)'], 'single files are no split');
   assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/x/old-')), ['part of lib/old -> web/x (3 files moved)']);
   assert.deepEqual(step([...rest, ...old], go(old, 'web/x/old-')), ['merged lib/old -> web/x (8 files moved)']);
   assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/x/old-'), old.slice(3)), ['gone lib/old (5 deleted, 3 moved to web/x)']);

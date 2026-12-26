@@ -1091,9 +1091,11 @@ export function createProjectRouter(
    *       Không cần snapshot đã có component và không dùng AI. Cho thấy những thay đổi nhỏ hơn một component. Mỗi thay đổi
    *       nói về một thư mục mới, mất, chuyển chỗ, gộp hay tách, ở bất kỳ cấp nào, tính cả mọi thứ bên trong; inside là các
    *       thư mục lớn nhất trong đó. removed: số file bị xoá nhiều hơn số file chuyển đi, after là nơi phần lớn hơn của số
-   *       còn lại chuyển đến. folderStays (renamed, merged, split): thư mục cũ vẫn còn file, hoặc một phần file của nó đi
-   *       nơi khác. Một hai file rời một thư mục còn lại thì không báo. within: package (thư mục tối đa 3 cấp) có ở cả hai
-   *       snapshot mà thay đổi nằm gọn bên trong. restructured, reason "replaced": package có ở cả hai snapshot nhưng ít
+   *       còn lại chuyển đến. folderStays (renamed): chỉ một phần chuyển đi, thư mục cũ vẫn còn file. elsewhere (renamed,
+   *       merged, split): số file của thư mục đã mất chuyển đến nơi không được nêu tên. split: part là số file đi về từng nơi;
+   *       dưới hai nơi có từ 3 file trở lên thì chỉ là vài file rời nhau. isNew: thư mục sau chưa có file nào ở snapshot
+   *       trước. Một hai file rời một thư mục còn lại thì không báo. within: package (thư mục tối đa 3 cấp) có ở cả hai
+   *       snapshot mà thay đổi nằm gọn bên trong; inPackages: tổng của các package có nhiều thay đổi, mỗi file đếm một lần. restructured, reason "replaced": package có ở cả hai snapshot nhưng ít
    *       nhất một nửa số file đã là file khác (direct: chỉ tính các file nằm ngay trong thư mục đó). extraction.sameFiles = false: có thể một trong hai snapshot do bản ArchTime
    *       cũ đọc, bản này bỏ qua file Kotlin, nên file .kt báo mới hay bị xoá có thể vốn có ở cả hai; cũng có thể là false
    *       khi cùng một bản đọc cả hai.
@@ -1103,7 +1105,7 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after (mỗi bên: { folder, files, inside, insideTotal }), reason, folderStays, direct, within, moved, added, removed }] }" }
+   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after (mỗi bên: { folder, files, inside, insideTotal, isNew, part }), reason, folderStays, elsewhere, direct, within, moved, added, removed }], inPackages: [{ folder, moved, added, removed }] }" }
    *       400: { description: Thiếu snapshot hoặc hai snapshot trùng nhau }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/lineage:

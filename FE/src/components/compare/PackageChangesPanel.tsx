@@ -57,7 +57,7 @@ export default function PackageChangesPanel({ projectId, baseId, targetId }: { p
     return () => controller.abort();
   }, [pair, projectId, baseId, targetId]);
   const { result, error } = state.pair === pair ? state : { result: undefined, error: undefined };
-  const changes = result?.changes ?? [], rows = packageRows(changes), small = rows.filter(r => r.small).length, first = rows.filter(r => !r.small).slice(0, SHOWN);
+  const changes = result?.changes ?? [], rows = packageRows(changes, result?.inPackages), small = rows.filter(r => r.small).length, first = rows.filter(r => !r.small).slice(0, SHOWN);
 
   return (
     <section className="shrink-0" aria-label={m('title')}>

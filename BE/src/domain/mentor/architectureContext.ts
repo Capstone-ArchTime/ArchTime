@@ -160,8 +160,11 @@ function folderChange(c: PackageChange): string {
   if (c.kind === 'added') return `new ${names(c.after)} (${n(c.added + c.moved)}${c.moved ? `, ${c.moved} of them moved there` : ''})`;
   if (c.kind === 'removed') return `gone ${names(c.before)} (${c.removed} deleted${c.moved ? `, ${c.moved} moved${c.after.length ? ` to ${names(c.after)}` : ' elsewhere'}` : ''})`;
   if (c.kind === 'restructured') return `replaced files ${c.direct ? 'directly ' : ''}in ${names(c.after)} (${c.added} new, ${c.removed} deleted, ${c.moved} moved)`;
-  const told = c.kind === 'renamed' ? (c.folderStays ? 'part of' : 'moved') : c.kind;
-  return `${told} ${names(c.before)} -> ${names(c.after)} (${n(c.moved)} moved)`;
+  // Fewer than two parts of some size: single files that went here and there, not a split.
+  const inParts = c.after.filter(p => (p.part ?? 0) >= EVIDENCE_RULE.minPartFiles).length > 1 || c.after.some(p => p.folder === c.before[0].folder);
+  const told = c.kind === 'renamed' ? (c.folderStays ? 'part of' : 'moved') : c.kind === 'split' && !inParts ? 'scattered' : c.kind;
+  const places = c.kind === 'split' ? c.after.map(p => `${oneLine(p.folder)}${p.part && p.part < c.moved ? ` (${p.part})` : ''}`).join(' + ') : names(c.after);
+  return `${told} ${names(c.before)} -> ${places} (${n(c.moved)} moved${c.elsewhere ? `, ${c.elsewhere} elsewhere` : ''})`;
 }
 
 /**
