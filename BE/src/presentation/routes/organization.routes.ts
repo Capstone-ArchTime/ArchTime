@@ -15,25 +15,6 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
   /**
    * @swagger
    * /api/organizations:
-   *   post:
-   *     tags: [Organizations]
-   *     summary: Tạo tổ chức; người tạo trở thành Organization Owner
-   *     security: [{ BearerAuth: [] }]
-   *     requestBody:
-   *       required: true
-   *       content:
-   *         application/json:
-   *           schema:
-   *             type: object
-   *             required: [name]
-   *             properties:
-   *               name: { type: string, minLength: 2, maxLength: 100, example: "Acme Engineering" }
-   *               description: { type: string, maxLength: 500 }
-   *     responses:
-   *       201:
-   *         description: "{ organization: { id, name, description, createdBy, myRole: owner, memberCount: 1 } }"
-   *       400:
-   *         $ref: '#/components/responses/ValidationError'
    *   get:
    *     tags: [Organizations]
    *     summary: Các tổ chức tôi là thành viên, kèm role của tôi
@@ -42,7 +23,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *       200:
    *         description: "{ organizations: [{ id, name, myRole, memberCount }] }"
    */
-  router.post("/", controller.create);
+  // BR-ACC-14: opening an organization is POST /api/admin/organizations, by a System Administrator.
   router.get("/", controller.listMine);
 
   /**
@@ -288,7 +269,7 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    * /api/organizations/{orgId}/projects/{projectId}/manager:
    *   put:
    *     tags: [Organizations]
-   *     summary: Gán quản lý project (assignProjectManager, org:projects); Admin không tự gán mình (BR-ACC-02)
+   *     summary: Gán quản lý project (assignProjectManager, org:projects); Owner tự gán mình được và có ghi audit (BR-ACC-12), Admin thì không (BR-ACC-02)
    *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: orgId, required: true, schema: { type: string } }
@@ -311,6 +292,27 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *         description: Project không thuộc tổ chức này
    */
   router.put("/:orgId/projects/:projectId/manager", controller.assignProjectManager);
+
+  /**
+   * @swagger
+   * /api/organizations/{orgId}/projects/{projectId}/manager/{pmUserId}:
+   *   delete:
+   *     tags: [Organizations]
+   *     summary: Thu lại vai trò quản lý project (org:projects). Admin chỉ thu của Member; chủ project thì vẫn là chủ
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: orgId, required: true, schema: { type: string } }
+   *       - { in: path, name: projectId, required: true, schema: { type: string } }
+   *       - { in: path, name: pmUserId, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: "{ projectId, pmUserId }"
+   *       403:
+   *         description: Không có org:projects, hoặc Admin thu vai trò của Owner hay Admin
+   *       404:
+   *         description: Project không thuộc tổ chức này, hoặc người này không phải quản lý của project
+   */
+  router.delete("/:orgId/projects/:projectId/manager/:pmUserId", controller.unassignProjectManager);
 
   /**
    * @swagger

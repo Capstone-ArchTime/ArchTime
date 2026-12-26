@@ -118,6 +118,16 @@ test('an organization invitation reads in English and Vietnamese, with fallbacks
   const bare = parseNotification(raw({ kind: 'organization.invitation', params: {} }));
   assert.deepEqual(describeNotification(bare, 'en'), { title: 'Invitation to an organization', body: 'An owner invited you as a member. Open Organizations to accept or decline.' });
 });
+test('a workspace invitation reads in English and Vietnamese, and leads to the page that answers it', () => {
+  const link = '/invitations/accept?token=abc';
+  const n = parseNotification(raw({ kind: 'workspace.invitation', link, params: { projectId: 'p1', projectName: 'Shop', invitedByName: 'Mai', role: 'developer-analyst' } }));
+  assert.equal(n.link, link);
+  assert.deepEqual(describeNotification(n, 'en'), { title: 'Invitation to the workspace Shop', body: 'Mai invited you as a member. Open it to accept or decline.' });
+  assert.deepEqual(describeNotification(n, 'vi'), { title: 'Lời mời vào không gian làm việc Shop', body: 'Mai mời bạn với vai trò thành viên. Mở để chấp nhận hoặc từ chối.' });
+  const manager = parseNotification(raw({ kind: 'workspace.invitation', params: { projectName: 'Shop', role: 'project-maintainer' } }));
+  assert.equal(describeNotification(manager, 'en').body, 'A project manager invited you as a project manager. Open it to accept or decline.');
+  assert.equal(notificationLook('workspace.invitation'), 'invitation');
+});
 test('learning-path notices read in English and Vietnamese, one or many, with fallbacks for missing names', () => {
   const base = { projectId: 'p1', projectName: 'Shop', pathId: 'x1', pathTitle: 'Week 1' };
   const assigned = parseNotification(raw({ kind: 'onboarding.assigned', link: '/learning/p1/x1', params: { ...base, assignedByName: 'Mai', steps: 4 } }));

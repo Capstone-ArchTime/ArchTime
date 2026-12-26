@@ -393,6 +393,26 @@ test("ApprovalQueue: creates request, approves idempotently, rejects with reason
   }
 });
 
+test("BR-ACC-13: nobody approves their own request, whatever their role; they may withdraw it, and nothing is applied", async (t) => {
+  const approval = {
+    _id: "appr-3", projectId: "p1", type: "architecture_change", status: ApprovalStatus.PENDING, requestedBy: "maintainer-1",
+    data: { diagram: { components: [{ id: "api", name: "API", kind: "Service" }], dependencies: [] } },
+    async save() { return this; }, toJSON() { return { id: this._id, status: this.status, reviewedBy: this.reviewedBy }; },
+  };
+  t.mock.method(ApprovalRequestModel, "findOne", async () => approval);
+  let saves = 0;
+  const workspaces = { async findByProjectId() { return null; }, async save(w) { saves++; return w; } };
+  const approve = new ApproveRequestUseCase(new MongoApprovalRequestRepository(), workspaces, async () => null);
+  await assert.rejects(approve.execute({ projectId: "p1", approvalId: "appr-3", reviewerId: "maintainer-1" }),
+    (err) => err instanceof AppError && err.statusCode === 403 && err.code === "SELF_APPROVAL_FORBIDDEN");
+  assert.deepEqual([approval.status, saves], [ApprovalStatus.PENDING, 0]);
+  await new RejectRequestUseCase(new MongoApprovalRequestRepository()).execute({ projectId: "p1", approvalId: "appr-3", reviewerId: "maintainer-1", reviewNote: "Withdrawn" });
+  assert.equal(approval.status, ApprovalStatus.REJECTED);
+  approval.status = ApprovalStatus.PENDING;
+  await approve.execute({ projectId: "p1", approvalId: "appr-3", reviewerId: "maintainer-2" });
+  assert.deepEqual([approval.status, saves], [ApprovalStatus.APPROVED, 1], "another project manager approves it");
+});
+
 test("Architecture change request: approving applies the proposed diagram, confirms it and moves the baseline (BR-32)", async () => {
   const origFindOne = ApprovalRequestModel.findOne;
   let saved = null;
@@ -684,6 +704,44 @@ test("ProjectDashboard: aggregates health score, rules compliance, and team metr
     SnapshotModel.countDocuments = origSnapCount;
     SnapshotModel.findOne = origSnapFindOne;
     ApprovalRequestModel.countDocuments = origApprCount;
+  }
+});
+
+test("ProjectInvitations: someone with an account is told by e-mail and in the app, and neither depends on the other", async () => {
+  const projectRepo = createMockProjectRepo([{ id: "p1", name: "ArchTime Core" }]);
+  const userRepo = createMockUserRepo([{ id: "u-owner", name: "Mai", email: "mai@archtime.io" }, { id: "u-new", name: "Lan", email: "lan@archtime.io", language: "vi" }]);
+  const origCreate = ProjectInvitationModel.create;
+  const origDeleteMany = ProjectInvitationModel.deleteMany;
+  const quiet = console.warn;
+  try {
+    console.warn = () => {};
+    ProjectInvitationModel.deleteMany = async () => ({ deletedCount: 0 });
+    ProjectInvitationModel.create = async (doc) => ({ ...doc, toJSON: () => ({ ...doc }) });
+    const mails = [], bells = [];
+    let failing = "";
+    const email = { async sendProjectInvitation(to, _p, _r, url, language) { if (failing === "mail") throw new Error("no mail server"); mails.push({ to, url, language }); } };
+    const notify = async (list) => { if (failing === "bell") throw new Error("no database"); bells.push(...list); };
+    const invite = new InviteProjectMemberTokenUseCase(new MongoProjectInvitationRepository(), projectRepo, createMockMemberRepo([]), userRepo, email, "https://archtime.example.edu", undefined, notify);
+    const send = async (address) => { const i = await invite.execute({ projectId: "p1", email: address, invitedBy: "u-owner" }); await new Promise((resolve) => setImmediate(resolve)); return i; };
+
+    const first = await send("lan@archtime.io");
+    const link = `/invitations/accept?token=${first.token}`;
+    assert.deepEqual(mails, [{ to: "lan@archtime.io", url: `https://archtime.example.edu${link}`, language: "vi" }]);
+    assert.deepEqual(bells, [{ userId: "u-new", kind: "workspace.invitation", link, params: { projectId: "p1", projectName: "ArchTime Core", invitedByName: "Mai", role: "developer-analyst" } }]);
+
+    failing = "mail";
+    await send("lan@archtime.io");
+    assert.deepEqual([mails.length, bells.length], [1, 2], "a mail server that is down does not hide the invitation");
+    failing = "bell";
+    await send("lan@archtime.io");
+    assert.deepEqual([mails.length, bells.length], [2, 2]);
+    failing = "";
+    await send("nobody@archtime.io");
+    assert.deepEqual([mails.length, bells.length], [3, 2], "without an account there is only the e-mail");
+  } finally {
+    console.warn = quiet;
+    ProjectInvitationModel.create = origCreate;
+    ProjectInvitationModel.deleteMany = origDeleteMany;
   }
 });
 

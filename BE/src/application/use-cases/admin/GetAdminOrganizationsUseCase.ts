@@ -2,6 +2,7 @@ import { OrganizationRole, isSuspended, type IOrganization } from "../../../doma
 import type { IProject, ProjectStatus, RepoVisibility } from "../../../domain/entities/Project.js";
 import type { IOrganizationRepository } from "../../../domain/interfaces/IOrganizationRepository.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
+import type { OrganizationUseCases } from "../organizations/OrganizationUseCases.js";
 import type { IUserRepository } from "../../../domain/interfaces/IUserRepository.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../../shared/errors/AppError.js";
 import { buildPaginationMeta, type PaginationMeta } from "../../../shared/utils/apiResponse.js";
@@ -21,6 +22,8 @@ export interface AdminOrganizationSummary {
   createdAt: Date;
   createdBy: AdminPerson;
   owners: AdminPerson[];
+  /** Asked to own it and not answered yet (BR-ACC-14); expired = the link no longer works, invite again. */
+  invitedOwners: (AdminPerson & { expiresAt: Date; expired: boolean })[];
   memberCount: number;
   projectCount: number;
   /** RF-14: active, or suspended by a System Administrator (with when, by whom and why). */
@@ -51,9 +54,10 @@ export function projectMetadata(p: IProject): AdminOrganizationProject {
 
 export class GetAdminOrganizationsUseCase {
   constructor(
-    private readonly organizations: Pick<IOrganizationRepository, "findPaginated" | "findById" | "listMembers">,
+    private readonly organizations: Pick<IOrganizationRepository, "findPaginated" | "findById" | "listMembers" | "listInvited">,
     private readonly projects: Pick<IProjectRepository, "findByOrganizationId">,
     private readonly users: Pick<IUserRepository, "findById">,
+    private readonly invitationTtlMs: number = 7 * 86_400_000,
   ) {}
 
   private async person(userId: string, cache: Map<string, Promise<AdminPerson>>): Promise<AdminPerson> {
@@ -66,13 +70,17 @@ export class GetAdminOrganizationsUseCase {
   }
 
   private async describe(org: IOrganization, cache: Map<string, Promise<AdminPerson>>) {
-    const [members, projects] = await Promise.all([this.organizations.listMembers(org.id), this.projects.findByOrganizationId(org.id)]);
-    const [createdBy, owners] = await Promise.all([
+    const [members, invited, projects] = await Promise.all([this.organizations.listMembers(org.id), this.organizations.listInvited(org.id), this.projects.findByOrganizationId(org.id)]);
+    const [createdBy, owners, invitedOwners] = await Promise.all([
       this.person(org.createdBy, cache),
       Promise.all(members.filter(m => m.role === OrganizationRole.OWNER).map(m => this.person(m.userId, cache))),
+      Promise.all(invited.filter(m => m.role === OrganizationRole.OWNER).map(async m => {
+        const expiresAt = new Date(new Date(m.createdAt).getTime() + this.invitationTtlMs);
+        return { ...(await this.person(m.userId, cache)), expiresAt, expired: expiresAt.getTime() <= Date.now() };
+      })),
     ]);
     const summary: AdminOrganizationSummary = {
-      id: org.id, name: org.name, description: org.description ?? null, createdAt: org.createdAt, createdBy, owners,
+      id: org.id, name: org.name, description: org.description ?? null, createdAt: org.createdAt, createdBy, owners, invitedOwners,
       memberCount: members.length, projectCount: projects.length,
       status: isSuspended(org) ? "suspended" : "active",
       suspension: org.suspension ? { at: org.suspension.at, by: await this.person(org.suspension.by, cache), reason: org.suspension.reason } : null,
@@ -106,7 +114,32 @@ export class GetAdminOrganizationsUseCase {
 export const SUSPENSION_REASON_MIN = 5;
 export const SUSPENSION_REASON_MAX = 500;
 
-export type OrganizationAudit = (entry: { action: "ORGANIZATION_SUSPEND" | "ORGANIZATION_REACTIVATE"; userId: string; targetId: string; details: Record<string, unknown>; ipAddress?: string }) => Promise<void>;
+export type OrganizationAudit = (entry: { action: "ORGANIZATION_CREATE" | "ORGANIZATION_OWNER_INVITE" | "ORGANIZATION_SUSPEND" | "ORGANIZATION_REACTIVATE"; userId: string; targetId: string; details: Record<string, unknown>; ipAddress?: string }) => Promise<void>;
+
+/**
+ * BR-ACC-14: only a System Administrator opens an organization, naming by e-mail the person who will own it; nobody
+ * opens one for themselves. Both steps are audited, and answer with the same metadata view as the rest of this page.
+ */
+export class OpenOrganizationUseCase {
+  constructor(
+    private readonly organizations: Pick<OrganizationUseCases, "createForOwner" | "inviteFirstOwner">,
+    private readonly view: Pick<GetAdminOrganizationsUseCase, "get">,
+    private readonly audit: OrganizationAudit,
+  ) {}
+
+  async open(input: { adminId: string; name: unknown; description?: unknown; ownerEmail: unknown; ipAddress?: string }): Promise<AdminOrganizationDetail> {
+    const { organization, ownerUserId } = await this.organizations.createForOwner(input);
+    await this.audit({ action: "ORGANIZATION_CREATE", userId: input.adminId, targetId: organization.id, details: { name: organization.name, ownerUserId }, ipAddress: input.ipAddress });
+    return this.view.get(organization.id);
+  }
+
+  async inviteOwner(input: { organizationId: string; adminId: string; email: unknown; ipAddress?: string }): Promise<AdminOrganizationDetail> {
+    const { ownerUserId } = await this.organizations.inviteFirstOwner(input);
+    const detail = await this.view.get(input.organizationId);
+    await this.audit({ action: "ORGANIZATION_OWNER_INVITE", userId: input.adminId, targetId: detail.id, details: { name: detail.name, ownerUserId }, ipAddress: input.ipAddress });
+    return detail;
+  }
+}
 
 /**
  * Temporary suspension of an organization by a System Administrator (RF-14, UC-25). While suspended its workspaces are

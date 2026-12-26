@@ -4,7 +4,7 @@ Căn cứ: tài liệu tổng quan hệ thống 20/10/2026 (§3 khái niệm "On
 
 ## 1. Khái niệm
 
-- **Lộ trình** thuộc về một project, do mentor (Maintainer), Project Owner hoặc Organization Owner soạn. Gồm các **bước** theo thứ tự, mỗi bước thuộc một trong bốn loại:
+- **Lộ trình** thuộc về một project, do mentor (Maintainer) hoặc chủ project cá nhân soạn. Gồm các **bước** theo thứ tự, mỗi bước thuộc một trong bốn loại:
 
 | Loại | Trỏ tới | Ý nghĩa |
 |---|---|---|
@@ -43,7 +43,7 @@ Workspace chưa mine lần nào thì chưa có snapshot để ghim: bước comp
 
 | Việc | Cần quyền | Ai có |
 |---|---|---|
-| Soạn, sửa, xóa, công bố, giao, thu hồi lộ trình; xem tiến độ của mọi người | ghi vào project (`write`) | Project Owner, Maintainer, Organization Owner (và quản trị hệ thống với project cá nhân: xem ghi chú dưới bảng) |
+| Soạn, sửa, xóa, công bố, giao, thu hồi lộ trình; xem tiến độ của mọi người | ghi vào project (`write`) | Maintainer, chủ project cá nhân; Organization Owner chỉ khi được gán làm Maintainer, BR-ACC-12 (và quản trị hệ thống với project cá nhân: xem ghi chú dưới bảng) |
 | Học: xem lộ trình được giao cho mình, đánh dấu bước xong, trả lời câu hỏi | đọc project (`read`) **và** được giao lộ trình đó | người được giao |
 
 **Ghi chú về quản trị hệ thống.** Bảng §4.2 của tài liệu tổng quan để trống ô của System Administrator ở hai việc "soạn và giao onboarding path" và "xem tiến độ của người khác". Code hiện tại lệch một điểm so với bảng đó: `ProjectAccessPolicy` cho quản trị hệ thống toàn bộ quyền bảo trì (gồm `write`) trên project **cá nhân** (project của tổ chức thì chỉ có metadata), nên họ cũng soạn/giao lộ trình và xem tiến độ được ở project cá nhân. Chưa chặn riêng vì mọi tính năng ghi khác của project cá nhân (scan, mine, ADR, rule) đều đi qua cùng chính sách đó; nếu nhóm muốn siết thì sửa ở `ProjectAccessPolicy` cho mọi tính năng, không chỉ lộ trình.
@@ -92,7 +92,7 @@ Quyết định đã chọn (tài liệu tổng quan chưa nêu chi tiết, dễ
 
 - **Câu hỏi kiểm tra là trắc nghiệm có chấm tự động**, để mentor thấy được số lần thử của từng người và lộ trình có đo được. Bước đọc (component, commit, adr) do người học tự đánh dấu "đã xong".
 - Hoàn thành một câu hỏi cần trả lời đúng; trả lời sai chỉ tăng số lần thử, không giới hạn số lần, và lời giải thích chỉ hiện sau khi trả lời đúng.
-- Chỉ **thành viên project** (hoặc chủ project) được giao lộ trình; Organization Owner không phải thành viên thì không nhận được, nhưng soạn và xem tiến độ được ở mọi project của tổ chức.
+- Chỉ **thành viên project** (hoặc chủ project) được giao lộ trình; Organization Owner không phải thành viên thì không nhận được và cũng không soạn được; họ chỉ xem tiến độ tổng hợp ở trang tổ chức.
 - Lộ trình thuộc một project, không dùng chung giữa các project.
 
 ## 7. Giao diện

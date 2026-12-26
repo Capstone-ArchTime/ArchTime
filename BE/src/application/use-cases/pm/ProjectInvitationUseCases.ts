@@ -4,6 +4,7 @@ import {
   InvitationStatus,
   type IProjectInvitation,
 } from "../../../domain/entities/ProjectInvitation.js";
+import type { NewNotification } from "../../../domain/entities/Notification.js";
 import { ProjectMemberRole, MemberStatus } from "../../../domain/entities/ProjectMember.js";
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
@@ -35,6 +36,8 @@ export class InviteProjectMemberTokenUseCase {
     /** Where the frontend runs; the email links to its /invitations/accept page. */
     private readonly frontendUrl = "http://localhost:5173",
     private readonly organizations?: OrganizationMembershipLookup,
+    /** Tells an invited person who has an account in the app too (the bell), with the same link as the e-mail. */
+    private readonly notify?: (notifications: NewNotification[]) => Promise<unknown>,
   ) {}
 
   async execute(input: InviteMemberTokenInput): Promise<IProjectInvitation> {
@@ -74,10 +77,22 @@ export class InviteProjectMemberTokenUseCase {
       expiresAt,
     });
 
+    // The e-mail and the bell do not depend on each other: a mail server that is down never hides the invitation from
+    // someone with an account, and neither failure undoes it.
+    const acceptPath = `/invitations/accept?token=${encodeURIComponent(token)}`;
+    const inviter = await Promise.resolve(this.userRepository.findById(input.invitedBy)).catch(() => null);
+    if (existingUser && this.notify) {
+      this.notify([{
+        userId: existingUser.id, kind: "workspace.invitation", link: acceptPath,
+        params: { projectId: project.id, projectName: project.name, invitedByName: inviter?.name ?? "", role: invitation.role },
+      }]).catch((err: unknown) => {
+        console.warn("[InviteProjectMemberToken] notification not stored:", err instanceof Error ? err.message : err);
+      });
+    }
+
     if (this.emailService?.sendProjectInvitation) {
-      const inviteUrl = `${this.frontendUrl.replace(/\/+$/, "")}/invitations/accept?token=${encodeURIComponent(token)}`;
+      const inviteUrl = `${this.frontendUrl.replace(/\/+$/, "")}${acceptPath}`;
       // In the invitee's language when they have an account, otherwise in the language of whoever invited them.
-      const inviter = existingUser ? null : await this.userRepository.findById(input.invitedBy).catch(() => null);
       const language = existingUser?.language ?? inviter?.language;
       this.emailService
         .sendProjectInvitation(email, project.name, invitation.role, inviteUrl, language)

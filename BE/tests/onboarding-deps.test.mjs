@@ -208,15 +208,18 @@ test("the owner and active members belong to the project; invited people, strang
   assert.equal(await deps.isMember("not-an-id", aliceId), false);
 });
 
-test("in an organization's project, leaving the organization ends membership, even for the owner and active members", async t => {
+test("in an organization's project, leaving the organization ends membership, and owning the project is not one (BR-ACC-12)", async t => {
   if (!ready(t)) return;
   const { id, ownerId, aliceId } = await seed();
   await ProjectModel.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { organizationId: "org-1" } });
   const insiders = new Set([ownerId]);
+  await ProjectMemberModel.create({ projectId: id, userId: ownerId, email: "olivia-owner@test.invalid", name: "Olivia Owner", role: "project-maintainer", status: "active", ownershipGrant: true });
   const inOrganization = createOnboardingDeps(new MongoProjectMemberRepository(), {
     findMember: async (organizationId, userId) => (organizationId === "org-1" && insiders.has(userId) ? { organizationId, userId, role: "member" } : null),
   });
-  assert.equal(await inOrganization.isMember(id, ownerId), true);
+  assert.equal(await inOrganization.isMember(id, ownerId), false, "the owner, whose row only marks that they own it");
+  await ProjectMemberModel.updateOne({ projectId: id, userId: ownerId }, { $set: { invitedBy: ownerId }, $unset: { ownershipGrant: 1 } });
+  assert.equal(await inOrganization.isMember(id, ownerId), true, "the owner once named project manager");
   assert.equal(await inOrganization.isMember(id, aliceId), false, "an active project member who is not in the organization");
   insiders.delete(ownerId);
   assert.equal(await inOrganization.isMember(id, ownerId), false, "the owner after leaving the organization");

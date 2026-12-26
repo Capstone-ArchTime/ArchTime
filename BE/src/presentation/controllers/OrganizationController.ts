@@ -54,15 +54,6 @@ export class OrganizationController {
     });
   }
 
-  create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { name, description } = req.body ?? {};
-      const organization = await this.organizations.create({ userId: req.user!.userId, name, description });
-      await this.audit(req, AuditAction.ORGANIZATION_CREATE, "organization", organization.id, { name: organization.name });
-      sendSuccess(res, { organization }, { statusCode: 201, message: "Organization created." });
-    } catch (err) { next(err); }
-  };
-
   listMine = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const organizations = await this.organizations.listMine(req.user!.userId);
@@ -169,8 +160,22 @@ export class OrganizationController {
       const member = await this.organizations.assignProjectManager({
         organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, pmUserId: req.body?.pmUserId,
       });
-      await this.audit(req, AuditAction.PROJECT_MANAGER_ASSIGN, "project", req.params.projectId, { organizationId: req.params.orgId, pmUserId: member.userId });
+      await this.audit(req, AuditAction.PROJECT_MANAGER_ASSIGN, "project", req.params.projectId, {
+        organizationId: req.params.orgId, pmUserId: member.userId, self: member.userId === req.user!.userId,
+      });
       sendSuccess(res, { member }, { message: "Project manager assigned." });
+    } catch (err) { next(err); }
+  };
+
+  unassignProjectManager = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.organizations.unassignProjectManager({
+        organizationId: req.params.orgId, userId: req.user!.userId, projectId: req.params.projectId, pmUserId: req.params.pmUserId,
+      });
+      await this.audit(req, AuditAction.PROJECT_MANAGER_UNASSIGN, "project", req.params.projectId, {
+        organizationId: req.params.orgId, pmUserId: result.pmUserId, self: result.pmUserId === req.user!.userId,
+      });
+      sendSuccess(res, result, { message: "Project manager removed." });
     } catch (err) { next(err); }
   };
 

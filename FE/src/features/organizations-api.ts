@@ -122,10 +122,6 @@ export async function getOrganization(orgId: string, signal?: AbortSignal): Prom
   return toOrganization(pick(await apiRequest(base(orgId), { signal }), 'organization', 'organization'));
 }
 
-export async function createOrganization(input: { name: string; description?: string }): Promise<Organization> {
-  return toOrganization(pick(await apiRequest('/organizations', json('POST', input)), 'organization', 'organization'));
-}
-
 /** Owners only. Returns the organization without the caller's role, so the caller keeps the role it already knows. */
 export async function updateOrganization(orgId: string, patch: { name?: string; description?: string }): Promise<Pick<Organization, 'name' | 'description'>> {
   const o = pick<any>(await apiRequest(base(orgId), json('PATCH', patch)), 'organization', 'organization');
@@ -183,19 +179,30 @@ export async function listOrganizationProjects(orgId: string, signal?: AbortSign
   }));
 }
 
-/** Makes an active member a manager of the workspace (org:projects). An Admin cannot name themselves. */
+/** Makes an active member a manager of the workspace (org:projects). An Owner may name themselves (audited), an Admin not. */
 export async function assignProjectManager(orgId: string, projectId: string, pmUserId: string): Promise<void> {
   await apiRequest(`${base(orgId)}/projects/${encodeURIComponent(projectId)}/manager`, json('PUT', { pmUserId }));
 }
+
+/** Takes the manager role back (org:projects); the owner of the workspace stays its owner. */
+export async function unassignProjectManager(orgId: string, projectId: string, pmUserId: string): Promise<void> {
+  await apiRequest(`${base(orgId)}/projects/${encodeURIComponent(projectId)}/manager/${encodeURIComponent(pmUserId)}`, json('DELETE'));
+}
+
+/** BR-ACC-12: owning a workspace of an organization does not open it; only a role in it does. */
+export const managesProject = (project: OrganizationProject, userId: string): boolean => project.managers.some(m => m.userId === userId);
 
 /** Gives the workspace to another active owner of the organization (org:owner). */
 export async function transferProjectOwnership(orgId: string, projectId: string, ownerUserId: string): Promise<void> {
   await apiRequest(`${base(orgId)}/projects/${encodeURIComponent(projectId)}/owner`, json('PUT', { ownerUserId }));
 }
 
-/** Who can be named manager: active members, except the caller when they are an Admin (BR-ACC-02), and current managers. */
+/**
+ * Who can be named manager: active members, the workspace's owner included (owning it gives no access to its content,
+ * BR-ACC-12), except current managers and the caller when they are an Admin (BR-ACC-02).
+ */
 export function managerCandidates(members: OrganizationMember[], project: OrganizationProject, me: { userId: string; role: OrganizationRole }): OrganizationMember[] {
-  const taken = new Set([project.owner.userId, ...project.managers.map(m => m.userId)]);
+  const taken = new Set(project.managers.map(m => m.userId));
   return members.filter(m => isActive(m) && !taken.has(m.userId) && !(me.role !== 'owner' && m.userId === me.userId));
 }
 
@@ -367,13 +374,17 @@ export interface RegistrationInput {
   credentialId: string;
   /**
    * BR-ACC-09: who owns an organization workspace ('' = the caller, allowed only when they are an owner; an Admin must
-   * choose an owner) and who manages it first ('' = nobody yet).
+   * choose an owner) and who manages it first. An Owner answers that on purpose, themselves included, because owning the
+   * workspace does not open it (BR-ACC-12): '' = not answered yet, NO_MANAGER = nobody for now.
    */
   ownerUserId?: string;
   pmUserId?: string;
   /** The caller's role in the chosen organization. */
   myRole?: OrganizationRole;
 }
+
+/** The answer "nobody for now" to who manages a new workspace. */
+export const NO_MANAGER = 'none';
 
 /**
  * The POST /projects body for the form, or the first problem with it. Mirrors the server: a credential needs an
@@ -387,7 +398,9 @@ export function buildRegistration(input: RegistrationInput): { body: Record<stri
     const owner = input.ownerUserId?.trim() ?? '';
     if (!owner && input.myRole && input.myRole !== 'owner') return { problem: hx('chooseOwner') };
     if (owner) body.ownerUserId = owner;
-    if (input.pmUserId?.trim()) body.pmUserId = input.pmUserId.trim();
+    const manager = input.pmUserId?.trim() ?? '';
+    if (input.pmUserId !== undefined && !manager && input.myRole === 'owner') return { problem: hx('chooseManager') };
+    if (manager && manager !== NO_MANAGER) body.pmUserId = manager;
   }
   if (input.visibility === 'private') {
     if (input.organizationId && input.access === 'credential') {

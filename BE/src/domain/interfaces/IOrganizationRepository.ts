@@ -11,6 +11,8 @@ import type {
 
 export interface IOrganizationRepository {
   create(data: { name: string; description?: string; createdBy: string }): Promise<IOrganization>;
+  /** Takes back an organization that never had a member or an invitation; anything else is left alone (false). */
+  deleteIfEmpty(id: string): Promise<boolean>;
   findById(id: string): Promise<IOrganization | null>;
   findByIds(ids: string[]): Promise<IOrganization[]>;
   update(id: string, patch: { name?: string; description?: string }): Promise<IOrganization | null>;

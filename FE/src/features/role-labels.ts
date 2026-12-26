@@ -12,6 +12,7 @@ const projectRoles: Record<string, string> = {
   'project-maintainer': 'Project manager',
   'developer-analyst': 'Member',
   'system-administrator': 'Administrator',
+  'organization-owner': 'Organization owner',
   viewer: 'Viewer',
 };
 /** Roles in an organization. */

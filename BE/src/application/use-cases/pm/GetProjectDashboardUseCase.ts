@@ -1,7 +1,7 @@
 import type { IProjectRepository } from "../../../domain/interfaces/IProjectRepository.js";
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
 import type { IProjectMemberRepository } from "../../../domain/interfaces/IProjectMemberRepository.js";
-import { ProjectMemberRole } from "../../../domain/entities/ProjectMember.js";
+import { ProjectMemberRole, explicitProjectRole } from "../../../domain/entities/ProjectMember.js";
 import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
 import type { IApprovalRequestRepository } from "../../../domain/interfaces/IApprovalRequestRepository.js";
 import { ApprovalStatus } from "../../../domain/entities/ApprovalRequest.js";
@@ -103,7 +103,7 @@ export class GetProjectDashboardUseCase {
     if (members.length > 0) healthScore += 25;
     healthScore = Math.max(0, Math.min(100, healthScore));
 
-    const maintainersCount = members.filter((m) => m.role === ProjectMemberRole.MAINTAINER).length;
+    const maintainersCount = members.filter((m) => (project.organizationId ? explicitProjectRole(m, project) : m.role) === ProjectMemberRole.MAINTAINER).length;
     const membersCount = members.filter((m) => m.role === ProjectMemberRole.MEMBER).length;
 
     return {

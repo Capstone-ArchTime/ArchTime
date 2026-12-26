@@ -1,5 +1,6 @@
 // E1 (design 03/04/17): the Organization Admin role, OrganizationAccessPolicy and the privilege-escalation rules
 // BR-ACC-01/02/05/09/10/11, with the negative cases RB-N of design 04 §6 that belong to this epic.
+import { ownedOrganization } from "./organization-fakes.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { UserRole } from "../src/domain/entities/User.ts";
@@ -122,7 +123,7 @@ async function world() {
   });
   const policy = new ProjectAccessPolicy(projectRepo, memberRepo, organizations);
 
-  const org = await orgUC.create({ userId: "olivia", name: "Acme" });
+  const org = await ownedOrganization(organizations, { userId: "olivia", name: "Acme" });
   const join = async (userId, role) => {
     const email = users.find((u) => u.id === userId).email;
     const invited = await orgUC.addMember({ organizationId: org.id, userId: "olivia", email, role });
@@ -295,18 +296,20 @@ test("assignProjectManager: an Admin makes another active member the manager; ou
   assert.equal(w.projectMembers.find((m) => m.id === "pm-mia").role, ProjectMemberRole.MAINTAINER);
   await assert.rejects(w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "adam", projectId: w.ownerProject.id, pmUserId: "zed" }), fails(400));
   await assert.rejects(w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "mia", projectId: w.ownerProject.id, pmUserId: "max" }), fails(403), "a Member has no org:projects");
-  const other = await w.orgUC.create({ userId: "zed", name: "Else" });
+  const other = await ownedOrganization(w.organizations, { userId: "zed", name: "Else" });
   const foreign = await w.register.execute({ name: "x", repoUrl: "https://github.com/else/x", visibility: RepoVisibility.PUBLIC, userId: "zed", organizationId: other.id });
   await assert.rejects(w.orgUC.assignProjectManager({ organizationId: w.org.id, userId: "adam", projectId: foreign.id, pmUserId: "max" }), fails(404));
 });
 
-test("An Owner creating a project owns it and is its maintainer, as before; an Owner may name another Owner", async () => {
+test("An Owner creating a project owns it, without access to its content until named its manager (BR-ACC-12)", async () => {
   const w = await world();
   assert.equal(w.ownerProject.userId, "olivia");
   assert.equal(w.ownerProject.createdBy, "olivia");
   assert.ok(w.projectMembers.some((m) => m.projectId === w.ownerProject.id && m.userId === "olivia" && m.role === ProjectMemberRole.MAINTAINER));
   const self = await newOrgProject(w, "olivia", { pmUserId: "olivia" });
   assert.equal(w.projectMembers.filter((m) => m.projectId === self.id && m.userId === "olivia").length, 1, "owner and manager are one membership");
+  assert.equal(await actions(w, w.ownerProject.id, as("olivia")), "metadata,owner", "created without a manager: she only administers it");
+  assert.equal(await actions(w, self.id, as("olivia")), "admin,metadata,owner,propose,read,write", "she named herself manager while creating it");
 });
 
 test("RB-N04: an Org Member who is not a project member does not see an organization project (404)", async () => {
@@ -408,7 +411,7 @@ test("C-03: owner changes run under the owners lock, so two owners leaving at on
   let tail = Promise.resolve();
   const lock = (_id, work) => { const run = tail.then(work); tail = run.catch(() => undefined); return run; };
   const orgUC = new OrganizationUseCases(w.organizations, w.userRepo, { async findByOrganizationId() { return []; } }, w.memberRepo, undefined, undefined, undefined, undefined, undefined, lock);
-  const org = await orgUC.create({ userId: "ada", name: "Two owners" });
+  const org = await ownedOrganization(w.organizations, { userId: "ada", name: "Two owners" });
   await orgUC.addMember({ organizationId: org.id, userId: "ada", email: "max@acme.io", role: "owner" });
   await orgUC.respondToInvitation({ organizationId: org.id, userId: "max", accept: true });
   const ownerRows = w.orgMembers.filter((m) => m.organizationId === org.id);
@@ -723,4 +726,92 @@ test("A1: Owners and Admins list the organization's projects with owner and mana
   assert.equal((await w.orgUC.listProjects(w.org.id, "olivia")).length, list.length);
   await assert.rejects(w.orgUC.listProjects(w.org.id, "mia"), fails(403));
   await assert.rejects(w.orgUC.listProjects(w.org.id, "zed"), fails(404));
+});
+
+// ── BR-ACC-12: administration and technical work are separate ────────────────
+
+const ALL = "admin,metadata,owner,propose,read,write";
+const assign = (w, userId, projectId, pmUserId) => w.orgUC.assignProjectManager({ organizationId: w.org.id, userId, projectId, pmUserId });
+const unassign = (w, userId, projectId, pmUserId) => w.orgUC.unassignProjectManager({ organizationId: w.org.id, userId, projectId, pmUserId });
+
+test("BR-ACC-12: an Owner names themselves manager on purpose, and gives the role back; ownership stays", async () => {
+  const w = await world();
+  const id = w.ownerProject.id;
+  await assert.rejects(w.policy.require(id, as("olivia"), "read"), (e) => fails(403)(e) && /Assign a project manager, or yourself/.test(e.message));
+  assert.deepEqual((await w.policy.readableProjects(as("olivia"))).map((e) => e.project.id), []);
+
+  await assign(w, "olivia", id, "olivia");
+  assert.equal(await actions(w, id, as("olivia")), ALL);
+  assert.deepEqual((await w.policy.readableProjects(as("olivia"))).map((e) => e.project.id), [id]);
+  const row = (await w.orgUC.listProjects(w.org.id, "olivia")).find((p) => p.id === id);
+  assert.deepEqual(row.managers, [{ userId: "olivia", name: "Olivia Owner" }], "an owner named manager is listed as one");
+
+  await unassign(w, "olivia", id, "olivia");
+  assert.equal(await actions(w, id, as("olivia")), "metadata,owner");
+  assert.equal(w.ownerProject.userId, "olivia");
+  assert.equal(w.projectMembers.filter((m) => m.projectId === id && m.userId === "olivia").length, 1, "the owner's mark stays");
+  await assert.rejects(unassign(w, "olivia", id, "olivia"), fails(404), "she is not a manager any more");
+});
+
+test("BR-ACC-12: another Owner of the organization has no access to the content either", async () => {
+  const w = await world();
+  w.memberOf("ada").role = OrganizationRole.OWNER;
+  assert.equal(await actions(w, w.ownerProject.id, as("ada")), "metadata,owner");
+  w.projectMembers.push({ id: "x1", projectId: w.ownerProject.id, userId: "ada", role: ProjectMemberRole.MEMBER, status: MemberStatus.ACTIVE, invitedBy: "mia" });
+  assert.equal(await actions(w, w.ownerProject.id, as("ada")), "metadata,owner,propose,read", "a member's role adds reading and proposing, nothing more");
+  w.projectMembers.at(-1).status = MemberStatus.INVITED;
+  assert.equal(await actions(w, w.ownerProject.id, as("ada")), "metadata,owner", "an invitation not accepted yet adds nothing");
+});
+
+test("BR-ACC-12: an owner's row written before ownership was marked is not a role; naming them makes it one", async () => {
+  const w = await world();
+  const row = w.projectMembers.find((m) => m.projectId === w.ownerProject.id && m.userId === "olivia");
+  delete row.ownershipGrant;
+  assert.equal(await actions(w, w.ownerProject.id, as("olivia")), "metadata,owner");
+  await assign(w, "olivia", w.ownerProject.id, "olivia");
+  assert.equal(row.invitedBy, "olivia");
+  assert.equal(await actions(w, w.ownerProject.id, as("olivia")), ALL);
+});
+
+test("BR-ACC-12: receiving a project's ownership opens nothing, and a role held before it is kept", async () => {
+  const w = await world();
+  w.memberOf("ada").role = OrganizationRole.OWNER;
+  const id = w.ownerProject.id;
+  await assign(w, "olivia", id, "olivia");
+  await w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "olivia", projectId: id, ownerUserId: "ada" });
+  assert.equal(await actions(w, id, as("ada")), "metadata,owner", "the new owner administers it");
+  assert.equal(await actions(w, id, as("olivia")), ALL, "the previous owner was named manager, so she stays one");
+
+  const other = await newOrgProject(w, "olivia");
+  w.projectMembers.push({ id: "x2", projectId: other.id, userId: "ada", role: ProjectMemberRole.MEMBER, status: MemberStatus.ACTIVE, invitedBy: "mia" });
+  await w.orgUC.transferProjectOwnership({ organizationId: w.org.id, userId: "olivia", projectId: other.id, ownerUserId: "ada" });
+  assert.equal(await actions(w, other.id, as("ada")), "metadata,owner,propose,read", "the member's role she had still counts, no more than it");
+});
+
+test("BR-ACC-12: who may take the manager role back", async () => {
+  const w = await world();
+  const id = w.ownerProject.id;
+  await assign(w, "olivia", id, "mia");
+  await assign(w, "olivia", id, "olivia");
+  await assert.rejects(unassign(w, "mia", id, "mia"), fails(403), "a Member of the organization, project manager or not");
+  await assert.rejects(unassign(w, "adam", id, "olivia"), fails(403), "an Admin does not remove an Owner");
+  await assert.rejects(unassign(w, "olivia", id, "max"), fails(404), "not a manager");
+  await assert.rejects(unassign(w, "olivia", "nope", "mia"), fails(404));
+  await unassign(w, "adam", id, "mia");
+  await assert.rejects(w.policy.require(id, as("mia"), "metadata"), fails(404), "the person has left the project");
+});
+
+test("BR-ACC-12: naming a manager while creating a project is audited, and says when it is oneself", async () => {
+  const w = await world();
+  const log = [];
+  const register = new RegisterProjectUseCase(w.projectRepo, w.memberRepo, w.userRepo, {
+    requireProjectCreator: (o, u) => w.orgUC.requireAction(o, u, "org:projects"),
+    activeMembership: (o, u) => w.orgUC.activeMembership(o, u),
+    requireCredential: async () => ({}),
+  }, undefined, async (e) => { log.push(e); });
+  const create = (extra) => register.execute({ name: "x", repoUrl: `https://github.com/acme/x${++seq}`, visibility: RepoVisibility.PUBLIC, userId: "olivia", organizationId: w.org.id, ...extra });
+  await create({});
+  await create({ pmUserId: "olivia" });
+  await create({ pmUserId: "mia" });
+  assert.deepEqual(log.map((e) => [e.action, e.userId, e.details.pmUserId, e.details.self]), [["PROJECT_MANAGER_ASSIGN", "olivia", "olivia", true], ["PROJECT_MANAGER_ASSIGN", "olivia", "mia", false]]);
 });

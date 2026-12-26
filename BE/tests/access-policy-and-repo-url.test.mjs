@@ -64,7 +64,8 @@ test("Policy: personal project roles", async () => {
 });
 
 test("Policy: organization projects", async () => {
-  assert.equal(await actionsOf("p-org", user("alice")), "admin,metadata,owner,propose,read,write", "organization owner acts as maintainer and may delete");
+  // BR-ACC-12: owning the organization administers its projects; it does not open their content.
+  assert.equal(await actionsOf("p-org", user("alice")), "metadata,owner", "organization owner without a project role: metadata, transfer and delete");
   // Review C-01: Project.userId counts for an organization project only while that person is an Org Owner.
   assert.equal(await actionsOf("p-org", user("carol")), "", "a plain member recorded as owner gets nothing from it");
   assert.equal(await actionsOf("p-org", user("dan")), "metadata,propose,read", "project member who is in the organization");
@@ -85,9 +86,12 @@ test("Policy: require() gives 404 for unknown projects and 403 with a reason oth
   assert.equal(access.role, "developer-analyst");
 });
 
-test("Policy: readableProjects lists owned, joined and organization-owned projects only", async () => {
+test("Policy: readableProjects lists personal and joined projects; an organization owner's projects only with a role there", async () => {
   const ids = async (u) => (await policy.readableProjects(u)).map((r) => r.project.id).sort();
-  assert.deepEqual(await ids(user("alice")), ["p-org", "p-personal", "p-public"]);
+  assert.deepEqual(await ids(user("alice")), ["p-personal", "p-public"], "p-org belongs to her organization, but nobody gave her a role in it");
+  members.push({ projectId: "p-org", userId: "alice", role: ProjectMemberRole.MAINTAINER, status: MemberStatus.ACTIVE, invitedBy: "alice" });
+  assert.deepEqual(await ids(user("alice")), ["p-org", "p-personal", "p-public"], "named project manager, she reads it");
+  members.pop();
   assert.deepEqual(await ids(user("dan")), ["p-org", "p-personal"]);
   assert.deepEqual(await ids(user("eve")), [], "pending invitations are not listed");
   assert.deepEqual(await ids(user("zed")), [], "other people's public projects are opened by link, not listed");

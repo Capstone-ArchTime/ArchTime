@@ -42,8 +42,8 @@ const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompar
  *
  * Invited and suspended memberships are not active (IOrganizationRepository), so a person suspended in an organization or
  * removed from it sees neither the organization nor its projects, project roles included. Projects listed: those the
- * user may read (ProjectAccessPolicy.readableProjects) and, for an Organization Admin, every project of that organization
- * at metadata level. Public projects of other people are not listed: they are opened by link.
+ * user may read (ProjectAccessPolicy.readableProjects) and, for an Organization Owner or Admin, every project of that
+ * organization, at metadata level unless they have a role in it (BR-ACC-12). Public projects of other people are not listed: they are opened by link.
  */
 export class GetMyContextUseCase {
   constructor(
@@ -76,8 +76,8 @@ export class GetMyContextUseCase {
 
     const found = new Map<string, { project: IProject; access: ProjectAccess }>();
     for (const entry of await this.projectAccess.readableProjects(caller)) found.set(entry.project.id, entry);
-    const adminOf = organizations.filter(o => o.role === OrganizationRole.ADMIN && !o.suspended);
-    for (const organization of adminOf) {
+    const governed = organizations.filter(o => (o.role === OrganizationRole.OWNER || o.role === OrganizationRole.ADMIN) && !o.suspended);
+    for (const organization of governed) {
       for (const project of await this.projects.findByOrganizationId(organization.id)) {
         if (found.has(project.id)) continue;
         const access = await this.projectAccess.evaluate(project, caller);

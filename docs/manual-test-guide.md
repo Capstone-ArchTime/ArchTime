@@ -24,7 +24,7 @@ Mật khẩu chung: **`Test@12345`**
 | Email | Vai trò | Dùng để test |
 |---|---|---|
 | `sysadmin@archtime.test` | System Administrator | Quản trị tổ chức, chặn nội dung project tổ chức |
-| `orgowner@archtime.test` | Owner tổ chức **Acme (test)**, Project Owner của acme-api và acme-web | Quản lý tổ chức, gỡ thành viên |
+| `orgowner@archtime.test` | Owner tổ chức **Acme (test)**, chủ của acme-api và acme-web nhưng chưa có vai trò kỹ thuật (BR-ACC-12) | Quản lý tổ chức, gán người quản lý, gỡ thành viên |
 | `mentor@archtime.test` | Thành viên Acme, **Maintainer (Mentor)** của acme-api | Xác nhận Canonical Map, soạn learning path |
 | `newcomer@archtime.test` | Thành viên Acme, **Member (Newcomer)** của acme-api | Giao diện học, AI Mentor |
 | `orgmember@archtime.test` | Thành viên Acme, Maintainer của acme-web; có project cá nhân member-own | Người bị gỡ khỏi tổ chức |
@@ -52,7 +52,7 @@ Mỗi bước ghi **Làm gì** và **Kết quả đúng**. Bước nào không r
 
 ### T17: Mine theo mốc (làm trước, vì các test sau cần dữ liệu mine)
 
-Đăng nhập **orgowner** → *Workspaces* → acme-api (test) → mở *Mining*.
+Đăng nhập **orgowner** → *Organizations* → Acme (test) → tab *Workspaces* → acme-api (test) → **Manage it myself** (chủ tổ chức phải tự nhận vai trò quản lý mới làm được phần kỹ thuật, BR-ACC-12) → mở *Mining*.
 
 1. Bấm **Scan repository** và chờ xong.
    → Thấy tổng số commit của axios và biểu đồ commit theo tháng.
@@ -94,8 +94,12 @@ Mỗi bước ghi **Làm gì** và **Kết quả đúng**. Bước nào không r
 6. Đăng nhập **orgowner**, thử gỡ chính mình khi Acme chỉ có một owner.
    → Bị từ chối: tổ chức phải còn ít nhất một owner.
 
-**Kiểm tra lời mời bị thu hồi:** chạy lại `npm run seed:test`. Đăng nhập orgowner → acme-api → *Team* → mời `orgmember@archtime.test`. Sau đó gỡ orgmember khỏi Acme như bước 2.
+**Kiểm tra lời mời bị thu hồi:** chạy lại `npm run seed:test`. Đăng nhập orgowner (đã nhận vai trò quản lý acme-api như trên) → acme-api → *Team* → mời `orgmember@archtime.test`. Sau đó gỡ orgmember khỏi Acme như bước 2.
 → Thông báo có thêm "1 pending workspace invitation was withdrawn". Link mời gửi orgmember không còn dùng được.
+
+**Kiểm tra mời vào workspace (gợi ý, email và chuông):** orgowner → acme-api → *Team* → **Invite member** → bấm vào ô *Email*.
+→ Hiện tên và email các thành viên Acme chưa ở trong acme-api; gõ tên (có dấu hay không dấu) hoặc email để lọc, vẫn gõ tay được.
+→ Chọn một người rồi gửi: người đó nhận email và một thông báo trên chuông; bấm thông báo mở trang chấp nhận / từ chối. Mail server hỏng thì chuông vẫn có.
 
 **Kiểm tra không mời được người ngoài tổ chức:** orgowner → acme-api → *Team* → mời `viewer@archtime.test`.
 → Bị từ chối với thông báo người này không thuộc tổ chức. Mời viewer vào một project cá nhân (đăng nhập owner, owner-public → Team) thì vẫn được.
@@ -171,7 +175,7 @@ Cần cấu hình mô hình AI trong `BE/.env` (`LLM_*`) và acme-api đã có s
 | 3 | **mentor** mở beta-core (dán `/workspace/<id>`) | Không có quyền |
 | 4 | **viewer** mở owner-public | Xem được, không có nút sửa hay confirm |
 | 5 | **viewer** mở owner-private và acme-api (acme-api để public nhưng là project tổ chức) | Không có quyền ở cả hai |
-| 6 | **mentor** tìm nút xoá acme-api | Không có (chỉ orgowner, là owner, xoá được) |
+| 6 | **mentor** tìm nút xoá acme-api | Không có (chỉ orgowner, là owner, xoá được, ở trang tổ chức) |
 | 7 | **newcomer** mở `/system-administrator` | *Access denied* |
 | 8 | **admin** mở `/dashboard` | *Access denied* (admin có khu riêng) |
 

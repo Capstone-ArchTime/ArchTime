@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { assessStepRevision } from "../../domain/onboarding/stepRevision.js";
 import { referenceFacts, type ReferenceWorkspace } from "../../domain/onboarding/stepReference.js";
-import { MemberStatus } from "../../domain/entities/ProjectMember.js";
+import { MemberStatus, explicitProjectRole } from "../../domain/entities/ProjectMember.js";
 import type { IProjectMemberRepository } from "../../domain/interfaces/IProjectMemberRepository.js";
 import type { IOrganizationRepository } from "../../domain/interfaces/IOrganizationRepository.js";
 import type { OnboardingDeps, WorkspaceFacts } from "../../application/use-cases/onboarding/OnboardingPorts.js";
@@ -79,8 +79,10 @@ export function createOnboardingDeps(
       if (!project) return false;
       // Leaving the organization ends access to its projects, ownership included (ProjectAccessPolicy).
       if (project.organizationId && !(await organizationRepository?.findMember(project.organizationId, userId))) return false;
-      if (project.userId === userId) return true;
       const member = await memberRepository.findByProjectAndUserId(projectId, userId);
+      // Owning an organization's project does not open it (BR-ACC-12), so it does not make a learner of the owner either.
+      if (project.organizationId) return !!explicitProjectRole(member, { userId: String(project.userId) });
+      if (project.userId === userId) return true;
       return !!member && member.status === MemberStatus.ACTIVE;
     },
 

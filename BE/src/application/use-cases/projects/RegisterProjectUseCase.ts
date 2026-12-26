@@ -32,7 +32,11 @@ export interface RegisterProjectRequest {
    * caller is an Owner; an Admin must choose one (422 OWNER_REQUIRED).
    */
   ownerUserId?: unknown;
-  /** Organization projects: an active organization member made the project's first manager. Never the caller, when an Admin. */
+  /**
+   * Organization projects: an active organization member made the project's first manager. Never the caller, when an
+   * Admin. An Owner who will also do the technical work names themselves here: owning the project gives no access to its
+   * content (BR-ACC-12). Left out, the project has no manager until one is assigned.
+   */
   pmUserId?: unknown;
 }
 
@@ -56,6 +60,8 @@ export class RegisterProjectUseCase {
     private readonly organizationAccess?: ProjectOrganizationAccess,
     /** FE-17: refuses a personal workspace beyond what the owner's plan allows. */
     private readonly canAddPersonalWorkspace?: (userId: string) => Promise<void>,
+    /** BR-ACC-12: naming a manager while creating an organization project is recorded like naming one later. */
+    private readonly audit: (entry: { action: string; userId: string; targetId: string; details: Record<string, unknown> }) => Promise<void> = async () => {},
   ) {}
 
   async execute(req: RegisterProjectRequest): Promise<IProject> {
@@ -114,15 +120,15 @@ export class RegisterProjectUseCase {
       ...(credentialId ? { credentialId } : {}),
     });
 
-    // The owner is recorded as an active project manager in project_members. The creator is the owner unless an Organization
-    // Admin registered the project, and that Admin is deliberately not added (BR-ACC-09): creating a project grants no
-    // access to its content.
-    // The project and its project managers are one unit (BR-ACC-09): if a project manager cannot be recorded, the project is taken
-    // back, so no project is left without a manager (review C-04). Only "already a member" (duplicate key) is harmless.
+    // The owner is recorded in project_members: for a personal project as its project manager, for an organization's only as
+    // its owner, which opens nothing (BR-ACC-12). The creator is the owner unless an Organization Admin registered the
+    // project, and that Admin is deliberately not added (BR-ACC-09): creating a project grants no access to its content.
+    // The project and these rows are one unit (BR-ACC-09): if one cannot be written, the project is taken back, so the
+    // manager who was asked for is never missing (review C-04). Only "already a member" (duplicate key) is harmless.
     if (this.memberRepository && this.userRepository) {
       for (const maintainerId of managerId && managerId !== ownerId ? [ownerId, managerId] : [ownerId]) {
         try {
-          await this.addMaintainer(project.id, maintainerId, maintainerId === ownerId, req.userId);
+          await this.addMaintainer(project.id, maintainerId, maintainerId === ownerId && managerId !== ownerId, req.userId);
         } catch (error) {
           // A duplicate is fine only when the row already stored is the project manager membership asked for.
           if ((error as { code?: number })?.code === 11000
@@ -135,6 +141,12 @@ export class RegisterProjectUseCase {
       }
     }
 
+    if (organizationId && managerId) {
+      await this.audit({
+        action: "PROJECT_MANAGER_ASSIGN", userId: req.userId, targetId: project.id,
+        details: { organizationId, pmUserId: managerId, self: managerId === req.userId, atCreation: true },
+      }).catch(() => undefined);
+    }
     return project;
   }
 

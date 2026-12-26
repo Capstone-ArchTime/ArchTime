@@ -5,13 +5,14 @@ import { RepoVisibility } from "../../../domain/entities/Project.js";
 import { UserRole } from "../../../domain/entities/User.js";
 import { MemberStatus } from "../../../domain/entities/ProjectMember.js";
 import type { ProjectAccess } from "../../services/ProjectAccessPolicy.js";
+import { clientRole } from "./GetAllProjectsUseCase.js";
 import {
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/errors/AppError.js";
 
 export interface ProjectDetailDTO extends IProject {
-  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "organization-admin" | "viewer";
+  userRole: "owner" | "project-maintainer" | "developer-analyst" | "system-administrator" | "organization-owner" | "organization-admin" | "viewer";
   isOwner: boolean;
   isMaintainer: boolean;
   membersCount: number;
@@ -63,8 +64,7 @@ export class GetProjectByIdUseCase {
     if (access?.role) {
       return {
         ...project,
-        // Clients know five role labels; an organization owner works as a project manager.
-        userRole: access.role === "organization-owner" ? "project-maintainer" : access.role,
+        userRole: clientRole(project, access),
         isOwner: access.role === "owner",
         isMaintainer: access.actions.has("write"),
         membersCount,

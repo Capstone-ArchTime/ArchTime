@@ -41,6 +41,7 @@ const organizationRepo = {
     return { items: hit.slice((page - 1) * limit, page * limit), total: hit.length };
   },
   async findById(id) { return orgs.find((o) => o.id === id) ?? null; },
+  async listInvited(organizationId) { return organizationId === "beta" ? [{ id: "m4", organizationId, userId: "dan", role: OrganizationRole.OWNER, status: "invited", createdAt: new Date() }, { id: "m5", organizationId, userId: "olivia", role: OrganizationRole.MEMBER, status: "invited", createdAt: new Date() }] : []; },
   async listMembers(organizationId) { return members.filter((m) => m.organizationId === organizationId); },
 };
 const projectRepo = { async findByOrganizationId(id) { return projects.filter((p) => p.organizationId === id); } };
@@ -54,6 +55,8 @@ test("Admin organizations: the use case lists metadata with owners, members and 
   assert.deepEqual([acme.memberCount, acme.projectCount], [2, 1]);
   assert.deepEqual(acme.owners, [{ userId: "olivia", name: "Olivia Owner", email: "olivia@acme.io" }]);
   assert.equal(acme.createdBy.name, "Olivia Owner");
+  assert.deepEqual(acme.invitedOwners, []);
+  assert.deepEqual(organizations[0].invitedOwners.map((o) => [o.email, o.expired]), [["dan@acme.io", false]], "only invitations to own it, not to join it");
   assert.equal(meta.total, 2);
   assert.deepEqual((await uc.list({ search: "acme" })).organizations.map((o) => o.id), ["acme"]);
   assert.equal((await uc.list({ limit: "1000" })).meta.limit, 50, "the page size is capped");
