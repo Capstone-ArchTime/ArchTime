@@ -8,8 +8,13 @@
 // Design rules: everything is derived from mined data (imports, stored groupings, commits); names, roles and
 // descriptions written by the AI are marked as generated; the reference architecture (the RQ1 ground truth) and
 // annotators' labels are never inputs; every section has a size cap and says what it left out. Pure and deterministic.
+//
+// Version 1.4 (the app since 2026-12-26; RQ2 keeps 1.3, whose text does not change) says which commit and which files each
+// number belongs to, and never cuts a file path. Reasons: the pilot of the RQ2 evaluation found answers that gave the
+// numbers of the newest snapshot to the newest milestone, read growth out of two ways of counting, and made up the end of
+// paths that were cut.
 
-import { EVIDENCE_RULE, matchComponents } from '../architecture/matching.js';
+import { EVIDENCE_RULE, matchComponents, type FileMove } from '../architecture/matching.js';
 
 export interface ContextComponent { id: string; name: string; role?: string; description?: string; memberIds: string[] }
 export interface ContextMilestone {
@@ -21,9 +26,31 @@ export interface ContextMilestone {
   components: ContextComponent[];
   /** File-level import edges of the milestone (fileDependencies). */
   edges: { source: string; target: string }[];
+  /** How many files the milestone has (1.4 only). */
+  files?: FileCounts;
+  /** How it follows from the milestone before it (1.4 only). */
+  step?: GroupingStep;
 }
 
+/** What is known about two consecutive groupings before their components are compared. */
+export interface GroupingStep {
+  /** The files that moved in between, as Git reads them; null: they are searched by their unique names. */
+  moves: FileMove[] | null;
+  /** ArchTime made the two with different versions of its algorithm or import reader: their difference says nothing about the code. */
+  regrouped: boolean;
+}
+
+/**
+ * The two ways the files of a commit are counted. `source`: every source file mining reads, tests included (the number of
+ * the SNAPSHOTS list). `analyzable`: what is left without tests, declaration files and build output (isAnalyzable in
+ * architecture/buildView.ts), the files that milestones, components and folders hold.
+ */
+export interface FileCounts { source: number; analyzable: number }
+
 export interface ArchitectureContextOptions {
+  version: '1.3' | '1.4';
+  /** 1.4: the commit that `latestFiles` belongs to, which need not be the newest milestone, and all its source files. */
+  snapshot?: { hash: string; sourceFiles: number };
   /** Total characters for the whole block. */
   maxChars: number;
   maxComponents: number;
@@ -38,7 +65,7 @@ export interface ArchitectureContextOptions {
 export interface TopChange { hash: string; date: Date | string; author?: string; title?: string; depAdded: number; depRemoved: number; files?: number }
 
 export const DEFAULT_ARCHITECTURE_CONTEXT: ArchitectureContextOptions = {
-  maxChars: 9_000, maxComponents: 20, representativeFiles: 3, maxComponentEdges: 25, maxEvents: 30, maxFolders: 15, maxTopChanges: 10,
+  version: '1.3', maxChars: 9_000, maxComponents: 20, representativeFiles: 3, maxComponentEdges: 25, maxEvents: 30, maxFolders: 15, maxTopChanges: 10,
 };
 
 export interface ArchitectureContext {
@@ -54,6 +81,29 @@ const short = (h: string) => String(h ?? '').trim().toLowerCase().slice(0, 7);
 const day = (v: Date | string) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? 'unknown date' : d.toISOString().slice(0, 10); };
 const clip = (t: string | undefined, max: number) => { const f = String(t ?? '').replace(/\s+/g, ' ').trim(); return f.length > max ? `${f.slice(0, max - 1)}…` : f; };
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A path on one line of the prompt, whatever its name holds (Git allows line breaks): it must not add lines of its own. */
+const oneLine = (path: string) => path.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
+
+/**
+ * The paths that fit into `maxChars` together, in their order and each one whole (1.4): a model that sees a cut path makes
+ * up its end, so a path that does not fit is left out.
+ */
+export function wholePaths(paths: string[], maxChars: number): string[] {
+  const shown: string[] = [];
+  let left = maxChars;
+  for (const p of paths) {
+    const path = oneLine(p);
+    if (path.length > left) continue;
+    shown.push(path);
+    left -= path.length + 2;
+  }
+  return shown;
+}
+
+/** The first lines of a text that fit into `maxChars`, each one whole (1.4). */
+export const wholeLines = (text: string, maxChars: number) =>
+  text.length <= maxChars ? text : text.slice(0, Math.max(0, text.lastIndexOf('\n', maxChars)));
 
 /** Folder (first one or two segments) -> number of files, largest first. */
 export function folderSummary(files: string[], depth = 2): { folder: string; files: number }[] {
@@ -84,6 +134,10 @@ export function componentEdges(components: ContextComponent[], edges: { source: 
 /** Share of the character budget each section may use, so that every section appears even on a large repository. */
 const SHARE = { folders: 0.08, components: 0.3, dependencies: 0.12, events: 0.22, milestones: 0.13, topChanges: 0.15 } as const;
 
+const INTRO = 'ARCHITECTURE (computed by ArchTime from the mined imports. Component membership and dependencies are derived from imports; component names, roles and descriptions were written by an AI model and are not facts about the project. Evolution events compare the stored groupings of consecutive milestones.)';
+/** 1.4: what the numbers of the block count (isAnalyzable), and the warning against comparing them with the SNAPSHOTS list. */
+const FILES_NOTE = 'FILES IN THIS BLOCK: numbers are "analyzable files" unless they say "source files". Analyzable files are the source files without tests (names with .test. or .spec., folders test, tests, __tests__, __mocks__), coverage and build output, so a commit never has more of them than source files. Growth is a difference between two numbers of the same kind.';
+
 /** A section: header, as many lines as fit both the line cap and the character budget, and a note of what did not fit. */
 function section(header: string, lines: string[], max: number, what: string, maxChars = Infinity): { text: string; shown: number; truncated: boolean } {
   const shown: string[] = [];
@@ -103,10 +157,12 @@ function section(header: string, lines: string[], max: number, what: string, max
  */
 export function buildArchitectureContext(milestones: ContextMilestone[], latestFiles: string[], options: Partial<ArchitectureContextOptions> = {}, topChanges: TopChange[] = []): ArchitectureContext {
   const o = { ...DEFAULT_ARCHITECTURE_CONTEXT, ...options };
+  const v14 = o.version === '1.4';
   const known = new Set<string>();
   if (!milestones.length) return { text: '', knownCommits: [], stats: { milestones: 0, components: 0, componentEdges: 0, events: 0, folders: 0, truncated: false } };
   const latest = milestones[milestones.length - 1];
   for (const m of milestones) known.add(short(m.hash));
+  if (v14 && o.snapshot) known.add(short(o.snapshot.hash));
 
   const fanIn = new Map<string, number>();
   for (const e of latest.edges) fanIn.set(e.target, (fanIn.get(e.target) ?? 0) + 1);
@@ -115,19 +171,24 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
   const unassigned = latest.components.find(c => c.name === UNASSIGNED)?.memberIds.length ?? 0;
   const compLines = comps.map(c => {
     const reps = [...c.memberIds].sort((a, b) => (fanIn.get(b) ?? 0) - (fanIn.get(a) ?? 0) || byText(a, b)).slice(0, o.representativeFiles);
+    const paths = v14 ? wholePaths(reps, 90 * o.representativeFiles) : reps.map(r => clip(r, 90));
     const desc = c.description ? `; description (generated): ${clip(c.description, 160)}` : '';
-    return `- ${clip(c.name, 60)}${c.role ? ` [${c.role}]` : ''}: ${c.memberIds.length} files; e.g. ${reps.map(r => clip(r, 90)).join(', ')}${desc}`;
+    return `- ${clip(c.name, 60)}${c.role ? ` [${c.role}]` : ''}: ${c.memberIds.length} files${paths.length ? `; e.g. ${paths.join(', ')}` : ''}${desc}`;
   });
   const deps = componentEdges(latest.components, latest.edges).map(d => `- ${clip(d.from, 60)} -> ${clip(d.to, 60)} (${d.imports} imports)`);
 
-  const events: string[] = [];
+  const events: string[] = [], notCompared: string[] = [];
   let renames = 0;
   for (let i = 1; i < milestones.length; i++) {
-    const a = milestones[i - 1], b = milestones[i];
+    const a = milestones[i - 1], b = milestones[i], step = v14 ? b.step : undefined;
+    if (step?.regrouped) {
+      notCompared.push(`- not compared: \`${short(a.hash)}\` ${day(a.date)} and \`${short(b.hash)}\` ${day(b.date)}; ArchTime grouped them with different versions of its method, so their difference says nothing about the project`);
+      continue;
+    }
     const name = (list: ContextComponent[]) => new Map(list.map(c => [c.id, c.name]));
     const na = name(a.components), nb = name(b.components);
     const follow = (list: ContextComponent[]) => list.filter(c => c.name !== UNASSIGNED);
-    const m = matchComponents(follow(a.components), follow(b.components), { evidence: EVIDENCE_RULE });
+    const m = matchComponents(follow(a.components), follow(b.components), { evidence: EVIDENCE_RULE, moves: step?.moves });
     for (const c of m.changes) {
       // Kept and renamed are not architectural changes (RQ1 judges split, merged, restructured, added and removed); a
       // rename only reflects another generated name, so it is counted, not listed.
@@ -138,24 +199,35 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
     }
   }
   // Snapshots without a release tag store their hash as version; it is not repeated.
-  const msLines = milestones.map(m => `- \`${short(m.hash)}\`${m.version && short(m.version) !== short(m.hash) ? ` ${clip(m.version, 30)}` : ''} ${day(m.date)}: ${new Set(m.components.flatMap(c => c.memberIds)).size} files, ${m.components.filter(c => c.name !== UNASSIGNED && c.memberIds.length).length} components${m.generator ? `, grouping ${m.generator}` : ''}`);
-  const folders = folderSummary(latestFiles).map(f => `- ${clip(f.folder, 80)}: ${f.files} files`);
+  const filesText = (m: ContextMilestone) => {
+    const inComponents = new Set(m.components.flatMap(c => c.memberIds)).size;
+    if (!v14) return `${inComponents} files`;
+    return m.files ? `${m.files.analyzable} analyzable files (${m.files.source} source files)` : `${inComponents} analyzable files`;
+  };
+  const msLines = milestones.map(m => `- \`${short(m.hash)}\`${m.version && short(m.version) !== short(m.hash) ? ` ${clip(m.version, 30)}` : ''} ${day(m.date)}: ${filesText(m)}, ${m.components.filter(c => c.name !== UNASSIGNED && c.memberIds.length).length} components${m.generator ? `, grouping ${m.generator}` : ''}`);
+  const folders = folderSummary(latestFiles).map(f => `- ${v14 ? oneLine(f.folder) : clip(f.folder, 80)}: ${f.files} files`);
   for (const c of topChanges) known.add(short(c.hash));
-  const topLines = topChanges.map(c => `- \`${short(c.hash)}\` ${day(c.date)}${c.author ? ` by ${clip(c.author, 40)}` : ''}: +${c.depAdded}/-${c.depRemoved} dependencies${c.files === undefined ? '' : `, ${c.files} files`}${c.title ? ` "${clip(c.title, 80)}"` : ''}`);
+  const topLines = topChanges.map(c => `- \`${short(c.hash)}\` ${day(c.date)}${c.author ? ` by ${clip(c.author, 40)}` : ''}: +${c.depAdded}/-${c.depRemoved} dependencies${c.files === undefined ? '' : v14 ? `, snapshot of ${c.files} source files` : `, ${c.files} files`}${c.title ? ` "${clip(c.title, 80)}"` : ''}`);
 
-  const parts = [
-    'ARCHITECTURE (computed by ArchTime from the mined imports. Component membership and dependencies are derived from imports; component names, roles and descriptions were written by an AI model and are not facts about the project. Evolution events compare the stored groupings of consecutive milestones.)',
-    section(`FOLDERS of the latest snapshot \`${short(latest.hash)}\` (${latestFiles.length} files):`, folders, o.maxFolders, 'folders', o.maxChars * SHARE.folders),
-    section(`COMPONENTS at milestone \`${short(latest.hash)}\` ${day(latest.date)} (${comps.length} components${unassigned ? `, ${unassigned} files unassigned` : ''}):`, compLines, o.maxComponents, 'components', o.maxChars * SHARE.components),
-    section('COMPONENT DEPENDENCIES (imports between components):', deps.length ? deps : ['- none'], o.maxComponentEdges, 'dependencies', o.maxChars * SHARE.dependencies),
-    section(`EVOLUTION EVENTS between consecutive milestones (${events.length}; ${renames} renames not listed):`, events.length ? events : ['- none reported'], o.maxEvents, 'events', o.maxChars * SHARE.events),
-    section(`MILESTONES (oldest first, ${milestones.length}):`, msLines, milestones.length, 'milestones', o.maxChars * SHARE.milestones),
-    ...(topChanges.length ? [section('LARGEST DEPENDENCY CHANGES over the whole mined history (added + removed):', topLines, o.maxTopChanges, 'commits', o.maxChars * SHARE.topChanges)] : []),
+  const intro = v14 ? `${INTRO}\n${FILES_NOTE}` : INTRO;
+  // 1.4 lists every milestone (at most a dozen lines): they stand oldest first, so a full section dropped the newest ones.
+  // The other sections share the room that is left.
+  const milestoneSection = section(`MILESTONES (oldest first, ${milestones.length}):`, msLines, milestones.length, 'milestones', v14 ? Infinity : o.maxChars * SHARE.milestones);
+  const room = v14 ? (o.maxChars - intro.length - milestoneSection.text.length - 12) / (1 - SHARE.milestones) : o.maxChars;
+  const foldersHeader = !v14 ? `FOLDERS of the latest snapshot \`${short(latest.hash)}\` (${latestFiles.length} files):`
+    : !o.snapshot ? 'FOLDERS of the latest snapshot: none recorded'
+    : `FOLDERS of the latest snapshot \`${short(o.snapshot.hash)}\` (${latestFiles.length} analyzable files, ${o.snapshot.sourceFiles} source files${short(o.snapshot.hash) === short(latest.hash) ? '' : `; another commit than the newest milestone \`${short(latest.hash)}\``}):`;
+  const sections = [
+    section(foldersHeader, folders, o.maxFolders, 'folders', room * SHARE.folders),
+    section(`COMPONENTS at milestone \`${short(latest.hash)}\` ${day(latest.date)} (${comps.length} components${unassigned ? `, ${unassigned} files unassigned` : ''}):`, compLines, o.maxComponents, 'components', room * SHARE.components),
+    section('COMPONENT DEPENDENCIES (imports between components):', deps.length ? deps : ['- none'], o.maxComponentEdges, 'dependencies', room * SHARE.dependencies),
+    section(`EVOLUTION EVENTS between consecutive milestones (${events.length}; ${renames} renames not listed):`, events.length || notCompared.length ? [...notCompared, ...events] : ['- none reported'], o.maxEvents, 'events', room * SHARE.events),
+    milestoneSection,
+    ...(topChanges.length ? [section('LARGEST DEPENDENCY CHANGES over the whole mined history (added + removed):', topLines, o.maxTopChanges, 'commits', room * SHARE.topChanges)] : []),
   ];
-  const sections = parts.slice(1) as ReturnType<typeof section>[];
-  let text = [parts[0] as string, ...sections.map(s => s.text)].join('\n\n');
+  let text = [intro, ...sections.map(s => s.text)].join('\n\n');
   let truncated = sections.some(s => s.truncated);
-  if (text.length > o.maxChars) { text = `${text.slice(0, o.maxChars)}\n(architecture data truncated)`; truncated = true; }
+  if (text.length > o.maxChars) { text = `${v14 ? wholeLines(text, o.maxChars) : text.slice(0, o.maxChars)}\n(architecture data truncated)`; truncated = true; }
   return {
     // Only commits still named after truncation count as known to the model.
     text, knownCommits: [...known].filter(h => text.includes(`\`${h}\``)).sort(),
@@ -163,7 +235,7 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
   };
 }
 
-// ── Protocol 1.3: assembling the mentor's PROJECT DATA ─────────────────────────────────────────────────────────────
+// ── Protocol 1.3 and 1.4: assembling the mentor's PROJECT DATA ─────────────────────────────────────────────────────
 
 /** Milestones the block describes: every stored grouping when there are few, otherwise `max` spread evenly (first and last kept). */
 export const MAX_CONTEXT_MILESTONES = 12;
@@ -177,7 +249,7 @@ export function pickMilestones<T>(items: T[], max = MAX_CONTEXT_MILESTONES): T[]
 export interface MentorContext {
   text: string;
   knownCommits: string[];
-  version: '1.2' | '1.3';
+  version: '1.2' | '1.3' | '1.4';
   /** True when the ARCHITECTURE block was withheld by the test-set lock (testSet.ts). */
   withheld: boolean;
   /** Sizes of the block, or null without one (1.2, withheld, or no stored grouping). */
@@ -188,17 +260,17 @@ export const WITHHELD_NOTE = 'ARCHITECTURE: withheld for this workspace (test-se
 export const NO_ARCHITECTURE_NOTE = 'ARCHITECTURE: none recorded yet (no stored component grouping for this workspace).';
 
 /**
- * The PROJECT DATA of one version: the snapshot/evidence part, then (1.3) the ARCHITECTURE block, a note that it was
- * withheld, or a note that none exists. C1 and C2 receive exactly this text (rq2.ts messagesFor).
+ * The PROJECT DATA of one version: the snapshot/evidence part, then (1.3 and 1.4) the ARCHITECTURE block, a note that it
+ * was withheld, or a note that none exists. C1 and C2 receive exactly this text (rq2.ts messagesFor).
  */
 export function assembleMentorContext(input: {
-  version: '1.2' | '1.3'; base: { text: string; knownCommits: string[] }; architecture: ArchitectureContext | null; withheld: boolean;
+  version: MentorContext['version']; base: { text: string; knownCommits: string[] }; architecture: ArchitectureContext | null; withheld: boolean;
 }): MentorContext {
   if (input.version === '1.2') return { text: input.base.text, knownCommits: input.base.knownCommits, version: '1.2', withheld: false, architecture: null };
   const block = input.withheld ? WITHHELD_NOTE : input.architecture?.text ? input.architecture.text : NO_ARCHITECTURE_NOTE;
   const known = new Set([...input.base.knownCommits, ...(input.withheld ? [] : input.architecture?.knownCommits ?? [])]);
   return {
-    text: `${input.base.text}\n\n${block}`, knownCommits: [...known].sort(), version: '1.3', withheld: input.withheld,
+    text: `${input.base.text}\n\n${block}`, knownCommits: [...known].sort(), version: input.version, withheld: input.withheld,
     architecture: input.withheld || !input.architecture?.text ? null : input.architecture.stats,
   };
 }

@@ -116,6 +116,10 @@ test('no change of the code is claimed between groupings made by different versi
   const { steps, lineages } = await ArchitectureService.lineage(projectId);
   assert.deepEqual(steps.map(s => [s.regrouped ?? false, s.changes.length > 0]), [[true, false], [false, true], [true, false]]);
   assert.ok(lineages.length > 0);
+  // The mentor gets the same answer for the milestones it picks, in its order and from the database's own fields.
+  const all = (await SnapshotModel.find({ projectId }).sort({ date: 1 }).select('_id').lean()).map(s => String(s._id));
+  assert.deepEqual((await ArchitectureService.groupingSteps(projectId, all)).map(s => s.regrouped), [false, true, false, true]);
+  assert.deepEqual((await ArchitectureService.groupingSteps(projectId, [all[0], all[2], all[1]])).map(s => s.regrouped), [false, true, false]);
   // Compare still answers, with the older side marked as old so that the page can say so.
   const match = await ArchitectureService.match(projectId, s1, s3);
   assert.deepEqual([match.before.stale, match.after.stale], [true, false]);

@@ -1,4 +1,4 @@
-import type { ChatEvidence, ChatSnapshot } from "../../application/use-cases/llm/ProjectChatContext.js";
+import { MENTOR_CONTEXT_VERSION, type ChatEvidence, type ChatSnapshot, type MentorContextVersion } from "../../application/use-cases/llm/ProjectChatContext.js";
 import type {
   ChatRunLog, ChatSources, MentorDataSource, MentorMappedSnapshot, MentorSnapshotGraph, MinedCommitLookup, ViewerQuestionCount,
 } from "../../application/use-cases/llm/ProjectChatUseCase.js";
@@ -8,6 +8,7 @@ import { EvidenceModel } from "../database/models/EvidenceModel.js";
 import { LlmRunModel } from "../database/models/LlmRunModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { AiCreditService } from "./AiCreditService.js";
+import { ArchitectureService } from "./ArchitectureService.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { aiModelAccess } from "./architecturePorts.js";
 import { evidenceBasis } from "../../config/method.js";
@@ -90,6 +91,9 @@ export const productMentorData: MentorDataSource = {
     return rawTopChanges((await historyQuery(projectId)).filter, limit);
   },
   get countBasis() { return evidenceBasis(); },
+  groupingSteps: (projectId, snapshotIds) => ArchitectureService.groupingSteps(projectId, snapshotIds),
+  // ARCHTIME_METHOD=v1 keeps the project data (and with them the citation check) of the published answers.
+  get contextVersion(): MentorContextVersion { return evidenceBasis() === "raw" ? "1.3" : MENTOR_CONTEXT_VERSION; },
   async countedTopChanges(projectId, limit) {
     const { filter } = await historyQuery(projectId);
     const counted = await SnapshotModel.exists({ ...filter, resolvedAdded: { $type: "number" } });

@@ -74,7 +74,7 @@ test('the largest changes are ranked by file dependencies in the product, and th
   assert.doesNotMatch(resolved.context.text, /`1111111` 2026-10-02: \+1\/-1 dependencies/, 'S1 is not among the largest changes');
   const older = await mentorProjectData(project, source({ countBasis: 'resolved', countedTopChanges: async () => ({ basis: 'raw', changes: [{ hash: '0'.repeat(40), date: day(1), depAdded: 4, depRemoved: 1 }] }) }));
   assert.match(older.context.text, /counts raw imports: this workspace was mined before file dependencies were counted/);
-  const research = await mentorProjectData(project, source());
+  const research = await mentorProjectData(project, source(), { version: '1.3' }); // as scripts/rq2.ts asks for it
   assert.equal(research.counts, 'raw');
   assert.doesNotMatch(research.context.text, /COUNTS:|file dependencies/);
   assert.match(research.context.text, /- `1111111` 2026-10-02: \+1\/-1 dependencies/, 'raw ranking from topChanges, as published');

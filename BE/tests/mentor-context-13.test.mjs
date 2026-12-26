@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   assembleMentorContext, buildArchitectureContext, MAX_CONTEXT_MILESTONES, NO_ARCHITECTURE_NOTE, pickMilestones, WITHHELD_NOTE,
 } from '../src/domain/mentor/architectureContext.ts';
-import { buildProjectContext, BASE_CONTEXT_CHARS_13, MENTOR_CONTEXT_VERSION } from '../src/application/use-cases/llm/ProjectChatContext.ts';
+import { buildProjectContext, BASE_CONTEXT_CHARS_13 } from '../src/application/use-cases/llm/ProjectChatContext.ts';
 import { SYSTEM_PROMPT } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
 import { fingerprint, messagesFor, postProcess } from '../src/domain/evaluation/rq2.ts';
 import { githubSlug, isTestSetRepo, testSetLocked, TEST_SET_REPOS } from '../src/domain/evaluation/testSet.ts';
@@ -80,7 +80,6 @@ test('context truncation: the 1.3 snapshot/evidence part is cut at its own budge
   const v12 = buildProjectContext(input);
   assert.match(v12.text, /LATEST STRUCTURE/);
   assert.match(v12.text, /1 architectural changes/);
-  assert.equal(MENTOR_CONTEXT_VERSION, '1.3');
 });
 
 test('evidence ranking: largest whole-history changes in the given order, capped; representative files by fan-in; dependencies by weight', () => {

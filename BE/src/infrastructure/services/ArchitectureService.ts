@@ -32,6 +32,7 @@ import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { MiningService } from "./MiningService.js";
 import { gitRenames } from "./gitRenames.js";
+import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
@@ -382,6 +383,36 @@ export class ArchitectureService {
   }
 
   /**
+   * How each snapshot's grouping follows from the one before it in the list: the files Git reads as moved (null, once the
+   * time for Git runs out, until a later request has read them), and whether ArchTime made the two groupings with different
+   * versions of the algorithm, or on graphs read by extractor versions that do not compare.
+   */
+  private static async stepsOf(projectId: string, snapshots: any[], bySnapshot: Map<string, any>): Promise<GroupingStep[]> {
+    const until = Date.now() + LINEAGE_RENAMES_MS;
+    const graph = (s: any) => ({ nodes: s.nodes ?? [], extractor: s.extractor });
+    const steps: GroupingStep[] = [];
+    for (const [i, later] of snapshots.entries()) {
+      const earlier = snapshots[i - 1];
+      if (!earlier) { steps.push({ moves: null, regrouped: false }); continue; }
+      const a = bySnapshot.get(String(earlier._id)), b = bySnapshot.get(String(later._id));
+      const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual"
+        && (a.algorithmVersion !== b.algorithmVersion || !sameExtraction(graph(earlier), graph(later)));
+      steps.push({ moves: Date.now() < until ? await this.gitMoves(projectId, earlier, later) : null, regrouped });
+    }
+    return steps;
+  }
+
+  /** stepsOf for snapshots named by their id, in the order given (the mentor's evolution events). */
+  public static async groupingSteps(projectId: string, snapshotIds: string[]): Promise<GroupingStep[]> {
+    const [snapshots, mappings] = await Promise.all([
+      SnapshotModel.find({ projectId, _id: { $in: snapshotIds } }).select("hash fullHash extractor nodes.id").lean(),
+      ArchitectureMappingModel.find({ projectId, snapshotId: { $in: snapshotIds } }).select("snapshotId generator algorithmVersion").lean(),
+    ]);
+    const byId = new Map(snapshots.map(s => [String(s._id), s]));
+    return this.stepsOf(projectId, snapshotIds.map(id => byId.get(id)!), new Map(mappings.map(m => [String(m.snapshotId), m])));
+  }
+
+  /**
    * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
    * mining read it (timelineMappedSnapshots). Each step uses the evidence rule and the moved files of Compare, so the
    * Architecture Map shows the same split, merge and restructuring as Compare does for the same pair (steps left when the
@@ -391,19 +422,15 @@ export class ArchitectureService {
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
-    const until = Date.now() + LINEAGE_RENAMES_MS;
-    const moves: (FileMove[] | null)[] = [];
-    for (const [i, s] of snapshots.entries()) moves.push(i && Date.now() < until ? await this.gitMoves(projectId, snapshots[i - 1], s) : null);
-    const tracked = trackLineages(snapshots.map((s, i) => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components, moves: moves[i] })), { evidence: EVIDENCE_RULE });
-    const readAs = new Map(snapshots.map(s => [String(s._id), { nodes: s.nodes ?? [], extractor: (s as any).extractor }]));
+    const steps = await this.stepsOf(projectId, snapshots, bySnapshot);
+    const tracked = trackLineages(snapshots.map((s, i) => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components, moves: steps[i].moves })), { evidence: EVIDENCE_RULE });
+    const regroupedAt = new Map(snapshots.map((s, i) => [String(s._id), steps[i].regrouped]));
     return {
       snapshots: snapshots.map(s => this.summary(s)),
       lineages: tracked.lineages,
       byComponent: tracked.byComponent,
       steps: tracked.steps.map(st => {
-        const a = bySnapshot.get(st.from), b = bySnapshot.get(st.to);
-        const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual"
-          && (a.algorithmVersion !== b.algorithmVersion || !sameExtraction(readAs.get(st.from)!, readAs.get(st.to)!));
+        const regrouped = regroupedAt.get(st.to);
         return { from: st.from, to: st.to, summary: st.matching.summary, changes: regrouped ? [] : st.matching.changes, ...(regrouped ? { regrouped } : {}) };
       }),
       ...(truncated ? { truncated: { window: MAX_LINEAGE_SNAPSHOTS } } : {}),

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  agreementOf, blindText, buildSheets, comparisonsOf, finalVerdicts, messagesFor, metricsOf, parseCsv, parseVerdict, postProcess, renderReport, seededShuffle, splitClaims,
+  agreementOf, blindText, buildSheets, comparisonsOf, finalVerdicts, messagesFor, metricsOf, parseCsv, parseVerdict, postProcess, renderReport, RQ2_CITATION_RULE, seededShuffle, splitClaims,
   toCsv,
 } from '../src/domain/evaluation/rq2.ts';
 import { SYSTEM_PROMPT } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
@@ -26,6 +26,16 @@ test('only C2 goes through the citation check, as in the app', () => {
   const c2 = postProcess('C2', raw, valid);
   assert.equal(c2.check.downgraded, 1);
   assert.ok(!c2.text.includes('deadbe1'));
+});
+
+// The app has kept hex words in file names since 2026-12-26 (claimLabels.ts "names-apart"); RQ2 must not follow it.
+test('RQ2 keeps the citation rule it was run with: a hex word in a file name counts as a citation', () => {
+  const raw = '[FACT] The build changed `assets/js/00348b81.15f60abc75.js` in `a1b2c3d`.';
+  const c2 = postProcess('C2', raw, h => h === 'a1b2c3d');
+  assert.equal(c2.text, '[FACT] The build changed `assets/js/..js` in `a1b2c3d`.');
+  assert.deepEqual(c2.check.removedCitations, ['00348b81', '15f60abc75']);
+  assert.deepEqual(splitClaims(raw)[0].citations, ['00348b81', '15f60abc75', 'a1b2c3d']);
+  assert.equal(RQ2_CITATION_RULE, 'any-hex-word');
 });
 
 test('claims: each labelled segment, else each sentence; headings, list markers and fragments are not claims', () => {

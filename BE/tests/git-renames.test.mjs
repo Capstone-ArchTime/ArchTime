@@ -211,3 +211,14 @@ test('the lineage follows a component through the same moves as Compare', async 
   const byNames = await withStored(stored(moved, stages), path.join(root, 'nowhere'), () => ArchitectureService.lineage('p'));
   assert.deepEqual(byNames.steps.map(s => kinds(s.changes)), [['removed:c0>', 'added:>c1'], ['kept:c1>c2']]);
 });
+
+test('the steps the mentor reads carry the same moves', async () => {
+  const data = stored(moved, stages);
+  const find = mock.method(SnapshotModel, 'find', () => ({ select: () => ({ lean: async () => data.snapshots }) }));
+  const mappings = mock.method(ArchitectureMappingModel, 'find', () => ({ select: () => ({ lean: async () => data.mappings }) }));
+  const clone = mock.method(MiningService, 'cloneDir', () => moved.dir);
+  try {
+    const steps = await ArchitectureService.groupingSteps('p', ['s0', 's1', 's2']);
+    assert.deepEqual(steps, [{ moves: null, regrouped: false }, { moves: allMoved, regrouped: false }, { moves: [], regrouped: false }]);
+  } finally { for (const m of [find, mappings, clone]) m.mock.restore(); }
+});

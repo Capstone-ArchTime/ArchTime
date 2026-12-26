@@ -13,17 +13,17 @@ import {
   shortHash, type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure, type NamedCommit,
 } from "./ProjectChatContext.js";
 import { ChatHistoryUseCases, parseConversationId } from "./ChatHistoryUseCases.js";
-import { citedHashes, enforceClaimLabels, minedCommitMatcher, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
+import { citedHashes, enforceClaimLabels, minedCommitMatcher, type CitationRule, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
 import {
   assembleMentorContext, buildArchitectureContext, DEFAULT_ARCHITECTURE_CONTEXT, pickMilestones,
-  type ArchitectureContext, type ContextComponent, type ContextMilestone, type TopChange,
+  type ArchitectureContext, type ContextComponent, type ContextMilestone, type GroupingStep, type TopChange,
 } from "../../../domain/mentor/architectureContext.js";
 import { isTestSetRepo, testSetLocked } from "../../../domain/evaluation/testSet.js";
 import { fileDependencies, type SnapshotGraph } from "../../../domain/architecture/buildView.js";
 import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
 import { parseFocus, type ChatFocus, type FocusContext } from "../../../domain/mentor/focus.js";
 
-/** The mentor's instructions; exported so the RQ2 evaluation runs exactly the mentor people use (scripts/rq2.ts, C2). */
+/** The mentor's instructions; exported so the RQ2 evaluation gives the model the same ones (scripts/rq2.ts, C2). */
 export const SYSTEM_PROMPT = `You are ArchTime AI, an assistant that explains how a software project's architecture evolved.
 
 Rules:
@@ -41,7 +41,7 @@ export const FOCUS_RULE = "- The user asked while looking at the element describ
 
 /**
  * What the mentor knows about a project: its latest snapshots, change evidence and structure, as the plain-text
- * PROJECT DATA of the prompt. Shared by the mentor and the RQ2 evaluation (scripts/rq2.ts) so both see the same data.
+ * PROJECT DATA of the prompt. Shared by the mentor and the RQ2 evaluation (scripts/rq2.ts), which asks for its own version.
  */
 /** A snapshot's graph as the mentor reads it. */
 export interface MentorSnapshotGraph { hash: string; title: string; nodes?: { name: string; type: string }[]; edges?: unknown[] }
@@ -69,6 +69,13 @@ export interface MentorDataSource {
    */
   countBasis?: CountBasis;
   countedTopChanges?(projectId: string, limit: number): Promise<{ basis: CountBasis; changes: TopChange[] }>;
+  /**
+   * Product only: how each of these groupings (oldest first) follows from the one before it. Absent: moved files are
+   * searched by their names and all groupings are compared, as in 1.3.
+   */
+  groupingSteps?(projectId: string, snapshotIds: string[]): Promise<GroupingStep[]>;
+  /** The PROJECT DATA version to write when the caller names none; absent: MENTOR_CONTEXT_VERSION. */
+  contextVersion?: MentorContextVersion;
   /**
    * Product only: every mined commit (still in the repository, any branch) whose 7-character hash is among `shortHashes`,
    * so a question about a specific commit keeps its data when the snapshot list follows the default branch's first-parent
@@ -122,7 +129,7 @@ export async function mentorProjectData(
   data: MentorDataSource,
   options: { version?: MentorContextVersion; env?: Record<string, string | undefined>; question?: string } = {},
 ) {
-  const version = options.version ?? MENTOR_CONTEXT_VERSION;
+  const version = options.version ?? data.contextVersion ?? MENTOR_CONTEXT_VERSION;
   const projectId = project.id;
   const [snapshots, snapshotTotal, evidences, evidenceTotal, latest] = await Promise.all([
     data.recentSnapshots(projectId, CHAT_LIMITS.snapshots),
@@ -157,24 +164,27 @@ export async function mentorProjectData(
   }
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
-  const found = withheld ? null : await architectureForMentor(data, projectId, latest);
+  const found = withheld ? null : await architectureForMentor(data, projectId, latest, version);
   const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
   return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...namedFound], evidences, counts };
 }
 
 /**
- * Protocol 1.3 ARCHITECTURE block of a project: the stored groupings (up to MAX_CONTEXT_MILESTONES, spread evenly, oldest
+ * ARCHITECTURE block of a project (protocol 1.3 and 1.4): the stored groupings (up to MAX_CONTEXT_MILESTONES, spread evenly, oldest
  * first) with their snapshots' import edges, the folders of the latest snapshot, and the ten largest dependency changes of
  * the whole mined history (commits still in the repository). Null when no grouping is stored.
  */
-async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null } | null> {
+async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { hash: string; nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null, version: "1.3" | "1.4"): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null } | null> {
   const mappings = await data.mappings(projectId);
   if (!mappings.length) return null;
   const snaps = await data.mappedSnapshots(projectId, mappings.map(m => m.snapshotId));
   const bySnapshot = new Map(mappings.map(m => [m.snapshotId, m]));
-  const milestones: ContextMilestone[] = pickMilestones(snaps).map(s => {
+  const picked = pickMilestones(snaps);
+  const steps = version === "1.4" ? await data.groupingSteps?.(projectId, picked.map(s => String(s._id))) : undefined;
+  const milestones: ContextMilestone[] = picked.map((s, i) => {
     const m = bySnapshot.get(String(s._id))!;
-    return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges: fileDependencies({ nodes: s.nodes, edges: s.edges }).edges, components: m.components };
+    const { files, edges } = fileDependencies({ nodes: s.nodes, edges: s.edges });
+    return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges, components: m.components, files: { source: s.nodes.length, analyzable: files.length }, step: steps?.[i] };
   });
   if (!milestones.length) return null;
   // The research path keeps the raw ranking; the product ranks by file dependencies when they were counted (and says so).
@@ -182,7 +192,8 @@ async function architectureForMentor(data: MentorDataSource, projectId: string, 
     ? await data.countedTopChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges)
     : { basis: null, changes: await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges) };
   const latestFiles = latest?.nodes?.length ? fileDependencies({ nodes: latest.nodes as SnapshotGraph["nodes"], edges: (latest.edges ?? []) as SnapshotGraph["edges"] }).files : [];
-  return { context: buildArchitectureContext(milestones, latestFiles, {}, counted.changes), topChanges: counted.changes.length ? counted.basis : null };
+  const snapshot = latest ? { hash: latest.hash, sourceFiles: latest.nodes?.length ?? 0 } : undefined;
+  return { context: buildArchitectureContext(milestones, latestFiles, { version, snapshot }, counted.changes), topChanges: counted.changes.length ? counted.basis : null };
 }
 
 const WINDOW_MS = 60_000;
@@ -316,10 +327,10 @@ export class ProjectChatUseCase {
   ) {}
 
   /** Applies the FACT / citation rules (domain/mentor/claimLabels.ts) against the project's mined commits. */
-  private async checkLabels(projectId: string, answer: string): Promise<{ text: string; check: LabelCheck }> {
-    const cited = citedHashes(answer);
+  private async checkLabels(projectId: string, answer: string, rule: CitationRule): Promise<{ text: string; check: LabelCheck }> {
+    const cited = citedHashes(answer, rule);
     const known = cited.length ? await this.commits.among(projectId, cited) : [];
-    const result = enforceClaimLabels(answer, minedCommitMatcher(known));
+    const result = enforceClaimLabels(answer, minedCommitMatcher(known), rule);
     if (result.check.downgraded || result.check.removedCitations.length) {
       console.info(`[mentor] project ${projectId}: ${result.check.downgraded} FACT without a valid citation downgraded to INFERENCE; removed citations: ${result.check.removedCitations.join(", ") || "none"}`);
     }
@@ -410,7 +421,8 @@ export class ProjectChatUseCase {
     let conversation: ProjectChatResult["conversation"] = null;
     try {
       const used = usedTokens();
-      const checked = await this.checkLabels(projectId, answer.trim());
+      // One switch for both: a source that asks for the older data (ARCHTIME_METHOD=v1) gets the citation check of then too.
+      const checked = await this.checkLabels(projectId, answer.trim(), context.version === "1.4" ? "names-apart" : "any-hex-word");
       const result = {
         answer: checked.text,
         // Built from the checked text, so a removed citation shows no evidence either.
