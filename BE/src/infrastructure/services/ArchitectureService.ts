@@ -348,18 +348,21 @@ export class ArchitectureService {
    * Components followed through the project's snapshots that have them, oldest first, on the default branch's line when
    * mining read it (timelineMappedSnapshots). Each step uses the evidence rule of Compare, so the Architecture Map shows
    * the same split, merge and restructuring as Compare does for the same pair. Between two groupings computed with
-   * different versions of the algorithm no change is claimed: the files were regrouped by ArchTime, not by the project.
+   * different versions of the algorithm, or on graphs read by extractor versions that do not compare, no change is
+   * claimed: the files were regrouped by ArchTime, not by the project.
    */
   public static async lineage(projectId: string): Promise<ArchitectureLineagePayload> {
     const { snapshots, bySnapshot, truncated, timeline } = await this.timelineMappedSnapshots(projectId);
     const tracked = trackLineages(snapshots.map(s => ({ snapshotId: String(s._id), components: this.matchable(s, bySnapshot.get(String(s._id))).components })), { evidence: EVIDENCE_RULE });
+    const readAs = new Map(snapshots.map(s => [String(s._id), { nodes: s.nodes ?? [], extractor: (s as any).extractor }]));
     return {
       snapshots: snapshots.map(s => this.summary(s)),
       lineages: tracked.lineages,
       byComponent: tracked.byComponent,
       steps: tracked.steps.map(st => {
         const a = bySnapshot.get(st.from), b = bySnapshot.get(st.to);
-        const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual" && a.algorithmVersion !== b.algorithmVersion;
+        const regrouped = !!a && !!b && a.generator !== "manual" && b.generator !== "manual"
+          && (a.algorithmVersion !== b.algorithmVersion || !sameExtraction(readAs.get(st.from)!, readAs.get(st.to)!));
         return { from: st.from, to: st.to, summary: st.matching.summary, changes: regrouped ? [] : st.matching.changes, ...(regrouped ? { regrouped } : {}) };
       }),
       ...(truncated ? { truncated: { window: MAX_LINEAGE_SNAPSHOTS } } : {}),

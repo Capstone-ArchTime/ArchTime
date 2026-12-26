@@ -5,15 +5,17 @@ import type { ClusterAlgorithm } from "../domain/architecture/cluster.js";
 //
 // v1 is the extractor frozen for the research evaluation (ARCHTIME_METHOD=v1, tag eval-frozen-v1, docs/rq1-protocol.md):
 // every published result was mined with it. The research repositories are JavaScript/TypeScript with ES imports
-// (docs/repo-selection.md, criterion C1), so fixes to the other languages do not change those results; they are still
-// kept behind this switch so that v1 can be run exactly.
+// (docs/repo-selection.md, criterion C1), so fixes to the other languages do not change those results; the reading of
+// package and alias imports below does. All are kept behind this switch so that v1 can be run exactly.
 //
 // "current" (the default) is v1 plus:
 //   - Go imports resolved through go.mod module paths (v1 matched them against package names and found almost none);
 //   - Java imports linked to the file declaring the imported type, plus the types of the same package the code mentions
 //     (v1 linked an import to every file of the package and of its parent packages). Added after the Go change, so
 //     snapshots already mined as "current" hold the old Java reading: see extractorLabel;
-//   - Kotlin files, read like Java ones (v1 does not read them).
+//   - Kotlin files, read like Java ones (v1 does not read them);
+//   - JavaScript/TypeScript imports that name a file of the repository through a tsconfig alias or the name of a workspace
+//     package (v1 follows relative imports, and `@/x` and `~/x` under src). See extractorLabel for snapshots mined before.
 //
 // ARCHTIME_EXTRACTOR=v1 runs the frozen extractor; without it ARCHTIME_METHOD=v1 does the same. Any other value, or none,
 // runs "current". A project mined with one version should be mined again, not continued, with the other.
@@ -31,12 +33,17 @@ export function extractorVersion(env: NodeJS.ProcessEnv = process.env): Extracto
 /**
  * What a snapshot keeps about how it was read. "java-types" is "current" for a graph with Java or Kotlin files, read by type; a
  * graph labelled "current" that has Java files was mined before that and holds the old package-wide Java edges, and its
- * Kotlin files were not read. Graphs without either are read as they always were, so they keep "current" and stay comparable with those mined earlier.
+ * Kotlin files were not read. A graph with JavaScript/TypeScript files says whether an import was linked through an alias or a
+ * workspace package: "package-links" when one was, so it does not compare with a snapshot mined before that; and
+ * "no-package-links" when none was, so it reads the same as before and does. Both read Java and Kotlin by type. Graphs
+ * without any of these languages are read as they always were, keep "current" and stay comparable with those mined earlier.
  */
-export type ExtractorLabel = ExtractorVersion | "java-types";
+export type ExtractorLabel = ExtractorVersion | "java-types" | "package-links" | "no-package-links";
 
-export function extractorLabel(version: ExtractorVersion, nodes: readonly { id: string }[]): ExtractorLabel {
-  return version !== "v1" && nodes.some(n => /\.(java|kt)$/.test(n.id)) ? "java-types" : version;
+export function extractorLabel(version: ExtractorVersion, nodes: readonly { id: string }[], packageLinks = 0): ExtractorLabel {
+  if (version === "v1") return version;
+  if (nodes.some(n => /\.[jt]sx?$/.test(n.id))) return packageLinks > 0 ? "package-links" : "no-package-links";
+  return nodes.some(n => /\.(java|kt)$/.test(n.id)) ? "java-types" : version;
 }
 
 // What makes a mined commit an evidence record (decision Q-29, 16/12/2026).

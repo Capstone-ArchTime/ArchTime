@@ -15,6 +15,8 @@ type Props = { project: string; projectName: string; snapshots: Point[]; version
   initial?: string; initialContainer?: string; vi: boolean };
 const day = (p: Point, vi: boolean) => new Date(p.date).toLocaleDateString(vi ? 'vi-VN' : 'en-GB');
 const label = (s: Step, vi: boolean) => [s.hash, day(s, vi), ...(s.tags ?? []), s.milestone?.label, s.title].filter(Boolean).join(' · ');
+/** The extractor version that read a step. "no-package-links" is the same version as "package-links": it found none to link. */
+const readBy = (extractor = 'v1') => extractor.replace(/^no-(?=package-links$)/, '');
 const errorText = (err: unknown) => err instanceof Error ? err.message : 'error';
 const eventName = (e: Evolution, vi: boolean) => (vi ? { split:'Tách', merge:'Gộp', rename:'Đổi tên' }
   : { split:'Split', merge:'Merge', rename:'Rename' })[e.type];
@@ -213,7 +215,7 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
   const open = useCallback((value: string) => { play(false); setContainer(value); setComponent(''); }, []);
   // Stable while the drawn step stays, so a click on another step does not redraw the drawing before that step is read.
   const resultProps = useMemo(() => frame && ({ project, projectName, vi, ids: [frame.step.baseline?.id ?? frame.step.id, frame.step.id] as [string, string],
-    extractorChanged: !!frame.step.baseline && (frame.step.baseline.extractor ?? 'v1') !== (frame.step.extractor ?? 'v1') }), [frame, project, projectName, vi]);
+    extractorChanged: !!frame.step.baseline && readBy(frame.step.baseline.extractor) !== readBy(frame.step.extractor) }), [frame, project, projectName, vi]);
   if (!line.length) return <Alert type="info" showIcon message={vi
     ? 'Chưa có snapshot trên first-parent của nhánh mặc định. Cần dữ liệu nhánh từ lần quét hoặc mine.'
     : 'No default-branch first-parent snapshots. Branch metadata comes from a scan or mining.'} />;

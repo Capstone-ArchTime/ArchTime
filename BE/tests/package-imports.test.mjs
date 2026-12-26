@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { extractDependencies } from "../src/infrastructure/services/DependencyExtractor.ts";
+import { inWorkspace, packageImportResolver, pnpmPackages } from "../src/infrastructure/services/packageImports.ts";
+import { fileDependencies } from "../src/domain/architecture/buildView.ts";
+import { extractorLabel } from "../src/config/method.ts";
+import { sameExtraction } from "../src/domain/mining/baseline.ts";
+
+const json = (o) => JSON.stringify(o);
+const resolver = (files, manifests, configs = {}) => {
+  const texts = (o) => new Map(Object.entries(o).map(([k, v]) => [k, typeof v === "string" ? v : json(v)]));
+  return packageImportResolver(new Set(files), texts(manifests), texts(configs));
+};
+const ROOT = { "package.json": { name: "root", workspaces: ["packages/*"] } };
+
+test("a workspace package is linked by name: exports first, then source, types, module and main, then src/index", () => {
+  const files = ["packages/a/src/index.ts", "packages/a/src/view.tsx", "packages/b/lib/start.js", "packages/c/index.ts", "packages/d/src/index.ts", "packages/d/src/index.react-server.ts"];
+  const resolve = resolver(files, {
+    ...ROOT,
+    "packages/a/package.json": { name: "@acme/a", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.mjs" }, "./view": "./src/view.tsx", "./deep/*": "./dist/*.js" } },
+    "packages/b/package.json": { name: "b", main: "./lib/start.js" },
+    "packages/c/package.json": { name: "c" },
+    "packages/d/package.json": { name: "d", exports: { ".": { "react-server": "./dist/index.react-server.js", default: "./dist/index.js" } } },
+  });
+  const from = "packages/c/index.ts";
+  assert.equal(resolve(from, "@acme/a"), "packages/a/src/index.ts", "build output leads to the source it is built from");
+  assert.equal(resolve(from, "@acme/a/view"), "packages/a/src/view.tsx");
+  assert.equal(resolve(from, "@acme/a/deep/view"), "packages/a/src/view.tsx", "a pattern of exports");
+  assert.equal(resolve(from, "b"), "packages/b/lib/start.js");
+  assert.equal(resolve(from, "c"), "packages/c/index.ts");
+  assert.equal(resolve(from, "d"), "packages/d/src/index.ts", "the special server build is not what an ordinary import gets");
+  assert.equal(resolve(from, "@acme/a/missing"), null, "a file that does not exist is never guessed");
+  for (const outside of ["react", "@acme/other", "node:fs", "./a", "/abs"]) assert.equal(resolve(from, outside), null, outside);
+});
+
+test("only workspace packages take an import: an example called express does not stand for the library", () => {
+  const files = ["examples/express/index.js", "packages/a/index.ts", "packages/old/index.ts", "tools/x/index.ts", "tools/y/index.ts"];
+  const manifests = {
+    "package.json": { workspaces: { packages: ["packages/**", "!packages/old", "tools/*"] } },
+    "examples/express/package.json": { name: "express" }, "packages/a/package.json": { name: "a" }, "packages/old/package.json": { name: "old" },
+    "tools/x/package.json": { name: "twin" }, "tools/y/package.json": { name: "twin" },
+  };
+  const resolve = resolver(files, manifests);
+  assert.equal(resolve("packages/a/index.ts", "express"), null);
+  assert.equal(resolve("tools/x/index.ts", "a"), "packages/a/index.ts");
+  assert.equal(resolve("tools/x/index.ts", "old"), null, "excluded by the workspaces");
+  assert.equal(resolve("packages/a/index.ts", "twin"), null, "two packages of one name name neither");
+  assert.equal(resolver(files, { "packages/a/package.json": { name: "a" } })("tools/x/index.ts", "a"), null, "no workspaces declared");
+});
+
+test("pnpm-workspace.yaml and lerna.json declare workspaces too; unreadable manifests are passed over", () => {
+  assert.deepEqual(pnpmPackages("# x\npackages:\n  - 'packages/*' # all\n\n  - \"!**/test/**\"\n  - apps/web\ncatalog:\n  - no\n"), ["packages/*", "!**/test/**", "apps/web"]);
+  assert.deepEqual(pnpmPackages("packages: ['a', \"b/*\"]\n"), ["a", "b/*"]);
+  assert.deepEqual(pnpmPackages("catalog:\n  react: 19\n"), []);
+  assert.deepEqual([["packages/*", "packages/a"], ["packages/*", "packages/a/b"], ["packages/**", "packages/a/b"], ["./apps/web/", "apps/web"], ["a.b", "axb"], ["**/x", "x"]].map(([g, d]) => inWorkspace([g], d)), [true, false, true, true, false, true]);
+  const files = ["packages/a/src/index.ts", "web/app.ts"], a = { "packages/a/package.json": { name: "a" } };
+  for (const root of [{ "pnpm-workspace.yaml": "packages:\n  - packages/*\n" }, { "lerna.json": { packages: ["packages/*"] } }]) {
+    assert.equal(resolver(files, { ...root, ...a, "web/package.json": "{ not json", "x/package.json": "[]" })("web/app.ts", "a"), "packages/a/src/index.ts");
+  }
+});
+
+test("tsconfig aliases: a star in the middle of a target, the longest prefix, the nearest config, extends and baseUrl", () => {
+  const files = ["packages/shared/src/index.ts", "packages/shared/index.js", "app/special/x.ts", "app/src/special/x.ts", "app/src/y.ts", "lib/z.ts", "deep/own/y.ts"];
+  const resolve = resolver(files, {}, {
+    "tsconfig.json": '{ // comments are allowed\n "compilerOptions": { "baseUrl": ".", "paths": { "@acme/*": ["./packages/*/src"], "~/*": ["app/src/*"], "~/special/*": ["app/special/*"], "exact": ["lib/z"], } } }',
+    "deep/tsconfig.json": { extends: "../tsconfig.json", compilerOptions: { paths: { "own/*": ["./own/*"] } } },
+  });
+  assert.equal(resolve("app/src/y.ts", "@acme/shared"), "packages/shared/src/index.ts");
+  assert.equal(resolve("app/src/y.ts", "~/special/x"), "app/special/x.ts");
+  assert.equal(resolve("app/src/y.ts", "~/y"), "app/src/y.ts");
+  assert.equal(resolve("app/src/y.ts", "exact"), "lib/z.ts");
+  assert.equal(resolve("app/src/y.ts", "lib/z"), "lib/z.ts", "baseUrl");
+  assert.equal(resolve("deep/own/y.ts", "~/y"), "app/src/y.ts", "extended aliases");
+});
+
+test("#imports are read from the package the importing file is in", () => {
+  const files = ["packages/a/src/env.ts", "packages/a/src/x.ts", "packages/b/src/x.ts"];
+  const resolve = resolver(files, { ...ROOT, "packages/a/package.json": { name: "a", imports: { "#env": { default: "./src/env.ts" }, "#lib/*": "./src/*.ts" } }, "packages/b/package.json": { name: "b" } });
+  assert.equal(resolve("packages/a/src/x.ts", "#env"), "packages/a/src/env.ts");
+  assert.equal(resolve("packages/a/src/env.ts", "#lib/x"), "packages/a/src/x.ts");
+  assert.equal(resolve("packages/b/src/x.ts", "#env"), null);
+});
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "package-imports-"));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+let n = 0;
+const checkout = (files) => {
+  const dir = path.join(tmp, `r${++n}`);
+  for (const [file, body] of Object.entries(files)) {
+    fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), typeof body === "string" ? body : json(body));
+  }
+  return dir;
+};
+const pairs = (graph) => fileDependencies(graph).edges.map((e) => `${e.source} -> ${e.target}`);
+
+test("extractDependencies links them only with packageImports; without it the frozen v1 extractor is unchanged", () => {
+  const dir = checkout({
+    ...ROOT, "packages/a/package.json": { name: "@acme/a" }, "packages/a/src/index.ts": "export const a = 1;\n",
+    "web/tsconfig.json": { compilerOptions: { paths: { "app/*": ["./lib/*"] } } }, "web/lib/x.ts": "import React from 'react';\n",
+    "web/src/main.ts": "import { a } from '@acme/a';\nimport x from 'app/x';\nimport y from '@/y';\nimport './z';\n", "web/src/y.ts": "", "web/src/z.ts": "",
+  });
+  const v1 = extractDependencies(dir);
+  assert.equal("packageLinks" in v1, false);
+  assert.deepEqual(extractDependencies(dir, { packageImports: false }), v1);
+  assert.deepEqual(pairs(v1), ["web/src/main.ts -> web/src/y.ts", "web/src/main.ts -> web/src/z.ts"]);
+  const now = extractDependencies(dir, { packageImports: true });
+  assert.equal(now.packageLinks, 2, "`@/y` was linked before");
+  assert.deepEqual(pairs(now), ["web/src/main.ts -> packages/a/src/index.ts", "web/src/main.ts -> web/lib/x.ts", "web/src/main.ts -> web/src/y.ts", "web/src/main.ts -> web/src/z.ts"]);
+  assert.deepEqual(now.edges.map((e) => e.target).sort(), ["@/y", "packages/a/src/index.ts", "react", "web/lib/x.ts", "web/src/z.ts"], "imports read alike stay written alike");
+});
+
+test("a snapshot with such links does not compare with one mined before; one without them does", () => {
+  const ts = { nodes: [{ id: "a.ts" }] }, py = { nodes: [{ id: "a.py" }] }, java = { nodes: [{ id: "a.ts" }, { id: "B.java" }] };
+  const as = (graph, extractor) => ({ ...graph, extractor });
+  assert.equal(extractorLabel("current", ts.nodes, 3), "package-links");
+  assert.equal(extractorLabel("current", ts.nodes, 0), "no-package-links");
+  assert.equal(extractorLabel("current", py.nodes, 0), "current");
+  assert.equal(extractorLabel("v1", ts.nodes, 3), "v1");
+  for (const before of ["v1", "current", "java-types"]) {
+    assert.equal(sameExtraction(as(ts, before), as(ts, "package-links")), false, before);
+    assert.equal(sameExtraction(as(ts, "package-links"), as(ts, before)), false, before);
+    assert.equal(sameExtraction(as(ts, before), as(ts, "no-package-links")), true, before);
+  }
+  assert.equal(sameExtraction(as(ts, "no-package-links"), as(ts, "package-links")), true, "the first package import of a project is a real change");
+  assert.equal(sameExtraction(as(py, "current"), as(ts, "package-links")), true, "no JavaScript was read in two ways");
+  assert.equal(sameExtraction(as(java, "java-types"), as(java, "no-package-links")), true, "both read Java by type");
+  assert.equal(sameExtraction(as(java, "current"), as(java, "no-package-links")), false);
+});

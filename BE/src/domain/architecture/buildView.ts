@@ -51,7 +51,7 @@ export function staleReasons(mapping: { generator: string; algorithmVersion: str
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'component';
 
 /** Relative imports arrive already joined with the importer's folder; `@/x` and `~/x` mean `<nearest src folder>/x`. */
-function resolveSpecifier(files: ReadonlySet<string>, importer: string, target: string): string | null {
+export function resolveSpecifier(files: ReadonlySet<string>, importer: string, target: string): string | null {
   const direct = resolveImportTarget(files, target);
   if (direct) return direct;
   const alias = /^[@~]\/(.+)$/.exec(target);

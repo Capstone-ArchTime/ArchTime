@@ -473,7 +473,7 @@ export class MiningService {
       }
       const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
       const isMined = (hash: string) => index.full.has(hash) || index.short.has(hash.substring(0, 7));
-      // Read once, so one run never mixes extractor versions. Go imports through go.mod and Java imports by type,
+      // Read once, so one run never mixes extractor versions. Go imports through go.mod, Java imports by type, JS/TS imports through aliases and workspace packages,
       // unless the frozen v1 extractor is asked for (config/method.ts, Q-28).
       const version = extractorVersion();
       const basis = evidenceBasis();
@@ -503,8 +503,9 @@ export class MiningService {
 
           try {
             await git.raw(['checkout', '--force', '--quiet', commit.hash]);
-            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)), { goModules: version !== 'v1', javaTypes: version !== 'v1' });
-            const extractor = extractorLabel(version, nodes);
+            const current = version !== 'v1';
+            const { nodes, edges, packageLinks } = extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current });
+            const extractor = extractorLabel(version, nodes, packageLinks);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).

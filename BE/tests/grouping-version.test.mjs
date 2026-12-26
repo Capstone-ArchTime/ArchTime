@@ -100,10 +100,10 @@ test('a mapping made by another version of the algorithm is old, one a person ma
 test('no change of the code is claimed between groupings made by different versions of the algorithm', async t => {
   if (unavailable) return t.skip(unavailable);
   const projectId = 'p-versions', files = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => `src/${n}.ts`);
-  const add = async (hash, date, algorithmVersion, groups, nodes = files, generator = 'cluster-only') => {
+  const add = async (hash, date, algorithmVersion, groups, nodes = files, extractor = undefined) => {
     const list = nodes.map(id => ({ id, name: id, type: 'file' }));
-    const snap = await SnapshotModel.create({ projectId, hash, title: hash, author: 'dev', date: new Date(date), nodes: list, edges: [] });
-    await ArchitectureMappingModel.create({ projectId, snapshotId: String(snap._id), generator, algorithmVersion, graphHash: graphHash({ nodes: list, edges: [] }), options: { minComponents: 2, maxComponents: 10 },
+    const snap = await SnapshotModel.create({ projectId, hash, title: hash, author: 'dev', date: new Date(date), nodes: list, edges: [], ...(extractor ? { extractor } : {}) });
+    await ArchitectureMappingModel.create({ projectId, snapshotId: String(snap._id), generator: 'cluster-only', algorithmVersion, graphHash: graphHash({ nodes: list, edges: [] }), options: { minComponents: 2, maxComponents: 10 },
       components: Object.entries(groups).map(([name, memberIds]) => ({ id: name.toLowerCase(), name, role: 'service', label: 'INFERENCE', memberIds })) });
     return String(snap._id);
   };
@@ -111,8 +111,10 @@ test('no change of the code is claimed between groupings made by different versi
   const s1 = await add('v100001', '2026-01-01', 'cluster-louvain-1', { All: files });
   await add('v200002', '2026-02-01', ALGORITHM_VERSION, { Left: more.slice(0, 5), Right: more.slice(5) }, more);
   const s3 = await add('v200003', '2026-03-01', ALGORITHM_VERSION, { Left: more.slice(0, 5) }, more.slice(0, 5));
+  // The same files read by the version that links workspace packages: not comparable with the ones read before it.
+  await add('v200004', '2026-04-01', ALGORITHM_VERSION, { Left: more.slice(0, 5), New: ['src/x.ts', 'src/y.ts', 'src/z.ts'] }, [...more.slice(0, 5), 'src/x.ts', 'src/y.ts', 'src/z.ts'], 'package-links');
   const { steps, lineages } = await ArchitectureService.lineage(projectId);
-  assert.deepEqual(steps.map(s => [s.regrouped ?? false, s.changes.length > 0]), [[true, false], [false, true]]);
+  assert.deepEqual(steps.map(s => [s.regrouped ?? false, s.changes.length > 0]), [[true, false], [false, true], [true, false]]);
   assert.ok(lineages.length > 0);
   // Compare still answers, with the older side marked as old so that the page can say so.
   const match = await ArchitectureService.match(projectId, s1, s3);

@@ -115,7 +115,7 @@ test("Kotlin links with Java by type and by top-level function, only with javaTy
 test("only graphs with Java files get the new label, and the two Java readings are never diffed", () => {
   const java = { nodes: [{ id: "a/A.java" }] }, ts = { nodes: [{ id: "a.ts" }] }, go = { nodes: [{ id: "a.go" }] };
   assert.equal(extractorLabel("current", java.nodes), "java-types");
-  assert.equal(extractorLabel("current", ts.nodes), "current");
+  assert.equal(extractorLabel("current", ts.nodes), "no-package-links");
   assert.equal(extractorLabel("v1", java.nodes), "v1");
   const as = (graph, extractor) => ({ ...graph, extractor });
   assert.equal(sameExtraction(as(java, "current"), as(java, "java-types")), false);

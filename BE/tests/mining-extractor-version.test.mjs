@@ -202,7 +202,7 @@ test('a TypeScript project is compared across versions as before: both versions 
   const project = await fakes.project.create({ name: 'web', repoUrl: pathToFileURL(web.dir).href, visibility: 'public', userId: 'u1', status: 'PENDING' });
   await asV1(() => mine(project, range('2026-10-01T23:59:59Z')));
   await mine(project, { mode: 'remaining', force: false });
-  assert.deepEqual(state(project._id, web.hashes[1]), { extractor: 'current', status: 'compared', baseHash: web.hashes[0], incompatibleBase: null, counts: [1, 0], archChanges: 1 });
+  assert.deepEqual(state(project._id, web.hashes[1]), { extractor: 'no-package-links', status: 'compared', baseHash: web.hashes[0], incompatibleBase: null, counts: [1, 0], archChanges: 1 });
 });
 
 // BIZ-04: a baseline mined again (same commit, new graph) must have the snapshots measured against it recounted.
