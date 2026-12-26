@@ -342,7 +342,7 @@ test('many steps that are not compared take one line, leave the events their roo
 
 const foldersOf = (text) => /^FOLDER CHANGES[^\n]*\n([^]*?)\n\n/m.exec(text)?.[1].split('\n');
 const milestones = (...lists) => lists.map((paths, i) => ({ hash: `${i}`.padStart(7, 'a'), date: `2026-${String(i + 1).padStart(2, '0')}-01`, edges: [], paths, components: [{ id: 'all', name: 'All', memberIds: paths }], files: { source: paths.length, analyzable: paths.length } }));
-const block = (list, options = {}) => buildArchitectureContext(list, list.at(-1).paths, { version: '1.4', snapshot: { hash: 'fffffff', sourceFiles: 1 }, ...options }).text;
+const block = (list, options = {}) => buildArchitectureContext(list, list.at(-1).components[0].memberIds, { version: '1.4', snapshot: { hash: 'fffffff', sourceFiles: 1 }, ...options }).text;
 
 test('a change that is too small for a component is in the data, with its folder and files', async () => {
   // Core loses a folder of three files, which moves into web: both components stay, so there is no event.
@@ -395,6 +395,6 @@ test('a dozen busy steps all get a line, whole paths, inside the room of the sec
   assert.equal(without, block(list.map(m => ({ ...m, paths: undefined }))), 'nothing else changes');
   // One path longer than the room of its step is counted, not cut.
   const long = `packages/${'very-'.repeat(500)}long`;
-  assert.deepEqual(foldersOf(block(milestones(files('a/', 3), [...files('a/', 3), ...files(`${long}/`, 3)]))), ['- `aaaaaa0` 2026-01-01 -> `aaaaaa1` 2026-02-01: 1 change, too long to list']);
+  assert.deepEqual(foldersOf(block(milestones(files('packages/a/', 3), [...files('packages/a/', 3), ...files(`${long}/`, 3)]))), ['- `aaaaaa0` 2026-01-01 -> `aaaaaa1` 2026-02-01: 1 change, too long to list']);
   assert.deepEqual(foldersOf(block(milestones(files('a/', 3), files('a/', 3), [...files('a/', 3), ...files('b/', 3)]))).at(-1), '(no folder changed in 1 other step)');
 });
