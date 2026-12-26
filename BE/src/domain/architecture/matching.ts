@@ -31,11 +31,6 @@ export interface MatchOptions {
    * unsupported change on the development set to be wrong (docs/rq1-protocol.md).
    */
   evidence: { minPartFiles: number } | null;
-  /**
-   * Which of the links count, for a caller that knows more of its components than which files they hold (packages, see
-   * packageChanges.ts). Changes and successors are read off the ones it gives back. Absent: all of them.
-   */
-  countLinks?: (links: ComponentLink[], moves: FileMove[]) => ComponentLink[];
 }
 
 export const DEFAULT_MATCH_OPTIONS: MatchOptions = { dominance: 0.5, detectMoves: true, evidence: null };
@@ -122,7 +117,7 @@ export function detectMoves(removed: string[], added: string[]): FileMove[] {
  * two different pairs cannot have moved both ways and nothing here says which pair is right, so all of them are left out,
  * as detectMoves leaves out names that are not unique. The order of the list and repeated pairs make no difference.
  */
-function fittingMoves(given: FileMove[], removed: string[], added: string[]): FileMove[] {
+export function fittingMoves(given: FileMove[], removed: string[], added: string[]): FileMove[] {
   const gone = new Set(removed), appeared = new Set(added);
   const pairs = new Map<string, FileMove>();
   for (const { from, to } of given) if (gone.has(from) && appeared.has(to)) pairs.set(`${from}\u0000${to}`, { from, to });
@@ -136,7 +131,7 @@ function fittingMoves(given: FileMove[], removed: string[], added: string[]): Fi
  * Components with no files are ignored.
  */
 export function matchComponents(before: MatchComponent[], after: MatchComponent[], options: Partial<MatchOptions> = {}): ComponentMatching {
-  const { dominance, detectMoves: findMoves, moves: given, evidence, countLinks } = { ...DEFAULT_MATCH_OPTIONS, ...options };
+  const { dominance, detectMoves: findMoves, moves: given, evidence } = { ...DEFAULT_MATCH_OPTIONS, ...options };
   const earlier = [...before].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
   const later = [...after].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
 
@@ -179,7 +174,7 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
   const tooFewMoved = (files: string[], a: string, backward: number) =>
     !!given && backward <= dominance && files.length <= dominance * sizeBefore.get(a)! && files.every(f => movedIn.has(f));
 
-  let links: ComponentLink[] = [];
+  const links: ComponentLink[] = [];
   for (const [key, files] of sharedFiles) {
     const [a, b] = key.split('\u0000');
     const forward = files.length / survivors.get(a)!;
@@ -189,7 +184,6 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
     }
   }
   links.sort((x, y) => byText(x.before, y.before) || byText(x.after, y.after));
-  if (countLinks) links = countLinks(links, moves);
 
   let changes = classify(earlier, later, links, survivors, preexisting);
   if (evidence) {

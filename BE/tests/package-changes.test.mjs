@@ -6,162 +6,220 @@ import { packageChanges } from '../src/domain/architecture/packageChanges.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
 
-// Changes between two snapshots at the level of packages: the folders of the repository, three levels deep.
+// Changes between two snapshots in the folders of the repository: one line for each folder that is new, gone, moved, merged or split.
 
-const files = (folder, n, from = 0) => Array.from({ length: n }, (_, i) => `${folder}/f${i + from}.ts`);
+const files = (folder, n, from = 0) => Array.from({ length: n }, (_, i) => `${folder ? `${folder}/` : ''}f${i + from}.ts`);
 const REPO = [...files('code/core/server', 6), ...files('code/core/router', 5), ...files('code/lib/blocks', 5), ...files('code/lib/theme', 4), ...files('docs/site/pages', 4)];
-const without = folder => REPO.filter(f => !f.startsWith(`${folder}/`));
+const without = (folder, list = REPO) => list.filter(f => !f.startsWith(`${folder}/`));
 const told = r => r.changes.map(c => `${c.kind} ${c.before.map(p => `${p.folder}(${p.files})`).join('+')} > ${c.after.map(p => `${p.folder}(${p.files})`).join('+')}${c.reason ? ` ${c.reason}` : ''} moved ${c.moved} added ${c.added} removed ${c.removed}`);
-const same = (from, to, list) => list.map(f => ({ from: f, to: f.replace(`${from}/`, `${to}/`) }));
+const said = r => r.changes.map(c => `${c.kind} ${c.before.map(p => p.folder).join('+')}>${c.after.map(p => p.folder).join('+')}${c.reason ? ` ${c.reason}` : ''}${c.folderStays ? ' stays' : ''} ${c.moved}/${c.added}/${c.removed}`);
+/** The files below `from` go below `to`, whatever lies in between. */
+const same = (from, to, list) => list.filter(f => !from || f.startsWith(`${from}/`)).map(f => ({ from: f, to: [to, f.slice(from ? from.length + 1 : 0)].filter(Boolean).join('/') }));
+/** One step: some files move, some are deleted, some are new. */
+const step = (before, moves, { gone = [], fresh = [] } = {}) => { const out = new Set([...moves.map(m => m.from), ...gone]); return packageChanges(before, [...before.filter(f => !out.has(f)), ...moves.map(m => m.to), ...fresh], moves); };
 
 test('nothing changed, nothing told', () => {
   const r = packageChanges(REPO, [...REPO].reverse());
   assert.deepEqual([r.depth, r.packages, r.changes], [3, { before: 5, after: 5 }, []]);
+  assert.deepEqual(packageChanges([], []).changes, []);
 });
 
-test('a package that is added or deleted is told with its files', () => {
+test('a folder that is new or gone is told with its files', () => {
   assert.deepEqual(told(packageChanges(REPO, [...without('code/lib/theme'), ...files('code/lib/csf', 3, 90)])), [
     'removed code/lib/theme(4) >  deleted moved 0 added 0 removed 4', 'added  > code/lib/csf(3) new-files moved 0 added 3 removed 0',
   ]);
 });
 
-test('a package that moved keeps its name and is still a change, one merged into another names both', () => {
-  const blocks = files('code/lib/blocks', 5), moved = same('code/lib/blocks', 'code/addons/blocks', blocks);
-  assert.deepEqual(told(packageChanges(REPO, [...without('code/lib/blocks'), ...moved.map(m => m.to)], moved)), ['renamed code/lib/blocks(5) > code/addons/blocks(5) moved 5 added 0 removed 0']);
-  const into = blocks.map((f, i) => ({ from: f, to: `code/core/server/blocks/b${i}.ts` }));
-  assert.deepEqual(told(packageChanges(REPO, [...without('code/lib/blocks'), ...into.map(m => m.to)], into)), ['merged code/core/server(6)+code/lib/blocks(5) > code/core/server(11) moved 5 added 0 removed 0']);
+test('a new or gone folder is one line with everything below it, and names the largest folders in it', () => {
+  const java = 'shop/src/main/java/com/acme/shop', module = [...files(`${java}/api`, 4), ...files(`${java}/api/v2`, 2), ...files(`${java}/store`, 3), ...files('shop/src/main/java/com/acme', 0)];
+  for (const [r, side] of [[step(REPO, [], { fresh: module }), 'after'], [step([...REPO, ...module], [], { gone: module }), 'before']]) {
+    assert.equal(r.changes.length, 1);
+    assert.deepEqual(r.changes[0][side], [{ folder: 'shop', files: 9, inside: [{ folder: 'src/main/java/com/acme/shop/api', files: 6 }, { folder: 'src/main/java/com/acme/shop/store', files: 3 }], insideTotal: 2 }]);
+  }
+  const many = Array.from({ length: 12 }, (_, i) => files(`plugins/p${String(i).padStart(2, '0')}`, 1 + (i === 7))).flat(), [line] = step(REPO, [], { fresh: many }).changes;
+  assert.deepEqual([line.after[0].inside.length, line.after[0].inside[0], line.after[0].insideTotal], [8, { folder: 'p07', files: 2 }, 12]);
+  assert.equal(step(REPO, [], { fresh: files('one', 4) }).changes[0].after[0].inside, undefined, 'files alone have no folders to name');
+});
+
+test('a folder is told however deep it lies', () => {
+  const deep = 'packages/core/src/server/http/controller', repo = [...REPO, ...files('packages/core/src', 5), ...files('packages/core/src/server/http', 2)];
+  assert.deepEqual(said(step(repo, [], { fresh: [...files(deep, 20), ...files(`${deep}/list`, 9)] })), [`added >${deep} new-files 0/29/0`]);
+  assert.deepEqual(said(step([...repo, ...files(deep, 20)], [], { gone: files(deep, 20) })), [`removed ${deep}> deleted 0/0/20`]);
+  const m = same(deep, 'packages/core/src/web/pages', files(deep, 6));
+  assert.deepEqual(said(step([...repo, ...files(deep, 6)], m)), [`renamed ${deep}>packages/core/src/web/pages 6/0/0`], 'inside one package');
+});
+
+test('files that come and go in a folder that stays are no change of folders', () => {
+  assert.deepEqual(step(REPO, [], { fresh: files('code/core/server', 9, 50), gone: files('code/core/router', 2) }).changes, []);
+  assert.deepEqual(step(REPO, [{ from: 'code/core/server/f0.ts', to: 'code/core/server/main.ts' }]).changes, [], 'another name in the same folder');
+  assert.deepEqual(step(REPO, [], { fresh: ['index.ts', 'code/index.ts'] }).changes, [], 'the root folder and code were there before');
+  assert.deepEqual(said(packageChanges([], ['index.ts', 'src/a.ts'])), ['added >src new-files 0/1/0']);
+});
+
+test('a folder that moved keeps its files and is told once, with the deleted ones counted', () => {
+  assert.deepEqual(told(step(REPO, same('code/lib/blocks', 'code/addons/blocks', REPO))), ['renamed code/lib/blocks(5) > code/addons/blocks(5) moved 5 added 0 removed 0']);
+  const web = ['orders/api', 'orders/model', 'users'].flatMap(d => files(`apps/web/${d}`, 4)), down = same('apps/web', 'sites/shop/web', web), r = step([...REPO, ...web, ...files('apps/cli', 3)], down.slice(1), { gone: [web[0]] });
+  assert.deepEqual(said(r), ['renamed apps/web>sites/shop/web 11/0/1']);
+  assert.deepEqual(r.changes[0].after[0].inside, [{ folder: 'orders', files: 7 }, { folder: 'users', files: 4 }]);
+  // The names of the folder and of the ones around it may both change, or a level go: the folder is named, not the one around it.
+  assert.deepEqual(said(step([...REPO, ...files('apps/web/src', 4), ...files('apps/cli/src', 3)], same('apps/web/src', 'apps/shop/lib', files('apps/web/src', 4)))), ['renamed apps/web>apps/shop/lib 4/0/0']);
+  assert.deepEqual(said(step([...REPO, ...files('packages/a/x', 4), ...files('packages/b', 3)], same('packages/a', 'a', files('packages/a/x', 4)))), ['renamed packages/a>a 4/0/0']);
+  assert.deepEqual(said(step([...REPO, ...files('old', 4)], same('old', '', files('old', 4)))), ['renamed old>(root) 4/0/0'], 'the root folder is no folder it was merged into');
+});
+
+test('a part of a folder that moved with folders in it is one line', () => {
+  const app = [...files('src/app', 5), ...files('src/app/list', 2), ...files('src/app/form', 4)], moved = same('src/app', 'src/shop', [...app.slice(0, 3), ...app.slice(5, 7), ...app.slice(8)]);
+  assert.deepEqual(said(step([...REPO, ...app], moved, { gone: [app[7]] })), ['renamed src/app>src/shop stays 8/0/1'], 'two files of src/app stay');
+  const other = [...app, ...files('src/app', 3, 50)];
+  assert.deepEqual(said(step([...REPO, ...other], moved, { gone: [app[7]] })), ['split src/app>src/app+src/shop 8/0/1']);
+  // A folder that went another way has its own line, and the root folder, which is around everything, takes none in.
+  assert.deepEqual(said(step([...REPO, ...other], [...moved.slice(0, 5), ...same('src/app/form', 'src/pay', app)])), ['split src/app>src/app+src/shop 5/0/0', 'renamed src/app/form>src/pay 4/0/0']);
+  const top = [...files('', 5), ...files('lib', 4)];
+  assert.deepEqual(said(step([...REPO, ...top], same('', 'web', [...top.slice(0, 3), ...top.slice(5)]))), ['renamed lib>web/lib 4/0/0', 'renamed (root)>web stays 3/0/0'].slice(0, 1).concat(['split (root)>(root)+web 3/0/0']));
+});
+
+test('a change inside a package that stays names the package, a change of the package itself does not', () => {
+  const repo = [...REPO, ...files('packages/core', 1), ...files('packages/core/src', 5), ...files('packages/core/src/net/http', 4), ...files('packages/web/src', 3)], at = r => r.changes.map(c => c.within);
+  assert.deepEqual(at(step(repo, [], { fresh: files('packages/core/src/net/tcp', 3) })), ['packages/core/src']);
+  assert.deepEqual(at(step(repo, [], { gone: files('packages/core/src/net/http', 4) })), ['packages/core/src']);
+  assert.deepEqual(at(step(repo, same('packages/core/src/net/http', 'packages/core/src/http', repo))), ['packages/core/src']);
+  assert.deepEqual(at(step(repo, same('packages/core/src', 'packages/core/src/util', files('packages/core/src', 3)), {})), ['packages/core/src'], 'out of the package folder into a new one in it');
+  assert.deepEqual(at(step(repo, same('packages/core/src/net/http', 'packages/web/src/http', repo))), [undefined], 'from one package into another');
+  assert.deepEqual(at(step(repo, [], { fresh: files('packages/cli/src/run', 3) })), [undefined], 'a new package');
+  assert.deepEqual(at(step(repo, [], { gone: files('packages/web/src', 3) })), [undefined], 'a package that is gone');
+  assert.deepEqual(at(step(repo, [], { gone: files('code/core/server', 4), fresh: files('code/core/server', 5, 70) })), [undefined], 'a package of which the files were replaced');
+});
+
+test('folders that moved side by side are told each', () => {
+  const two = [...files('packages/a/src', 4), ...files('packages/b/src', 3)], rest = files('packages/c/src', 3);
+  assert.deepEqual(said(step([...two, ...rest], same('packages', 'libs', two))), ['renamed packages/a>libs/a 4/0/0', 'renamed packages/b>libs/b 3/0/0']);
+  assert.deepEqual(said(step([...two, 'main.ts'], same('packages', 'libs', two))), ['renamed packages>libs 7/0/0'], 'all of packages went');
+});
+
+test('a folder that goes into one that was there is merged, and so are several that go into one place', () => {
+  const blocks = files('code/lib/blocks', 5), into = to => from => ({ from, to: `${to}/${from.split('/').slice(-2).join('-')}` });
+  assert.deepEqual(told(step(REPO, blocks.map(into('code/core/server')))), ['merged code/lib/blocks(5) > code/core/server(11) moved 5 added 0 removed 0']);
+  assert.deepEqual(said(step(REPO, same('code/lib/blocks', 'code/core/server/blocks', REPO))), ['renamed code/lib/blocks>code/core/server/blocks 5/0/0'], 'a folder of its own there');
+  const both = [...blocks, ...files('code/core/router', 5)];
+  assert.deepEqual(said(step(REPO, both.map(into('code/web')), { gone: files('code/lib/theme', 0) })), ['merged code/core/router+code/lib/blocks>code/web 10/0/0']);
+  assert.deepEqual(said(step([...REPO, 'code/x/one.ts'], [{ from: 'code/x/one.ts', to: 'code/lib/theme/one.ts' }])), ['merged code/x>code/lib/theme 1/0/0'], 'one file, but the whole folder');
+  // The parts of one folder that now lie in one: that folder moved.
+  const flat = [...files('src/orders/api', 4), ...files('src/orders/model', 4, 10)].map(from => ({ from, to: `lib/orders/${from.split('/').pop()}` }));
+  assert.deepEqual(said(step([...REPO, ...flat.map(m => m.from), 'src/a.ts'], flat)), ['renamed src/orders>lib/orders 8/0/0']);
+});
+
+test('a folder that is gone and went to several places was split', () => {
+  const old = files('src/old', 9), lib = files('src/lib', 4, 50), go = (list, to) => list.map(from => ({ from, to: `${to}/${from.split('/').pop()}` }));
+  assert.deepEqual(said(step([...old, ...lib], [...go(old.slice(0, 5), 'src/run'), ...go(old.slice(5), 'src/lib')])), ['split src/old>src/lib+src/run 9/0/0']);
+  assert.deepEqual(said(step([...old, ...lib], [...go(old.slice(0, 5), 'src/run'), ...go(old.slice(5), 'src/run/deep')])), ['renamed src/old>src/run 9/0/0'], 'one place lies in the other');
+  // One or two files that went elsewhere are no part, but not all of the folder is in the later one.
+  assert.deepEqual(said(step([...old, ...lib], [...go(old.slice(0, 7), 'src/run'), ...go(old.slice(7), 'src/lib')])), ['renamed src/old>src/run stays 7/0/0']);
+  // Nothing larger is left to say what became of it.
+  assert.deepEqual(said(step([...old.slice(0, 2), ...lib], [...go(old.slice(0, 1), 'src/a'), ...go(old.slice(1, 2), 'src/b')])), ['split src/old>src/a+src/b 2/0/0']);
+});
+
+test('a folder of which more files were deleted than moved is gone, and says where the others went', () => {
+  const old = files('src/old', 10), lib = files('src/lib', 4, 50), go = (n, to) => old.slice(0, n).map(from => ({ from, to: `${to}/${from.split('/').pop()}` }));
+  assert.deepEqual(said(step([...old, ...lib], go(4, 'src/lib'), { gone: old.slice(4) })), ['removed src/old>src/lib dissolved 4/0/6']);
+  assert.deepEqual(said(step([...old, ...lib], go(1, 'src/lib'), { gone: old.slice(1) })), ['removed src/old> dissolved 1/0/9'], 'one file is no part');
+  assert.deepEqual(said(step([...old, ...lib], go(5, 'src/lib'), { gone: old.slice(5) })), ['merged src/old>src/lib 5/0/5'], 'as many moved as deleted');
+});
+
+test('files that leave a folder that stays: a new folder is split off, one that was there gets files, one or two are nothing', () => {
+  const rest = [...files('src/lib', 8, 100), ...files('web/ui', 8, 100)], pay = files('src/pay', 12), go = (list, to) => same('src/pay', to, list);
+  const run = (list, to, before = pay) => said(step([...rest, ...before], go(list, to)));
+  assert.deepEqual(run(pay, 'src/billing'), ['renamed src/pay>src/billing 12/0/0']);
+  for (const stay of [1, 2]) assert.deepEqual(run(pay.slice(stay), 'src/billing'), [`renamed src/pay>src/billing stays ${12 - stay}/0/0`], 'almost whole');
+  assert.deepEqual(run(pay.slice(3), 'src/billing'), ['split src/pay>src/pay+src/billing 9/0/0']);
+  assert.deepEqual(run(pay.slice(0, 3), 'src/billing'), ['split src/pay>src/pay+src/billing 3/0/0']);
+  assert.deepEqual(run(pay.slice(0, 3), 'src/lib'), ['renamed src/pay>src/lib stays 3/0/0']);
+  for (const n of [1, 2]) assert.deepEqual(run(pay.slice(0, n), 'src/billing'), [`added >src/billing assembled ${n}/0/0`], 'the new folder is told, src/pay is not split');
+  assert.deepEqual(run(pay.slice(0, 2), 'src/lib'), []);
+  assert.deepEqual(said(step([...rest, ...pay], [...go(pay.slice(0, 3), 'src/billing'), ...go(pay.slice(3, 6), 'web/pay')])), ['split src/pay>src/pay+src/billing+web/pay 6/0/0']);
+  // Mostly new files: a new folder, and the files that came from elsewhere are counted.
+  assert.deepEqual(said(step([...rest, ...pay], go(pay.slice(0, 3), 'src/billing'), { fresh: files('src/billing', 4, 70) })), ['added >src/billing assembled 3/4/0']);
+});
+
+test('a folder that was gathered from several places is told when nothing else says where its files came from', () => {
+  const gather = ['a', 'b', 'c'].flatMap(d => files(`src/${d}`, 2).map(from => ({ from, to: `src/shared/${d}-${from.split('/').pop()}` })));
+  const repo = ['a', 'b', 'c'].flatMap(d => files(`src/${d}`, 6));
+  assert.deepEqual(said(step(repo, gather)), ['added >src/shared assembled 6/0/0']);
+});
+
+test('a folder of which the files were replaced is told once', () => {
+  const p = files('src/core/p', 12), rest = [...files('src/core/q', 10, 50), ...files('src/lib/r', 10, 50), ...files('web/x', 3)];
+  assert.deepEqual(told(step([...p, ...rest], [], { gone: p.slice(4), fresh: files('src/core/p', 6, 90) })), ['restructured src/core/p(12) > src/core/p(10) replaced moved 0 added 6 removed 8']);
+  assert.deepEqual(step([...p, ...rest], [], { gone: p.slice(4) }).changes, [], 'smaller is not replaced');
+  assert.deepEqual(step([...p, ...rest], [], { gone: p.slice(8), fresh: files('src/core/p', 6, 90) }).changes, [], 'most of it is the same');
+  assert.deepEqual(step(['src/core/p/a.ts', ...rest], [], { gone: ['src/core/p/a.ts'], fresh: ['src/core/p/b.ts'] }).changes, [], 'one file for another');
+  // The deeper folder says it already.
+  assert.deepEqual(said(step([...files('src/core/p/old', 5), ...rest, 'src/core/p/i.ts'], [], { gone: files('src/core/p/old', 5), fresh: files('src/core/p/new', 6, 90) })), ['added >src/core/p/new new-files 0/6/0', 'removed src/core/p/old> deleted 0/0/5']);
 });
 
 test('without a list of moves the files are paired by their unique names', () => {
-  const after = [...without('code/lib/blocks'), ...['x', 'y', 'z'].map(n => `code/addons/${n}/only-${n}.ts`)];
-  const before = [...without('code/lib/blocks'), ...['x', 'y', 'z'].map(n => `code/lib/blocks/only-${n}.ts`)];
-  assert.equal(packageChanges(before, after).files.moved, 3);
-  assert.equal(packageChanges(before, after, []).files.moved, 0, 'an empty list says that nothing moved');
+  const after = [...without('code/lib/blocks'), ...['x', 'y', 'z'].map(n => `code/addons/only-${n}.ts`)], before = [...without('code/lib/blocks'), ...['x', 'y', 'z'].map(n => `code/lib/blocks/only-${n}.ts`)];
+  assert.deepEqual(said(packageChanges(before, after)), ['renamed code/lib/blocks>code/addons 3/0/0']);
+  assert.deepEqual(packageChanges(before, after).files, { common: 22, added: 0, removed: 0, moved: 3 });
+  assert.deepEqual(said(packageChanges(before, after, [])), ['added >code/addons new-files 0/3/0', 'removed code/lib/blocks> deleted 0/0/3'], 'an empty list says that nothing moved');
+  assert.deepEqual(packageChanges(REPO, REPO, [{ from: REPO[0], to: 'x/y.ts' }]).changes, [], 'a move that does not fit the snapshots');
 });
 
-test('a folder that only gets another name because a sibling appeared is no change', () => {
-  // code/lib holds nothing but blocks, so both count as one level; with a second folder in code/lib they are two.
-  const before = [...files('code/core/server', 5), ...files('code/lib/blocks/src/ui', 5)];
-  const r = packageChanges(before, [...before, ...files('code/lib/csf/src/x', 3)]);
-  assert.deepEqual(r.changes.map(c => [c.kind, c.after.map(p => p.files)]), [['added', [3]]]);
-});
-
-test('a file added high in the tree does not cut the packages below it anew', () => {
-  // Alone, the later tree has a level more: with a file at the root, src counts, and api, model and view fall together.
-  const before = ['orders/api', 'orders/model', 'orders/view', 'users'].flatMap(d => files(`src/app/${d}`, 4)).concat(files('src/lib/net', 4));
-  const after = [...before, 'vite.config.ts', 'src/app/orders/api/new.ts'];
-  assert.deepEqual(told(packageChanges(before, after, [])), ['added  > (root)(1) new-files moved 0 added 1 removed 0']);
-  assert.deepEqual(told(packageChanges(after, before, [])), ['removed (root)(1) >  deleted moved 0 added 0 removed 1']);
-});
-
-const said = r => r.changes.map(c => `${c.kind} ${c.before.map(p => p.folder).join('+')}>${c.after.map(p => p.folder).join('+')}${c.reason ? ` ${c.reason}` : ''}${c.folderStays ? ' stays' : ''}${c.mostDeleted ? ' mostDeleted' : ''} ${c.moved}/${c.added}/${c.removed}`);
-
-test('a folder that both snapshots have is told neither as new nor as gone', () => {
-  const deep = [...files('src/app/a', 4), ...files('src/lib/b', 4), ...files('web/x', 3)];
-  assert.deepEqual(said(packageChanges(deep, [...deep, 'src/index.ts'], [])), ['added >src new-files stays 0/1/0']);
-  assert.deepEqual(said(packageChanges([...deep, 'src/main.ts'], deep, [])), ['removed src> deleted stays 0/0/1']);
-  assert.deepEqual(said(packageChanges(deep, [...deep, 'vite.config.ts'], [])), ['added >(root) new-files stays 0/1/0']);
-  assert.deepEqual(said(packageChanges([...deep, 'src/main.ts'], [...deep, 'src/run/main.ts'], [{ from: 'src/main.ts', to: 'src/run/main.ts' }])), ['renamed src>src/run stays 1/0/0']);
-  assert.deepEqual(said(packageChanges([], ['src/index.ts'], [])), ['added >src new-files 0/1/0'], 'nothing was there before');
-  assert.deepEqual(said(packageChanges([], ['index.ts'], [])), ['added >(root) new-files stays 0/1/0'], 'the root folder is there without a source file too');
-  assert.deepEqual(said(packageChanges(['index.ts'], [], [])), ['removed (root)> deleted stays 0/0/1']);
-  // Nine of the twelve files of src/core/p went to two packages, three stayed, and six are new.
-  const p = files('src/core/p', 12), rest = [...files('src/core/q', 10, 50), ...files('src/lib/r', 10, 50), ...deep];
-  const moved = [...same('src/core/p', 'src/core/q', p.slice(0, 5)), ...same('src/core/p', 'src/lib/r', p.slice(5, 9))];
-  const later = [...rest, ...p.slice(9), ...moved.map(m => m.to), ...files('src/core/p', 6, 90)];
-  assert.deepEqual(said(packageChanges([...p, ...rest], later, moved)), ['restructured src/core/p>src/core/p replaced 9/6/0']);
-});
-
-test('a folder moved as it is to another level is one folder that moved, no packages that were merged or split', () => {
-  const inner = ['orders', 'users'].flatMap(a => [...files(`src/${a}/api`, 5), ...files(`src/${a}/model`, 2), ...files(`src/${a}/view`, 1)]), api = files('packages/api/src', 6);
-  const moved = same('src', 'packages/web/src', inner), later = [...moved.map(m => m.to), ...api];
-  assert.deepEqual(told(packageChanges(inner, later, moved)), [
-    'renamed src/orders(8) > packages/web/src/orders(8) moved 8 added 0 removed 0', 'renamed src/users(8) > packages/web/src/users(8) moved 8 added 0 removed 0', 'added  > packages/api/src(6) new-files moved 0 added 6 removed 0',
-  ]);
-  assert.deepEqual(said(packageChanges(later, inner, moved.map(m => ({ from: m.to, to: m.from })))), ['renamed packages/web/src/orders>src/orders 8/0/0', 'renamed packages/web/src/users>src/users 8/0/0', 'removed packages/api/src> deleted 0/0/6']);
-  // A few files that got another name or place on the way change nothing; the part that stayed is said.
-  const stayed = inner[0], rest = moved.slice(1).map((m, i) => (i ? m : { ...m, to: 'packages/web/src/orders/model/other.ts' }));
-  assert.deepEqual(said(packageChanges(inner, [...rest.map(m => m.to), stayed, ...api], rest))[0], 'renamed src/users>packages/web/src/users 8/0/0');
-  assert.equal(said(packageChanges(inner, [...rest.map(m => m.to), stayed, ...api], rest))[1], 'renamed src/orders>packages/web/src/orders stays 7/0/0');
-  // Folders of the root have no other folder in common, so they are named.
-  const top = [...files('cart', 4), ...files('shop', 4)], down = top.map(from => ({ from, to: `services/x/src/${from}` })), others = [...files('services/y/a', 3), ...files('services/x/b', 3)];
-  assert.deepEqual(said(packageChanges([...top, ...others], [...down.map(m => m.to), ...others], down)), ['renamed cart+shop>services/x/src 8/0/0']);
-  // Files of two folders that now lie side by side in one were merged.
-  const flat = [...files('src/orders/api', 4), ...files('src/orders/model', 4, 10)].map(from => ({ from, to: `lib/orders/${from.split('/').pop()}` }));
-  assert.deepEqual(said(packageChanges([...flat.map(m => m.from), ...api], [...flat.map(m => m.to), ...api], flat)), ['merged src/orders/api+src/orders/model>lib/orders 8/0/0']);
-});
-
-test('a folder is never told with files that lie outside it', () => {
-  // Storybook 7: a folder of two packages went into a new package that holds much more. Only 8 of its files are in modules/store.
-  const store = [...files('lib/store/src', 5), ...files('lib/store/src/csf', 3)], moved = same('lib/store/src', 'code/lib/api/src/modules/store', store), more = [...files('code/lib/api/src/modules/addons', 9), ...files('code/lib/api/src', 6), 'code/lib/api/index.ts'];
-  const others = ['x', 'y'].flatMap(n => [...files(`code/lib/${n}/src/a`, 3), ...files(`code/lib/${n}/src/b`, 3), ...files(`lib/${n}/src`, 3)]);
-  assert.deepEqual(told(packageChanges([...store, ...others], [...moved.map(m => m.to), ...more, ...others], moved)), [
-    'renamed lib/store/src(8) > code/lib/api/src(23) moved 8 added 15 removed 0', 'added  > code/lib/api(1) new-files moved 0 added 1 removed 0',
-  ]);
-  // Folders moved to random places, some of their files deleted and others added beside them.
-  let seed = 7, asOne = 0;
+test('whatever moves, every line holds for the two lists of files, and one folder is told as new or gone once', () => {
+  let seed = 7;
   const pick = n => (seed = (seed * 48271) % 2147483647) % n, dir = () => Array.from({ length: 1 + pick(4) }, () => 'abc'[pick(3)]).join('/');
-  const holds = (folder, list) => (folder === '(root)' ? list : list.filter(f => f.startsWith(`${folder}/`))).length;
-  for (let round = 0; round < 400; round++) {
-    const old = [...new Set(Array.from({ length: 6 }, dir).flatMap((d, i) => files(d, 1 + pick(5), i * 10)))], some = old[pick(old.length)].split('/').slice(0, -1);
-    const from = some.slice(0, 1 + pick(some.length)).join('/'), to = `${dir()}/${'xyz'[pick(3)]}`;
-    const moves = old.filter(f => f.startsWith(`${from}/`) && pick(8)).map(f => ({ from: f, to: `${to}${f.slice(from.length)}` })), gone = new Set(moves.map(m => m.from));
-    const now = [...old.filter(f => !gone.has(f) && pick(9)), ...moves.map(m => m.to), ...files(dir(), pick(4), 100)];
-    for (const c of packageChanges(old, now, moves).changes) {
-      if (c.kind === 'renamed' && new Set(moves.map(m => m.from.slice(0, m.from.lastIndexOf('/')))).size > 1) asOne++;
-      for (const [sides, list] of [[c.before, old], [c.after, now]]) for (const p of sides) assert.ok(p.files <= holds(p.folder, list), `round ${round}: ${JSON.stringify(c)}`);
+  const below = (folder, list) => (folder === '(root)' ? list : list.filter(f => f.startsWith(`${folder}/`)));
+  const kinds = new Set();
+  for (let round = 0; round < 600; round++) {
+    const old = [...new Set(Array.from({ length: 6 }, dir).flatMap((d, i) => files(d, 1 + pick(5), i * 10)))];
+    const moves = new Map(), taken = new Set(old);
+    for (let k = 0; k < 1 + pick(3); k++) {
+      const some = old[pick(old.length)].split('/').slice(0, -1), from = some.slice(0, 1 + pick(some.length)).join('/'), to = pick(5) ? dir() : '';
+      for (const m of same(from, to, old)) if (!moves.has(m.from) && !taken.has(m.to) && pick(8)) { moves.set(m.from, m); taken.add(m.to); }
     }
+    const list = [...moves.values()], now = [...new Set([...old.filter(f => !moves.has(f) && pick(9)), ...list.map(m => m.to), ...files(dir(), pick(4), 100)])];
+    const r = packageChanges(old, now, list), why = c => `round ${round}: ${JSON.stringify(c)}`;
+    assert.deepEqual(packageChanges([...old].reverse(), [...now].reverse(), [...list].reverse()), r, 'the order of the files does not matter');
+    assert.equal(new Set(r.changes.map(c => JSON.stringify([c.kind, c.before, c.after]))).size, r.changes.length);
+    const gone = folder => below(folder, old).length > 0 && !below(folder, now).length, fresh = folder => !below(folder, old).length && below(folder, now).length > 0;
+    for (const c of r.changes) {
+      kinds.add(c.kind + (c.reason ?? '') + (c.folderStays ?? ''));
+      for (const p of c.before) assert.equal(p.files, below(p.folder, old).length, why(c));
+      for (const p of c.after) assert.equal(p.files, below(p.folder, now).length, why(c));
+      assert.ok(c.after.every(p => p.files > 0) && c.before.every(p => p.files > 0) && c.moved + c.added + c.removed > 0, why(c));
+      if (c.kind === 'added') assert.ok(fresh(c.after[0].folder), why(c));
+      if (c.kind === 'removed') assert.ok(gone(c.before[0].folder) && c.removed > c.moved, why(c));
+      if (c.kind === 'renamed' && !c.folderStays) assert.ok(gone(c.before[0].folder) && (c.after[0].folder === '(root)' || fresh(c.after[0].folder)), why(c));
+      if (c.kind === 'merged') assert.ok(c.before.every(p => gone(p.folder)), why(c));
+      if (c.kind !== 'restructured') assert.ok(c.moved <= list.length && c.moved <= Math.max(c.before.reduce((n, p) => n + p.files, 0), c.after[0]?.files ?? 0), why(c));
+    }
+    // Every folder that is gone or new is told, by its own line or, when its files came from or went elsewhere, by that of the other side.
+    const tops = (from, other) => [...new Set(from.flatMap(f => { const parts = f.split('/').slice(0, -1), i = parts.findIndex((_, k) => !below(parts.slice(0, k + 1).join('/'), other).length); return i < 0 ? [] : [parts.slice(0, i + 1).join('/')]; }))];
+    for (const top of tops(old, now)) {
+      const own = r.changes.filter(c => c.kind !== 'restructured' && c.before.some(p => p.folder === top)).length, part = r.changes.some(c => c.before.some(p => top.startsWith(`${p.folder}/`)) && c.moved >= 3 && c.kind !== 'removed');
+      assert.ok(own === 1 || (own === 0 && part), `round ${round}: ${top} is gone, told ${own} times`);
+    }
+    for (const top of tops(now, old)) assert.ok(r.changes.some(c => c.after.some(p => `${p.folder}/`.startsWith(`${top}/`) || (c.moved && (p.folder === '(root)' || top.startsWith(`${p.folder}/`))))), `round ${round}: ${top} is new`);
   }
-  assert.ok(asOne > 50, `only ${asOne} times a folder with folders below it moved`);
-});
-
-test('small packages count, but one or two files that leave a larger package or stay behind do not split it', () => {
-  const rest = [...files('src/lib', 8, 100), ...files('web/ui', 8, 100)], pay = files('src/pay', 12);
-  const step = (list, to, before = pay) => { const m = same('src/pay', to, list), gone = new Set(list); return said(packageChanges([...rest, ...before], [...rest, ...before.filter(f => !gone.has(f)), ...m.map(x => x.to)], m)); };
-  assert.deepEqual(step(pay, 'src/billing'), ['renamed src/pay>src/billing 12/0/0']);
-  for (const stay of [1, 2]) assert.deepEqual(step(pay.slice(stay), 'src/billing'), [`renamed src/pay>src/billing stays ${12 - stay}/0/0`], 'almost whole');
-  assert.deepEqual(step(pay.slice(3), 'src/billing'), ['split src/pay>src/billing+src/pay 9/0/0']);
-  for (const go of [1, 2]) assert.deepEqual(step(pay.slice(0, go), 'src/billing'), [`added >src/billing assembled ${go}/0/0`], 'the new package is told, src/pay is not split');
-  assert.deepEqual(step(pay.slice(0, 2), 'src/billing', pay.slice(0, 4)), ['added >src/billing assembled 2/0/0'], 'half of a small package');
-  for (const n of [1, 2]) assert.deepEqual(step(pay.slice(0, n), 'src/lib', pay.slice(0, n)), [`merged src/lib+src/pay>src/lib ${n}/0/0`], 'whole into another');
-  assert.deepEqual(step(pay.slice(0, 2), 'src/lib'), [], 'a few files that go to another package change no package');
-  // Nothing larger is left to say what became of it.
-  const two = [{ from: pay[0], to: 'src/a/x.ts' }, { from: pay[1], to: 'src/b/y.ts' }];
-  assert.deepEqual(said(packageChanges([...rest, ...pay.slice(0, 2)], [...rest, ...two.map(m => m.to)], two)), ['split src/pay>src/a+src/b 2/0/0']);
-});
-
-test('a folder that is still there is not told as merged or split away, and only its own deleted files count', () => {
-  const lib = files('src/lib', 4, 50), app = files('src/app', 4, 60), top = files('src', 6), into = folder => from => ({ from, to: `${folder}/${from.split('/').pop()}` });
-  const step = (before, moves, after = []) => { const gone = new Set(moves.map(m => m.from)); return said(packageChanges(before, [...before.filter(f => !gone.has(f)), ...moves.map(m => m.to), ...after], moves)); };
-  assert.deepEqual(step([...top, ...app, ...lib], top.map(into('src/app'))), ['merged src+src/app>src/app stays 6/0/0']);
-  assert.deepEqual(step([...top, ...lib], [...top.slice(0, 3).map(into('src/run')), ...top.slice(3).map(into('src/cli'))]), ['split src>src/cli+src/run stays 6/0/0']);
-  assert.deepEqual(step(['a.ts', ...files('scripts', 3), ...lib], [{ from: 'a.ts', to: 'scripts/a.ts' }]), ['merged (root)+scripts>scripts stays 1/0/0']);
-  // Three went to src/run, two to src/lib and one to the web: src/old is gone, but not all of it is in the later one.
-  const old = files('src/old', 6), far = [...old.slice(0, 3).map(into('src/run')), ...old.slice(3, 5).map(into('src/lib')), into('web')(old[5])];
-  assert.deepEqual(step([...old, ...lib, ...files('web', 5, 70)], far), ['renamed src/old>src/run stays 3/0/0']);
-  // A package that goes whole into a large one that lost files of its own is merged; one that was mostly deleted is said to be.
-  const api = files('src/api', 60, 100), all = old.map(into('src/api'));
-  assert.deepEqual(said(packageChanges([...old, ...api, ...lib], [...all.map(m => m.to), ...api.slice(9), ...lib], all)), ['merged src/api+src/old>src/api 6/0/9']);
-  assert.deepEqual(said(packageChanges([...old, ...lib], ['src/new/f0.ts', ...lib], [{ from: old[0], to: 'src/new/f0.ts' }])), ['renamed src/old>src/new mostDeleted 1/0/5']);
-  // One of two merged packages was mostly deleted, though more files moved than were deleted in all.
-  const m = [...old.slice(0, 4).map(into('src/new')), ...lib.slice(0, 3).map(into('src/new'))];
-  assert.deepEqual(said(packageChanges([...old, ...files('src/old', 4, 90), ...lib.slice(0, 3), ...app], [...m.map(x => x.to), ...app], m)), ['merged src/lib+src/old>src/new stays 7/0/6']);
+  assert.ok(kinds.size >= 9, [...kinds].join());
 });
 
 test('the largest change comes first and the result does not depend on the order of the files', () => {
-  const later = [...without('code/lib/theme'), ...files('apps/web/new', 9), ...files('apps/cli/new', 3)];
+  const later = [...without('code/lib/theme'), ...files('apps/web/new', 9), ...files('tools/cli/new', 3)];
   const r = packageChanges(REPO, later, []);
   assert.deepEqual(r.changes.map(c => c.added + c.removed + c.moved), [9, 4, 3]);
   assert.deepEqual(packageChanges([...REPO].reverse(), [...later].reverse(), []), r);
 });
 
 test('a very large folder is compared in linear time', () => {
-  // Every level holds a file, so all pages are below the third one and in one package. All have the same file name.
-  const levels = ['x.ts', 'a/x.ts', 'a/b/x.ts', 'a/b/c/x.ts'], pages = folder => Array.from({ length: 40_000 }, (_, i) => `${folder}/p${i}/Page.ts`);
+  const levels = ['x.ts', 'a/x.ts', 'a/b/x.ts', 'a/b/c/x.ts'], pages = folder => Array.from({ length: 40_000 }, (_, i) => `${folder}/p${i}/Page.ts`), before = [...levels, ...pages('a/b/c')];
   const started = Date.now();
-  assert.deepEqual(told(packageChanges([...levels, ...pages('a/b/c')], [...levels, ...pages('a/b/c'), 'a/b/c/New.ts'])), []);
-  assert.deepEqual(told(packageChanges([...levels, ...pages('a/b/c')], [...levels, ...pages('a/b/d')])), ['added  > a/b/d(40000) new-files moved 0 added 40000 removed 0']);
-  assert.ok(Date.now() - started < 5_000, `${Date.now() - started} ms`); // about half a second; with a list copied for every file it is over 20
+  assert.deepEqual(told(packageChanges(before, [...before, 'a/b/c/New.ts'])), []);
+  const apart = said(packageChanges(before, [...levels, ...pages('a/b/d')])); // a/b/c keeps a file, so each folder in it is gone by itself
+  assert.deepEqual([apart.length, apart[0], apart[1]], [40_001, 'added >a/b/d new-files 0/40000/0', 'removed a/b/c/p0> deleted 0/0/1']);
+  const partly = ['k', 'l', 'm'].map(n => `a/b/c/${n}.ts`), some = [...before, ...partly], went = same('a/b/c', 'a/b/d', [...partly, ...pages('a/b/c')]);
+  const whole = said(packageChanges(some, [...levels, ...went.map(m => m.to)], went));
+  assert.deepEqual([whole.length, whole[0]], [1, 'renamed a/b/c>a/b/d stays 40003/0/0']);
+  assert.ok(Date.now() - started < 8_000, `${Date.now() - started} ms`);
 });
 
 const uri = process.env.MONGODB_TEST_URI ?? 'mongodb://127.0.0.1:27017';

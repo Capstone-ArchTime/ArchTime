@@ -1,35 +1,37 @@
-// What changed between two snapshots at the level of folders, next to the components of the map.
+// What changed between two snapshots in the folders developers made, next to the components of the map.
 //
 // A map of 8 to 15 components is made to be read: most of what a release changes (a package added, moved, merged into
-// another) is smaller than one component and does not show in it. The folders developers made, down to a fixed depth, are
-// small enough to show it, need no grouping, and are the same for everyone. In the evaluation of 26/12/2026 (Storybook, seen
-// data) this level found 5 of 11 changes that maintainers had written down, the map 1, and folders of the same depth without the
-// rules below 6 (research/improvement-2026-12): the rules are there to say rightly what happened, not to find more.
+// another) is smaller than one component and does not show in it. Folders show it, need no grouping, and are the same for
+// everyone. A line is about one folder that is new, gone, moved, merged or split, at whatever depth it lies, and everything
+// below it is told with it. Until 26/12/2026 the folders were cut at three levels: a module with twenty folders was then
+// told twenty times, and 146 new files below the third level not at all (research/improvement-2026-12, PLAN.md, part 2).
 // Pure and deterministic.
 
 import { groupByDirectory } from './baseline.js';
-import { DEFAULT_MATCH_OPTIONS, EVIDENCE_RULE, matchComponents } from './matching.js';
-import type { ChangeKind, ComponentChange, ComponentLink, ComponentMatching, FileMove, MatchComponent } from './matching.js';
+import { detectMoves, EVIDENCE_RULE, fittingMoves } from './matching.js';
+import type { ChangeKind, ComponentChange, ComponentMatching, FileMove } from './matching.js';
 
-/** Folder levels that make a package (baseline.ts: folders that hold nothing but one sub-folder do not count as a level). */
+/** Folder levels of the packages that are counted, told as replaced, and named as what a change lies in (baseline.ts: folders that hold nothing but one sub-folder do not count as a level). */
 export const PACKAGE_DEPTH = 3;
+/** Fewer files that leave a folder are single files that moved, no change of the folder. The same number as for a part of a component. */
+const MIN = EVIDENCE_RULE.minPartFiles;
+/** The most folders inside a told folder that are named. */
+const INSIDE = 8;
 
-export interface PackageSide { folder: string; files: number }
+/** `files`: all files below the folder in that snapshot. `inside`: the largest folders in it, by their path in it; `insideTotal`: how many there are. */
+export interface PackageSide { folder: string; files: number; inside?: { folder: string; files: number }[]; insideTotal?: number }
 export interface PackageChange {
   kind: Exclude<ChangeKind, 'kept'>;
+  /** Of a removed folder, `after` names the folders that a larger part of its files went to. */
   before: PackageSide[];
   after: PackageSide[];
   /** As in ComponentChange. replaced (restructured, the same folder on both sides): at least half of its files are others now. */
   reason?: ComponentChange['reason'] | 'replaced';
-  /**
-   * The folder told as new or gone holds files in the other snapshot too, in deeper folders: a package is only the files
-   * directly in a folder when the folders below it are packages of their own. Renamed, merged or split: an earlier folder that
-   * is not among the later ones still holds files, some of its files went elsewhere, or (merged) most of them were deleted.
-   */
+  /** Renamed, merged or split: the earlier folder still holds files, or some of its files went to folders that are not named. */
   folderStays?: true;
-  /** Renamed, merged or split: of the earlier packages that are not among the later ones, more files were deleted than went there. */
-  mostDeleted?: true;
-  /** The files behind it: moved between two of its packages, new in a later one, gone from an earlier one. */
+  /** The package (folder down to PACKAGE_DEPTH) that all of it lies in, when the change is one inside that package. */
+  within?: string;
+  /** The files behind it: moved out of the earlier folder or into the later one, new in the later one, deleted from the earlier one. */
   moved: number;
   added: number;
   removed: number;
@@ -42,142 +44,207 @@ export interface PackageChanges {
   changes: PackageChange[];
 }
 
-/**
- * The folders of both snapshots as components. The whole path is the name, so a package that moved elsewhere is a change.
- * Both are cut with one tree, made from the files of both: with a tree each, one new file high up adds a level, and every
- * package below it is cut elsewhere though none of its files moved.
- */
-function packagesOf(before: string[], after: string[], depth: number): [MatchComponent[], MatchComponent[]] {
-  const all = groupByDirectory([...before, ...after], depth);
-  const side = (files: string[]) => {
-    const has = new Set(files);
-    return all.map(c => ({ id: c.id, name: c.id, memberIds: c.memberIds.filter(f => has.has(f)) })).filter(c => c.memberIds.length);
-  };
-  return [side(before), side(after)];
+const ROOT = '(root)';
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const within = (folder: string, path: string) => !folder || path === folder || path.startsWith(`${folder}/`);
+/** The deepest folder that holds all these files; '' is the root folder. */
+const common = (files: string[]) => files.map(parentOf).reduce((a, b) => { while (!within(a, b)) a = parentOf(a); return a; });
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) { const list = map.get(key); if (list) list.push(value); else map.set(key, [value]); }
+
+/** Every folder that holds a file, at any depth, with how many. */
+function foldersOf(files: Iterable<string>): Map<string, number> {
+  const direct = new Map<string, number>(), out = new Map<string, number>([['', 0]]);
+  for (const f of files) direct.set(parentOf(f), (direct.get(parentOf(f)) ?? 0) + 1);
+  for (const [folder, n] of direct) { out.set('', out.get('')! + n); for (let f = folder; f; f = parentOf(f)) out.set(f, (out.get(f) ?? 0) + n); }
+  return out;
 }
 
-const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const within = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
-/** The deepest folder that holds both of these folders. */
-const sharedFolder = (a: string, b: string) => { while (a && !within(a, b)) a = parentOf(a); return a; };
-
-/** Every folder that holds a file, at any depth, with how many. The root folder is there in every snapshot. */
-function foldersOf(files: string[]): Map<string, number> {
-  const direct = new Map<string, number>(), out = new Map([['(root)', files.length]]);
-  for (const f of files) direct.set(parentOf(f), (direct.get(parentOf(f)) ?? 0) + 1);
-  for (const [folder, n] of direct) for (let f = folder; f; f = parentOf(f)) out.set(f, (out.get(f) ?? 0) + n);
+/** The topmost folder of the file that the other snapshot does not have, with the files of this one in it. */
+function topsOf(files: Iterable<string>, other: Map<string, number>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const f of files) {
+    let top = '';
+    for (let d = parentOf(f); d && !other.has(d); d = parentOf(d)) top = d;
+    if (top) pushTo(out, top, f);
+  }
   return out;
 }
 
 /**
  * The folders a move took off the front of a path and those it put there: src/a/F.ts > web/src/a/F.ts put `web` there. Every
- * file of a folder that was moved as it is has the same way, whatever lies below it. Empty for a file that kept its folder.
+ * file of a folder that was moved as it is has the same way, whatever lies below it. Null for a file that kept its folder.
  */
-function wayOf(from: string, to: string): string {
+function wayOf(from: string, to: string): [string, string] | null {
   let a = parentOf(from), b = parentOf(to);
-  if (a === b) return '';
-  while (a && b && a.slice(a.lastIndexOf('/') + 1) === b.slice(b.lastIndexOf('/') + 1)) { a = parentOf(a); b = parentOf(b); }
-  return `${a}\u0000${b}`;
+  if (a === b) return null;
+  while (a && b && nameOf(a) === nameOf(b)) { a = parentOf(a); b = parentOf(b); }
+  return [a, b];
 }
 
-/** The way of more than half of the files behind each link, if they have one. */
-function waysOf(links: ComponentLink[], moves: FileMove[]): Map<ComponentLink, string | undefined> {
-  const source = new Map(moves.map(m => [m.to, m.from]));
-  return new Map(links.map(l => {
-    const count = new Map<string, number>();
-    for (const f of l.shared) { const way = wayOf(source.get(f) ?? f, f); count.set(way, (count.get(way) ?? 0) + 1); }
-    return [l, [...count].find(([, n]) => n * 2 > l.shared.length)?.[0]] as const;
-  }));
+type Move = [from: string, to: string];
+/** Files of a folder that is still there and the folder they went to; `removed`: deleted from folders in it that went with them. */
+interface Part { from: string; to: string; moves: Move[]; removed: number }
+interface Told {
+  change: { kind: PackageChange['kind']; before: string[]; after: string[]; reason?: PackageChange['reason'] };
+  /** The files it is about: those of a new or gone folder, else the moved ones, by their path in each snapshot. */
+  from: string[];
+  to: string[];
+  stays: boolean;
+  /** The package it lies in, when that one is neither new nor gone nor moved itself. */
+  inside?: string;
+  moved: number;
+  added: number;
+  removed: number;
 }
 
-/**
- * The links that count between packages. Between components a change with a part below three files is left out
- * (EVIDENCE_RULE), because a clustering made anew moves a few files about by itself. Folders are cut the same way in both
- * snapshots: a file that is in another package did move, and a package may well have one file. So a small package that goes
- * whole into another counts, and so does one of which most files moved. Only one or two files that leave a larger package, or
- * stay when the rest has left, do not split it: such a part counts when nothing larger is left to say what became of the
- * package, or when it is a small folder of a larger one that was moved as it is.
- */
-function countedLinks(links: ComponentLink[], ways: Map<ComponentLink, string | undefined>): ComponentLink[] {
-  const large = links.filter(l => l.shared.length >= EVIDENCE_RULE.minPartFiles || l.forward > DEFAULT_MATCH_OPTIONS.dominance);
-  const known = new Set(large.map(l => l.before)), counted = new Set(large), stayed = new Set(links.filter(l => l.before === l.after).map(l => l.before));
-  const moved = new Set(large.filter(l => ways.get(l)).map(l => `${l.before}\u0000${ways.get(l)}`));
-  return links.filter(l => counted.has(l) || (known.has(l.before) ? moved.has(`${l.before}\u0000${ways.get(l)}`) : l.before === l.after || !stayed.has(l.before)));
+/** The moved files that go the same way, largest group first. */
+function groupsOf(moves: Move[]): { way: [string, string]; moves: Move[] }[] {
+  const groups = new Map<string, { way: [string, string]; moves: Move[] }>();
+  for (const m of moves) {
+    const way = wayOf(...m);
+    if (!way) continue;
+    const key = way.join('\u0000'), group = groups.get(key);
+    if (group) group.moves.push(m); else groups.set(key, { way, moves: [m] });
+  }
+  return [...groups.values()].sort((a, b) => b.moves.length - a.moves.length || byText(a.way.join(), b.way.join()));
 }
-
-type Told = Omit<ComponentChange, 'reason'> & Pick<PackageChange, 'reason'>;
 
 export function matchPackages(before: string[], after: string[], moves: FileMove[] | null = null, depth = PACKAGE_DEPTH) {
-  const [a, b] = packagesOf(before, after, depth);
-  let ways = new Map<ComponentLink, string | undefined>();
-  const emptied = new Set<string>(); // packages with one or two files left: told as moved, so not once more as put together
-  const matching = matchComponents(a, b, { moves, countLinks: (links, found) => {
-    ways = waysOf(links, found);
-    const counted = countedLinks(links, ways), kept = new Set(counted);
-    for (const l of links) if (l.before === l.after && !kept.has(l)) emptied.add(l.before);
-    return counted;
-  } });
-  const target = new Map(matching.moves.map(m => [m.from, m.to]));
-  const earlier = new Map(a.map(c => [c.id, c.memberIds])), later = new Map(b.map(c => [c.id, c.memberIds]));
-  const had = new Set(before), source = new Map(matching.moves.map(m => [m.to, m.from])), has = new Set(after);
-  // A package of both snapshots that no majority of files links is no new folder and no folder that is gone: its files were replaced.
-  const replaced = new Set<string>();
-  const told = matching.changes.filter(c => c.kind !== 'kept').flatMap((c): Told[] => {
-    const id = c.before[0] ?? c.after[0];
-    if ((c.kind !== 'added' && c.kind !== 'removed') || !earlier.has(id) || !later.has(id)) return [c];
-    if (replaced.has(id) || emptied.has(id)) return [];
-    replaced.add(id);
-    return [{ kind: 'restructured', before: [id], after: [id], reason: 'replaced' }];
-  });
-  const linksOf = new Map<string, ComponentLink[]>();
-  for (const l of matching.links) { const list = linksOf.get(l.before); if (list) list.push(l); else linksOf.set(l.before, [l]); }
-  // A folder moved as it is can lie a level deeper or higher than before and be cut elsewhere there. Its packages then look merged
-  // or split though one folder moved. It is told by the folder that all files of its side have in common, so that the files counted
-  // are in the folder named: the moved files alone may fill a small part of the new package. Told by all packages when that is the root.
-  const common = (files: string[]) => files.map(parentOf).reduce(sharedFolder);
-  const asOne = (c: Told, before: string[], after: string[]): Told => {
-    const links = c.before.flatMap(id => linksOf.get(id) ?? []), way = ways.get(links[0]);
-    if (c.reason || links.length < 2 || !way || links.some(l => ways.get(l) !== way)) return c;
-    const from = common(before), to = common(after);
-    return { kind: 'renamed', ...(from && to && from !== to ? { before: [from], after: [to] } : { before: c.before, after: c.after }) };
-  };
-  const foldersA = foldersOf(before), foldersB = foldersOf(after), alive = foldersOf(before.filter(f => has.has(f) || target.has(f)));
-  const home = new Map<string, string>(); // the deepest folder that holds everything that moved out of an earlier folder
-  for (const { from, to } of matching.moves) for (let f = parentOf(from); f; f = parentOf(f)) home.set(f, sharedFolder(home.get(f) ?? parentOf(to), parentOf(to)));
-  const changes = told.map(c => {
-    const from = c.before.flatMap(id => earlier.get(id) ?? []), to = c.after.flatMap(id => later.get(id) ?? []);
-    const outOf = new Set(from), into = new Set(to);
-    // Between the two sides; where only one is told, or both are the same folder, every file that left it or came to it.
-    const out = from.filter(f => target.has(f) && (!to.length || c.reason === 'replaced' || into.has(target.get(f)!))).length;
-    const came = !from.length || c.reason === 'replaced' ? to.filter(f => source.has(f) && !outOf.has(source.get(f)!)).length : 0;
-    // The earlier packages that the change says are now somewhere else, and what became of their files.
-    const change = asOne(c, from, to), whole = change.after !== c.after; // told by one folder: all packages behind it
-    const gone = change.kind === 'renamed' || c.kind === 'merged' || c.kind === 'split' ? c.before.filter(id => whole || !c.after.includes(id)).flatMap(id => earlier.get(id)!) : [];
-    const inside = foldersOf(gone.filter(f => into.has(target.get(f)!)));
-    const moreDeleted = (files: string[]) => files.filter(f => !has.has(f) && !target.has(f)).length > files.filter(f => into.has(target.get(f)!)).length;
-    const left = (id: string) => foldersB.has(id) || !(change.after.some(to => within(to, home.get(id)!)) || (!whole && inside.get(id) === alive.get(id)));
-    const stays = change.kind === 'added' ? foldersA.has(change.after[0]) : change.kind === 'removed' ? foldersB.has(change.before[0])
-      : gone.length > 0 && change.before.some(id => !change.after.includes(id) && (left(id) || (change.kind === 'merged' && moreDeleted(earlier.get(id)!))));
-    return {
-      change, from, to, stays, mostDeleted: moreDeleted(gone), moved: out + came,
-      added: to.filter(f => !had.has(f) && !source.has(f)).length,
-      removed: from.filter(f => !has.has(f) && !target.has(f)).length,
+  const had = new Set([...before].sort()), has = new Set([...after].sort());
+  const lost = [...had].filter(f => !has.has(f)), came = [...has].filter(f => !had.has(f));
+  const target = new Map((moves ? fittingMoves(moves, lost, came) : detectMoves(lost, came)).map(m => [m.from, m.to]));
+  const source = new Map([...target].map(([from, to]) => [to, from]));
+  const foldersA = foldersOf(had), foldersB = foldersOf(has);
+  const goneTops = topsOf(lost, foldersB), newTops = topsOf(came, foldersA);
+  const isNew = (files: string[]) => files.filter(f => !source.has(f)).length;
+  const told: Told[] = [];
+  const newIn = foldersOf(came.filter(f => !source.has(f)));
+  /** New files in the folders that were not there before. */
+  const newOf = (folders: string[]) => folders.reduce((n, f) => n + (foldersA.has(f) ? 0 : newIn.get(f) ?? 0), 0);
+
+  // Files that left a folder that is still there, by the way they went. Fewer than three are no change of it, and those in a new
+  // folder of mostly new files are told with that folder.
+  const inGone = new Set([...goneTops.values()].flat()), topOf = new Map([...newTops].flatMap(([top, files]) => files.map(f => [f, top] as const)));
+  const mostlyNew = new Set([...newTops].filter(([, files]) => isNew(files) * 2 > files.length).map(([top]) => top));
+  const partly = new Map(groupsOf([...target].filter(([from]) => !inGone.has(from))).flatMap(({ way, moves }): [string, Part][] => {
+    const from = common(moves.map(m => m[0])), to = common(moves.map(m => m[1]));
+    return moves.length < MIN || (!foldersA.has(to) && mostlyNew.has(topOf.get(moves[0][1])!)) ? [] : [[way.join('\u0000'), { from, to, moves, removed: 0 }]];
+  }));
+
+  // Folders that are gone. Where most files moved, they tell what became of it.
+  const wholeInto = new Map<string, Told[]>(); // gone folders that went to one place, by that place
+  for (const [folder, files] of goneTops) {
+    const moved = files.flatMap((f): Move[] => (target.has(f) ? [[f, target.get(f)!]] : [])), removed = files.length - moved.length;
+    const groups = groupsOf(moved), around = groups.length === 1 && removed <= moved.length ? partly.get(groups[0].way.join('\u0000')) : undefined;
+    // It went the same way as other files of a folder around it: told with that one. The root folder is around everything.
+    if (around?.from && within(around.from, folder) && moved.every(m => within(around.to, m[1]))) { around.moves.push(...moved); around.removed += removed; continue; }
+    const large = groups.filter(g => g.moves.length >= MIN || g.moves.length * 2 > files.length);
+    const placed = (large.length || removed > moved.length ? large : groups).map(({ way: [a, b], moves }) => {
+      // A folder that went as it is, alone or with the folders around it: where it is now, by its own name.
+      const rest = within(a, folder) ? folder.slice(a ? a.length + 1 : 0) : '';
+      return { to: [b, rest].filter(Boolean).join('/'), moves };
+    });
+    const names = [...new Set(placed.map(p => p.to))].sort(byText), after = names.filter(t => !names.some(o => o && o !== t && within(o, t)));
+    if (removed > moved.length) {
+      told.push({ change: { kind: 'removed', before: [folder], after, reason: moved.length ? 'dissolved' : 'deleted' }, from: files, to: [], stays: false, moved: moved.length, added: 0, removed });
+      continue;
+    }
+    const all = placed.flatMap(p => p.moves);
+    const line: Told = {
+      change: { kind: after.length > 1 ? 'split' : after[0] && foldersA.has(after[0]) ? 'merged' : 'renamed', before: [folder], after },
+      from: all.map(m => m[0]), to: all.map(m => m[1]), stays: all.length < moved.length, moved: all.length, added: newOf(after), removed,
     };
-  });
-  return { before: a, after: b, matching, changes };
+    if (after.length > 1) told.push(line); else pushTo(wholeInto, after[0], line);
+  }
+  for (const lines of wholeInto.values()) {
+    const [first] = lines, sum = (n: (t: Told) => number) => lines.reduce((s, t) => s + n(t), 0);
+    told.push(lines.length === 1 ? first : {
+      change: { kind: 'merged', before: lines.flatMap(t => t.change.before), after: first.change.after }, from: lines.flatMap(t => t.from), to: lines.flatMap(t => t.to),
+      stays: lines.some(t => t.stays), moved: sum(t => t.moved), added: first.added, removed: sum(t => t.removed),
+    });
+  }
+
+  const parts = new Map<string, Part[]>(); // new folders that came out of an earlier one
+  for (const part of partly.values()) {
+    const { from, to, moves, removed } = part;
+    if (foldersA.has(to) || (foldersB.get(from) ?? 0) < MIN) {
+      told.push({ change: { kind: 'renamed', before: [from], after: [to] }, from: moves.map(m => m[0]), to: moves.map(m => m[1]), stays: true, moved: moves.length, added: newOf([to]), removed });
+    } else pushTo(parts, from, part);
+  }
+  for (const [from, list] of parts) {
+    const all = list.flatMap(p => p.moves), names = [...new Set(list.map(p => p.to))].sort(byText), after = names.filter(t => !names.some(o => o !== t && within(o, t)));
+    told.push({ change: { kind: 'split', before: [from], after: [from, ...after] }, from: all.map(m => m[0]), to: all.map(m => m[1]), stays: false, moved: all.length, added: newOf(after), removed: list.reduce((n, p) => n + p.removed, 0) });
+  }
+
+  // Folders that are new. One of files that were elsewhere is told only when no line above says where they came from.
+  const placed = new Set(told.flatMap(t => t.to));
+  for (const [folder, files] of newTops) {
+    const added = isNew(files), moved = files.length - added;
+    if (added > moved || files.filter(f => placed.has(f)).length * 2 < moved) {
+      told.push({ change: { kind: 'added', before: [], after: [folder], reason: moved ? 'assembled' : 'new-files' }, from: [], to: files, stays: false, moved, added, removed: 0 });
+    }
+  }
+
+  // Packages that both snapshots have, of which at least half of the files are others now, when no line above tells most of that.
+  const all = groupByDirectory([...before, ...after], depth), tellsA = new Set(told.flatMap(t => t.from)), tellsB = new Set(told.flatMap(t => t.to));
+  for (const p of all) {
+    const from = p.memberIds.filter(f => had.has(f)), to = p.memberIds.filter(f => has.has(f)), here = new Set(to);
+    const left = from.filter(f => !here.has(target.get(f) ?? f)), stayed = from.length - left.length, others = new Set(from), entered = to.filter(f => !others.has(source.get(f) ?? f));
+    if (!left.length || !entered.length || stayed * 2 > from.length || stayed * 2 > to.length) continue;
+    const untold = left.filter(f => !tellsA.has(f)).length + entered.filter(f => !tellsB.has(f)).length;
+    if (untold < MIN || untold * 2 < left.length + entered.length) continue;
+    const moved = [...left.filter(f => target.has(f)), ...entered.filter(f => source.has(f))].length;
+    const name = p.id === ROOT ? '' : p.id;
+    told.push({ change: { kind: 'restructured', before: [name], after: [name], reason: 'replaced' }, from, to, stays: false, moved, added: isNew(entered), removed: left.filter(f => !target.has(f)).length });
+  }
+
+  // The package that holds everything a line is about, when it is larger than the folders told: a change inside it.
+  const owner = new Map(all.flatMap(p => p.memberIds.map(f => [f, p.id === ROOT ? '' : p.id] as const)));
+  for (const t of told) {
+    const id = owner.get(t.from[0] ?? t.to[0]), { kind, before, after } = t.change, itself = kind === 'restructured' || ((kind === 'added' || kind === 'removed') && (before[0] ?? after[0]) === id);
+    if (id && !itself && [...before, ...after].every(f => within(id, f)) && [...t.from, ...t.to].every(f => owner.get(f) === id)) t.inside = id;
+  }
+
+  const size = (t: Told) => t.moved + t.added + t.removed, key = (t: Told) => [t.change.kind, ...t.change.before, '>', ...t.change.after].join('\u0000');
+  return {
+    before: all.filter(p => p.memberIds.some(f => had.has(f))), after: all.filter(p => p.memberIds.some(f => has.has(f))),
+    files: { common: had.size - lost.length + target.size, added: came.length - target.size, removed: lost.length - target.size, moved: target.size },
+    folders: { before: foldersA, after: foldersB }, changes: told.sort((a, b) => size(b) - size(a) || byText(key(a), key(b))),
+  };
+}
+
+/** The largest folders in a folder. Folders that hold nothing but one other folder are passed over, as src/main/java is. */
+function insideOf(folder: string, files: string[]): Pick<PackageSide, 'inside' | 'insideTotal'> {
+  let base = folder;
+  for (;;) {
+    const at = base ? base.length + 1 : 0, count = new Map<string, number>();
+    for (const f of files) { const end = f.indexOf('/', at), name = end < 0 ? '' : f.slice(at, end); count.set(name, (count.get(name) ?? 0) + 1); }
+    const direct = count.has('');
+    if (!direct && count.size === 1) { base = base ? `${base}/${[...count.keys()][0]}` : [...count.keys()][0]; continue; }
+    count.delete('');
+    if (count.size < 2) return {};
+    const skip = folder ? folder.length + 1 : 0;
+    const list = [...count].sort((a, b) => b[1] - a[1] || byText(a[0], b[0])).map(([name, n]) => ({ folder: (base ? `${base}/${name}` : name).slice(skip), files: n }));
+    return { inside: list.slice(0, INSIDE), insideTotal: list.length };
+  }
 }
 
 export function packageChanges(before: string[], after: string[], moves: FileMove[] | null = null, depth = PACKAGE_DEPTH): PackageChanges {
-  const { before: a, after: b, matching, changes } = matchPackages(before, after, moves, depth);
-  // One folder alone holds all files of its side; it need not be one of the packages (asOne).
-  const sides = (folders: string[], files: string[], sizes: Map<string, number>) => folders.map(folder => ({ folder, files: folders.length === 1 ? files.length : sizes.get(folder)! }));
-  const sizes = (cs: MatchComponent[]) => new Map(cs.map(c => [c.id, c.memberIds.length]));
-  const sizeA = sizes(a), sizeB = sizes(b);
+  const { before: a, after: b, files, folders, changes } = matchPackages(before, after, moves, depth);
+  const side = (list: string[], sizes: Map<string, number>) => list.map((folder): PackageSide => ({ folder: folder || ROOT, files: sizes.get(folder) ?? 0 }));
   return {
-    depth, packages: { before: a.length, after: b.length }, files: matching.files,
-    changes: changes.map(({ change, from, to, stays, mostDeleted, moved, added, removed }) => ({
-      kind: change.kind as PackageChange['kind'], before: sides(change.before, from, sizeA), after: sides(change.after, to, sizeB),
-      ...(change.reason ? { reason: change.reason } : {}), ...(stays ? { folderStays: true as const } : {}), ...(mostDeleted ? { mostDeleted: true as const } : {}), moved, added, removed,
-    })).sort((x, y) => y.moved + y.added + y.removed - (x.moved + x.added + x.removed)),
+    depth, packages: { before: a.length, after: b.length }, files,
+    changes: changes.map(({ change, from, to, stays, inside, moved, added, removed }) => {
+      const told: PackageChange = {
+        kind: change.kind, before: side(change.before, folders.before), after: side(change.after, folders.after),
+        ...(change.reason ? { reason: change.reason } : {}), ...(stays ? { folderStays: true as const } : {}), ...(inside ? { within: inside } : {}), moved, added, removed,
+      };
+      // What a folder told in one line holds: of a new, gone or moved one.
+      if (change.kind === 'added' || (change.kind === 'renamed' && !stays && change.after[0])) Object.assign(told.after[0], insideOf(change.after[0], to));
+      if (change.kind === 'removed') Object.assign(told.before[0], insideOf(change.before[0], from));
+      return told;
+    }),
   };
 }
