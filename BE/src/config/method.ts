@@ -18,7 +18,10 @@ import type { ClusterAlgorithm } from "../domain/architecture/cluster.js";
 //     package (v1 follows relative imports, and `@/x` and `~/x` under src). See extractorLabel for snapshots mined before.
 //
 // ARCHTIME_EXTRACTOR=v1 runs the frozen extractor; without it ARCHTIME_METHOD=v1 does the same. Any other value, or none,
-// runs "current". A project mined with one version should be mined again, not continued, with the other.
+// runs "current". A project mined with one version should be mined again, not continued, with the other. For research results
+// under v1 use a new workspace: mining again empties the clone the current version used (MiningService prepareClone), but a
+// commit v1 cannot read (on Windows a path over 260 characters) keeps the snapshot of the current version, and the changed
+// files recorded for a commit keep the names that version gave them.
 
 export type ExtractorVersion = "v1" | "current";
 

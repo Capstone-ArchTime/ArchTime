@@ -1,60 +1,149 @@
 // Path aliases of tsconfig/jsconfig files (`baseUrl`, `paths`, relative `extends`), read as data and never run. Used by
-// the C4 analysis (c4/sourceSignals.ts) and by mining (packageImports.ts), so both read an alias the same way.
+// the C4 analysis (c4/sourceSignals.ts) and by mining (packageImports.ts), so both read an alias the same way. The texts come
+// from the mined repository, so every step has a limit that no real project reaches.
+import { builtinModules } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 
 const p = path.posix;
 
-// Path aliases of one tsconfig/jsconfig folder ("@/*" -> "src/*", "@acme/*" -> "packages/*/src"), and its baseUrl. A name fits
-// an alias when it starts with `prefix` and ends with `suffix`; what is between them replaces the `*` of a target.
-export interface AliasSet { dir: string; baseUrl: string | null; paths: { prefix: string; suffix: string; targets: string[]; exact: boolean }[] }
+/** Longest name or path looked up, most paths tried for one import, most configs read in one folder, longest chain of `extends`. */
+export const MAX_NAME = 500;
+const MAX_TRIES = 20, MAX_CONFIGS = 20, MAX_EXTENDS = 20;
+/** `fileFor` for as many paths as the largest monorepos need (over a million); after that no file is found any more. */
+export function limited(fileFor: (base: string) => string | null): (base: string) => string | null {
+  let left = 3e8;
+  return base => ((left -= base.length + 100) < 0 ? null : fileFor(base));
+}
+
+/** Modules of Node itself. `constants` is left out: nobody imports that one, and front-end code has folders of this name. */
+export const BUILT_IN: ReadonlySet<string> = new Set(builtinModules.filter(name => name !== 'constants'));
+
+/** The folders a file is in, the nearest first and the repository root ('') last. */
+export function* foldersAbove(file: string): Generator<string> {
+  for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) yield file.slice(0, at);
+  yield '';
+}
+
+/** Names with at most one `*` (`@/*`, `./icons/*.js`) and the paths each leads to: tsconfig `paths`, `exports` and `imports`. */
+export class NameTable {
+  private readonly exact = new Map<string, string[]>();
+  private readonly starred = new Map<string, { suffix: string; paths: string[] }[]>();
+  /** Lengths of the texts before a `*`, the longest first. */
+  private readonly lengths: number[];
+
+  constructor(names: Iterable<readonly [string, readonly string[]]>) {
+    for (const [name, written] of names) {
+      const [prefix, suffix, more] = name.split('*', 3), paths = written.filter(t => t.length <= MAX_NAME).slice(0, MAX_TRIES);
+      if (more !== undefined || name.length > MAX_NAME) continue;
+      if (suffix === undefined) { this.exact.set(name, paths); continue; }
+      const same = this.starred.get(prefix);
+      if (!same) this.starred.set(prefix, [{ suffix, paths }]);
+      else if (same.length < MAX_TRIES) same.push({ suffix, paths });
+    }
+    this.lengths = [...new Set([...this.starred.keys()].map(k => k.length))].sort((a, b) => b - a);
+  }
+
+  /** The paths of each entry a name fits, the best first as in TypeScript: the exact name, then the longest text before the `*`. */
+  *fitting(name: string, shortest = 0): Generator<string[]> {
+    const exact = this.exact.get(name);
+    if (exact) yield exact;
+    for (const length of this.lengths) {
+      if (length > name.length) continue;
+      if (length < shortest) return;
+      for (const { suffix, paths } of this.starred.get(name.slice(0, length)) ?? []) {
+        if (name.length < length + suffix.length || !name.endsWith(suffix)) continue;
+        const star = name.slice(length, name.length - suffix.length);
+        yield paths.map(t => t.replaceAll('*', () => star));
+      }
+    }
+  }
+}
+
+/** What one config says with all it extends: its aliases, the folder their paths start from, and its baseUrl. */
+interface Aliases { names: NameTable | null; root: string; baseUrl: string | null }
+interface Config extends Aliases { namesDir: string; complete: boolean; onlyRefers: boolean; references: string[] }
+/** By folder, the aliases of its configs in the order they are asked; see `readAliasSets`. */
+export type AliasSets = ReadonlyMap<string, readonly Aliases[]>;
 
 export const isAliasConfig = (file: string) => /^(tsconfig[^/]*|jsconfig)\.json$/.test(p.basename(file));
+const dirOf = (file: string) => (p.dirname(file) === '.' ? '' : p.dirname(file));
+const under = (dir: string, written: string) => p.join(dir, written).replace(/^\.$/, '');
 
-/** The alias sets of the configs (text by repository path), the deepest folder first. */
-export function readAliasSets(configs: ReadonlyMap<string, string>): AliasSet[] {
-  const sets: AliasSet[] = [];
-  const read = (file: string, text: string, depth: number, into?: AliasSet): void => {
-    const parsed = ts.parseConfigFileTextToJson(file, text).config as { extends?: string; compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } } | undefined;
-    if (!parsed) return;
-    const dir = p.dirname(file) === '.' ? '' : p.dirname(file);
-    const set = into ?? { dir, baseUrl: null, paths: [] };
-    if (typeof parsed.extends === 'string' && parsed.extends.startsWith('.') && depth < 3) {
-      const base = p.normalize(p.join(dir, parsed.extends.endsWith('.json') ? parsed.extends : `${parsed.extends}.json`));
-      const baseText = configs.get(base);
-      if (baseText) read(base, baseText, depth + 1, set);
+/** The aliases of the configs (text by repository path). */
+export function readAliasSets(configs: ReadonlyMap<string, string>): AliasSets {
+  const done = new Map<string, Config>();
+  // Each config is read once and shares the names of the one it extends: a monorepo has hundreds that extend one long list.
+  const read = (file: string, depth = 0): Config => {
+    const known = done.get(file);
+    if (known) return known;
+    const dir = dirOf(file), config: Config = { names: null, namesDir: dir, root: dir, baseUrl: null, complete: depth < MAX_EXTENDS, onlyRefers: false, references: [] };
+    if (!config.complete) return config;
+    done.set(file, config); // before the parents are read, so a loop of `extends` ends
+    let json: { extends?: unknown; files?: unknown; include?: unknown; references?: unknown; compilerOptions?: { baseUrl?: unknown; paths?: unknown } } | undefined;
+    try { json = ts.parseConfigFileTextToJson(file, configs.get(file)!).config; } catch { /* nested so deep that the parser runs out of stack */ }
+    if (!json || typeof json !== 'object') { config.complete = false; return config; }
+    for (const parent of json.extends === undefined ? [] : [json.extends].flat()) {
+      const base = typeof parent === 'string' && parent.startsWith('.') ? [parent, `${parent}.json`].map(f => under(dir, f)).find(f => configs.has(f)) : undefined;
+      if (base === undefined) { config.complete = false; continue; }
+      const { names, namesDir, baseUrl, complete } = read(base, depth + 1);
+      if (names) Object.assign(config, { names, namesDir });
+      config.baseUrl = baseUrl ?? config.baseUrl;
+      config.complete &&= complete;
     }
-    const opts = parsed.compilerOptions ?? {};
-    if (typeof opts.baseUrl === 'string') set.baseUrl = p.normalize(p.join(dir, opts.baseUrl)).replace(/^\.$/, '');
-    for (const [key, targets] of Object.entries(opts.paths ?? {})) {
-      if (!Array.isArray(targets)) continue;
-      const root = set.baseUrl ?? dir;
-      const star = key.indexOf('*');
-      set.paths.push({
-        prefix: star < 0 ? key : key.slice(0, star), suffix: star < 0 ? '' : key.slice(star + 1), exact: star < 0,
-        targets: targets.filter(t => typeof t === 'string').map(t => p.normalize(p.join(root, t))),
-      });
+    // As TypeScript does: own `paths` replace the extended ones as a whole, and start from the final baseUrl or, without one,
+    // from the folder of the config they are written in.
+    const { baseUrl, paths } = json.compilerOptions ?? {};
+    if (typeof baseUrl === 'string') config.baseUrl = under(dir, baseUrl);
+    if (paths && typeof paths === 'object') {
+      config.names = new NameTable(Object.entries(paths).flatMap(([name, to]) => (Array.isArray(to) ? [[name, to.filter(t => typeof t === 'string')] as const] : [])));
+      config.namesDir = dir;
     }
-    if (!into && (set.paths.length || set.baseUrl !== null)) {
-      const same = sets.find(a => a.dir === set.dir);
-      if (same) { same.paths.push(...set.paths); same.baseUrl ??= set.baseUrl; } else sets.push(set);
-    }
+    config.root = config.baseUrl ?? config.namesDir;
+    config.onlyRefers = Array.isArray(json.files) && !json.files.length && ![json.include ?? []].flat().length;
+    if (Array.isArray(json.references)) config.references = json.references.flatMap(r => (typeof r?.path === 'string' ? [under(dir, r.path)] : []));
+    return config;
   };
-  for (const [file, text] of configs) read(file, text, 0);
-  // As TypeScript does: an exact name before a pattern, the longest prefix first.
-  for (const set of sets) set.paths.sort((a, b) => Number(b.exact) - Number(a.exact) || b.prefix.length - a.prefix.length);
-  return sets.sort((a, b) => b.dir.length - a.dir.length);
+
+  const byDir = new Map<string, Set<string>>();
+  for (const file of configs.keys()) byDir.set(dirOf(file), (byDir.get(dirOf(file)) ?? new Set()).add(file));
+  const sets = new Map<string, readonly Aliases[]>();
+  for (const [dir, files] of byDir) {
+    const main = [p.join(dir, 'tsconfig.json'), p.join(dir, 'jsconfig.json')].find(f => files.has(f));
+    // tsconfig.json decides, then the configs it references, then the others (`tsconfig.e2e.json`) for what neither can name. A
+    // tsconfig.json that lists no files and only refers to others comes after those.
+    const named = main ? read(main).references.filter(f => files.has(f)) : [];
+    const order = new Set([...(main ? (read(main).onlyRefers ? [...named, main] : [main, ...named]) : []), ...files]);
+    const own: Aliases[] = [];
+    for (const { names, root, baseUrl } of [...order].slice(0, MAX_CONFIGS).map(f => read(f))) {
+      if ((names || baseUrl !== null) && !own.some(a => a.names === names && a.root === root && a.baseUrl === baseUrl)) own.push({ names, root, baseUrl });
+    }
+    // A folder whose main config names no alias still ends the search, as TypeScript looks no further up. Unless part of what it
+    // extends is not in the repository: then its aliases are not known, and those further up are the best guess.
+    if (own.length || (main && read(main).complete)) sets.set(dir, own);
+  }
+  return sets;
 }
 
 /** The repository file a non-relative specifier names through the aliases nearest above `from`; null when none does. */
-export function resolveAlias(sets: readonly AliasSet[], from: string, spec: string, fileFor: (base: string) => string | null): string | null {
-  const set = sets.find(a => a.dir === '' || from.startsWith(`${a.dir}/`));
-  if (!set) return null;
-  for (const alias of set.paths) {
-    if (alias.exact ? spec !== alias.prefix : spec.length < alias.prefix.length + alias.suffix.length || !spec.startsWith(alias.prefix) || !spec.endsWith(alias.suffix)) continue;
-    const star = spec.slice(alias.prefix.length, spec.length - alias.suffix.length);
-    for (const t of alias.targets) { const hit = fileFor(alias.exact ? t : p.normalize(t.replace('*', () => star))); if (hit) return hit; }
+export function resolveAlias(sets: AliasSets, from: string, spec: string, fileFor: (base: string) => string | null): string | null {
+  if (spec.length > MAX_NAME) return null;
+  // `crypto` is Node's own module also where baseUrl or `*` leads to a folder of that name; only an alias that names it wins.
+  const builtIn = BUILT_IN.has(spec);
+  for (const dir of foldersAbove(from)) {
+    const set = sets.get(dir);
+    if (!set) continue;
+    let tries = MAX_TRIES;
+    for (const { names, root, baseUrl } of set) {
+      for (const paths of names?.fitting(spec, builtIn ? 1 : 0) ?? []) for (const to of paths) {
+        if (tries-- <= 0) return null;
+        const hit = fileFor(p.join(root, to));
+        if (hit) return hit;
+      }
+      const hit = baseUrl !== null && !builtIn ? fileFor(p.join(baseUrl, spec)) : null;
+      if (hit) return hit;
+    }
+    return null;
   }
-  if (set.baseUrl !== null) return fileFor(p.join(set.baseUrl, spec));
   return null;
 }

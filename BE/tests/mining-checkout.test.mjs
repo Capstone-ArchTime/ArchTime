@@ -88,9 +88,17 @@ Object.assign(ProjectModel, { findById: fakes.project.findById, findOne: fakes.p
 Object.assign(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
 Object.assign(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, bulkWrite: fakes.snap.bulkWrite, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments });
 Object.assign(EvidenceModel, { insertMany: fakes.evid.insertMany, deleteMany: fakes.evid.deleteMany });
-// The changed files recorded for the onboarding hotspots (J1) are only noted.
+// The changed files recorded for the onboarding hotspots (J1), one record per commit.
 const recorded = [];
-Object.assign(CommitChangeModel, { find: () => ({ select: () => ({ lean: async () => [] }) }), bulkWrite: async (ops) => { recorded.push(...ops.map(o => o.updateOne.update.$setOnInsert)); } });
+Object.assign(CommitChangeModel, {
+  find: (q) => ({ select: () => ({ lean: async () => recorded.filter((r) => r.projectId === q.projectId && !(q.files && r.files.some((f) => q.files.$not.test(f)))) }) }),
+  bulkWrite: async (ops) => {
+    for (const { updateOne: { filter, update } } of ops) {
+      const old = recorded.find((r) => r.projectId === filter.projectId && r.hash === filter.hash);
+      if (old) Object.assign(old, update.$set); else recorded.push({ ...update.$setOnInsert, ...update.$set });
+    }
+  },
+});
 
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.io', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.io' };
 const settled = async (jobId) => {
@@ -101,8 +109,9 @@ const settled = async (jobId) => {
   }
   throw new Error('job did not finish');
 };
+const run = async (project, request) => settled(await MiningService.startMiningJob(project._id, 'u1', request));
 const mine = async (project, request) => {
-  const job = await settled(await MiningService.startMiningJob(project._id, 'u1', request));
+  const job = await run(project, request);
   assert.equal(job.status, 'completed', job.error);
 };
 const asV1 = async (run) => { process.env.ARCHTIME_METHOD = 'v1'; try { await run(); } finally { delete process.env.ARCHTIME_METHOD; } };
@@ -148,6 +157,13 @@ test('files left by a run that was stopped inside a checkout are not counted in 
   fs.mkdirSync(path.join(clone, 'left', 'over'), { recursive: true });
   fs.writeFileSync(path.join(clone, 'left', 'over', 'c.ts'), 'export {};');
   fs.writeFileSync(path.join(clone, 'src', 'd.ts'), 'export {};');
+  // A killed checkout leaves Git's lock too. An old one is of no checkout any more; a fresh one can still be in use.
+  const lock = path.join(clone, '.git', 'index.lock');
+  fs.writeFileSync(lock, '');
+  assert.match((await run(p, { mode: 'all', force: true })).error, /index\.lock/);
+  assert.ok(fs.existsSync(lock));
+  const before = new Date(Date.now() - 120_000);
+  fs.utimesSync(lock, before, before);
   await mine(p, { mode: 'all', force: true });
   assert.deepEqual(filesOf(p, 'one'), ['src/a.ts']);
 });
@@ -157,6 +173,15 @@ test('a path longer than Windows allows by default is read', async () => {
   const p = await project('deep', [['one', { 'src/a.ts': 'export {};', [deep]: 'export {};' }]]);
   await mine(p, { mode: 'all' });
   assert.deepEqual(filesOf(p, 'one'), [deep, 'src/a.ts']);
+});
+
+test('the frozen method does not read the long paths the current one left in the clone', { skip: process.platform !== 'win32' }, async () => {
+  const deep = `${'y'.repeat(200)}/${'z'.repeat(100)}.ts`, a = { 'src/a.ts': 'export {};' }, ab = { ...a, 'src/b.ts': 'export {};' };
+  const p = await project('switched', [['one', a], ['two', ab], ['three', { ...a, [deep]: 'export {};' }]]);
+  await mine(p, { mode: 'all' });
+  assert.deepEqual(filesOf(p, 'three'), ['src/a.ts', deep]);
+  await asV1(() => mine(p, { mode: 'all', force: true }));
+  assert.deepEqual([filesOf(p, 'one'), filesOf(p, 'two')], [['src/a.ts'], ['src/a.ts', 'src/b.ts']]);
 });
 
 test('a git.exe that a repository brings along is not run', { skip: process.platform !== 'win32' }, async () => {
@@ -184,4 +209,13 @@ test('file names with letters outside ASCII are recorded as the snapshot has the
   };
   assert.deepEqual(await names('viet'), [['src/Đơn hàng.ts'], ['src/a.ts', 'src/Đơn hàng.ts', 'src/Đơn hàng.ts'].sort()]);
   await asV1(async () => assert.match((await names('viet-v1'))[0][0], /^"src\/\\304/, 'the frozen method keeps the names it was run with'));
+
+  // Recorded with the numbered names; mined again, every record has the names of the snapshot, and so has the patch.
+  const p = fakes.project.rows.find((x) => x.name === 'viet-v1');
+  const recordedNames = () => recorded.filter((r) => r.projectId === p._id).flatMap((r) => r.files).sort();
+  assert.match(fakes.evid.rows.find((e) => e.projectId === p._id).diffBefore, /b\/src\/\\304/);
+  assert.equal(recordedNames().filter((f) => f.startsWith('"src/\\304')).length, 2);
+  await mine(p, { mode: 'all', force: true });
+  assert.deepEqual(recordedNames(), ['src/a.ts', 'src/Đơn hàng.ts', 'src/Đơn hàng.ts'].sort());
+  assert.match(fakes.evid.rows.filter((e) => e.projectId === p._id).at(-1).diffBefore, /diff --git a\/src\/Đơn hàng\.ts b\/src\/Đơn hàng\.ts/);
 });

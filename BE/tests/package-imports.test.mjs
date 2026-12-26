@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import { extractDependencies } from "../src/infrastructure/services/DependencyExtractor.ts";
 import { inWorkspace, packageImportResolver, pnpmPackages } from "../src/infrastructure/services/packageImports.ts";
 import { fileDependencies } from "../src/domain/architecture/buildView.ts";
@@ -62,11 +63,24 @@ test("pnpm-workspace.yaml and lerna.json declare workspaces too; unreadable mani
   }
 });
 
+test("no manifest or config can stop the server: hostile globs, lists and nesting are read in a moment", () => {
+  const files = ["packages/a/src/index.ts", "web/app.ts"], name = "a".repeat(60), spaces = " ".repeat(100_000);
+  const started = performance.now();
+  assert.equal(inWorkspace([`${"*a".repeat(7)}b`], name), false);
+  assert.equal(inWorkspace([`${"**/".repeat(10)}z`], "a/".repeat(24)), false);
+  assert.deepEqual(pnpmPackages(`packages:\n  - a${spaces}b\n  - ${spaces}c\u2028d\n  - e # f\n`), [`a${spaces}b`, "c\u2028d", "e"]);
+  assert.deepEqual(pnpmPackages(`packages: ${"[".repeat(50_000)}`), []);
+  const resolve = resolver(files, { "package.json": { workspaces: ["packages/*", ...Array(2000).fill("*a*a*a*a*a*a*a*b")] }, "packages/a/package.json": { name: "a" }, [`${name}/package.json`]: { name: "b" } },
+    { "fixtures/tsconfig.json": `{"files":${"[".repeat(5000)}${"]".repeat(5000)}}`, "web/tsconfig.json": { compilerOptions: { paths: { "~/*": ["./*"] } } } });
+  assert.equal(resolve("web/app.ts", "a"), "packages/a/src/index.ts");
+  assert.ok(performance.now() - started < 1000, `${Math.round(performance.now() - started)} ms`);
+});
+
 test("tsconfig aliases: a star in the middle of a target, the longest prefix, the nearest config, extends and baseUrl", () => {
   const files = ["packages/shared/src/index.ts", "packages/shared/index.js", "app/special/x.ts", "app/src/special/x.ts", "app/src/y.ts", "lib/z.ts", "deep/own/y.ts"];
   const resolve = resolver(files, {}, {
     "tsconfig.json": '{ // comments are allowed\n "compilerOptions": { "baseUrl": ".", "paths": { "@acme/*": ["./packages/*/src"], "~/*": ["app/src/*"], "~/special/*": ["app/special/*"], "exact": ["lib/z"], } } }',
-    "deep/tsconfig.json": { extends: "../tsconfig.json", compilerOptions: { paths: { "own/*": ["./own/*"] } } },
+    "deep/tsconfig.json": { extends: "../tsconfig.json" },
   });
   assert.equal(resolve("app/src/y.ts", "@acme/shared"), "packages/shared/src/index.ts");
   assert.equal(resolve("app/src/y.ts", "~/special/x"), "app/special/x.ts");
@@ -74,6 +88,64 @@ test("tsconfig aliases: a star in the middle of a target, the longest prefix, th
   assert.equal(resolve("app/src/y.ts", "exact"), "lib/z.ts");
   assert.equal(resolve("app/src/y.ts", "lib/z"), "lib/z.ts", "baseUrl");
   assert.equal(resolve("deep/own/y.ts", "~/y"), "app/src/y.ts", "extended aliases");
+});
+
+/** The file TypeScript itself resolves an import to, with the nearest tsconfig.json above the importing file; null for none. */
+const typescript = (files, configs, from, spec) => {
+  const texts = new Map([...files.map((f) => [`/r/${f}`, ""]), ...Object.entries(configs).map(([f, c]) => [`/r/${f}`, json(c)])]);
+  const host = { fileExists: (f) => texts.has(f), readFile: (f) => texts.get(f), useCaseSensitiveFileNames: true, getCurrentDirectory: () => "/r", readDirectory: () => [] };
+  let dir = path.posix.dirname(`/r/${from}`);
+  while (dir !== "/r" && !texts.has(`${dir}/tsconfig.json`)) dir = path.posix.dirname(dir);
+  const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(`${dir}/tsconfig.json`, host.readFile).config, host, dir, {}, `${dir}/tsconfig.json`);
+  return ts.resolveModuleName(spec, `/r/${from}`, { ...options, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler }, host).resolvedModule?.resolvedFileName.slice(3) ?? null;
+};
+
+test("a config's own aliases come before those it extends and those of the configs beside it, as in TypeScript", () => {
+  const at = { "@/*": ["./src/*"] }, options = (compilerOptions, more = {}) => ({ ...more, compilerOptions });
+  const web = ["src/utils.ts", "web/src/utils.ts", "web/src/app.ts"], own = ["src/app.ts", "src/utils.ts", "e2e/utils.ts", "old/utils.ts"];
+  const base = "../tsconfig.json";
+  for (const [name, files, configs, from, spec, expected] of [
+    ["own paths replace the extended ones", web, { "tsconfig.json": options({ paths: at }), "web/tsconfig.json": options({ paths: at }, { extends: base }) }, "web/src/app.ts", "@/utils", "web/src/utils.ts"],
+    ["as a whole", web, { "tsconfig.json": options({ paths: at }), "web/tsconfig.json": options({ paths: { "~/*": ["./src/*"] } }, { extends: base }) }, "web/src/app.ts", "@/utils", null],
+    ["another config of the folder does not come first", own, { "tsconfig.e2e.json": options({ paths: { "@/*": ["./e2e/*"] } }), "tsconfig.json": options({ paths: at }) }, "src/app.ts", "@/utils", "src/utils.ts"],
+    ["extended paths start from the final baseUrl", web, { "tsconfig.json": options({ paths: at }), "web/tsconfig.json": options({ baseUrl: "." }, { extends: base }) }, "web/src/app.ts", "@/utils", "web/src/utils.ts"],
+    ["and else from the config they are written in", web, { "tsconfig.json": options({ paths: at }), "web/tsconfig.json": { extends: base } }, "web/src/app.ts", "@/utils", "src/utils.ts"],
+    ["the last of several extended configs", web, { "tsconfig.json": options({ paths: at }), "tsconfig.web.json": options({ paths: { "@/*": ["./web/src/*"] } }), "web/tsconfig.json": { extends: [base, "../tsconfig.web"] } }, "web/src/app.ts", "@/utils", "web/src/utils.ts"],
+  ]) {
+    assert.equal(typescript(files, configs, from, spec), expected, `TypeScript: ${name}`);
+    assert.equal(resolver(files, {}, configs)(from, spec), expected, name);
+  }
+  // Vite writes the aliases in a config tsconfig.json only refers to; the editor uses that one.
+  const vite = { "tsconfig.json": { files: [], include: [], references: [{ path: "./tsconfig.app.json" }], compilerOptions: { baseUrl: ".", paths: { "@/*": ["./old/*"] } } }, "tsconfig.app.json": options({ paths: at }), "tsconfig.a.json": options({ paths: { "@/*": ["./e2e/*"], "e2e/*": ["./e2e/*"] } }) };
+  assert.equal(resolver(own, {}, vite)("src/app.ts", "@/utils"), "src/utils.ts");
+  assert.equal(resolver(own, {}, vite)("src/app.ts", "e2e/utils"), "e2e/utils.ts", "a name only another config has");
+});
+
+test("aliases, workspaces and baseUrl count only where they are valid", () => {
+  const at = { compilerOptions: { paths: { "@/*": ["./src/*"] } } }, files = ["src/utils.ts", "docs/src/utils.ts", "docs/src/app.ts"];
+  const docs = (config) => resolver(files, {}, { "tsconfig.json": at, "docs/tsconfig.json": config })("docs/src/app.ts", "@/utils");
+  assert.equal(typescript(files, { "tsconfig.json": at, "docs/tsconfig.json": {} }, "docs/src/app.ts", "@/utils"), null);
+  assert.equal(docs({}), null, "a folder with its own tsconfig.json is not under the one above");
+  assert.equal(docs({ extends: "@acme/tsconfig" }), "src/utils.ts", "what it extends is not known, so the one above is the best guess");
+
+  const example = "examples/monorepo", packages = ["packages/core/index.js", "packages/a/index.js", `${example}/packages/config/index.js`, `${example}/packages/app/index.js`];
+  const inExample = resolver(packages, { ...ROOT, "packages/a/package.json": { name: "a" }, [`${example}/package.json`]: { workspaces: ["packages/*"] }, [`${example}/packages/config/package.json`]: { name: "config" } });
+  assert.equal(inExample("packages/core/index.js", "config"), null, "the npm package, not the one of the example");
+  assert.equal(inExample(`${example}/packages/app/index.js`, "config"), `${example}/packages/config/index.js`);
+  assert.equal(inExample("packages/core/index.js", "a"), "packages/a/index.js");
+
+  const src = ["src/app.ts", "src/crypto/index.ts", "src/constants/index.ts", "src/lib/x.ts", "shims/buffer.ts", "packages/events/index.ts"];
+  const builtIn = resolver(src, { ...ROOT, "packages/events/package.json": { name: "events" } }, { "tsconfig.json": { compilerOptions: { baseUrl: "./src", paths: { "*": ["./*"], buffer: ["../shims/buffer"] } } } });
+  assert.deepEqual(["crypto", "events", "buffer", "constants", "lib/x"].map((spec) => builtIn("src/app.ts", spec)), [null, null, "shims/buffer.ts", "src/constants/index.ts", "src/lib/x.ts"]);
+});
+
+test("hundreds of configs that extend one long list of aliases share it", () => {
+  const libs = Array.from({ length: 600 }, (_, i) => `libs/l${i}`), configs = { "tsconfig.base.json": { compilerOptions: { baseUrl: ".", paths: Object.fromEntries(libs.map((l) => [`@acme/${l}`, [`${l}/src/index.ts`]])) } } };
+  for (const l of libs) Object.assign(configs, { [`${l}/tsconfig.json`]: { extends: "../../tsconfig.base.json" }, [`${l}/tsconfig.lib.json`]: { extends: "./tsconfig.json" }, [`${l}/tsconfig.spec.json`]: { extends: "./tsconfig.json" } });
+  const started = performance.now();
+  const resolve = resolver(libs.map((l) => `${l}/src/index.ts`), {}, configs);
+  for (let i = 0; i < 20_000; i++) assert.equal(resolve(`${libs[i % 600]}/src/index.ts`, `@acme/${libs[(i * 7) % 600]}`), `${libs[(i * 7) % 600]}/src/index.ts`);
+  assert.ok(performance.now() - started < 1500, `${Math.round(performance.now() - started)} ms`);
 });
 
 test("#imports are read from the package the importing file is in", () => {

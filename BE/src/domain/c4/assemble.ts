@@ -22,8 +22,10 @@ import type {
  * routes); the record keeps call statistics counted before the evidence is shortened (C3 interfaces).
  * v8: Java and Kotlin modules (Maven, Gradle, Ant) are read: servers, workers, desktop, command-line and Android
  * applications, their routes, HTTP calls and gateway routes; client wrappers that take an options object are followed.
+ * v9: path aliases as TypeScript reads them: a star in the middle of a target, a config's own aliases before those
+ * it extends or that stand beside it, none from above a folder with its own tsconfig.json, and never for Node's own modules.
  */
-export const C4_ANALYSIS_VERSION = "c4-static-v8";
+export const C4_ANALYSIS_VERSION = "c4-static-v9";
 
 export interface HttpReading {
   /** The container making the calls. */

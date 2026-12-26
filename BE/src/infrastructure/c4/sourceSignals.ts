@@ -9,7 +9,7 @@ import ts from "typescript";
 import { BASE, fallbackPath, type ClientCall, type DevProxy, type ServerRoute } from "../../domain/c4/endpoints.js";
 import { CALL_SIGNATURES, DIALECTS, SERVICE_PATHS, moduleOf } from "../../domain/c4/integrations.js";
 import type { FileSignals, SourceRef } from "../../domain/c4/types.js";
-import { readAliasSets, resolveAlias, type AliasSet } from "../services/tsPathAliases.js";
+import { limited, readAliasSets, resolveAlias, type AliasSets } from "../services/tsPathAliases.js";
 
 const p = path.posix;
 const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
@@ -30,7 +30,8 @@ export class SourceIndex {
   readonly mods = new Map<string, Mod>();
   /** The Java files read, as text: javaRoutes.ts reads them; nothing here does. */
   readonly javaTexts = new Map<string, string>();
-  private readonly aliasSets: AliasSet[];
+  private readonly aliasSets: AliasSets;
+  private readonly aliasFile = limited(base => this.fileFor(base));
 
   /** `texts`: source files by repository path; `configs`: tsconfig/jsconfig texts by path; `allFiles`: every path of the tree. */
   constructor(texts: Map<string, string>, configs: Map<string, string>, private readonly allFiles: Set<string>) {
@@ -53,7 +54,7 @@ export class SourceIndex {
   /** The repository file a specifier names from `from` (relative paths, tsconfig paths and baseUrl), or null (a package). */
   resolve(from: string, spec: string): string | null {
     if (spec.startsWith(".")) return this.fileFor(p.normalize(p.join(p.dirname(from), spec)));
-    return resolveAlias(this.aliasSets, from, spec, base => this.fileFor(base));
+    return resolveAlias(this.aliasSets, from, spec, this.aliasFile);
   }
 
   private bind(mod: Mod, local: string, spec: string, imported: string) {

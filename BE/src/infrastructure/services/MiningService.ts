@@ -80,6 +80,10 @@ const LONG_PATHS = ['-c', 'core.longpaths=true'];
  * not to; such a name is the name of no file in the snapshot. The frozen method (ARCHTIME_METHOD=v1) keeps the names it was run with.
  */
 export const plainPaths = () => (evidenceBasis() === 'raw' ? [] : ['-c', 'core.quotepath=false']);
+/** A name recorded before that, with a byte outside ASCII as a number. */
+const NUMBERED_NAME = /^".*\\[2-3][0-7]{2}/;
+/** A lock of Git older than this is not of a checkout that is still running. */
+const STALE_LOCK_MS = 60_000;
 const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
 /** Commits per `git log --no-walk` call when recording changed files: their hashes must fit on one command line. */
 const COMMITS_PER_LOG = 300;
@@ -380,6 +384,24 @@ export class MiningService {
     try { await git.raw([...LONG_PATHS, 'clean', '-ffdxq']); } catch (error) { console.warn('[mining] files left by a stopped checkout could not be removed:', String((error as Error)?.message ?? error).slice(0, 200)); }
   }
 
+  /**
+   * Makes the clone ready for a run, after one that was stopped inside a checkout and between the two methods.
+   *  - A checkout that was killed leaves Git's lock on the index, and every checkout after it would fail. One job works on a clone
+   *    and nothing else writes the index, so an old lock belongs to nobody. A fresh one can be of a Git that outlived the
+   *    server; it stays, and the run fails.
+   *  - The frozen method takes the clone as it finds it, except after the current method: on Windows its plain checkout cannot
+   *    take away the long paths that method wrote, and would read them as part of every commit. The clone is emptied then.
+   */
+  private static async prepareClone(git: SimpleGit, dir: string, version: ExtractorVersion) {
+    const usedByCurrent = path.join(dir, '.git', 'archtime-current'), lock = path.join(dir, '.git', 'index.lock');
+    if (version === 'v1' && !fs.existsSync(usedByCurrent)) return;
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > STALE_LOCK_MS) fs.rmSync(lock); } catch { /* no lock, or one still held */ }
+    if (version !== 'v1') { fs.writeFileSync(usedByCurrent, ''); await this.removeLeftovers(git); return; }
+    await git.raw([...LONG_PATHS, 'read-tree', '--empty']);
+    await git.raw([...LONG_PATHS, 'clean', '-ffdxq']);
+    fs.rmSync(usedByCurrent);
+  }
+
   private static repoDir(projectId: string) {
     return path.join(CACHE_ROOT, String(projectId));
   }
@@ -517,7 +539,7 @@ export class MiningService {
       let firstFailure = '';
       let lastWrite = 0;
 
-      if (batches.length && version !== 'v1') await this.removeLeftovers(git); // of a run that was stopped inside a checkout
+      if (batches.length) await this.prepareClone(git, this.repoDir(String(project._id)), version);
 
       for (let b = 0; b < batches.length; b++) {
         checkCancel();
@@ -757,11 +779,13 @@ export class MiningService {
    * Records the files each commit changed, for the commits of the history not recorded yet (every commit, mined or not),
    * so the onboarding hotspots can count changes without the clone (OnboardingGuideService). The same rules as the
    * clone's `git log --no-renames --name-only`: a rename is a delete plus an add, a merge lists no file. A failure is
-   * logged and never fails the job: the hotspots then fall back to the clone.
+   * logged and never fails the job: the hotspots then fall back to the clone. Commits recorded with numbered names are
+   * recorded again, except by the frozen method.
    */
   private static async recordChangedFiles(projectId: string, git: SimpleGit, commits: CommitRef[], onStage: (stage: string) => Promise<void>): Promise<void> {
     try {
-      const known = new Set((await CommitChangeModel.find({ projectId }).select('hash -_id').lean()).map(r => r.hash));
+      const plain = plainPaths().length > 0;
+      const known = new Set((await CommitChangeModel.find({ projectId, ...(plain ? { files: { $not: NUMBERED_NAME } } : {}) }).select('hash -_id').lean()).map(r => r.hash));
       const missing = commits.filter(c => !known.has(c.hash));
       if (!missing.length) return;
       const parts = chunk(missing, COMMITS_PER_LOG);
@@ -775,7 +799,7 @@ export class MiningService {
           files: c.files.slice(0, FILES_PER_COMMIT), ...(c.files.length > FILES_PER_COMMIT ? { filesTruncated: true } : {}),
         }));
         if (docs.length) {
-          await CommitChangeModel.bulkWrite(docs.map(doc => ({ updateOne: { filter: { projectId, hash: doc.hash }, update: { $setOnInsert: doc }, upsert: true } })), { ordered: false });
+          await CommitChangeModel.bulkWrite(docs.map(doc => ({ updateOne: { filter: { projectId, hash: doc.hash }, update: plain ? { $set: doc } : { $setOnInsert: doc }, upsert: true } })), { ordered: false });
         }
       }
     } catch (error) {
@@ -863,10 +887,10 @@ export class MiningService {
     let changedFiles: string[] = [];
     try {
       if (scope === 'commit') {
-        patch = capPatch(await git.show([commit.hash, '--patch']));
+        patch = capPatch(await git.raw([...plainPaths(), 'show', commit.hash, '--patch']));
         changedFiles = (await git.raw([...plainPaths(), 'show', commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
       } else {
-        patch = capPatch(await git.raw(['diff', baseHash, commit.hash]));
+        patch = capPatch(await git.raw([...plainPaths(), 'diff', baseHash, commit.hash]));
         changedFiles = (await git.raw([...plainPaths(), 'diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
       }
     } catch { /* evidence is best-effort */ }
