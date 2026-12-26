@@ -24,6 +24,8 @@ export interface ChatSnapshot {
   resolvedAdded?: number | null; resolvedRemoved?: number | null;
   /** Position on the default branch's line (decision Q-30): a number on it, null off it, absent before mining read it. */
   timelineIndex?: number | null;
+  /** What read the commit (config/method.ts extractorLabel): absent on snapshots mined before it was kept. */
+  extractor?: string | null;
 }
 
 /**
@@ -83,6 +85,8 @@ export interface ChatContextInput {
    * first-parent line), each found, ambiguous or unknown. The research path never sets it, so its context is unchanged.
    */
   named?: NamedCommit[];
+  /** 1.4: the commits given anywhere in the data whose numbers may leave out Kotlin files that the newest snapshot has. */
+  noKotlin?: string[];
 }
 
 /**
@@ -207,6 +211,9 @@ export function buildProjectContext(
   lines.push(`Repository: ${publicRepoUrl(project.repoUrl)}`);
   if (project.description) lines.push(`Description: ${clip(project.description, 400)}`);
   if (v14) lines.push(FILES_LEGEND);
+  const noKotlin = v14 ? [...new Set((input.noKotlin ?? []).map(shortHash))] : [];
+  if (noKotlin.length) lines.push(`The numbers of ${noKotlin.map(h => `\`${h}\``).join(", ")} may leave out Kotlin files (.kt), which an older version of ArchTime did not read: do not compare them with the numbers of the other commits.`);
+  for (const h of noKotlin) known.add(h);
   if (counts === "resolved") lines.push(...countsLegend(options.topChanges));
 
   lines.push("", `SNAPSHOTS (newest first; showing ${snapshots.length} of ${input.snapshotTotal}):`);

@@ -39,6 +39,10 @@ const NAME_BEFORE = /(?:[/\\]|[\p{L}\p{N}_}][.-])$/u;
 const NAME_AFTER = /^(?:[/\\]|[.-][\p{L}\p{N}_{])/u;
 /** ".../commit/a1b2c3d" is the address of a commit, so the hash is a citation although it stands in a path. */
 const COMMIT_ADDRESS = /(?:^|[^\p{L}\p{N}_-])(?:commits?|compare)\/$/u;
+/** The same commit as text: ".../commit/a1b2c3d.patch". */
+const AS_PATCH = /^\.(?:diff|patch)(?!\.?[\p{L}\p{N}_/\\-])/u;
+/** What a site shows at a commit: "https://.../blob/a1b2c3d/src/a.ts". Only in a web address: a repository can have a folder of that name. */
+const WEB_ADDRESS = /https?:\/\/[^\s`"'<>]*\/(?:commits?|compare|tree|blob|raw)\/$/;
 
 /** What stands beside a commit in Git's own notations: `owner/repo@a1b2c3d`, `origin/main..a1b2c3d`, `a1b2c3d:src/app.ts`. */
 const REVISION_BEFORE = /(?:@|\.\.)$/;
@@ -54,10 +58,23 @@ function inQuotedPath(text: string, start: number, end: number): boolean {
 
 /** Whether the hex word text[start, end) is part of a file name or a path. */
 function partOfName(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 10), start);
-  if (NAME_AFTER.test(text.slice(end, end + 2))) return true;
+  const before = text.slice(Math.max(0, start - 10), start), after = text.slice(end, end + 8);
+  if (COMMIT_ADDRESS.test(before) && AS_PATCH.test(after)) return false;
+  if ((after[0] === "/" || !NAME_AFTER.test(after)) && WEB_ADDRESS.test(text.slice(Math.max(0, start - 300), start))) return false;
+  if (NAME_AFTER.test(after)) return true;
   if (COMMIT_ADDRESS.test(before)) return false;
   return NAME_BEFORE.test(before) || inQuotedPath(text, start, end);
+}
+
+/** Two hashes joined by a slash or a hyphen, with nothing more of a path around them: "a1b2c3d/b2c3d4e" is two commits. */
+const PAIR = /(`?)(?<![\p{L}\p{N}_./\\-])([0-9a-f]{7,40})[/-]([0-9a-f]{7,40})(?!\.*[\p{L}\p{N}_/\\-])\1/giu;
+
+/** The text with each such pair replaced by what `by` makes of it. Only for "names-apart", which would take both for a path. */
+function replacePairs(text: string, by: (pair: string, quote: string, hashes: string[]) => string): string {
+  return text.replace(PAIR, (pair: string, quote: string, a: string, b: string, start: number) => {
+    const name = !looksLikeHash(a, false) || !looksLikeHash(b, false) || (!quote && inQuotedPath(text, start, start + pair.length));
+    return name ? pair : by(pair, quote, [a, b]);
+  });
 }
 
 /** Whether what CITATION found at `start` of the text is a citation: `quoted` a hash in backticks, `bare` a hex word. */
@@ -69,8 +86,9 @@ function isCitation(text: string, start: number, quoted: string | undefined, bar
 /** Every distinct hash the answer cites, lower-cased, for the caller to look up. */
 export function citedHashes(answer: string, rule: CitationRule = "any-hex-word"): string[] {
   const found = new Set<string>();
-  for (const m of answer.matchAll(CITATION)) {
-    if (isCitation(answer, m.index!, m[1], m[2], rule)) found.add((m[1] ?? m[2]).toLowerCase());
+  const text = rule === "names-apart" ? replacePairs(answer, (_pair, _quote, hashes) => hashes.join(" ")) : answer;
+  for (const m of text.matchAll(CITATION)) {
+    if (isCitation(text, m.index!, m[1], m[2], rule)) found.add((m[1] ?? m[2]).toLowerCase());
   }
   return [...found];
 }
@@ -78,17 +96,28 @@ export function citedHashes(answer: string, rule: CitationRule = "any-hex-word")
 /** Takes the invalid citations out of one line and tidies what they leave behind: "()", "(, x)", doubled spaces. */
 function stripCitations(line: string, isValid: (hash: string) => boolean, removed: Set<string>, rule: CitationRule): string {
   let changed = false;
-  const out = line.replace(CITATION, (whole, quoted: string | undefined, bare: string | undefined, start: number) => {
+  // An invalid hash of a pair goes together with what joins the two: "a1b2c3d/" alone would read as a path.
+  const text = rule === "any-hex-word" ? line : replacePairs(line, (pair, quote, hashes) => {
+    const kept = hashes.filter(h => isValid(h.toLowerCase()));
+    if (kept.length === hashes.length) return pair;
+    for (const h of hashes) if (!kept.includes(h)) removed.add(h);
+    changed = true;
+    return kept.length ? `${quote}${kept[0]}${quote}` : "";
+  });
+  const out = text.replace(CITATION, (whole, quoted: string | undefined, bare: string | undefined, start: number) => {
     const token = quoted ?? bare ?? "";
-    if (!isCitation(line, start, quoted, bare, rule) || isValid(token.toLowerCase())) return whole;
+    if (!isCitation(text, start, quoted, bare, rule) || isValid(token.toLowerCase())) return whole;
     removed.add(token);
     changed = true;
     return "";
   });
   if (!changed) return line;
   return out
-    // "()", "(, )", "(see )", "(xem: )": brackets left with nothing to point at.
-    .replace(/\(\s*(?:see|cf\.?|xem)?\s*[:,;]?\s*(?:[,;]\s*)*\)/gi, "")
+    // First, so that a long run of blanks costs the expressions below no time; they take a run whole or leave it whole.
+    .replace(/[ \t]{2,}/g, " ")
+    // "()", "(, )", "(see )", "(xem: )": brackets left with nothing to point at. No two \s* may stand side by side here:
+    // on an open bracket followed by many blanks that takes cubic time, and the server answers nobody else meanwhile.
+    .replace(/\(\s*(?:(?:see|cf\.?|xem)\s*)?(?:[:,;]\s*)?(?:[,;]\s*)*\)/gi, "")
     // "a1b2c3d`,." -> a list that lost its last item.
     .replace(/[ \t]*[,;][ \t]*([.!?:)])/g, "$1")
     .replace(/\(\s*[,;]\s*/g, "(")

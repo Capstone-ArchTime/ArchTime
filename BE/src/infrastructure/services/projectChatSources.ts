@@ -48,7 +48,7 @@ const rawTopChanges = (scope: Record<string, unknown>, limit: number) => Snapsho
   { $match: { total: { $gt: 0 } } },
   { $sort: { total: -1, date: -1 } },
   { $limit: limit },
-  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: 1, depRemoved: 1, files: 1 } },
+  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: 1, depRemoved: 1, files: 1, extractor: 1 } },
 ]);
 
 /** The commits of `scope` with the largest resolved file-dependency change (Snapshot.resolvedAdded / resolvedRemoved). */
@@ -59,8 +59,17 @@ const resolvedTopChanges = (scope: Record<string, unknown>, limit: number) => Sn
   { $sort: { total: -1, date: -1 } },
   { $limit: limit },
   // TopChange (domain/mentor, frozen) names its counts depAdded / depRemoved; here they carry the file dependencies.
-  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: "$resolvedAdded", depRemoved: "$resolvedRemoved", files: 1 } },
+  { $project: { _id: 0, hash: 1, date: 1, author: 1, title: 1, depAdded: "$resolvedAdded", depRemoved: "$resolvedRemoved", files: 1, extractor: 1 } },
 ]);
+
+/**
+ * The commits of the project that left the repository (a force-push, a deleted branch): the citation check knows none of
+ * them, so their evidence is not given either. None under ARCHTIME_METHOD=v1, which lists every record as published.
+ */
+async function vanishedCommits(projectId: string): Promise<string[]> {
+  if (evidenceBasis() === "raw") return [];
+  return (await SnapshotModel.find({ projectId, missingSince: { $ne: null } }).select("hash").lean<{ hash: string }[]>()).map(s => s.hash);
+}
 
 /**
  * What the product's mentor reads: the research data source with
@@ -68,7 +77,7 @@ const resolvedTopChanges = (scope: Record<string, unknown>, limit: number) => Sn
  *   before file dependencies were counted keeps the raw ranking of its largest changes (the context says so);
  * - the project's timeline (decision Q-30, snapshotPolicy.ts): the snapshots, the latest graph, the groupings followed and
  *   the largest changes are those of the default branch's first-parent line once mining read it, else every snapshot
- *   still in the repository by date; never a commit a force-push removed.
+ *   still in the repository by date; never a commit a force-push removed. The change evidence covers every branch.
  * The research scripts keep `mentorData` (every snapshot by date, raw counts, as published).
  */
 export const productMentorData: MentorDataSource = {
@@ -80,12 +89,21 @@ export const productMentorData: MentorDataSource = {
   async countSnapshots(projectId) {
     return SnapshotModel.countDocuments((await historyQuery(projectId)).filter);
   },
+  async recentEvidences(projectId, limit) {
+    const gone = await vanishedCommits(projectId);
+    if (!gone.length) return mentorData.recentEvidences(projectId, limit);
+    return EvidenceModel.find({ projectId, commit: { $nin: gone } }).sort({ date: -1 }).limit(limit).select("-diffBefore -diffAfter").lean<ChatEvidence[]>();
+  },
+  async countEvidences(projectId) {
+    const gone = await vanishedCommits(projectId);
+    return gone.length ? EvidenceModel.countDocuments({ projectId, commit: { $nin: gone } }) : mentorData.countEvidences(projectId);
+  },
   latestGraph: (projectId) => defaultSnapshot<MentorSnapshotGraph>(projectId, "hash title nodes edges"),
   async mappedSnapshots(projectId, snapshotIds) {
     // Oldest first, as mentorData gives them: along the line, or by date before mining read it.
     const { filter, basis } = await historyQuery(projectId);
     const oldestFirst: Record<string, 1> = basis === "default-branch" ? { timelineIndex: 1 } : { date: 1 };
-    return SnapshotModel.find({ ...filter, _id: { $in: snapshotIds } }).select("hash date version nodes edges").sort(oldestFirst).lean<MentorMappedSnapshot[]>();
+    return SnapshotModel.find({ ...filter, _id: { $in: snapshotIds } }).select("hash date version extractor nodes edges").sort(oldestFirst).lean<MentorMappedSnapshot[]>();
   },
   async topChanges(projectId, limit) {
     return rawTopChanges((await historyQuery(projectId)).filter, limit);

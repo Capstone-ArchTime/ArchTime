@@ -14,7 +14,7 @@
 // numbers of the newest snapshot to the newest milestone, read growth out of two ways of counting, and made up the end of
 // paths that were cut.
 
-import { EVIDENCE_RULE, matchComponents, type FileMove } from '../architecture/matching.js';
+import { detectMoves, EVIDENCE_RULE, matchComponents, type ComponentChange, type FileMove } from '../architecture/matching.js';
 
 export interface ContextComponent { id: string; name: string; role?: string; description?: string; memberIds: string[] }
 export interface ContextMilestone {
@@ -28,6 +28,8 @@ export interface ContextMilestone {
   edges: { source: string; target: string }[];
   /** How many files the milestone has (1.4 only). */
   files?: FileCounts;
+  /** Its analyzable files (1.4 only); absent: the files of its components. */
+  paths?: string[];
   /** How it follows from the milestone before it (1.4 only). */
   step?: GroupingStep;
 }
@@ -62,7 +64,7 @@ export interface ArchitectureContextOptions {
 }
 
 /** A commit with its dependency change, for the whole-history ranking (largest first, chosen by the caller's query). */
-export interface TopChange { hash: string; date: Date | string; author?: string; title?: string; depAdded: number; depRemoved: number; files?: number }
+export interface TopChange { hash: string; date: Date | string; author?: string; title?: string; depAdded: number; depRemoved: number; files?: number; extractor?: string | null }
 
 export const DEFAULT_ARCHITECTURE_CONTEXT: ArchitectureContextOptions = {
   version: '1.3', maxChars: 9_000, maxComponents: 20, representativeFiles: 3, maxComponentEdges: 25, maxEvents: 30, maxFolders: 15, maxTopChanges: 10,
@@ -131,6 +133,21 @@ export function componentEdges(components: ContextComponent[], edges: { source: 
     .sort((x, y) => y.imports - x.imports || byText(x.from, y.from) || byText(x.to, y.to));
 }
 
+/**
+ * The files that are new in the later of two commits, and those of the earlier one that are gone (1.4). Unassigned files
+ * count too: the matching of components does not see them, so for it a file that went from there into a component is new.
+ * A moved file is neither new nor gone.
+ */
+function filesOfStep(earlier: string[], later: string[], moves: FileMove[] | null | undefined): { added: Set<string>; removed: Set<string>; moved: number } {
+  const had = new Set(earlier), has = new Set(later);
+  const added = new Set(later.filter(f => !had.has(f))), removed = new Set(earlier.filter(f => !has.has(f)));
+  let moved = 0;
+  for (const { from, to } of moves ?? detectMoves([...removed], [...added])) {
+    if (removed.has(from) && added.has(to)) { removed.delete(from); added.delete(to); moved++; }
+  }
+  return { added, removed, moved };
+}
+
 /** Share of the character budget each section may use, so that every section appears even on a large repository. */
 const SHARE = { folders: 0.08, components: 0.3, dependencies: 0.12, events: 0.22, milestones: 0.13, topChanges: 0.15 } as const;
 
@@ -182,20 +199,30 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
   for (let i = 1; i < milestones.length; i++) {
     const a = milestones[i - 1], b = milestones[i], step = v14 ? b.step : undefined;
     if (step?.regrouped) {
-      notCompared.push(`- not compared: \`${short(a.hash)}\` ${day(a.date)} and \`${short(b.hash)}\` ${day(b.date)}; ArchTime grouped them with different versions of its method, so their difference says nothing about the project`);
+      notCompared.push(`\`${short(a.hash)}\` and \`${short(b.hash)}\``);
       continue;
     }
-    const name = (list: ContextComponent[]) => new Map(list.map(c => [c.id, c.name]));
+    // 1.4 keeps a name on one line, as the list of components does: an AI model wrote it, and it must not add lines of its own.
+    const name = (list: ContextComponent[]) => new Map(list.map(c => [c.id, v14 ? clip(c.name, 60) : c.name]));
     const na = name(a.components), nb = name(b.components);
     const follow = (list: ContextComponent[]) => list.filter(c => c.name !== UNASSIGNED);
     const m = matchComponents(follow(a.components), follow(b.components), { evidence: EVIDENCE_RULE, moves: step?.moves });
+    const all = (x: ContextMilestone) => x.paths ?? x.components.flatMap(c => c.memberIds);
+    const files = v14 ? filesOfStep(all(a), all(b), step?.moves) : null;
+    const { added, removed, moved } = files ? { added: files.added.size, removed: files.removed.size, moved: files.moved } : m.files;
+    /** A component of files that were there before, or still are, but unassigned: the matching calls them new, or deleted. */
+    const reason = (c: ComponentChange) => {
+      const members = (c.reason === 'new-files' ? b.components.find(x => x.id === c.after[0]) : c.reason === 'deleted' ? a.components.find(x => x.id === c.before[0]) : undefined)?.memberIds ?? [];
+      const there = files ? members.filter(f => !files.added.has(f) && !files.removed.has(f)).length : 0;
+      return there ? `${there} of ${members.length} files ${c.reason === 'deleted' ? 'are unassigned now' : 'were unassigned before'}` : c.reason;
+    };
     for (const c of m.changes) {
       // Kept and renamed are not architectural changes (RQ1 judges split, merged, restructured, added and removed); a
       // rename only reflects another generated name, so it is counted, not listed.
       if (c.kind === 'kept') continue;
       if (c.kind === 'renamed') { renames++; continue; }
       const before = c.before.map(id => na.get(id) ?? id).join(' + '), after = c.after.map(id => nb.get(id) ?? id).join(' + ');
-      events.push(`- ${c.kind}${c.reason ? ` (${c.reason})` : ''}: ${before || '—'} -> ${after || '—'} between \`${short(a.hash)}\` ${day(a.date)} and \`${short(b.hash)}\` ${day(b.date)} (files in this step: +${m.files.added} -${m.files.removed}, ${m.files.moved} moved)`);
+      events.push(`- ${c.kind}${c.reason ? ` (${reason(c)})` : ''}: ${before || '—'} -> ${after || '—'} between \`${short(a.hash)}\` ${day(a.date)} and \`${short(b.hash)}\` ${day(b.date)} (files in this step: +${added} -${removed}, ${moved} moved)`);
     }
   }
   // Snapshots without a release tag store their hash as version; it is not repeated.
@@ -217,11 +244,13 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
   const foldersHeader = !v14 ? `FOLDERS of the latest snapshot \`${short(latest.hash)}\` (${latestFiles.length} files):`
     : !o.snapshot ? 'FOLDERS of the latest snapshot: none recorded'
     : `FOLDERS of the latest snapshot \`${short(o.snapshot.hash)}\` (${latestFiles.length} analyzable files, ${o.snapshot.sourceFiles} source files${short(o.snapshot.hash) === short(latest.hash) ? '' : `; another commit than the newest milestone \`${short(latest.hash)}\``}):`;
+  // One line for all steps that were not compared, above the events: it is no event, takes none of their places and is not counted with them.
+  const skipped = notCompared.length ? `\nNot compared, because ArchTime grouped the two commits with different versions of its method, so their difference says nothing about the project: ${notCompared.join('; ')}.` : '';
   const sections = [
     section(foldersHeader, folders, o.maxFolders, 'folders', room * SHARE.folders),
     section(`COMPONENTS at milestone \`${short(latest.hash)}\` ${day(latest.date)} (${comps.length} components${unassigned ? `, ${unassigned} files unassigned` : ''}):`, compLines, o.maxComponents, 'components', room * SHARE.components),
     section('COMPONENT DEPENDENCIES (imports between components):', deps.length ? deps : ['- none'], o.maxComponentEdges, 'dependencies', room * SHARE.dependencies),
-    section(`EVOLUTION EVENTS between consecutive milestones (${events.length}; ${renames} renames not listed):`, events.length || notCompared.length ? [...notCompared, ...events] : ['- none reported'], o.maxEvents, 'events', room * SHARE.events),
+    section(`EVOLUTION EVENTS between consecutive milestones (${events.length}; ${renames} renames not listed):${skipped}`, events.length || skipped ? events : ['- none reported'], o.maxEvents, 'events', room * SHARE.events),
     milestoneSection,
     ...(topChanges.length ? [section('LARGEST DEPENDENCY CHANGES over the whole mined history (added + removed):', topLines, o.maxTopChanges, 'commits', room * SHARE.topChanges)] : []),
   ];

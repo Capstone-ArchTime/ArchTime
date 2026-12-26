@@ -119,6 +119,23 @@ test("Mentor labels: a file name backs no FACT, even when its hex part is a mine
   assert.equal(enforceClaimLabels("[FACT] a.js was added (a1b2c3d).", isMined, "names-apart").text, "[FACT] a.js was added (a1b2c3d).");
 });
 
+test("Mentor labels: two hashes joined by a slash or a hyphen, and a hash in the web address of a repository, are citations", () => {
+  const names = (line) => enforceClaimLabels(line, isMined, "names-apart");
+  for (const line of [
+    "[FACT] The jobs module was split in a1b2c3d/0f9e8d7.", "[FACT] It grew over a1b2c3d-0f9e8d7.", "[FACT] It was split (`a1b2c3d/0f9e8d7`).", "[FACT] It was split in a1b2c3d/0f9e8d7.[UNKNOWN] Why?",
+    "[FACT] See https://github.com/o/r/tree/a1b2c3d for the state.", "[FACT] See `https://github.com/o/r/blob/a1b2c3d/src/a.ts`.", "[FACT] See https://github.com/o/r/commit/a1b2c3d.patch.",
+  ]) assert.equal(names(line).text, line);
+  for (const [line, left, removed] of [
+    ["[FACT] Split in deadbe1/deadbe2 (`a1b2c3d`)", "[FACT] Split in (`a1b2c3d`)", ["deadbe1", "deadbe2"]], ["[FACT] Split in deadbe1/a1b2c3d.", "[FACT] Split in a1b2c3d.", ["deadbe1"]],
+    ["[FACT] Split in `a1b2c3d/deadbe1`.", "[FACT] Split in `a1b2c3d`.", ["deadbe1"]], ["[FACT] Split in `deadbe1-deadbe2`.", "[INFERENCE] Split in.", ["deadbe1", "deadbe2"]],
+    ["See https://github.com/o/r/blob/deadbe1/src/a.ts", "See https://github.com/o/r/blob//src/a.ts", ["deadbe1"]],
+  ]) assert.deepEqual([names(line).text, names(line).check.removedCitations], [left, removed]);
+  for (const name of [
+    "assets/deadbe1/deadbe2.js", "deadbe1-deadbe2.js", "chunk-deadbe1-deadbe2", "x/deadbe1/deadbe2", "`assets/[deadbe1-deadbe2].js`", "20260115-deadbe1", "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "assets/blob/deadbe1.js", "assets/tree/deadbe1", "https://cdn.example/raw/deadbe1.js",
+  ]) assert.equal(names(`It touched ${name} twice.`).text, `It touched ${name} twice.`);
+});
+
 test("Mentor labels: the old rule, which the published answers were checked with, still cuts them", () => {
   for (const args of [[], ["any-hex-word"]]) {
     const { text, check } = enforceClaimLabels(BUILT, isMined, ...args);
@@ -126,6 +143,16 @@ test("Mentor labels: the old rule, which the published answers were checked with
     assert.deepEqual(check.removedCitations, ["00348b81", "15f60abc75", "01657c2b", "3f0e8bf4ba"]);
   }
   assert.deepEqual(citedHashes("main.00348b81.js"), ["00348b81"]);
+});
+
+test("Mentor labels: 2,000 blanks after an open bracket do not hold up the server, and the tidied text is the same", () => {
+  const started = performance.now();
+  for (const blank of [" ", "\t", "\u00a0"]) assert.equal(enforceClaimLabels(`[FACT] Moved (${blank.repeat(2_000)}deadbe1`, isMined).text.trimEnd(), "[INFERENCE] Moved (");
+  assert.ok(performance.now() - started < 1_000, "the time must not grow with the cube of their number");
+  for (const [line, left] of [
+    ["a (  see  `deadbe1` ,  ; ) b", "a b"], ["a ( cf. : , deadbe1 ) b", "a b"], ["a (xem\t:\tdeadbe1)\t.", "a."], ["a (\u00a0deadbe1 \u00a0)\tb", "a b"],
+    ["a ( x , deadbe1 ) b", "a ( x) b"], ["a\tb (deadbe1)", "a\tb"], ["a (see deadbe1", "a (see"], ["a , \t, deadbe1 b", "a, b"],
+  ]) assert.equal(enforceClaimLabels(line, isMined).text, left, line);
 });
 
 // ── in the chat use case ─────────────────────────────────────────────────────

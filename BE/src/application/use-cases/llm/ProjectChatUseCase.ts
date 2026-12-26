@@ -46,7 +46,7 @@ export const FOCUS_RULE = "- The user asked while looking at the element describ
 /** A snapshot's graph as the mentor reads it. */
 export interface MentorSnapshotGraph { hash: string; title: string; nodes?: { name: string; type: string }[]; edges?: unknown[] }
 /** A snapshot that has a stored grouping, with its import graph. */
-export interface MentorMappedSnapshot { _id: unknown; hash: string; date: Date; version?: string; nodes: SnapshotGraph["nodes"]; edges: SnapshotGraph["edges"] }
+export interface MentorMappedSnapshot { _id: unknown; hash: string; date: Date; version?: string; extractor?: string | null; nodes: SnapshotGraph["nodes"]; edges: SnapshotGraph["edges"] }
 
 /** Where the mentor reads a project's history from (infrastructure/services/projectChatSources.ts in production). */
 export interface MentorDataSource {
@@ -165,7 +165,10 @@ export async function mentorProjectData(
   // A test-set workspace gets no architecture while the lock is on: its evolution events are what RQ1-B annotators judge.
   const withheld = isTestSetRepo(project.repoUrl) && testSetLocked(options.env);
   const found = withheld ? null : await architectureForMentor(data, projectId, latest, version);
-  const base = buildProjectContext(contextInput, { version, counts, topChanges: found?.topChanges ?? null });
+  // Snapshots labelled "current", "v1" or not at all may come from before Kotlin was read (config/method.ts): the label does not say whether files were left out.
+  const noKotlin = latest?.nodes?.some(n => /\.kt$/.test(n.name))
+    ? [...snapshots, ...namedFound, ...(found?.commits ?? [])].filter(s => !s.extractor || s.extractor === "v1" || s.extractor === "current").map(s => s.hash) : [];
+  const base = buildProjectContext({ ...contextInput, noKotlin }, { version, counts, topChanges: found?.topChanges ?? null });
   return { context: assembleMentorContext({ version, base, architecture: found?.context ?? null, withheld }), snapshots: [...snapshots, ...namedFound], evidences, counts };
 }
 
@@ -174,7 +177,7 @@ export async function mentorProjectData(
  * first) with their snapshots' import edges, the folders of the latest snapshot, and the ten largest dependency changes of
  * the whole mined history (commits still in the repository). Null when no grouping is stored.
  */
-async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { hash: string; nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null, version: "1.3" | "1.4"): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null } | null> {
+async function architectureForMentor(data: MentorDataSource, projectId: string, latest: { hash: string; nodes?: { id?: string; name: string; type: string }[]; edges?: unknown[] } | null, version: "1.3" | "1.4"): Promise<{ context: ArchitectureContext; topChanges: CountBasis | null; commits: { hash: string; extractor?: string | null }[] } | null> {
   const mappings = await data.mappings(projectId);
   if (!mappings.length) return null;
   const snaps = await data.mappedSnapshots(projectId, mappings.map(m => m.snapshotId));
@@ -184,7 +187,10 @@ async function architectureForMentor(data: MentorDataSource, projectId: string, 
   const milestones: ContextMilestone[] = picked.map((s, i) => {
     const m = bySnapshot.get(String(s._id))!;
     const { files, edges } = fileDependencies({ nodes: s.nodes, edges: s.edges });
-    return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges, components: m.components, files: { source: s.nodes.length, analyzable: files.length }, step: steps?.[i] };
+    // A snapshot mined again keeps its grouping, which may still hold files the commit does not have. 1.4 leaves them out, as the Architecture Map does.
+    const inCommit = new Set(files);
+    const components = version === "1.4" ? m.components.map(c => ({ ...c, memberIds: c.memberIds.filter(f => inCommit.has(f)) })) : m.components;
+    return { hash: s.hash, date: s.date, version: s.version, generator: m.generator, edges, components, files: { source: s.nodes.length, analyzable: files.length }, paths: files, step: steps?.[i] };
   });
   if (!milestones.length) return null;
   // The research path keeps the raw ranking; the product ranks by file dependencies when they were counted (and says so).
@@ -193,7 +199,7 @@ async function architectureForMentor(data: MentorDataSource, projectId: string, 
     : { basis: null, changes: await data.topChanges(projectId, DEFAULT_ARCHITECTURE_CONTEXT.maxTopChanges) };
   const latestFiles = latest?.nodes?.length ? fileDependencies({ nodes: latest.nodes as SnapshotGraph["nodes"], edges: (latest.edges ?? []) as SnapshotGraph["edges"] }).files : [];
   const snapshot = latest ? { hash: latest.hash, sourceFiles: latest.nodes?.length ?? 0 } : undefined;
-  return { context: buildArchitectureContext(milestones, latestFiles, { version, snapshot }, counted.changes), topChanges: counted.changes.length ? counted.basis : null };
+  return { context: buildArchitectureContext(milestones, latestFiles, { version, snapshot }, counted.changes), topChanges: counted.changes.length ? counted.basis : null, commits: [...picked, ...counted.changes] };
 }
 
 const WINDOW_MS = 60_000;
