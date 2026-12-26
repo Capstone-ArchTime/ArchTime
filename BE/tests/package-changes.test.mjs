@@ -91,6 +91,30 @@ test('a folder moved as it is to another level is one folder that moved, no pack
   assert.deepEqual(said(packageChanges([...flat.map(m => m.from), ...api], [...flat.map(m => m.to), ...api], flat)), ['merged src/orders/api+src/orders/model>lib/orders 8/0/0']);
 });
 
+test('a folder is never told with files that lie outside it', () => {
+  // Storybook 7: a folder of two packages went into a new package that holds much more. Only 8 of its files are in modules/store.
+  const store = [...files('lib/store/src', 5), ...files('lib/store/src/csf', 3)], moved = same('lib/store/src', 'code/lib/api/src/modules/store', store), more = [...files('code/lib/api/src/modules/addons', 9), ...files('code/lib/api/src', 6), 'code/lib/api/index.ts'];
+  const others = ['x', 'y'].flatMap(n => [...files(`code/lib/${n}/src/a`, 3), ...files(`code/lib/${n}/src/b`, 3), ...files(`lib/${n}/src`, 3)]);
+  assert.deepEqual(told(packageChanges([...store, ...others], [...moved.map(m => m.to), ...more, ...others], moved)), [
+    'renamed lib/store/src(8) > code/lib/api/src(23) moved 8 added 15 removed 0', 'added  > code/lib/api(1) new-files moved 0 added 1 removed 0',
+  ]);
+  // Folders moved to random places, some of their files deleted and others added beside them.
+  let seed = 7, asOne = 0;
+  const pick = n => (seed = (seed * 48271) % 2147483647) % n, dir = () => Array.from({ length: 1 + pick(4) }, () => 'abc'[pick(3)]).join('/');
+  const holds = (folder, list) => (folder === '(root)' ? list : list.filter(f => f.startsWith(`${folder}/`))).length;
+  for (let round = 0; round < 400; round++) {
+    const old = [...new Set(Array.from({ length: 6 }, dir).flatMap((d, i) => files(d, 1 + pick(5), i * 10)))], some = old[pick(old.length)].split('/').slice(0, -1);
+    const from = some.slice(0, 1 + pick(some.length)).join('/'), to = `${dir()}/${'xyz'[pick(3)]}`;
+    const moves = old.filter(f => f.startsWith(`${from}/`) && pick(8)).map(f => ({ from: f, to: `${to}${f.slice(from.length)}` })), gone = new Set(moves.map(m => m.from));
+    const now = [...old.filter(f => !gone.has(f) && pick(9)), ...moves.map(m => m.to), ...files(dir(), pick(4), 100)];
+    for (const c of packageChanges(old, now, moves).changes) {
+      if (c.kind === 'renamed' && new Set(moves.map(m => m.from.slice(0, m.from.lastIndexOf('/')))).size > 1) asOne++;
+      for (const [sides, list] of [[c.before, old], [c.after, now]]) for (const p of sides) assert.ok(p.files <= holds(p.folder, list), `round ${round}: ${JSON.stringify(c)}`);
+    }
+  }
+  assert.ok(asOne > 50, `only ${asOne} times a folder with folders below it moved`);
+});
+
 test('small packages count, but one or two files that leave a larger package or stay behind do not split it', () => {
   const rest = [...files('src/lib', 8, 100), ...files('web/ui', 8, 100)], pay = files('src/pay', 12);
   const step = (list, to, before = pay) => { const m = same('src/pay', to, list), gone = new Set(list); return said(packageChanges([...rest, ...before], [...rest, ...before.filter(f => !gone.has(f)), ...m.map(x => x.to)], m)); };

@@ -131,13 +131,14 @@ export function matchPackages(before: string[], after: string[], moves: FileMove
   const linksOf = new Map<string, ComponentLink[]>();
   for (const l of matching.links) { const list = linksOf.get(l.before); if (list) list.push(l); else linksOf.set(l.before, [l]); }
   // A folder moved as it is can lie a level deeper or higher than before and be cut elsewhere there. Its packages then look merged
-  // or split though one folder moved. It is told by the folder they have in common, or by all of them when that is the root.
-  const asOne = (c: Told): Told => {
+  // or split though one folder moved. It is told by the folder that all files of its side have in common, so that the files counted
+  // are in the folder named: the moved files alone may fill a small part of the new package. Told by all packages when that is the root.
+  const common = (files: string[]) => files.map(parentOf).reduce(sharedFolder);
+  const asOne = (c: Told, before: string[], after: string[]): Told => {
     const links = c.before.flatMap(id => linksOf.get(id) ?? []), way = ways.get(links[0]);
     if (c.reason || links.length < 2 || !way || links.some(l => ways.get(l) !== way)) return c;
-    const files = links.flatMap(l => l.shared).filter(f => source.has(f) && wayOf(source.get(f)!, f) === way);
-    const from = files.map(f => parentOf(source.get(f)!)).reduce(sharedFolder), to = files.map(parentOf).reduce(sharedFolder);
-    return { kind: 'renamed', ...(from && to ? { before: [from], after: [to] } : { before: c.before, after: c.after }) };
+    const from = common(before), to = common(after);
+    return { kind: 'renamed', ...(from && to && from !== to ? { before: [from], after: [to] } : { before: c.before, after: c.after }) };
   };
   const foldersA = foldersOf(before), foldersB = foldersOf(after), alive = foldersOf(before.filter(f => has.has(f) || target.has(f)));
   const home = new Map<string, string>(); // the deepest folder that holds everything that moved out of an earlier folder
@@ -149,7 +150,7 @@ export function matchPackages(before: string[], after: string[], moves: FileMove
     const out = from.filter(f => target.has(f) && (!to.length || c.reason === 'replaced' || into.has(target.get(f)!))).length;
     const came = !from.length || c.reason === 'replaced' ? to.filter(f => source.has(f) && !outOf.has(source.get(f)!)).length : 0;
     // The earlier packages that the change says are now somewhere else, and what became of their files.
-    const change = asOne(c), whole = change.after !== c.after; // told by one folder: all packages behind it
+    const change = asOne(c, from, to), whole = change.after !== c.after; // told by one folder: all packages behind it
     const gone = change.kind === 'renamed' || c.kind === 'merged' || c.kind === 'split' ? c.before.filter(id => whole || !c.after.includes(id)).flatMap(id => earlier.get(id)!) : [];
     const inside = foldersOf(gone.filter(f => into.has(target.get(f)!)));
     const moreDeleted = (files: string[]) => files.filter(f => !has.has(f) && !target.has(f)).length > files.filter(f => into.has(target.get(f)!)).length;
