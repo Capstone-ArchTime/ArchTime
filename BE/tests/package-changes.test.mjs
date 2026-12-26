@@ -118,6 +118,15 @@ test('a folder that is gone and went to several places was split', () => {
   assert.deepEqual(said(step([...old.slice(0, 2), ...lib], [...go(old.slice(0, 1), 'src/a'), ...go(old.slice(1, 2), 'src/b')])), ['split src/old>src/a+src/b 2/0/0']);
 });
 
+test('a gone folder of folders that went to several places is told by the folders in it', () => {
+  const all = [...files('packages/log/src', 4), ...files('packages/types', 3), ...files('packages/cli/src', 6), ...files('packages/cli/bin', 3), ...files('packages/old', 5)];
+  const moves = [...same('packages/log', 'core/log', all), ...same('packages/types', 'core/types', all), ...same('packages/cli/src', 'cli/lib', all), ...same('packages/cli/bin', 'bin', all)];
+  assert.deepEqual(said(step([...REPO, ...all, 'core/i.ts'], moves, { gone: files('packages/old', 5) })), [
+    'renamed packages/cli/src>cli/lib 6/0/0', 'removed packages/old> deleted 0/0/5', 'renamed packages/log>core/log 4/0/0', 'renamed packages/cli/bin>bin 3/0/0', 'renamed packages/types>core/types 3/0/0',
+  ]);
+  assert.deepEqual(said(step([...REPO, ...all, 'packages/i.ts', 'core/i.ts'], [...moves, ...same('packages/old', 'core/old', all), { from: 'packages/i.ts', to: 'core/packages.ts' }])).length, 1, 'with a file of its own it was split');
+});
+
 test('a folder of which more files were deleted than moved is gone, and says where the others went', () => {
   const old = files('src/old', 10), lib = files('src/lib', 4, 50), go = (n, to) => old.slice(0, n).map(from => ({ from, to: `${to}/${from.split('/').pop()}` }));
   assert.deepEqual(said(step([...old, ...lib], go(4, 'src/lib'), { gone: old.slice(4) })), ['removed src/old>src/lib dissolved 4/0/6']);
@@ -195,7 +204,7 @@ test('whatever moves, every line holds for the two lists of files, and one folde
     // Every folder that is gone or new is told, by its own line or, when its files came from or went elsewhere, by that of the other side.
     const tops = (from, other) => [...new Set(from.flatMap(f => { const parts = f.split('/').slice(0, -1), i = parts.findIndex((_, k) => !below(parts.slice(0, k + 1).join('/'), other).length); return i < 0 ? [] : [parts.slice(0, i + 1).join('/')]; }))];
     for (const top of tops(old, now)) {
-      const own = r.changes.filter(c => c.kind !== 'restructured' && c.before.some(p => p.folder === top)).length, part = r.changes.some(c => c.before.some(p => top.startsWith(`${p.folder}/`)) && c.moved >= 3 && c.kind !== 'removed');
+      const own = r.changes.filter(c => c.kind !== 'restructured' && c.before.some(p => p.folder === top)).length, part = r.changes.some(c => c.before.some(p => p.folder.startsWith(`${top}/`) || (top.startsWith(`${p.folder}/`) && c.moved >= 3 && c.kind !== 'removed')));
       assert.ok(own === 1 || (own === 0 && part), `round ${round}: ${top} is gone, told ${own} times`);
     }
     for (const top of tops(now, old)) assert.ok(r.changes.some(c => c.after.some(p => `${p.folder}/`.startsWith(`${top}/`) || (c.moved && (p.folder === '(root)' || top.startsWith(`${p.folder}/`))))), `round ${round}: ${top} is new`);

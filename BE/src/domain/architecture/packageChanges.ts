@@ -135,11 +135,12 @@ export function matchPackages(before: string[], after: string[], moves: FileMove
 
   // Folders that are gone. Where most files moved, they tell what became of it.
   const wholeInto = new Map<string, Told[]>(); // gone folders that went to one place, by that place
-  for (const [folder, files] of goneTops) {
+  for (const todo = [...goneTops]; todo.length;) {
+    const [folder, files] = todo.pop()!;
     const moved = files.flatMap((f): Move[] => (target.has(f) ? [[f, target.get(f)!]] : [])), removed = files.length - moved.length;
     const groups = groupsOf(moved), around = groups.length === 1 && removed <= moved.length ? partly.get(groups[0].way.join('\u0000')) : undefined;
     // It went the same way as other files of a folder around it: told with that one. The root folder is around everything.
-    if (around?.from && within(around.from, folder) && moved.every(m => within(around.to, m[1]))) { around.moves.push(...moved); around.removed += removed; continue; }
+    if (around?.from && within(around.from, folder) && moved.every(m => within(around.to, m[1]))) { for (const m of moved) around.moves.push(m); around.removed += removed; continue; }
     const large = groups.filter(g => g.moves.length >= MIN || g.moves.length * 2 > files.length);
     const placed = (large.length || removed > moved.length ? large : groups).map(({ way: [a, b], moves }) => {
       // A folder that went as it is, alone or with the folders around it: where it is now, by its own name.
@@ -149,6 +150,13 @@ export function matchPackages(before: string[], after: string[], moves: FileMove
     const names = [...new Set(placed.map(p => p.to))].sort(byText), after = names.filter(t => !names.some(o => o && o !== t && within(o, t)));
     if (removed > moved.length) {
       told.push({ change: { kind: 'removed', before: [folder], after, reason: moved.length ? 'dissolved' : 'deleted' }, from: files, to: [], stays: false, moved: moved.length, added: 0, removed });
+      continue;
+    }
+    // It has no one fate, and no files of its own: the folders in it say where each went.
+    if (after.length > 1 && files.every(f => parentOf(f) !== folder)) {
+      const parts = new Map<string, string[]>();
+      for (const f of files) pushTo(parts, f.slice(0, f.indexOf('/', folder.length + 1)), f);
+      for (const part of parts) todo.push(part);
       continue;
     }
     const all = placed.flatMap(p => p.moves);
@@ -161,7 +169,7 @@ export function matchPackages(before: string[], after: string[], moves: FileMove
   for (const lines of wholeInto.values()) {
     const [first] = lines, sum = (n: (t: Told) => number) => lines.reduce((s, t) => s + n(t), 0);
     told.push(lines.length === 1 ? first : {
-      change: { kind: 'merged', before: lines.flatMap(t => t.change.before), after: first.change.after }, from: lines.flatMap(t => t.from), to: lines.flatMap(t => t.to),
+      change: { kind: 'merged', before: lines.flatMap(t => t.change.before).sort(byText), after: first.change.after }, from: lines.flatMap(t => t.from), to: lines.flatMap(t => t.to),
       stays: lines.some(t => t.stays), moved: sum(t => t.moved), added: first.added, removed: sum(t => t.removed),
     });
   }
