@@ -26,7 +26,7 @@ const MSG = defineMessages({
   olderGrouping: 'Decided on an older grouping',
   olderGroupingTip: 'One of the two snapshots was grouped again after this decision, so these components may now hold other files. Check the change and decide again.',
   counts: '{confirmed} confirmed · {rejected} rejected · {detected} not reviewed yet', countsLow: ' · {n} low evidence',
-  method: 'Detected changes are suggestions: in our evaluation about 1 in 3 reported changes was confirmed by annotators. A manager confirms or rejects them here.',
+  method: 'Detected changes are suggestions: in our evaluation of an earlier version of the grouping, about 1 in 3 reported changes was confirmed by annotators. A manager confirms or rejects them here.',
 }, {
   split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', added: 'Thêm', removed: 'Xoá', renamed: 'Đổi tên', kept: 'Giữ nguyên',
   files: '({count} tệp)', showFewer: 'Thu gọn', showAll: 'Hiện cả {n} tệp', became: 'trở thành',
@@ -43,7 +43,7 @@ const MSG = defineMessages({
   olderGrouping: 'Quyết định trên phiên bản nhóm cũ',
   olderGroupingTip: 'Một trong hai ảnh chụp đã được nhóm lại sau quyết định này, nên các thành phần có thể đã chứa tệp khác. Hãy xem lại thay đổi và quyết định lại.',
   counts: '{confirmed} đã xác nhận · {rejected} bị bác bỏ · {detected} chưa xem xét', countsLow: ' · {n} ít bằng chứng',
-  method: 'Thay đổi phát hiện tự động chỉ là gợi ý: trong đánh giá của nhóm, khoảng 1/3 thay đổi được báo cáo được người gán nhãn xác nhận. Người quản lý xác nhận hoặc bác bỏ chúng tại đây.',
+  method: 'Thay đổi phát hiện tự động chỉ là gợi ý: trong đánh giá của nhóm trên phiên bản gom nhóm trước đây, khoảng 1/3 thay đổi được báo cáo được người gán nhãn xác nhận. Người quản lý xác nhận hoặc bác bỏ chúng tại đây.',
 });
 
 const mono = { fontFamily: 'var(--at-font-mono)' };

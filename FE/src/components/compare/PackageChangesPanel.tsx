@@ -6,13 +6,13 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   title: 'Package changes',
-  intro: 'Packages are the folders of the repository, up to {depth} levels deep. Many real changes are smaller than one component of the map, so look here first for what a release moved, added or removed.',
+  intro: 'Packages are the folders of the repository, up to {depth} levels deep. Many real changes are smaller than one component of the map and do not show there; this list has what was moved, added or removed between the two revisions.',
   loading: 'Comparing packages…', none: 'No package was added, removed, moved, split or merged.', showAll: 'Show all {n} changes', showFewer: 'Show fewer',
   byGit: 'Moved files are the ones Git recognises by their content.', byNames: 'Moved files are guessed from their unique names, because the clone of this repository could not be asked.',
   added: 'Added', removed: 'Removed', renamed: 'Moved', split: 'Split', merged: 'Merged', restructured: 'Restructured', counts: '{before} packages before, {after} after',
 }, {
   title: 'Thay đổi theo package',
-  intro: 'Package là các thư mục của repository, sâu tối đa {depth} cấp. Nhiều thay đổi thật nhỏ hơn một thành phần trên bản đồ, nên hãy xem phần này trước để biết một bản phát hành đã chuyển, thêm hay bỏ gì.',
+  intro: 'Package là các thư mục của repository, sâu tối đa {depth} cấp. Nhiều thay đổi thật nhỏ hơn một thành phần trên bản đồ nên không hiện ở đó; danh sách này cho biết những gì đã được chuyển chỗ, thêm hay bỏ giữa hai phiên bản.',
   loading: 'Đang so sánh các package…', none: 'Không có package nào được thêm, xoá, chuyển chỗ, tách hay gộp.', showAll: 'Hiện cả {n} thay đổi', showFewer: 'Thu gọn',
   byGit: 'Tệp chuyển chỗ là các tệp mà Git nhận ra qua nội dung.', byNames: 'Tệp chuyển chỗ được đoán qua tên tệp duy nhất, vì không hỏi được bản clone của repository này.',
   added: 'Thêm', removed: 'Xoá', renamed: 'Chuyển chỗ', split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', counts: '{before} package trước, {after} package sau',
@@ -67,7 +67,7 @@ export default function PackageChangesPanel({ projectId, baseId, targetId }: { p
           </ul>
           {changes.length > SHOWN && <button type="button" onClick={() => setAll(v => !v)} className="mt-2 text-xs text-[var(--at-link)] hover:underline">{all ? m('showFewer') : m('showAll', { n: changes.length })}</button>}
         </>}
-        <p className="mt-2 at-caption text-[var(--at-muted)]">{m(result.moveSource === 'git' ? 'byGit' : 'byNames')}</p>
+        {(result.moveSource === 'names' || changes.some(c => c.moved)) && <p className="mt-2 at-caption text-[var(--at-muted)]">{m(result.moveSource === 'git' ? 'byGit' : 'byNames')}</p>}
       </>}
     </section>
   );
