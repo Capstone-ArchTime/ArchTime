@@ -31,6 +31,11 @@ export interface MatchOptions {
    * unsupported change on the development set to be wrong (docs/rq1-protocol.md).
    */
   evidence: { minPartFiles: number } | null;
+  /**
+   * Which of the links count, for a caller that knows more of its components than which files they hold (packages, see
+   * packageChanges.ts). Changes and successors are read off the ones it gives back. Absent: all of them.
+   */
+  countLinks?: (links: ComponentLink[], moves: FileMove[]) => ComponentLink[];
 }
 
 export const DEFAULT_MATCH_OPTIONS: MatchOptions = { dominance: 0.5, detectMoves: true, evidence: null };
@@ -59,8 +64,8 @@ export interface ComponentChange {
   before: string[];
   after: string[];
   /**
-   * removed: its files were deleted, or scattered over components it does not dominate.
-   * added: made of new files, or assembled from files no earlier component dominated.
+   * removed: its files were deleted, or (dissolved) no later component got most of them, the others being deleted or elsewhere.
+   * added: made of new files, or (assembled) partly of older ones, of which no earlier component gave most of it.
    * kept with reason regrouped: a split, merge, restructuring, assembled or dissolved component without file evidence
    * (only when MatchOptions.evidence is set).
    */
@@ -131,7 +136,7 @@ function fittingMoves(given: FileMove[], removed: string[], added: string[]): Fi
  * Components with no files are ignored.
  */
 export function matchComponents(before: MatchComponent[], after: MatchComponent[], options: Partial<MatchOptions> = {}): ComponentMatching {
-  const { dominance, detectMoves: findMoves, moves: given, evidence } = { ...DEFAULT_MATCH_OPTIONS, ...options };
+  const { dominance, detectMoves: findMoves, moves: given, evidence, countLinks } = { ...DEFAULT_MATCH_OPTIONS, ...options };
   const earlier = [...before].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
   const later = [...after].filter(c => c.memberIds.length).sort((a, b) => byText(a.id, b.id));
 
@@ -168,13 +173,13 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
   const movedIn = new Set(moves.map(m => m.to));
   /**
    * Git pairs small files that look alike (a licence header, a one-line index), and one such pair can be all that is left of
-   * a component whose other files were deleted. With a given list, moved files alone therefore make no link when they are
-   * fewer than `dominance` of the whole earlier component and do not dominate the later one.
+   * a component whose other files were deleted. With a given list, moved files alone therefore make no link when they
+   * dominate neither the whole earlier component, deleted files included, nor the later one.
    */
   const tooFewMoved = (files: string[], a: string, backward: number) =>
-    !!given && backward <= dominance && files.length < dominance * sizeBefore.get(a)! && files.every(f => movedIn.has(f));
+    !!given && backward <= dominance && files.length <= dominance * sizeBefore.get(a)! && files.every(f => movedIn.has(f));
 
-  const links: ComponentLink[] = [];
+  let links: ComponentLink[] = [];
   for (const [key, files] of sharedFiles) {
     const [a, b] = key.split('\u0000');
     const forward = files.length / survivors.get(a)!;
@@ -184,6 +189,7 @@ export function matchComponents(before: MatchComponent[], after: MatchComponent[
     }
   }
   links.sort((x, y) => byText(x.before, y.before) || byText(x.after, y.after));
+  if (countLinks) links = countLinks(links, moves);
 
   let changes = classify(earlier, later, links, survivors, preexisting);
   if (evidence) {

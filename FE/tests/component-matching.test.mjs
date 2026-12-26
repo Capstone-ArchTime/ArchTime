@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { mockGlobal } from './mock-global.mjs';
+import { setLanguage } from '../src/i18n/index.ts';
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined });
 function storage(initial = {}) {
@@ -48,6 +49,18 @@ test('rows put structural changes first, with names and the links behind them', 
   assert.equal(rows[2].explanation, 'Its files were deleted.');
   assert.equal(rows[3].structural, false);
   assert.equal(rows[3].explanation, 'Same component: 3 shared files.');
+});
+
+test('a component that was mostly deleted is not told as spread, nor a mostly new one as gathered', async t => {
+  // Three of the four files of billing were deleted; Git paired the last one with a file of the new search, whose other files are new.
+  const step = { ...result, before: side('aaa', [c('billing', 'Billing', 4)]), after: side('bbb', [c('search', 'Search', 4)]), matching: { ...result.matching, links: [], changes: [
+    { kind: 'removed', before: ['billing'], after: [], reason: 'dissolved' }, { kind: 'added', before: [], after: ['search'], reason: 'assembled' },
+  ] } };
+  const said = () => changeRows(step).map(r => r.explanation);
+  t.after(() => setLanguage('en'));
+  assert.deepEqual(said(), ['Its files are new or came from earlier components; none of these gave most of them.', 'No component took most of its files: they were deleted or went to other components.']);
+  await setLanguage('vi');
+  assert.deepEqual(said(), ['Các tệp của nó là tệp mới hoặc đến từ các thành phần trước đó; không thành phần nào góp phần lớn.', 'Không thành phần nào nhận phần lớn các tệp của nó: chúng đã bị xoá hoặc chuyển sang các thành phần khác.']);
 });
 
 test('link strength reads from both ends', () => {

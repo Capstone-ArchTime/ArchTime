@@ -5,15 +5,15 @@ import type { Staleness } from './architecture/grouping-state.ts';
 
 const TEXT = defineMessages({
   kept: 'Kept', renamed: 'Renamed', split: 'Split', merged: 'Merged', restructured: 'Restructured', removed: 'Removed', added: 'Added',
-  deleted: 'Its files were deleted.', dissolved: 'Its files were spread over other components; none of them took most of it.',
-  newFiles: 'Made of files that did not exist before.', assembled: 'Gathered from files that no earlier component held most of.',
+  deleted: 'Its files were deleted.', dissolved: 'No component took most of its files: they were deleted or went to other components.',
+  newFiles: 'Made of files that did not exist before.', assembled: 'Its files are new or came from earlier components; none of these gave most of them.',
   same: 'Same component: {n} shared files.', newName: 'Same files, new name: "{before}" is now "{after}" ({n} shared files).', splitInto: '{before} was split into {after}.',
   mergedInto: '{before} were merged into {after}.', regrouped: 'Files of {before} were regrouped into {after}.',
   strength: '{forward} of the remaining files of {before} · {backward} of the files of {after}',
 }, {
   kept: 'Giữ nguyên', renamed: 'Đổi tên', split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', removed: 'Xoá', added: 'Thêm',
-  deleted: 'Các tệp của nó đã bị xoá.', dissolved: 'Các tệp của nó bị chia sang các thành phần khác; không thành phần nào nhận phần lớn.',
-  newFiles: 'Gồm các tệp trước đây chưa có.', assembled: 'Gom từ các tệp mà trước đây không thành phần nào chứa phần lớn.',
+  deleted: 'Các tệp của nó đã bị xoá.', dissolved: 'Không thành phần nào nhận phần lớn các tệp của nó: chúng đã bị xoá hoặc chuyển sang các thành phần khác.',
+  newFiles: 'Gồm các tệp trước đây chưa có.', assembled: 'Các tệp của nó là tệp mới hoặc đến từ các thành phần trước đó; không thành phần nào góp phần lớn.',
   same: 'Cùng thành phần: {n} tệp dùng chung.', newName: 'Cùng tệp, tên mới: "{before}" giờ là "{after}" ({n} tệp dùng chung).', splitInto: '{before} được tách thành {after}.',
   mergedInto: '{before} được gộp vào {after}.', regrouped: 'Các tệp của {before} được nhóm lại thành {after}.',
   strength: '{forward} số tệp còn lại của {before} · {backward} số tệp của {after}',

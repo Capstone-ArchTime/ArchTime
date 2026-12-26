@@ -135,7 +135,11 @@ test('a few moved files, all that survived of a component, do not make the compo
   // One of its four files was paired with a file of another component, the other three were deleted.
   assert.deepEqual(kinds(step([pair(0)])), ['removed:billing>', 'kept:web>web', 'added:>search']);
   assert.equal(step([pair(0)]).successor.billing, null);
-  assert.deepEqual(kinds(step([pair(0), pair(1)])), ['renamed:billing>search', 'kept:web>web'], 'half of it is enough');
+  assert.deepEqual(kinds(step([pair(0), pair(1)])), ['removed:billing>', 'kept:web>web', 'added:>search'], 'half of it is no majority');
+  assert.deepEqual(kinds(step([pair(0), pair(1), pair(2)])), ['renamed:billing>search', 'kept:web>web']);
+  // A package of two files: the licence-only __init__.py is half of it, and half of the unrelated one it was paired with.
+  const init = [{ from: 'billing/__init__.py', to: 'search/__init__.py' }];
+  assert.deepEqual(kinds(matchComponents([comp('billing', ['billing/__init__.py', 'billing/pay.py'])], [comp('search', ['search/__init__.py', 'search/query.py'])], { moves: init })), ['removed:billing>', 'added:>search']);
   // A part that moved out makes the new component, however large the rest is.
   const shop = files('shop', 12), out = shop.slice(0, 3).map((from, i) => ({ from, to: `cart/C${i}.java` }));
   assert.deepEqual(kinds(matchComponents([comp('shop', shop)], [comp('shop', shop.slice(3)), comp('cart', out.map(m => m.to))], { moves: out })), ['split:shop>cart+shop']);
