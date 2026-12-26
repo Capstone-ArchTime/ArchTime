@@ -12,9 +12,11 @@
 // Version 1.4 (the app since 2026-12-26; RQ2 keeps 1.3, whose text does not change) says which commit and which files each
 // number belongs to, and never cuts a file path. Reasons: the pilot of the RQ2 evaluation found answers that gave the
 // numbers of the newest snapshot to the newest milestone, read growth out of two ways of counting, and made up the end of
-// paths that were cut.
+// paths that were cut. It also lists the folders that changed between milestones: most changes of a release are smaller than
+// a component, so the evolution events do not show them, and the mentor then said that nothing had changed.
 
 import { detectMoves, EVIDENCE_RULE, matchComponents, type ComponentChange, type FileMove } from '../architecture/matching.js';
+import { packageChanges, type PackageChange, type PackageSide } from '../architecture/packageChanges.js';
 
 export interface ContextComponent { id: string; name: string; role?: string; description?: string; memberIds: string[] }
 export interface ContextMilestone {
@@ -56,8 +58,9 @@ export interface ArchitectureContextOptions {
   version: '1.3' | '1.4';
   /** 1.4: the commit that `latestFiles` belongs to, which need not be the newest milestone, and all its source files. */
   snapshot?: { hash: string; sourceFiles: number };
-  /** Total characters for the whole block. */
+  /** Total characters for the whole block; 1.4 has `folderChangeChars` more for the folders that changed. */
   maxChars: number;
+  folderChangeChars: number;
   maxComponents: number;
   representativeFiles: number;
   maxComponentEdges: number;
@@ -70,7 +73,7 @@ export interface ArchitectureContextOptions {
 export interface TopChange { hash: string; date: Date | string; author?: string; title?: string; depAdded: number; depRemoved: number; files?: number; extractor?: string | null }
 
 export const DEFAULT_ARCHITECTURE_CONTEXT: ArchitectureContextOptions = {
-  version: '1.3', maxChars: 9_000, maxComponents: 20, representativeFiles: 3, maxComponentEdges: 25, maxEvents: 30, maxFolders: 15, maxTopChanges: 10,
+  version: '1.3', maxChars: 9_000, folderChangeChars: 2_000, maxComponents: 20, representativeFiles: 3, maxComponentEdges: 25, maxEvents: 30, maxFolders: 15, maxTopChanges: 10,
 };
 
 export interface ArchitectureContext {
@@ -151,12 +154,57 @@ function filesOfStep(earlier: string[], later: string[], moves: FileMove[] | nul
   return { added, removed, moved };
 }
 
+/** One change of a folder in a few words, with whole paths (1.4). */
+function folderChange(c: PackageChange): string {
+  const names = (list: PackageSide[]) => list.map(p => oneLine(p.folder)).join(' + '), n = (files: number) => `${files} file${files === 1 ? '' : 's'}`;
+  if (c.kind === 'added') return `new ${names(c.after)} (${n(c.added + c.moved)}${c.moved ? `, ${c.moved} of them moved there` : ''})`;
+  if (c.kind === 'removed') return `gone ${names(c.before)} (${c.removed} deleted${c.moved ? `, ${c.moved} moved${c.after.length ? ` to ${names(c.after)}` : ' elsewhere'}` : ''})`;
+  if (c.kind === 'restructured') return `replaced files in ${names(c.after)} (${c.added} new, ${c.removed} deleted, ${c.moved} moved)`;
+  const told = c.kind === 'renamed' ? (c.folderStays ? 'part of' : 'moved') : c.kind;
+  return `${told} ${names(c.before)} -> ${names(c.after)} (${n(c.moved)} moved)`;
+}
+
+/**
+ * The folders that changed between consecutive milestones, one line for each pair, largest change first (1.4). They are read
+ * from the paths alone, so pairs whose groupings do not compare are listed too; there the two commits may have been read by
+ * versions of ArchTime of which one left Kotlin files out, so these count only when both commits have some. Every pair gets
+ * its share of `maxChars`, and what it does not need goes to the others.
+ */
+function folderChangeLines(milestones: ContextMilestone[], maxChars: number): { lines: string[]; without: number; truncated: boolean } {
+  let without = 0;
+  const steps = milestones.slice(1).flatMap((b, i) => {
+    const a = milestones[i], moves = b.step?.moves ?? null;
+    if (!a.paths || !b.paths) return [];
+    const kotlin = (list: string[]) => list.some(f => f.endsWith('.kt')), drop = b.step?.regrouped && kotlin(a.paths) !== kotlin(b.paths);
+    const files = (list: string[]) => (drop ? list.filter(f => !f.endsWith('.kt')) : list);
+    const told = packageChanges(files(a.paths), files(b.paths), moves).changes.filter(c => c.moved + c.added + c.removed >= EVIDENCE_RULE.minPartFiles).map(folderChange);
+    if (!told.length) { without++; return []; }
+    return [{ i, head: `- \`${short(a.hash)}\` ${day(a.date)} -> \`${short(b.hash)}\` ${day(b.date)}: `, told }];
+  });
+  const need = (s: typeof steps[number]) => s.head.length + s.told.join('; ').length + 1, lines = new Map<number, string>();
+  let left = maxChars, truncated = false;
+  [...steps].sort((a, b) => need(a) - need(b)).forEach((s, k) => {
+    const room = left / (steps.length - k), shown: string[] = [];
+    let used = s.head.length + 1;
+    for (const t of s.told) if (used + t.length + 2 <= (s.told.length > 1 && need(s) > room ? room - 10 : room)) { shown.push(t); used += t.length + 2; }
+    const rest = s.told.length - shown.length;
+    if (rest) { truncated = true; shown.push(shown.length ? `${rest} more` : `${rest} change${rest === 1 ? '' : 's'}, too long to list`); }
+    const line = s.head + shown.join('; ');
+    left -= line.length + 1;
+    lines.set(s.i, line);
+  });
+  return { lines: [...lines].sort((a, b) => a[0] - b[0]).map(([, line]) => line), without, truncated };
+}
+
 /** Share of the character budget each section may use, so that every section appears even on a large repository. */
 const SHARE = { folders: 0.08, components: 0.3, dependencies: 0.12, events: 0.22, milestones: 0.13, topChanges: 0.15 } as const;
 
 const INTRO = 'ARCHITECTURE (computed by ArchTime from the mined imports. Component membership and dependencies are derived from imports; component names, roles and descriptions were written by an AI model and are not facts about the project. Evolution events compare the stored groupings of consecutive milestones.)';
 /** 1.4: what the numbers of the block count (isAnalyzable), and the warning against comparing them with the SNAPSHOTS list. */
 const FILES_NOTE = 'FILES IN THIS BLOCK: numbers are "analyzable files" unless they say "source files". Analyzable files are the source files without tests (names with .test. or .spec., folders test, tests, __tests__, __mocks__), coverage and build output, so a commit never has more of them than source files. Growth is a difference between two numbers of the same kind.';
+
+/** 1.4: the heading of the folders that changed, with what the lines count. */
+const FOLDER_CHANGES = 'FOLDER CHANGES between consecutive milestones (from the file paths alone: no grouping, no AI; a folder stands for everything below it; changes of one or two files are left out). Often smaller than a component, so the events above need not show them:';
 
 /** A section: header, as many lines as fit both the line cap and the character budget, and a note of what did not fit. */
 function section(header: string, lines: string[], max: number, what: string, maxChars = Infinity): { text: string; shown: number; truncated: boolean } {
@@ -249,17 +297,25 @@ export function buildArchitectureContext(milestones: ContextMilestone[], latestF
     : `FOLDERS of the latest snapshot \`${short(o.snapshot.hash)}\` (${latestFiles.length} analyzable files, ${o.snapshot.sourceFiles} source files${short(o.snapshot.hash) === short(latest.hash) ? '' : `; another commit than the newest milestone \`${short(latest.hash)}\``}):`;
   // One line for all steps that were not compared, above the events: it is no event, takes none of their places and is not counted with them.
   const skipped = notCompared.length ? `\nNot compared, because ArchTime read or grouped the two commits in different ways, so their difference says nothing about the project: ${notCompared.join('; ')}.` : '';
+  // Outside the room of the other sections, which stay as they were.
+  const changed = v14 ? folderChangeLines(milestones, o.folderChangeChars - FOLDER_CHANGES.length - 60) : null, same = changed?.without ?? 0;
+  const folderChanges = changed && (changed.lines.length || same) ? [{
+    text: [FOLDER_CHANGES, ...(changed.lines.length ? changed.lines : ['- none']), ...(changed.lines.length && same ? [`(no folder changed in ${same} other step${same === 1 ? '' : 's'})`] : [])].join('\n'),
+    shown: changed.lines.length, truncated: changed.truncated,
+  }] : [];
   const sections = [
     section(foldersHeader, folders, o.maxFolders, 'folders', room * SHARE.folders),
     section(`COMPONENTS at milestone \`${short(latest.hash)}\` ${day(latest.date)} (${comps.length} components${unassigned ? `, ${unassigned} files unassigned` : ''}):`, compLines, o.maxComponents, 'components', room * SHARE.components),
     section('COMPONENT DEPENDENCIES (imports between components):', deps.length ? deps : ['- none'], o.maxComponentEdges, 'dependencies', room * SHARE.dependencies),
     section(`EVOLUTION EVENTS between consecutive milestones (${events.length}; ${renames} renames not listed):${skipped}`, events.length || skipped ? events : ['- none reported'], o.maxEvents, 'events', room * SHARE.events),
+    ...folderChanges,
     milestoneSection,
     ...(topChanges.length ? [section('LARGEST DEPENDENCY CHANGES over the whole mined history (added + removed):', topLines, o.maxTopChanges, 'commits', room * SHARE.topChanges)] : []),
   ];
   let text = [intro, ...sections.map(s => s.text)].join('\n\n');
   let truncated = sections.some(s => s.truncated);
-  if (text.length > o.maxChars) { text = `${v14 ? wholeLines(text, o.maxChars) : text.slice(0, o.maxChars)}\n(architecture data truncated)`; truncated = true; }
+  const maxChars = o.maxChars + (folderChanges.length ? o.folderChangeChars : 0);
+  if (text.length > maxChars) { text = `${v14 ? wholeLines(text, maxChars) : text.slice(0, maxChars)}\n(architecture data truncated)`; truncated = true; }
   return {
     // Only commits still named after truncation count as known to the model.
     text, knownCommits: [...known].filter(h => text.includes(`\`${h}\``)).sort(),

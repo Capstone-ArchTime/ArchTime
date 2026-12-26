@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Alert } from 'antd';
 import { FolderTree } from 'lucide-react';
-import { getPackageChanges, packageEvidence, packageSentence, PACKAGE_KINDS } from '@/features/package-changes';
-import type { PackageChangeKind, PackageChangesResult } from '@/features/package-changes';
+import { getPackageChanges, packageEvidence, packageHolds, packageRows, packageRowSentence, packageSentence, PACKAGE_KINDS } from '@/features/package-changes';
+import type { PackageChange, PackageChangeKind, PackageChangesResult } from '@/features/package-changes';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   title: 'Package changes',
-  intro: 'Packages are the folders of the repository, up to {depth} levels deep. Many real changes are smaller than one component of the map and do not show there; this list has what was moved, added or removed between the two revisions.',
-  loading: 'Comparing packages…', none: 'No package was added, removed, moved, split or merged.', showAll: 'Show all {n} changes', showFewer: 'Show fewer',
+  intro: 'Each line is a folder that was added, removed, moved, merged or split between the two revisions, with everything below it. Many real changes are smaller than one component of the map and only show here. Several changes inside one package (a folder up to {depth} levels deep) stand together: open the row to see them.',
+  loading: 'Comparing packages…', none: 'No folder was added, removed, moved, split or merged.', showAll: 'Show all {n} rows', showSmall: 'Show all {n} rows, {small} of them about one or two files', showFewer: 'Show fewer', onlySmall: 'Only changes of one or two files.',
   byGit: 'Moved files are the ones Git recognises by their content.', byNames: 'Moved files are guessed from their unique names, because the clone of this repository could not be asked.',
   otherFiles: 'Kotlin files shown as new or deleted here may be in both revisions: older versions of ArchTime did not read them. If one of the two was mined by an older version, mine it again.',
   added: 'Added', removed: 'Removed', renamed: 'Moved', split: 'Split', merged: 'Merged', restructured: 'Restructured', counts: '{before} packages before, {after} after',
 }, {
   title: 'Thay đổi theo package',
-  intro: 'Package là các thư mục của repository, sâu tối đa {depth} cấp. Nhiều thay đổi thật nhỏ hơn một thành phần trên bản đồ nên không hiện ở đó; danh sách này cho biết những gì đã được chuyển chỗ, thêm hay bỏ giữa hai phiên bản.',
-  loading: 'Đang so sánh các package…', none: 'Không có package nào được thêm, xoá, chuyển chỗ, tách hay gộp.', showAll: 'Hiện cả {n} thay đổi', showFewer: 'Thu gọn',
+  intro: 'Mỗi dòng là một thư mục được thêm, xoá, chuyển chỗ, gộp hay tách giữa hai phiên bản, tính cả mọi thứ bên trong. Nhiều thay đổi thật nhỏ hơn một thành phần trên bản đồ nên chỉ hiện ở đây. Nhiều thay đổi bên trong cùng một package (thư mục sâu tối đa {depth} cấp) được gom vào một dòng: mở dòng đó để xem.',
+  loading: 'Đang so sánh các package…', none: 'Không có thư mục nào được thêm, xoá, chuyển chỗ, tách hay gộp.', showAll: 'Hiện cả {n} dòng', showSmall: 'Hiện cả {n} dòng, trong đó {small} dòng chỉ có một hoặc hai tệp', showFewer: 'Thu gọn', onlySmall: 'Chỉ có thay đổi ở một hoặc hai tệp.',
   byGit: 'Tệp chuyển chỗ là các tệp mà Git nhận ra qua nội dung.', byNames: 'Tệp chuyển chỗ được đoán qua tên tệp duy nhất, vì không hỏi được bản clone của repository này.',
   otherFiles: 'Tệp Kotlin hiện ở đây là mới hay bị xoá có thể vốn có ở cả hai phiên bản: các bản ArchTime cũ không đọc tệp Kotlin. Nếu một trong hai được mine bằng bản cũ, hãy mine lại phiên bản đó.',
   added: 'Thêm', removed: 'Xoá', renamed: 'Chuyển chỗ', split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', counts: '{before} package trước, {after} package sau',
@@ -25,11 +25,21 @@ const COLORS: Record<PackageChangeKind, string> = {
   added: 'var(--at-success)', removed: 'var(--at-danger)', renamed: 'var(--at-link)', split: 'var(--at-warn)', merged: 'var(--at-warn)', restructured: 'var(--at-warn)',
 };
 const SHOWN = 12;
+const keyOf = (c: PackageChange) => `${c.kind}:${c.before.map(p => p.folder).join('+')}>${c.after.map(p => p.folder).join('+')}`;
 const mono = { fontFamily: 'var(--at-font-mono)' };
 
 function Badge({ kind, count }: { kind: PackageChangeKind; count?: number }) {
   const m = useMessages(MSG), color = COLORS[kind];
   return <span className="shrink-0 border px-2 py-0.5 at-label uppercase" style={{ ...mono, color, borderColor: `color-mix(in srgb, ${color} 20%, transparent)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>{m(kind)}{count === undefined ? '' : ` ${count}`}</span>;
+}
+
+function Line({ change }: { change: PackageChange }) {
+  const holds = packageHolds(change);
+  return <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+    <Badge kind={change.kind} />
+    <span className="min-w-0 flex-1 break-words text-sm text-[var(--at-text)]">{packageSentence(change)}{holds && <span className="block at-caption text-[var(--at-muted)]">{holds}</span>}</span>
+    <span className="at-caption text-[var(--at-muted)]" style={mono}>{packageEvidence(change)}</span>
+  </div>;
 }
 
 /** Works on any two mined revisions, also when neither has components. */
@@ -47,7 +57,7 @@ export default function PackageChangesPanel({ projectId, baseId, targetId }: { p
     return () => controller.abort();
   }, [pair, projectId, baseId, targetId]);
   const { result, error } = state.pair === pair ? state : { result: undefined, error: undefined };
-  const changes = result?.changes ?? [];
+  const changes = result?.changes ?? [], rows = packageRows(changes), small = rows.filter(r => r.small).length, first = rows.filter(r => !r.small).slice(0, SHOWN);
 
   return (
     <section className="shrink-0" aria-label={m('title')}>
@@ -62,14 +72,18 @@ export default function PackageChangesPanel({ projectId, baseId, targetId }: { p
           <span className="at-caption text-[var(--at-muted)]">{m('counts', result.packages)}</span>
         </div>
         {!changes.length ? <p className="text-xs text-[var(--at-muted)]">{m('none')}</p> : <>
-          <ul className="divide-y divide-[var(--at-line)] border border-[var(--at-line)] bg-[var(--at-panel)]">
-            {(all ? changes : changes.slice(0, SHOWN)).map(c => <li key={`${c.kind}:${c.before.map(p => p.folder).join('+')}>${c.after.map(p => p.folder).join('+')}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5">
-              <Badge kind={c.kind} />
-              <span className="min-w-0 flex-1 break-words text-sm text-[var(--at-text)]">{packageSentence(c)}</span>
-              <span className="at-caption text-[var(--at-muted)]" style={mono}>{packageEvidence(c)}</span>
+          {(all || first.length > 0) && <ul className="divide-y divide-[var(--at-line)] border border-[var(--at-line)] bg-[var(--at-panel)]">
+            {(all ? rows : first).map(r => <li key={r.within ?? keyOf(r.changes[0])} className="px-4 py-2.5">
+              {r.changes.length === 1 ? <Line change={r.changes[0]} /> : <details>
+                <summary className="cursor-pointer text-sm text-[var(--at-text)]">
+                  <span className="break-words">{packageRowSentence(r)}</span> <span className="ml-2 at-caption text-[var(--at-muted)]" style={mono}>{packageEvidence(r)}</span>
+                </summary>
+                <ul className="mt-2 space-y-2 border-l border-[var(--at-line)] pl-4">{r.changes.map(c => <li key={keyOf(c)}><Line change={c} /></li>)}</ul>
+              </details>}
             </li>)}
-          </ul>
-          {changes.length > SHOWN && <button type="button" onClick={() => setAll(v => !v)} className="mt-2 text-xs text-[var(--at-link)] hover:underline">{all ? m('showFewer') : m('showAll', { n: changes.length })}</button>}
+          </ul>}
+          {!all && !first.length && <p className="text-xs text-[var(--at-muted)]">{m('onlySmall')}</p>}
+          {rows.length > first.length && <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)} className="mt-2 text-xs text-[var(--at-link)] hover:underline">{all ? m('showFewer') : m(small ? 'showSmall' : 'showAll', { n: rows.length, small })}</button>}
         </>}
         {(result.moveSource === 'names' || changes.some(c => c.moved)) && <p className="mt-2 at-caption text-[var(--at-muted)]">{m(result.moveSource === 'git' ? 'byGit' : 'byNames')}</p>}
       </>}

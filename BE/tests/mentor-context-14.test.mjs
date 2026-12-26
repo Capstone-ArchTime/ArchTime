@@ -337,3 +337,64 @@ test('many steps that are not compared take one line, leave the events their roo
   assert.match(full, /^EVOLUTION EVENTS between consecutive milestones \(39; 0 renames not listed\):$/m);
   assert.equal(eventsOf(full).at(-1), `(${39 - shown.length} more events not listed)`);
 });
+
+// ── Folders that changed between milestones ────────────────────────────────────────────────────────────────────────────
+
+const foldersOf = (text) => /^FOLDER CHANGES[^\n]*\n([^]*?)\n\n/m.exec(text)?.[1].split('\n');
+const milestones = (...lists) => lists.map((paths, i) => ({ hash: `${i}`.padStart(7, 'a'), date: `2026-${String(i + 1).padStart(2, '0')}-01`, edges: [], paths, components: [{ id: 'all', name: 'All', memberIds: paths }], files: { source: paths.length, analyzable: paths.length } }));
+const block = (list, options = {}) => buildArchitectureContext(list, list.at(-1).paths, { version: '1.4', snapshot: { hash: 'fffffff', sourceFiles: 1 }, ...options }).text;
+
+test('a change that is too small for a component is in the data, with its folder and files', async () => {
+  // Core loses a folder of three files, which moves into web: both components stay, so there is no event.
+  const TAX = files('packages/core/src/tax/', 3), MOVED = TAX.map(f => f.replace('core/src/tax', 'web/src/tax'));
+  const small = {
+    mappings: async () => [{ snapshotId: 'm1', components: components(false).map(c => (c.id === 'core' ? { ...c, memberIds: [...CORE, ...TAX] } : c)) }, { snapshotId: 'm2', components: components(false).map(c => (c.id === 'web' ? { ...c, memberIds: [...WEB, LONG, ...MOVED] } : c)) }],
+    mappedSnapshots: async () => [{ ...M1, ...graph([...CORE, ...TAX, ...WEB, LONG]) }, { ...M2, ...graph([...CORE, ...WEB, LONG, ...MOVED]) }],
+    groupingSteps: async () => [{ moves: null, regrouped: false }, { moves: TAX.map((from, i) => ({ from, to: MOVED[i] })), regrouped: false }],
+  };
+  const text = await textOf('1.4', small);
+  assert.deepEqual(eventsOf(text), ['- none reported']);
+  assert.deepEqual(foldersOf(text), ['- `1111111` 2026-01-05 -> `2222222` 2026-03-05: moved packages/core/src/tax -> packages/web/src/tax (3 files moved)']);
+  assert.equal(foldersOf(await textOf('1.3', small)), undefined, '1.3 stays as it was');
+  assert.deepEqual(foldersOf(await textOf('1.4')), ['- `1111111` 2026-01-05 -> `2222222` 2026-03-05: new packages/jobs (4 files)']);
+});
+
+test('every kind of folder change is told in words, and changes of one or two files are left out', () => {
+  const rest = [...files('lib/a/', 5), ...files('lib/b/', 5), ...files('web/x/', 5)], old = files('lib/old/', 8), go = (list, to) => list.map(from => ({ from, to: to + from.split('/').pop() }));
+  const step = (before, moves, gone = [], fresh = []) => {
+    const out = new Set([...moves.map(m => m.from), ...gone]), [a, b] = milestones(before, [...before.filter(f => !out.has(f)), ...moves.map(m => m.to), ...fresh]);
+    return foldersOf(block([a, { ...b, step: { moves, regrouped: false } }])).map(l => l.replace(/^- `aaaaaa0` 2026-01-01 -> `aaaaaa1` 2026-02-01: /, ''));
+  };
+  assert.deepEqual(step([...rest, ...old], go(old, 'lib/new/')), ['moved lib/old -> lib/new (8 files moved)']);
+  assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/y/')), ['split lib/old -> lib/old + web/y (3 files moved)']);
+  assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/x/old-')), ['part of lib/old -> web/x (3 files moved)']);
+  assert.deepEqual(step([...rest, ...old], go(old, 'web/x/old-')), ['merged lib/old -> web/x (8 files moved)']);
+  assert.deepEqual(step([...rest, ...old], go(old.slice(0, 3), 'web/x/old-'), old.slice(3)), ['gone lib/old (5 deleted, 3 moved to web/x)']);
+  assert.deepEqual(step([...rest, ...old], go(old.slice(0, 1), 'web/x/old-'), old.slice(1)), ['gone lib/old (7 deleted, 1 moved elsewhere)']);
+  assert.deepEqual(step(rest, go(rest.slice(0, 1), 'cli/'), [], files('cli/n', 4)), ['new cli (5 files, 1 of them moved there)']);
+  assert.deepEqual(step([...rest, ...old], [], old.slice(0, 7), files('lib/old/n', 7)), ['replaced files in lib/old (7 new, 7 deleted, 0 moved)']);
+  assert.deepEqual(step(rest, [], [], files('cli/', 2)), ['- none']);
+});
+
+test('steps whose groupings do not compare list their folders all the same, without Kotlin when one commit has none', () => {
+  const JAVA = files('app/java/', 4).map(f => f.replace('.ts', '.java')), KT = files('app/kotlin/', 4).map(f => f.replace('.ts', '.kt')), step = { moves: null, regrouped: true };
+  const [a, b] = milestones(JAVA, [...JAVA, ...KT, ...files('cli/', 3)]);
+  assert.deepEqual(foldersOf(block([a, { ...b, step }])), ['- `aaaaaa0` 2026-01-01 -> `aaaaaa1` 2026-02-01: new cli (3 files)'], 'an older version may have left the Kotlin files out');
+  assert.match(foldersOf(block([a, { ...b, step: { moves: null, regrouped: false } }]))[0], /: new app\/kotlin \(4 files\); new cli \(3 files\)$/);
+  const [c, d] = milestones([...JAVA, KT[0]], [...JAVA, ...KT, ...files('app/more/', 3).map(f => f.replace('.ts', '.kt'))]);
+  assert.match(foldersOf(block([c, { ...d, step }]))[0], /: new app\/more \(3 files\)$/, 'both commits have Kotlin files');
+});
+
+test('a dozen busy steps all get a line, whole paths, inside the room of the section; the other sections keep theirs', () => {
+  const list = milestones(...Array.from({ length: 12 }, (_, i) => [...files('src/base/', 4), ...(i % 5 === 4 ? [] : Array.from({ length: i === 3 ? 40 : 3 }, (_, k) => files(`packages/a-rather-long-package-name-${i}-${k}/src/`, 3 + k)).flat())]));
+  const text = block(list), lines = foldersOf(text), without = text.replace(/^FOLDER CHANGES[^]*?\n\n/m, '');
+  assert.equal(lines.length, 11);
+  lines.forEach((l, i) => assert.ok(l.startsWith(`- \`${`${i}`.padStart(7, 'a')}\` `) && /(\)|; \d+ more)$/.test(l), l));
+  for (const l of lines) for (const [, folder] of l.matchAll(/(?:new|gone) (\S+)/g)) assert.match(folder, /^packages(\/a-rather-long-package-name-\d+-\d+)?$/);
+  assert.ok(text.length - without.length <= 2_002, `${text.length - without.length} characters`);
+  assert.equal(without, block(list.map(m => ({ ...m, paths: undefined }))), 'nothing else changes');
+  // One path longer than the room of its step is counted, not cut.
+  const long = `packages/${'very-'.repeat(500)}long`;
+  assert.deepEqual(foldersOf(block(milestones(files('a/', 3), [...files('a/', 3), ...files(`${long}/`, 3)]))), ['- `aaaaaa0` 2026-01-01 -> `aaaaaa1` 2026-02-01: 1 change, too long to list']);
+  assert.deepEqual(foldersOf(block(milestones(files('a/', 3), files('a/', 3), [...files('a/', 3), ...files('b/', 3)]))).at(-1), '(no folder changed in 1 other step)');
+});

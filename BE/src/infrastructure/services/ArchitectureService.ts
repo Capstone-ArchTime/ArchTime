@@ -346,7 +346,7 @@ export class ArchitectureService {
   }
 
   /**
-   * What changed between two snapshots in packages, the folders of the repository down to a fixed depth (see
+   * What changed between two snapshots in the folders of the repository: new, gone, moved, merged or split ones (see
    * domain/architecture/packageChanges.ts). It needs no stored components and no AI, and shows what is too small for them.
    */
   public static async packageChanges(projectId: string, firstId: string, secondId: string): Promise<ArchitecturePackagesPayload> {

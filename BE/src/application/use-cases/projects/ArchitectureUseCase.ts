@@ -146,7 +146,7 @@ export class ArchitectureUseCase {
     return this.deps.views.match(projectId, baseId, targetId);
   }
 
-  /** What changed between two snapshots in packages (folders down to a fixed depth); no stored grouping is needed. */
+  /** What changed between two snapshots in packages: the folders that are new, gone, moved, merged or split. No stored grouping is needed. */
   public async packageChanges(projectId: string, userId: string, query: { baseId?: unknown; targetId?: unknown }) {
     const { baseId, targetId } = await this.pairIn(projectId, query);
     return this.deps.views.packageChanges(projectId, baseId, targetId);

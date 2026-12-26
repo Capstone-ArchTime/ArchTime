@@ -3,41 +3,39 @@ import { defineMessages, message } from '../i18n/define.ts';
 import type { Params } from '../i18n/index.ts';
 import type { ChangeKind } from './component-matching.ts';
 
-// What changed between two revisions in packages: the folders of the repository, three levels deep (BE: GET
-// /projects/:id/architecture/packages). It needs no components and shows what is too small to move a component.
+// What changed between two revisions in the folders of the repository (BE: GET /projects/:id/architecture/packages): each
+// folder that is new, gone, moved, merged or split, with everything below it. It needs no components and shows what is too
+// small to move a component.
 
 const TEXT = defineMessages({
-  added: '{after} is new.', assembled: '{after} was put together from files that were elsewhere.', removed: '{before} is gone: its files were deleted.',
-  dissolved: '{before} is gone: its files went to several other places.', renamed: '{before} moved to {after}.', split: '{before} was split into {after}.',
-  merged: '{before} were merged into {after}.', restructured: 'Files of {before} were spread over {after}.',
-  addedIn: '{after} now has source files directly in it.', removedIn: '{before} no longer has source files directly in it.', renamedIn: 'Files of {before} moved to {after}.',
-  assembledFew: '{after} is new; {n} of its files came from elsewhere.', dissolvedFew: '{before} is gone: at least half of its files were deleted, {n} moved elsewhere.',
-  nowIn: 'Files of {before} are now in {after}.', between: 'Files were moved between {after}.',
-  mostDeleted: 'Files of {before} are now in {after}; more of them were deleted than moved there.', replaced: 'At least half of the files in {after} were replaced.',
-  moved: '{n} moved', plus: '{n} new', minus: '{n} deleted', root: 'the root folder', and: ' and ', more: '{n} more',
+  added: '{after} is new.', assembled: '{after} was put together from files that were elsewhere.', assembledFew: '{after} is new; {n} of its files came from elsewhere.',
+  removed: '{before} is gone: its files were deleted.', dissolved: '{before} is gone: most of its files were deleted, {n} moved elsewhere.', dissolvedTo: '{before} is gone: most of its files were deleted, others moved to {after}.',
+  renamed: '{before} moved to {after}.', renamedIn: 'Files of {before} moved to {after}.', split: '{before} was split into {after}.', splitOff: '{after} was split off from {before}.',
+  merged: '{before} were merged into {after}.', mergedOne: '{before} was merged into {after}.', nowIn: 'Files of {before} are now in {after}.', replaced: 'At least half of the files in {after} were replaced.',
+  inPackage: 'Inside {before}: {after}.', addedN: '{n} added', removedN: '{n} removed', renamedN: '{n} moved', splitN: '{n} split', mergedN: '{n} merged', restructuredN: '{n} replaced',
+  moved: '{n} moved', plus: '{n} new', minus: '{n} deleted', root: 'the root folder', and: ' and ', more: '{n} more', holds: 'Folders in it: {after}',
 }, {
-  added: '{after} là package mới.', assembled: '{after} được gom từ các tệp vốn nằm ở nơi khác.', removed: '{before} không còn: các tệp của nó đã bị xoá.',
-  dissolved: '{before} không còn: các tệp của nó chuyển sang nhiều nơi khác.', renamed: '{before} chuyển thành {after}.', split: '{before} được tách thành {after}.',
-  merged: '{before} được gộp vào {after}.', restructured: 'Các tệp của {before} được chia lại cho {after}.',
-  addedIn: '{after} nay có tệp mã nguồn nằm ngay trong đó.', removedIn: '{before} không còn tệp mã nguồn nào nằm ngay trong đó.', renamedIn: 'Các tệp của {before} chuyển sang {after}.',
-  assembledFew: '{after} là package mới; {n} tệp trong đó chuyển từ nơi khác đến.', dissolvedFew: '{before} không còn: ít nhất một nửa số tệp của nó đã bị xoá, {n} tệp chuyển sang nơi khác.',
-  nowIn: 'Các tệp của {before} nay nằm trong {after}.', between: 'Có tệp được chuyển giữa {after}.',
-  mostDeleted: 'Các tệp của {before} nay nằm trong {after}; trong đó số tệp bị xoá nhiều hơn số tệp chuyển đến đó.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.',
-  moved: '{n} tệp chuyển chỗ', plus: '{n} tệp mới', minus: '{n} tệp bị xoá', root: 'thư mục gốc', and: ' và ', more: '{n} package khác',
+  added: '{after} là thư mục mới.', assembled: '{after} được gom từ các tệp vốn nằm ở nơi khác.', assembledFew: '{after} là thư mục mới; {n} tệp trong đó chuyển từ nơi khác đến.',
+  removed: '{before} không còn: các tệp của nó đã bị xoá.', dissolved: '{before} không còn: phần lớn tệp của nó đã bị xoá, {n} tệp chuyển sang nơi khác.', dissolvedTo: '{before} không còn: phần lớn tệp của nó đã bị xoá, số khác chuyển sang {after}.',
+  renamed: '{before} chuyển thành {after}.', renamedIn: 'Có tệp của {before} chuyển sang {after}.', split: '{before} được tách thành {after}.', splitOff: '{after} được tách ra từ {before}.',
+  merged: '{before} được gộp vào {after}.', mergedOne: '{before} được gộp vào {after}.', nowIn: 'Các tệp của {before} nay nằm trong {after}.', replaced: 'Ít nhất một nửa số tệp trong {after} đã được thay bằng tệp khác.',
+  inPackage: 'Bên trong {before}: {after}.', addedN: '{n} thư mục mới', removedN: '{n} thư mục bị xoá', renamedN: '{n} lần chuyển chỗ', splitN: '{n} lần tách', mergedN: '{n} lần gộp', restructuredN: '{n} thư mục thay tệp',
+  moved: '{n} tệp chuyển chỗ', plus: '{n} tệp mới', minus: '{n} tệp bị xoá', root: 'thư mục gốc', and: ' và ', more: '{n} thư mục khác', holds: 'Các thư mục bên trong: {after}',
 });
 const tx = (key: Parameters<typeof message<typeof TEXT.en>>[1], params?: Params) => message(TEXT, key, params);
 
 export type PackageChangeKind = Exclude<ChangeKind, 'kept'>;
-export interface PackageSide { folder: string; files: number }
+/** `inside`: the largest folders in it (by their path in it), of `insideTotal`; only for a folder told as new, gone or moved. */
+export interface PackageSide { folder: string; files: number; inside?: { folder: string; files: number }[]; insideTotal?: number }
 export interface PackageChange {
   kind: PackageChangeKind;
   before: PackageSide[];
   after: PackageSide[];
   reason?: string;
-  /** The folder told as new or gone holds files in the other revision too; moved, merged or split: files of the earlier folder stayed or went elsewhere. */
+  /** Moved, merged or split: the earlier folder still holds files, or some of its files went elsewhere. */
   folderStays?: boolean;
-  /** Moved, merged or split: more files of the packages that are now elsewhere were deleted than moved there. */
-  mostDeleted?: boolean;
+  /** The package that all of it lies in, when only something inside that package changed. */
+  within?: string;
   moved: number;
   added: number;
   removed: number;
@@ -56,7 +54,10 @@ export interface PackageChangesResult {
 export const PACKAGE_KINDS: readonly PackageChangeKind[] = ['added', 'removed', 'renamed', 'split', 'merged', 'restructured'];
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
-const sides = (v: unknown): PackageSide[] => (Array.isArray(v) ? v : []).filter(s => typeof s?.folder === 'string').map(s => ({ folder: s.folder, files: num(s.files) }));
+const sides = (v: unknown): PackageSide[] => (Array.isArray(v) ? v : []).filter(s => typeof s?.folder === 'string').map(s => {
+  const inside = sides(s.inside);
+  return { folder: s.folder, files: num(s.files), ...(inside.length ? { inside, insideTotal: Math.max(num(s.insideTotal), inside.length) } : {}) };
+});
 
 /** The answer, keeping only well-formed changes. */
 export function parsePackageChanges(raw: unknown): PackageChangesResult {
@@ -66,7 +67,7 @@ export function parsePackageChanges(raw: unknown): PackageChangesResult {
     depth: num(r.depth) || 3, packages: { before: num(r.packages?.before), after: num(r.packages?.after) }, moveSource: r.moveSource === 'git' ? 'git' : 'names',
     sameFiles: r.extraction?.sameFiles !== false,
     changes: r.changes.filter(c => PACKAGE_KINDS.includes(c?.kind)).map(c => ({
-      kind: c.kind, before: sides(c.before), after: sides(c.after), ...(typeof c.reason === 'string' ? { reason: c.reason } : {}), ...(c.folderStays === true ? { folderStays: true } : {}), ...(c.mostDeleted === true ? { mostDeleted: true } : {}), moved: num(c.moved), added: num(c.added), removed: num(c.removed),
+      kind: c.kind, before: sides(c.before), after: sides(c.after), ...(typeof c.reason === 'string' ? { reason: c.reason } : {}), ...(c.folderStays === true ? { folderStays: true } : {}), ...(typeof c.within === 'string' && c.within ? { within: c.within } : {}), moved: num(c.moved), added: num(c.added), removed: num(c.removed),
     })),
   };
 }
@@ -83,22 +84,46 @@ const names = (list: PackageSide[]) => {
   return shown.length <= 1 ? shown.join('') : `${shown.slice(0, -1).join(', ')}${tx('and')}${shown[shown.length - 1]}`;
 };
 
-/** What the change is told as: a folder that is still there is neither new nor gone, and files that are mostly new or deleted did not move. */
+/** The later folders that were not told as the earlier one: what a folder that is still there was split into. */
+const others = (c: PackageChange) => c.after.filter(p => !c.before.some(q => q.folder === p.folder));
+const splitOff = (c: PackageChange) => c.kind === 'split' && others(c).length < c.after.length;
 const sentenceOf = (c: PackageChange) => {
-  if (c.kind === 'added') return c.folderStays ? 'addedIn' : c.reason !== 'assembled' ? 'added' : c.added >= c.moved ? 'assembledFew' : 'assembled';
-  if (c.kind === 'removed') return c.folderStays ? 'removedIn' : c.reason !== 'dissolved' ? 'removed' : c.removed >= c.moved ? 'dissolvedFew' : 'dissolved';
-  if (c.kind === 'restructured') return c.reason === 'replaced' ? 'replaced' : away(c).length || c.before.length !== c.after.length ? 'restructured' : 'between';
-  if (c.mostDeleted) return 'mostDeleted';
-  if (c.kind === 'renamed') return c.folderStays || c.before.length + c.after.length > 2 ? 'renamedIn' : 'renamed';
-  return c.folderStays ? 'nowIn' : c.kind;
+  if (c.kind === 'added') return !c.moved ? 'added' : c.added > c.moved ? 'assembledFew' : 'assembled';
+  if (c.kind === 'removed') return !c.moved ? 'removed' : c.after.length ? 'dissolvedTo' : 'dissolved';
+  if (c.kind === 'restructured') return 'replaced';
+  if (splitOff(c)) return 'splitOff';
+  if (c.kind === 'renamed') return c.folderStays ? 'renamedIn' : 'renamed';
+  return c.folderStays ? 'nowIn' : c.kind === 'merged' && c.before.length === 1 ? 'mergedOne' : c.kind;
 };
-/** The earlier folders that are not among the later ones. */
-const away = (c: PackageChange) => c.before.filter(p => !c.after.some(q => q.folder === p.folder));
 
 /** The change in one sentence, and the files behind it. */
-export const packageSentence = (c: PackageChange) => {
-  const key = sentenceOf(c); // files that are now in a folder were not there before, so that folder is not named among those they came from
-  return tx(key, { before: names(key === 'nowIn' || key === 'mostDeleted' ? away(c) : c.before), after: names(c.after), n: c.moved });
-};
-export const packageEvidence = (c: PackageChange) =>
+export const packageSentence = (c: PackageChange) => tx(sentenceOf(c), { before: names(c.before), after: names(splitOff(c) ? others(c) : c.after), n: c.moved });
+export const packageEvidence = (c: Pick<PackageChange, 'moved' | 'added' | 'removed'>) =>
   [c.moved && tx('moved', { n: c.moved }), c.added && tx('plus', { n: c.added }), c.removed && tx('minus', { n: c.removed })].filter(Boolean).join(' · ');
+/** The folders inside a folder that is told in one line, or null. */
+export function packageHolds(c: PackageChange): string | null {
+  const side = [...c.after, ...c.before].find(p => p.inside);
+  if (!side) return null;
+  const rest = side.insideTotal! - side.inside!.length;
+  return tx('holds', { after: [...side.inside!.map(p => `${p.folder} (${p.files})`), ...(rest > 0 ? [tx('more', { n: rest })] : [])].join(', ') });
+}
+
+/** One row of the Compare page: a change, or several inside one package that stays. */
+export interface PackageRow { within?: string; changes: PackageChange[]; moved: number; added: number; removed: number; small: boolean }
+/** Fewer files than this behind a row: told after the others, when all are asked for (BE: EVIDENCE_RULE.minPartFiles). */
+const SMALL = 3;
+
+/** The changes inside one package stand together, so that the changes of whole packages are not lost between them. Largest first. */
+export function packageRows(changes: PackageChange[]): PackageRow[] {
+  const groups = new Map<string, PackageChange[]>();
+  changes.forEach((c, i) => { const key = c.within ?? `\u0000${i}`, group = groups.get(key); if (group) group.push(c); else groups.set(key, [c]); });
+  const size = (r: Pick<PackageChange, 'moved' | 'added' | 'removed'>) => r.moved + r.added + r.removed;
+  return [...groups.values()].map(list => {
+    const sum = (n: (c: PackageChange) => number) => list.reduce((s, c) => s + n(c), 0), row = { moved: sum(c => c.moved), added: sum(c => c.added), removed: sum(c => c.removed) };
+    return { ...(list[0].within ? { within: list[0].within } : {}), changes: list, ...row, small: size(row) < SMALL };
+  }).sort((a, b) => size(b) - size(a));
+}
+/** What a row of several changes says: the package and how many of each kind. */
+export const packageRowSentence = (r: PackageRow) => tx('inPackage', {
+  before: names([{ folder: r.within ?? '', files: 0 }]), after: PACKAGE_KINDS.map(k => ({ k, n: r.changes.filter(c => c.kind === k).length })).filter(x => x.n).map(({ k, n }) => tx(`${k}N`, { n })).join(', '),
+});
