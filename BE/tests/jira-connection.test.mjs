@@ -191,7 +191,7 @@ test("JIRA-01 a maintainer connects Jira and syncs: the tasks and sprints of the
   const synced = await call("POST", "/shop/tasks/jira/sync", "mia");
   assert.equal(synced.status, 200);
   assert.deepEqual([synced.json.data.issues, synced.json.data.created, synced.json.data.sprints], [3, 3, 1]);
-  const board = (await call("GET", "/shop/tasks", "dev")).json.data;
+  const board = (await call("GET", "/shop/tasks", "mia")).json.data;
   assert.deepEqual(board.tasks.map(x => [x.key, x.summary, x.statusCategory, x.storyPoints, x.sprintName]), [
     ["A-1", "Do A-1", "todo", 3, "Sprint 1"], ["A-2", "Do A-2", "done", 3, "Sprint 1"], ["A-3", "Do A-3", "todo", 3, "Sprint 1"],
   ]);
@@ -203,7 +203,7 @@ test("JIRA-01 a maintainer connects Jira and syncs: the tasks and sprints of the
   inJira.pop();
   const afterDelete = await call("POST", "/shop/tasks/jira/sync", "mia");
   assert.deepEqual([afterDelete.json.data.issues, afterDelete.json.data.removed], [2, 1]);
-  assert.equal((await call("GET", "/shop/tasks", "dev")).json.data.tasks.find(x => x.key === "A-3").removed, true);
+  assert.equal((await call("GET", "/shop/tasks", "mia")).json.data.tasks.find(x => x.key === "A-3").removed, true);
 });
 
 test("JIRA-02 a connection Jira refuses is not stored, and bad fields are named", async t => {
@@ -249,7 +249,7 @@ test("JIRA-04 only maintainers see, change, sync or remove the connection; remov
   }
   assert.equal((await call("DELETE", "/shop/tasks/jira", "mia")).status, 200);
   assert.equal((await call("GET", "/shop/tasks/jira", "mia")).json.data, null);
-  assert.equal((await call("GET", "/shop/tasks", "dev")).json.data.tasks.length, 1, "the synced tasks stay");
+  assert.equal((await call("GET", "/shop/tasks", "mia")).json.data.tasks.length, 1, "the synced tasks stay");
   assert.equal((await call("DELETE", "/shop/tasks/jira", "mia")).status, 404);
   assert.equal((await call("POST", "/shop/tasks/jira/sync", "mia")).status, 404);
 });

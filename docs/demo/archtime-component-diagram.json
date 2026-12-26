@@ -1,0 +1,22 @@
+{
+  "components": [
+    { "id": "frontend", "name": "Frontend", "kind": "UI", "description": "React 19 + Ant Design + Vite: pages, features and components.", "pathPrefixes": ["FE/src"], "x": 40, "y": 40 },
+    { "id": "presentation", "name": "Presentation", "kind": "Service", "description": "Express routes, controllers and middlewares: the HTTP edge of the backend.", "pathPrefixes": ["BE/src/presentation"], "x": 40, "y": 240 },
+    { "id": "application", "name": "Application", "kind": "Service", "description": "Use cases. Reaches the outside only through ports (interfaces).", "pathPrefixes": ["BE/src/application"], "x": 400, "y": 240 },
+    { "id": "domain", "name": "Domain", "kind": "Service", "description": "Entities, rules and ports; depends on no outer layer.", "pathPrefixes": ["BE/src/domain"], "x": 760, "y": 240 },
+    { "id": "infrastructure", "name": "Infrastructure", "kind": "Service", "description": "MongoDB models and repositories, mining with Git, AI clients, billing, e-mail, Jira.", "pathPrefixes": ["BE/src/infrastructure"], "x": 400, "y": 440 },
+    { "id": "shared", "name": "Shared", "kind": "Service", "description": "Errors, API responses and types used by every layer.", "pathPrefixes": ["BE/src/shared"], "x": 760, "y": 440 }
+  ],
+  "dependencies": [
+    { "source": "frontend", "target": "presentation", "label": "HTTP /api" },
+    { "source": "presentation", "target": "application", "label": "calls use cases" },
+    { "source": "presentation", "target": "domain", "label": "uses types" },
+    { "source": "presentation", "target": "shared", "label": "uses" },
+    { "source": "application", "target": "domain", "label": "uses" },
+    { "source": "application", "target": "shared", "label": "uses" },
+    { "source": "infrastructure", "target": "domain", "label": "implements ports" },
+    { "source": "infrastructure", "target": "application", "label": "implements ports" },
+    { "source": "infrastructure", "target": "shared", "label": "uses" },
+    { "source": "domain", "target": "shared", "label": "uses" }
+  ]
+}

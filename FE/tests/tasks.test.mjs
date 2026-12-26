@@ -46,6 +46,14 @@ test('Tasks & Sprints is a page of every developer-analyst, in the Analyze group
   assert.ok(analyze.items.some(i => i.path === '/tasks' && i.label === 'Tasks & Sprints'));
 });
 
+test('Tasks & Sprints leaves the sidebar of an account that manages no workspace (project members never see tasks)', () => {
+  const items = maintains => navGroupsFor('developer-analyst', { maintains }).find(g => g.label === 'Analyze').items.map(i => i.path);
+  assert.ok(!items(false).includes('/tasks'));
+  assert.ok(items(true).includes('/tasks'));
+  assert.ok(items(undefined).includes('/tasks'), 'kept while the server has not answered');
+  assert.deepEqual(items(false), ['/architecture', '/compare', '/evidence', '/insights', '/propose-change']);
+});
+
 // ── DS-07a: a task's architectural impact ────────────────────────────────────
 import { edgeLabel, fetchTaskImpact, impactSummary, readTaskImpact } from '../src/features/tasks.ts';
 import { mockGlobal } from './mock-global.mjs';

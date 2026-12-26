@@ -21,7 +21,7 @@ export interface TaskUseCases {
  *   name: Tasks
  *   description: Task và sprint của dự án, nhập từ file export của Jira, liên kết với commit (F-13, RF-07, UC-36 – UC-39)
  */
-/** Mounted at /api/projects. Reading needs "read"; importing and re-linking are project manager work ("write"). */
+/** Mounted at /api/projects. Everything here is project manager work ("write"): project managers, the workspace owner and the organization owner see tasks; project members do not. */
 export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTokenService, projectRoleMiddleware: (action: ProjectAction) => RequestHandler): Router {
   const router = Router();
   const auth = createAuthenticateMiddleware(jwtTokenService);
@@ -36,9 +36,9 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
    *       200: { description: "{ tasks: [{ key, summary, status, statusCategory, assignee, storyPoints, sprintId, sprintName, removed, commits }], sprints: [{ sprintId, name, state, progress: { done, total, percent } }], backlog, totals, lastImportedAt }" }
-   *       403: { description: Không có quyền đọc dự án }
+   *       403: { description: Chỉ quản lý dự án, chủ workspace và chủ tổ chức xem được task }
    */
-  router.get("/:id/tasks", auth, projectRoleMiddleware("read"), async (req, res, next) => {
+  router.get("/:id/tasks", auth, projectRoleMiddleware("write"), async (req, res, next) => {
     try { sendSuccess(res, await useCases.list.execute(req.params.id)); } catch (error) { next(error); }
   });
 
@@ -124,7 +124,7 @@ export function createTaskRouter(useCases: TaskUseCases, jwtTokenService: JwtTok
    *       200: { description: "{ key, diagram, commits: [{ hash, title, depAdded, depRemoved, evidenceId, components, edges }], totals }" }
    *       404: { description: Task không có trong workspace }
    */
-  router.get("/:id/tasks/:key/impact", auth, projectRoleMiddleware("read"), async (req, res, next) => {
+  router.get("/:id/tasks/:key/impact", auth, projectRoleMiddleware("write"), async (req, res, next) => {
     try {
       if (!useCases.impact) throw new Error("Task impact is not configured.");
       sendSuccess(res, await useCases.impact.execute(req.params.id, req.params.key));

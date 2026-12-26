@@ -53,7 +53,7 @@
 - [ ] **Chạy thử toàn bộ một lần**, từ cảnh 1 đến cảnh 10, trên một tổ chức nháp, và ghi lại:
   - Thời gian "Quét lịch sử" và "Chạy mining" với khoảng 511 commit (repo khoảng 57 MB): `[ghi khi chạy thử]`.
   - Số commit đã mining, số thành phần sau khi nhóm, tên các thành phần: `[ghi khi chạy thử]`.
-  - Các tầng `domain`, `application`, `infrastructure`, `presentation` có bị gom thành những thành phần tách biệt không: `[ghi khi chạy thử]`. Cảnh 7 phụ thuộc vào điều này.
+  - Sơ đồ thành phần 5 tầng, 3 quy tắc và một lần "Chạy kiểm tra" đã làm xong theo phần *Chuẩn bị* của cảnh 7 (luật viết trên sơ đồ vẽ tay, không phải trên kết quả mining).
   - Hai commit để So sánh. Gợi ý: `4295b0b` (PR #146, trang Simple/Expert) và `8a9e366` (PR #150, Feature Journey). Nếu hai commit này không được mining thành snapshot, chọn hai snapshot gần nhất: `[hash 1]` và `[hash 2]`.
   - Luồng `POST /api/projects/:id/mine` có hiện trong "Luồng chức năng" và đi tới đâu: `[ghi khi chạy thử]`.
   - Số finding của hai luật ở cảnh 7: `[ghi khi chạy thử]`.
@@ -184,22 +184,65 @@
 
 ### Cảnh 7. Đặt luật kiến trúc và kiểm tra tuân thủ (15:00 → 17:30) · Minh
 
-**Thao tác:**
-1. Vào **Quản lý**, mở **Quy tắc kiến trúc**. Dùng **tên thành phần thật** đã ghi ở bước chuẩn bị.
-2. **Luật 1:** thành phần *domain* **không được phụ thuộc** vào *infrastructure* hay *presentation*.
-3. **Luật 2:** thành phần *presentation* **không được phụ thuộc trực tiếp** vào *infrastructure*.
-4. Mở **Kết quả kiểm tra tuân thủ**.
+**Cách hệ thống làm (người trình bày cần nắm):**
+- Luật được viết giữa các thành phần của **sơ đồ thành phần đã vẽ và đã xác nhận**, không viết trên các thành phần do mining gom.
+- Mỗi thành phần có **đường dẫn** (path prefix) cho biết tệp nào thuộc về nó.
+- Việc kiểm tra chỉ xét **các commit được mining sau lúc xác nhận sơ đồ** (commit nền, *baseline*). Mỗi commit đó được so toàn bộ với sơ đồ, nên vi phạm có sẵn từ trước vẫn hiện ra.
 
-**Kỳ vọng:**
-- **Luật 1: 0 vi phạm.** Trên code, `domain` không import tầng ngoài nào.
-- **Luật 2: có vi phạm,** trỏ tới các controller nối service thật, ví dụ `OnboardingController`, `ProjectController`. Code hiện có 7/22 controller như vậy. Số finding trên ArchTime: `[ghi khi chạy thử]`.
+**Chuẩn bị trước buổi demo (làm một lần, giữ lại trong bản "nấu sẵn"):**
+1. **Quản lý → Sơ đồ thành phần.** Bấm **Thêm thành phần** 5 lần, mỗi thành phần kèm **đường dẫn**:
+
+   | Thành phần | Đường dẫn |
+   |---|---|
+   | Domain | `BE/src/domain` |
+   | Application | `BE/src/application` |
+   | Infrastructure | `BE/src/infrastructure` |
+   | Presentation | `BE/src/presentation` |
+   | Shared | `BE/src/shared` |
+
+2. Bấm **Thêm phụ thuộc** cho các hướng được phép (đếm theo import thật ngày 26/12/2026):
+   - Application → Domain
+   - Infrastructure → Domain
+   - Infrastructure → Application
+   - Presentation → Domain
+   - Presentation → Application
+   - Application / Infrastructure / Presentation / Domain → Shared
+
+   **Không** khai báo Presentation → Infrastructure, vì đó là thứ cần bắt.
+3. **Lưu nháp**, rồi **Xác nhận sơ đồ**. Commit mới nhất đã mining lúc này trở thành commit nền.
+4. **Quản lý → Quy tắc kiến trúc → Định nghĩa quy tắc**, tạo 3 quy tắc:
+
+   | Tên quy tắc | Nguồn → Đích | Ràng buộc | Mức độ | Lý do |
+   |---|---|---|---|---|
+   | Domain đứng độc lập | Domain → Infrastructure | Cấm | Lỗi | Domain không biết DB, AI hay HTTP |
+   | Use case chỉ dùng port | Application → Infrastructure | Cấm | Lỗi | Application chỉ dùng interface ở domain/interfaces |
+   | Controller không gọi thẳng service | Presentation → Infrastructure | Cấm | Cảnh báo | Nối service thật nên nằm ở composition root |
+
+5. **Cần ít nhất 1 commit mới sau commit nền.** Bấm **Mining** để lấy commit mới của `Develop`. Nếu `Develop` không có commit mới, nhóm merge một PR nhỏ (ví dụ chính tài liệu kịch bản này), rồi Mining.
+6. **Quản lý → Kiểm tra tuân thủ → Chạy kiểm tra.** Ghi lại kết quả.
+
+**Kỳ vọng** (ước tính từ import thật trên code, phải xác nhận khi chạy thử):
+- **Domain đứng độc lập: 0 vi phạm.** `domain` không import tầng ngoài nào.
+- **Use case chỉ dùng port: 0 vi phạm.** `application` chỉ nhắc `infrastructure` trong comment.
+- **Controller không gọi thẳng service: có vi phạm.**
+  - 26 tệp ở `presentation` import `infrastructure`: 7 controller, 1 middleware, 18 route.
+  - 19 trong số đó chỉ là `import type`. Con số thật phụ thuộc vào việc trình trích xuất có tính `import type` hay không: `[ghi khi chạy thử]`.
+- **Có thể có thêm vi phạm "phụ thuộc chưa khai báo":** `shared/types/express.d.ts` import cả `domain` và `application`. Đây là một phát hiện thật, đáng nói.
+
+**Trên sân khấu (2:30):**
+1. Mở **Sơ đồ thành phần** đã xác nhận (15s): "5 tầng, mỗi tầng gắn với một thư mục."
+2. Mở **Quy tắc kiến trúc** (45s). Hoặc tạo trực tiếp quy tắc thứ 3 trước mặt hội đồng, hoặc chỉ vào 3 quy tắc đã có.
+3. Mở **Kiểm tra tuân thủ** (1:30): hai quy tắc đầu 0 vi phạm, quy tắc thứ 3 có vi phạm. Bấm vào một vi phạm để thấy đúng tệp và dòng import, ví dụ `OnboardingController.ts` import `OnboardingGuideService`.
 
 **Lời thoại:**
-> "Luật 1 đang được giữ đúng. Dự án còn có test tự động canh luật này. Luật 2 cho thấy chỗ dự án chủ động phá lệ:
-> controller là nơi nối service thật vào use case. ArchTime không phán xét. Nó chỉ cho thấy rõ ranh giới đang bị
-> vượt ở đâu để nhóm quyết định chấp nhận hay sửa."
+> "Hai luật quan trọng nhất của Clean Architecture đang được giữ đúng. Dự án còn có test tự động canh chúng. Luật thứ
+> ba cho thấy chỗ dự án chủ động phá lệ: controller là nơi nối service thật vào use case. ArchTime không phán xét, nó
+> chỉ cho thấy rõ ranh giới bị vượt ở đâu, ở tệp nào, để nhóm quyết định chấp nhận hay sửa. Và từ giờ, mỗi commit mới
+> đều được kiểm tra lại."
 
-**Lưu ý:** nếu mining gom nhiều tầng vào chung một thành phần, hãy viết luật giữa hai thành phần tách biệt thật, ví dụ Frontend không được gọi thẳng vào thành phần dữ liệu của Backend, và ghi lại ở bước chuẩn bị.
+**Lưu ý:**
+- Khi đã có sơ đồ vẽ tay, **lộ trình học ở cảnh 9 sẽ dựa trên sơ đồ này** thay vì kiến trúc mining. Dòng thông tin trên trang soạn sẽ ghi *"Dựa trên sơ đồ thành phần đã vẽ…"*.
+- Bản nháp lộ trình khi đó đi theo 5 tầng: Domain, Application, Infrastructure, Presentation, Shared. Câu hỏi ở cảnh 9 càng khớp hơn.
 
 ---
 
@@ -218,7 +261,7 @@
 
 **Thao tác:**
 1. Vào **Học tập**, mở **Quản lý lộ trình**, chọn workspace **ArchTime**, rồi bấm **Lộ trình mới**.
-   - **Chỉ cho khán giả** dòng: *"Dựa trên kiến trúc đã mining của workspace ArchTime ở commit …"*.
+   - **Chỉ cho khán giả** dòng ghi lộ trình dựa trên kiến trúc nào. Sau cảnh 7 đó là *"Dựa trên sơ đồ thành phần đã vẽ của workspace ArchTime"*. Nếu bỏ cảnh 7 thì là *"Dựa trên kiến trúc đã mining … ở commit …"*.
 2. Tiêu đề: **Tuần 1: một lần mining chạy thế nào**.
 3. Bấm **Tạo bản nháp từ mã nguồn**. Hệ thống tạo các bước theo thứ tự đọc, không dùng AI.
 4. Bấm **Tour từ sơ đồ** để thêm các bước tour C4 ở đầu lộ trình.

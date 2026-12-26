@@ -106,7 +106,7 @@ test("WF07-03 a task missing from the latest export is shown as removed, not del
   await call("POST", "/shop/tasks/import", "mia", { file: exportText(issue("ARCH-1"), issue("ARCH-2")) });
   const r = await call("POST", "/shop/tasks/import", "mia", { file: exportText(issue("ARCH-1")) });
   assert.equal(r.json.data.removed, 1);
-  const board = (await call("GET", "/shop/tasks", "dev")).json.data;
+  const board = (await call("GET", "/shop/tasks", "mia")).json.data;
   const removed = board.tasks.find(t => t.key === "ARCH-2");
   assert.equal(removed.removed, true);
   assert.ok(removed.removedAt);
@@ -126,11 +126,12 @@ test("WF07-04 MSG22: an export with a task without a key is refused whole and ch
   assert.equal((await call("POST", "/shop/tasks/import", "mia", {})).status, 400);
 });
 
-test("WF07-05 permissions: members read, only maintainers import or relink; strangers and anonymous callers get nothing", async t => {
+test("WF07-05 permissions: only maintainers read, import or relink; members are refused; strangers and anonymous callers get nothing", async t => {
   const { call } = await start(t);
   const file = exportText(issue("ARCH-1"));
   assert.equal((await call("POST", "/shop/tasks/import", "owen", { file })).status, 200, "owner");
-  assert.equal((await call("GET", "/shop/tasks", "dev")).status, 200, "member reads");
+  assert.equal((await call("GET", "/shop/tasks", "mia")).status, 200, "project manager reads");
+  assert.equal((await call("GET", "/shop/tasks", "dev")).status, 403, "member does not see tasks");
   assert.equal((await call("POST", "/shop/tasks/import", "dev", { file })).status, 403, "member cannot import");
   assert.equal((await call("POST", "/shop/tasks/link", "dev")).status, 403, "member cannot relink");
   assert.equal((await call("GET", "/shop/tasks", "out")).status, 404, "stranger: as if the workspace did not exist (N-05)");
@@ -163,7 +164,7 @@ test("WF07-08 relinking links commits mined before the import, once, and lists t
   const relink = await call("POST", "/shop/tasks/link", "mia");
   assert.equal(relink.status, 200);
   assert.equal(relink.json.data.linked, 0, "nothing new: no duplicate link");
-  const board = (await call("GET", "/shop/tasks", "dev")).json.data;
+  const board = (await call("GET", "/shop/tasks", "mia")).json.data;
   assert.deepEqual(board.tasks.find(t => t.key === "ARCH-1").commits.map(c => [c.hash, c.source]).sort(), [["aaaaaaa", "subject"], ["bbbbbbb", "trailer"]]);
   assert.deepEqual(board.tasks.find(t => t.key === "T22").commits.map(c => c.hash), ["bbbbbbb"]);
   assert.equal(board.totals.linkedCommits, 2);
@@ -186,7 +187,7 @@ test("WF07-10 commits naming unknown keys are reported and not linked to anythin
   assert.equal(repo.links.length, 0);
 });
 
-test("WF07-E2E DS-07a: import, link mined commits, open T47: its commits, evidence and components; members read, strangers do not", async t => {
+test("WF07-E2E DS-07a: import, link mined commits, open T47: its commits, evidence and components; maintainers read, members and strangers do not", async t => {
   const g = edges => ({ nodes: ["src/orders/o.ts", "src/billing/b.ts"].map(id => ({ id })), edges: edges.map(([source, target]) => ({ source, target })) });
   const mined = [commit("aaaaaaa", "feat(billing): T47 bill reads orders"), commit("bbbbbbb", "fix(orders): rounding", ["Task: T22"])];
   const architecture = {
@@ -199,14 +200,15 @@ test("WF07-E2E DS-07a: import, link mined commits, open T47: its commits, eviden
   const imported = await call("POST", "/shop/tasks/import", "mia", { file: exportText(issue("T47"), issue("T22", { sprints: [sprint(2, "Sprint 2", "future")] })) });
   assert.equal(imported.json.data.created, 2);
   assert.equal(imported.json.data.links.linked, 2);
-  const board = (await call("GET", "/shop/tasks", "dev")).json.data;
+  const board = (await call("GET", "/shop/tasks", "mia")).json.data;
   assert.deepEqual(board.sprints.map(s => s.name), ["Sprint 1", "Sprint 2"]);
-  const impact = await call("GET", "/shop/tasks/T47/impact", "dev");
+  const impact = await call("GET", "/shop/tasks/T47/impact", "mia");
   assert.equal(impact.status, 200);
   assert.deepEqual(impact.json.data.commits.map(c => [c.hash, c.evidenceId, c.components, c.edges]), [["aaaaaaa", "ev-1", ["Billing", "Orders"], [{ source: "Billing", target: "Orders", added: 1, removed: 0 }]]]);
   assert.deepEqual(impact.json.data.totals.components, ["Billing", "Orders"]);
-  assert.equal((await call("GET", "/shop/tasks/T22/impact", "dev")).json.data.totals.architecturalCommits, 0);
-  assert.equal((await call("GET", "/shop/tasks/T99/impact", "dev")).status, 404);
+  assert.equal((await call("GET", "/shop/tasks/T22/impact", "mia")).json.data.totals.architecturalCommits, 0);
+  assert.equal((await call("GET", "/shop/tasks/T99/impact", "mia")).status, 404);
+  assert.equal((await call("GET", "/shop/tasks/T47/impact", "dev")).status, 403);
   assert.equal((await call("GET", "/shop/tasks/T47/impact", "out")).status, 404);
   assert.equal((await call("GET", "/shop/tasks/T47/impact")).status, 401);
 });
@@ -227,7 +229,7 @@ test("WF07-11 a maintainer deletes the imported tasks: tasks, sprints and links 
   const r = await call("DELETE", "/shop/tasks", "mia");
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.data, { tasks: 2, sprints: 2, links: 1 });
-  const board = (await call("GET", "/shop/tasks", "dev")).json.data;
+  const board = (await call("GET", "/shop/tasks", "mia")).json.data;
   assert.deepEqual([board.tasks.length, board.sprints.length, board.totals.linkedCommits, board.lastImportedAt], [0, 0, 0, null]);
   assert.equal((await call("GET", "/org-app/tasks", "olga")).json.data.tasks.length, 2, "another workspace keeps its tasks");
 

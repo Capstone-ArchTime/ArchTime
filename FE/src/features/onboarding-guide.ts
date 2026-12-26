@@ -126,11 +126,14 @@ export async function getPathDraft(projectId: string, language: 'en' | 'vi', sig
   return draft;
 }
 
+/** The model writes every component's text in one answer and may retry: far longer than the default 15 s request limit. */
+const AI_DRAFT_TIMEOUT_MS = 180_000;
+
 /** J2: the same draft with an AI's labelled explanations and suggested questions. Uses AI credit; nothing is saved. */
 export async function getAiPathDraft(projectId: string, language: 'en' | 'vi', modelId?: string): Promise<ServerPathDraft> {
   const body = await apiRequest<{ data?: { draft?: ServerPathDraft } }>(`/projects/${encodeURIComponent(projectId)}/onboarding/guide/draft/ai`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language, ...(modelId ? { modelId } : {}) }),
-  });
+  }, AI_DRAFT_TIMEOUT_MS);
   const draft = body?.data?.draft;
   if (!draft || !Array.isArray(draft.steps)) throw new Error('The server returned an invalid draft.');
   return draft;

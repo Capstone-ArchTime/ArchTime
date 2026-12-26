@@ -7,7 +7,7 @@ import { Alert, App, Button, Empty, Input, Popconfirm, Progress as Bar, Segmente
 import type { ColumnsType } from 'antd/es/table';
 import { ChevronRight, FileSearch, GitCommitHorizontal, Link2, Trash2, Upload } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { getManagedProjects, getReadableProjects, type ProjectSummary } from '@/features/project-data';
+import { getManagedProjects, type ProjectSummary } from '@/features/project-data';
 import {
   STATUS_COLORS, clearTasks, edgeLabel, fetchTaskBoard, fetchTaskImpact, filterTasks, impactSummary, importJiraExport, importSummary, progressLabel, relinkCommits,
 } from '@/features/tasks';
@@ -32,7 +32,7 @@ const MSG = defineMessages({
   emptyMaintainer: "Connect Jira, or import a Jira JSON export, to see this workspace's tasks and sprints.", emptyReader: 'No tasks yet. A project manager of this workspace imports them from Jira.', sprints: 'Sprints',
   allTasks: 'All tasks', pickSprint: 'Pick a sprint above', searchPlaceholder: 'Key, summary or assignee', searchLabel: 'Search tasks', showRemoved: 'Show removed tasks', noMatch: 'No task matches.',
   workspacesFailed: 'Could not load workspaces.', title: 'Tasks & Sprints', intro: 'Jira tasks, the commits that name them, and sprint progress.',
-  workspace: 'Workspace', noWorkspace: 'No workspace yet.',
+  workspace: 'Workspace', noWorkspace: 'Tasks and sprints are for project managers, workspace owners and organization owners. You manage no workspace.',
   deleteImport: 'Delete imported tasks', deleteTitle: 'Delete all imported tasks?',
   deleteBody: 'Deletes {count} tasks with their sprints and commit links. Mined commits stay.',
   deleteConfirm: 'Delete', cancel: 'Cancel', deleted: 'Deleted {tasks} tasks and {sprints} sprints.', deleteFailed: 'Could not delete the tasks.',
@@ -49,7 +49,7 @@ const MSG = defineMessages({
   emptyMaintainer: 'Hãy kết nối Jira, hoặc nhập bản xuất JSON của Jira, để xem task và sprint của không gian làm việc này.', emptyReader: 'Chưa có task nào. Quản lý dự án của không gian làm việc này sẽ nhập chúng từ Jira.', sprints: 'Sprint',
   allTasks: 'Mọi task', pickSprint: 'Chọn một sprint ở trên', searchPlaceholder: 'Mã, tóm tắt hoặc người nhận', searchLabel: 'Tìm task', showRemoved: 'Hiện task đã xoá', noMatch: 'Không có task nào khớp.',
   workspacesFailed: 'Không tải được các không gian làm việc.', title: 'Công việc & Sprint', intro: 'Task Jira, các commit nhắc tới chúng, và tiến độ sprint.',
-  workspace: 'Không gian làm việc', noWorkspace: 'Chưa có không gian làm việc nào.',
+  workspace: 'Không gian làm việc', noWorkspace: 'Task và sprint chỉ dành cho quản lý dự án, chủ không gian làm việc và chủ tổ chức. Bạn chưa quản lý không gian làm việc nào.',
   deleteImport: 'Xoá dữ liệu đã nhập', deleteTitle: 'Xoá mọi task đã nhập?',
   deleteBody: 'Xoá {count} task cùng sprint và liên kết commit. Commit đã mining vẫn giữ nguyên.',
   deleteConfirm: 'Xoá', cancel: 'Huỷ', deleted: 'Đã xoá {tasks} task và {sprints} sprint.', deleteFailed: 'Không xoá được các task.',
@@ -270,7 +270,6 @@ export default function TasksSprints() {
   const routeProject = useProjectParam();
   const openProject = useOpenProject('/tasks');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
-  const [managed, setManaged] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const project = projects?.find(p => p.id === routeProject)?.id ?? projects?.[0]?.id ?? null;
   useSettledProject('/tasks', project, projects !== null);
@@ -278,8 +277,9 @@ export default function TasksSprints() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getReadableProjects(controller.signal), getManagedProjects(controller.signal).catch(() => [])])
-      .then(([readable, mine]) => { setProjects(readable); setManaged(new Set(mine.map(p => p.id))); })
+    // Only the workspaces this account manages: the server refuses tasks to project members.
+    getManagedProjects(controller.signal)
+      .then(setProjects)
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : tx('workspacesFailed')); });
     return () => controller.abort();
   }, []);
@@ -300,7 +300,7 @@ export default function TasksSprints() {
       {error && <Alert type="error" showIcon title={error} />}
       {!projects && !error && <div className="py-20 flex justify-center"><Spin /></div>}
       {projects && !projects.length && <div className={panel}><Empty description={m('noWorkspace')} /></div>}
-      {project && projects?.length ? <Board key={JSON.stringify([project, params.get('task')])} task={params.get('task') ?? ''} project={project} maintains={managed.has(project)} /> : null}
+      {project && projects?.length ? <Board key={JSON.stringify([project, params.get('task')])} task={params.get('task') ?? ''} project={project} maintains /> : null}
     </div>
   </DashboardLayout>;
 }

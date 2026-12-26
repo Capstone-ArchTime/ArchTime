@@ -17,6 +17,9 @@ export const analyzeNavItems: readonly NavItem[] = [
   { path: '/propose-change', label: 'Propose a change', icon: GitPullRequest },
 ];
 
+/** Analyze pages only project managers, workspace owners and organization owners open (the server refuses members). */
+const MANAGER_ONLY: ReadonlySet<string> = new Set(['/tasks']);
+
 /** Pages for the workspaces this account maintains; the server decides which those are. Reports live under Reports. */
 export const maintainNavItems: readonly NavItem[] = [
   { path: '/project-maintainer', label: 'Project manager overview', tab: 'Overview', icon: ShieldCheck },
@@ -76,7 +79,8 @@ export function navGroupsFor(role: Role, { maintains, pathname = '' }: { maintai
   if (role !== 'developer-analyst') return [{ items: adminNavItems }];
   const groups: NavGroup[] = [
     { items: [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }, { path: '/projects', label: 'Workspaces', icon: FolderKanban }, { path: '/organizations', label: 'Organizations', icon: Building2 }] },
-    { label: 'Analyze', icon: ChartNetwork, items: analyzeNavItems },
+    // Tasks & Sprints is project manager work: gone once the server says this account manages no workspace.
+    { label: 'Analyze', icon: ChartNetwork, items: maintains === false ? analyzeNavItems.filter(item => !MANAGER_ONLY.has(item.path)) : analyzeNavItems },
     { items: [{ path: '/learning', label: 'Learning', icon: GraduationCap }, { path: '/reports', label: 'Reports', icon: FileBarChart }] },
   ];
   if (maintains ?? isMaintainPath(pathname)) groups.push({ label: 'Maintain', icon: ShieldCheck, items: maintainNavItems });
