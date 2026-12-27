@@ -1,5 +1,6 @@
 import type { IMiningJobQueue, MiningJobRecord, MiningOverview } from "../../domain/interfaces/IMiningJobQueue.js";
 import { assessSuitability } from '../../domain/mining/suitability.js';
+import { filesToRead, parseContributors, parseTree, repositoryOverview } from '../../domain/mining/repositoryOverview.js';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import fs from 'fs';
 import path from 'path';
@@ -438,6 +439,7 @@ export class MiningService {
       const tags = await this.listTags(git);
       await this.labelMilestones(String(project._id), tags);
       await this.assessRepository(String(project._id), git, tags.size);
+      await this.describeRepository(String(project._id), git, timeline);
 
       if (job.kind === JobKind.SCAN) {
         await set({ stage: 'Checking dependency counts', progress: 90 });
@@ -633,6 +635,31 @@ export class MiningService {
       await ProjectModel.updateOne({ _id: projectId }, { $set: { suitability: assessSuitability({ files, tags, packageJson }) } });
     } catch (error) {
       console.warn('[mining] could not assess the repository', error instanceof Error ? error.message : error);
+    }
+  }
+
+  /**
+   * The repository at a glance (domain/mining/repositoryOverview.ts), read at the tip of the default branch as last
+   * fetched. Like the suitability, a failure never fails the job: the workspace keeps what an earlier scan found.
+   */
+  private static async describeRepository(projectId: string, git: SimpleGit, timeline: Timeline | null): Promise<void> {
+    try {
+      const tip = timeline?.head ?? 'HEAD';
+      const files = parseTree(await git.raw(['ls-tree', '-r', '-l', '-z', tip]));
+      const wanted = filesToRead(files);
+      const read = async (path: string | null) => (path ? git.raw(['show', `${tip}:${path}`]).catch(() => null) : null);
+      const manifests = new Map<string, string>();
+      for (const path of wanted.manifests) { const text = await read(path); if (text !== null) manifests.set(path, text); }
+      const contributors = parseContributors(await git.raw(['shortlog', '-s', '-n', '--no-merges', tip, '--']));
+      const tags = (await git.raw(['for-each-ref', 'refs/tags', '--sort=-creatordate', '--format=%(refname:short)%09%(creatordate:iso-strict)'])).split('\n').filter(Boolean);
+      const [name, date] = (tags[0] ?? '').trim().split('\t');
+      const overview = repositoryOverview({
+        files, manifests, license: await read(wanted.license), readme: await read(wanted.readme),
+        contributors, tags: tags.length, latestTag: name ? { name, date: date || null } : null, branch: timeline?.branch ?? null,
+      });
+      await ProjectModel.updateOne({ _id: projectId }, { $set: { overview } });
+    } catch (error) {
+      console.warn('[mining] could not describe the repository', error instanceof Error ? error.message : error);
     }
   }
 

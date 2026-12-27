@@ -3,6 +3,7 @@ import { apiRequest } from '@/api/client';
 import { ACTIVE_STATUSES } from './mining-api';
 import { parseMiningJobs, type MiningJob } from './mining-jobs';
 import { parseSuitability, type Suitability } from './architecture/overview';
+import { parseRepositoryOverview, type RepositoryOverview } from './repository-overview';
 
 // What the analyst pages show about the signed-in account's workspaces, read from GET /projects and GET /projects/jobs.
 // Server: BE/src/application/use-cases/projects/GetAllProjectsUseCase.ts; status rules in BE MiningService.settleProjectStatus.
@@ -22,6 +23,8 @@ export type Workspace = {
   organizationId: string;
   /** CF-04: what ArchTime can show for the repository, from the last scan; null before one recorded it. */
   suitability: Suitability | null;
+  /** The repository at a glance, from the last scan; null before one recorded it. */
+  overview: RepositoryOverview | null;
 };
 
 const STATUSES: WorkspaceStatus[] = ['PENDING', 'ANALYZING', 'PARTIAL', 'COMPLETED', 'FAILED'];
@@ -44,6 +47,7 @@ export function parseWorkspace(raw: unknown): Workspace | null {
     personal: !p.organizationId,
     organizationId: text(p.organizationId),
     suitability: parseSuitability(p.suitability),
+    overview: parseRepositoryOverview(p.overview),
   };
 }
 

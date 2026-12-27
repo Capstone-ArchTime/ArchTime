@@ -39,6 +39,7 @@ export function viewerAccessOf(project: Pick<IProject, "viewerAccess">): IProjec
 /** CF-04 (design 06 §6): what ArchTime can show for the repository and why; set by every scan. */
 export type { RepositorySuitability } from "../mining/suitability.js";
 import type { RepositorySuitability } from "../mining/suitability.js";
+import type { RepositoryOverview } from "../mining/repositoryOverview.js";
 
 export interface IProject {
   id: string;
@@ -51,6 +52,8 @@ export interface IProject {
   status: ProjectStatus;
   history?: IRepoHistory;
   suitability?: RepositorySuitability;
+  /** Languages, technologies, licence, contributors and releases; set by every scan. */
+  overview?: RepositoryOverview;
   /**
    * The default branch and its tip when mining last read them (decision Q-30, domain/mining/timeline.ts). The pages show
    * the newest mined snapshot of that branch's first-parent line; the tip may not be mined yet. Absent before it was read.

@@ -122,6 +122,9 @@ test('scan records history without analyzing any commit', async () => {
   assert.deepEqual(project.history.monthly.map((m) => m.commits), [2, 2, 2]);
   assert.equal(fakes.snap.rows.length, 0);
   assert.equal(fakes.changes.rows.length, 6, 'the changed files of every commit are recorded');
+  const { languages, files, contributors, latestTag, branch } = project.overview;
+  assert.deepEqual([languages.map((l) => [l.language, l.files]), files, contributors, latestTag, branch],
+    [[['JavaScript', 6]], 6, { count: 1, top: [{ name: 't', commits: 6 }] }, null, 'main'], 'the repository at a glance is recorded');
 });
 
 test('FE-03-TC01 (F-03), DS-01b, SM-01 forbidden second job (MSG04): a single job per project at a time', async () => {
