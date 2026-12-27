@@ -212,3 +212,6 @@ Diagram/Ban-giao_*
 Diagram/D-tasks_Report_v2_All.drawio
 Diagram/_src_report_v2/word*/
 *.bkp
+
+# graphify knowledge graph output
+graphify-out/
