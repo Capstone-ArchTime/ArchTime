@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type {
-  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, UnreadFindingsUseCase,
+  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ReadCodeImportsUseCase, UnreadFindingsUseCase,
 } from "../../application/use-cases/conformance/ConformanceUseCases.js";
 import type { FindingNotifier } from "../../application/use-cases/conformance/FindingNotifier.js";
 import { ForbiddenError, UnauthorizedError } from "../../shared/errors/AppError.js";
@@ -18,6 +18,7 @@ export class ConformanceController {
     private readonly notifier?: Pick<FindingNotifier, "notify">,
     /** Queues the check as a background job (MiningService); without it the check runs in the request. */
     private readonly startCheckJob?: (projectId: string, userId: string, force: boolean) => Promise<string>,
+    private readonly codeImports?: ReadCodeImportsUseCase,
   ) {}
 
   /**
@@ -58,6 +59,11 @@ export class ConformanceController {
 
   overview = async (req: Request, res: Response, next: NextFunction) => {
     try { sendSuccess(res, await this.list.overview(req.params.id)); } catch (error) { next(error); }
+  };
+
+  /** GET /api/projects/:id/conformance/code — files and imports of the newest mined commit, for the diagram editor. */
+  code = async (req: Request, res: Response, next: NextFunction) => {
+    try { sendSuccess(res, { code: (await this.codeImports?.execute(req.params.id)) ?? null }); } catch (error) { next(error); }
   };
 
   findings = async (req: Request, res: Response, next: NextFunction) => {

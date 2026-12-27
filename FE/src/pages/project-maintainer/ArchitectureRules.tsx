@@ -2,7 +2,9 @@ import { evaluateRule } from '@/features/evaluate-rule';
 import { downloadText } from '@/features/download';
 import { useState } from 'react';
 import { App, Button, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Switch, Tag } from 'antd';
+import { Link } from 'react-router-dom';
 import { Plus, ShieldCheck } from 'lucide-react';
+import { projectHref } from '@/features/project-routes';
 import { WorkspacePage, StorageError, ConflictAlert } from './workspace';
 import { panel, useWorkspace } from './workspace-store';
 import type { Rule } from './workspace-store';
@@ -21,6 +23,7 @@ const MSG = defineMessages({
   duplicate: 'A rule for this dependency already exists. Edit that rule instead.', saved: 'Architecture rule saved.', name: 'Rule name', namePlaceholder: 'Keep the UI independent of persistence',
   source: 'Source component', constraint: 'Constraint', mustNotCap: 'Must not depend on', mustCap: 'Must depend on', target: 'Target component', severity: 'Severity', error: 'Error', warning: 'Warning',
   rationale: 'Rationale', rationalePlaceholder: 'Why should this boundary be enforced?', enabled: 'Enabled', title: 'Architecture Rules', intro: 'Which components may depend on which, and why.',
+  easier: 'You rarely need this form: in the {link}, mark an arrow as not allowed and its rule is made for you.', diagramLink: 'Component Diagram',
   details: 'Each rule records an allowed or forbidden boundary with its rationale. Checking the rules compares them with the saved component diagram and lists the violations.',
 }, {
   removed: 'Thành phần đã xoá', filter: 'Lọc kết quả quy tắc', All: 'Tất cả', Satisfied: 'Đạt', Violation: 'Vi phạm', 'Needs review': 'Cần xem lại', Disabled: 'Đã tắt', export: 'Xuất kết quả đã lọc',
@@ -33,6 +36,7 @@ const MSG = defineMessages({
   duplicate: 'Đã có quy tắc cho phụ thuộc này. Hãy sửa quy tắc đó.', saved: 'Đã lưu quy tắc kiến trúc.', name: 'Tên quy tắc', namePlaceholder: 'Giữ UI độc lập với tầng lưu trữ',
   source: 'Thành phần nguồn', constraint: 'Ràng buộc', mustNotCap: 'Không được phụ thuộc vào', mustCap: 'Phải phụ thuộc vào', target: 'Thành phần đích', severity: 'Mức độ', error: 'Lỗi', warning: 'Cảnh báo',
   rationale: 'Lý do', rationalePlaceholder: 'Vì sao cần giữ ranh giới này?', enabled: 'Bật', title: 'Quy tắc kiến trúc', intro: 'Thành phần nào được phụ thuộc vào thành phần nào, và vì sao.',
+  easier: 'Bạn hiếm khi cần biểu mẫu này: trong {link}, đánh dấu một mũi tên là không cho phép thì quy tắc được tạo sẵn cho bạn.', diagramLink: 'Sơ đồ thành phần',
   details: 'Mỗi quy tắc ghi lại một ranh giới được phép hoặc bị cấm cùng lý do. Kiểm tra quy tắc sẽ so sánh với sơ đồ thành phần đã lưu và liệt kê các vi phạm.',
 });
 type ResultLabel = 'All' | 'Satisfied' | 'Violation' | 'Needs review' | 'Disabled';
@@ -61,6 +65,7 @@ function RulesEditor({ project }: { project: string }) {
     <div className="flex flex-wrap gap-3"><Select aria-label={m('filter')} className="min-w-44" value={resultFilter} onChange={setResultFilter} options={["All", "Satisfied", "Violation", "Needs review", "Disabled"].map(value => ({ value, label: label(value) }))} /><Button disabled={loadError} onClick={() => downloadText("architecture-rules.json", JSON.stringify({ project, revision: data.diagram.revision, source: "archtime", rules: filtered.map(rule => ({ ...rule, result: result(rule).label })) }, null, 2))}>{m('export')}</Button></div>
     <div className="flex flex-wrap gap-3 items-center justify-between"><div className="flex items-center gap-3"><ShieldCheck size={20} className="text-[var(--at-link)]" /><span className="text-sm">{m('active', { count: data.rules.filter(r => r.enabled).length })}</span><Tag color="red">{m('violations', { count: data.rules.filter(r => result(r).label === 'Violation').length })}</Tag></div><Button type="primary" icon={<Plus size={14} />} disabled={loadError || options.length < 2} onClick={() => open(null)}>{m('define')}</Button></div>
     <p className="text-xs text-[var(--at-muted)]">{m('evaluate', { revision: data.diagram.revision, state: data.diagram.confirmedAt ? m('confirmed') : m('draft') })}</p>
+    <p className="text-sm">{m.rich('easier', { link: <Link key="l" to={projectHref(project, '/project-maintainer/component-diagram')}>{m('diagramLink')}</Link> })}</p>
     {options.length < 2 && <p className="text-sm text-[var(--at-warn)]">{m('needTwo')}</p>}
     <Input.Search aria-label={m('search')} placeholder={m('searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} allowClear className="max-w-md" />
     {!filtered.length && <div className={panel}><Empty description={search ? m('noMatch') : m('none')} /></div>}

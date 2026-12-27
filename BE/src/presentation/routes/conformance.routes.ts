@@ -45,6 +45,20 @@ export function createConformanceRouter(
 
   /**
    * @swagger
+   * /api/projects/{id}/conformance/code:
+   *   get:
+   *     tags: [Conformance]
+   *     summary: Các tệp và import của commit mới nhất, để trang sơ đồ cho thấy trước khi xác nhận sơ đồ bao phủ tệp nào
+   *     description: Cùng dữ liệu mà bộ kiểm tra đọc; chỉ có đường dẫn, không có mã nguồn.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+   *     responses:
+   *       200: { description: "{ code: { hash, date, files: [path], imports: [[from, to]] } }, from và to là vị trí trong files; code = null khi chưa mining" }
+   */
+  router.get("/:id/conformance/code", auth, projectRoleMiddleware("read"), controller.code);
+
+  /**
+   * @swagger
    * /api/projects/{id}/conformance/findings:
    *   get:
    *     tags: [Conformance]
