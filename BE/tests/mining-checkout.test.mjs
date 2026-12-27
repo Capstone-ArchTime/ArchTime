@@ -175,7 +175,7 @@ test('a path longer than Windows allows by default is read', async () => {
   assert.deepEqual(filesOf(p, 'one'), [deep, 'src/a.ts']);
 });
 
-test('the frozen method does not read the long paths the current one left in the clone', { skip: process.platform !== 'win32' }, async () => {
+test('the frozen method does not read the long paths the current one left in the clone', async () => {
   const deep = `${'y'.repeat(200)}/${'z'.repeat(100)}.ts`, a = { 'src/a.ts': 'export {};' }, ab = { ...a, 'src/b.ts': 'export {};' };
   const p = await project('switched', [['one', a], ['two', ab], ['three', { ...a, [deep]: 'export {};' }]]);
   await mine(p, { mode: 'all' });
@@ -184,13 +184,15 @@ test('the frozen method does not read the long paths the current one left in the
   assert.deepEqual([filesOf(p, 'one'), filesOf(p, 'two')], [['src/a.ts'], ['src/a.ts', 'src/b.ts']]);
 });
 
-test('a git.exe that a repository brings along is not run', { skip: process.platform !== 'win32' }, async () => {
-  assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, '1');
+test('a Git program that a repository brings along is not run', async () => {
+  // Only Windows looks for programs in the current folder first, and only there the server turns that off.
+  if (process.platform === 'win32') assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, '1');
   const { resolveCommit } = await import(src('infrastructure/c4/gitTree.ts'));
   const repo = path.join(tmp, 'planted');
   fs.mkdirSync(repo); git(repo, ['init', '-q', '-b', 'main']);
   const hash = commit(repo, HISTORY[0][1], null, 'one');
-  fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(repo, 'git.exe'));
+  if (process.platform === 'win32') fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(repo, 'git.exe'));
+  else fs.writeFileSync(path.join(repo, 'git'), '#!/bin/sh\necho planted\n', { mode: 0o755 });
   assert.equal(await resolveCommit(repo, hash), hash);
 });
 

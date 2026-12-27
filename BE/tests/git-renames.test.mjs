@@ -2,7 +2,7 @@ import './setup-env.mjs';
 import test, { after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitRenames, parseRenames, RETRY_AFTER_MS } from '../src/infrastructure/services/gitRenames.ts';
@@ -151,9 +151,11 @@ test('a small file that both an old and a new package have does not make the one
   }
 });
 
-test('a git.exe that a repository brings along is not run', { skip: process.platform !== 'win32' && 'only Windows looks for programs in the current folder' }, async () => {
+test('a Git program that a repository brings along is not run', async () => {
   const { dir, hashes: [first, second] } = repository('own-git', [{ 'a/One.ts': text('one') }, { 'b/Two.ts': text('one') }]);
-  copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(dir, 'git.exe')); // as mining checks it out
+  // As mining checks it out. Only Windows looks for programs in the current folder first; nowhere may this one be run.
+  if (process.platform === 'win32') copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(dir, 'git.exe'));
+  else writeFileSync(path.join(dir, 'git'), '#!/bin/sh\necho planted\n', { mode: 0o755 });
   const guard = process.env.NoDefaultCurrentDirectoryInExePath; // set in some shells; Windows then never looks there
   delete process.env.NoDefaultCurrentDirectoryInExePath;
   try {
