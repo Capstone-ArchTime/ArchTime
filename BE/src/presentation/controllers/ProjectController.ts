@@ -467,6 +467,12 @@ export class ProjectController {
     } catch (error) { next(error); }
   };
 
+  public getArchitecturePackages = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendSuccess(res, await this.architectureUseCase.packageChanges(req.params.id, (req as any).user!.userId as string, req.query));
+    } catch (error) { next(error); }
+  };
+
   public getArchitectureMatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user?.userId;

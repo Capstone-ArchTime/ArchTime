@@ -1,7 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
+import { resolveSpecifier } from '../../domain/architecture/buildView.js';
 import { javaDependencies } from './javaDependencies.js';
+import { isManifestFile, packageImportResolver } from './packageImports.js';
+import { isAliasConfig } from './tsPathAliases.js';
 
 // The dependency extractor mining runs on every commit: the files of a checkout and the imports between them.
 // Moved out of MiningService unchanged so the extractor-accuracy evaluation (scripts/extractor-eval.ts, T33) measures
@@ -9,7 +12,8 @@ import { javaDependencies } from './javaDependencies.js';
 
 export type GraphNode = { id: string; name: string; type: string };
 export type GraphEdge = { source: string; target: string; type: string };
-export type Graph = { nodes: GraphNode[]; edges: GraphEdge[] };
+/** `packageLinks`: how many imports only `packageImports` could link; absent without that option. */
+export type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; packageLinks?: number };
 
 export const edgeKey = (e: { source: string; target: string }) => `${e.source}\u0000${e.target}`;
 
@@ -66,6 +70,13 @@ export interface ExtractOptions {
    * read at all. Mining turns it on unless ARCHTIME_EXTRACTOR=v1 (config/method.ts).
    */
   javaTypes?: boolean;
+  /**
+   * Link JavaScript/TypeScript imports that name a file of the repository through a path alias or the name of one of its
+   * own packages (packageImports.ts). Off (the frozen v1 extractor) they stay as written, like imports of npm packages,
+   * and give no dependency except `@/x` and `~/x` under `src` (buildView.ts). Mining turns it on unless
+   * ARCHTIME_EXTRACTOR=v1 (config/method.ts).
+   */
+  packageImports?: boolean;
 }
 
 /** The import paths of a Go file: `import "x"`, `import alias "x"` and every line of `import ( ... )` blocks. */
@@ -154,6 +165,8 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   const javaTypes = options.javaTypes ?? false;
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
+  /** Edges not written as a relative path: linked below once every file is known (packageImports only). */
+  const named: GraphEdge[] = [];
 
   // --- TypeScript / JavaScript (AST-based) ---
   // Each file is parsed on its own and dropped before the next: only its syntax is read, so a ts.Program, which keeps
@@ -170,8 +183,25 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
         const resolved = path.join(path.dirname(fileId), target).replace(/\\/g, '/');
         edges.push({ source: fileId, target: resolved, type: 'imports' });
       } else {
-        edges.push({ source: fileId, target, type: 'imports' });
+        const edge: GraphEdge = { source: fileId, target, type: 'imports' };
+        edges.push(edge);
+        named.push(edge);
       }
+    }
+  }
+
+  let packageLinks = 0;
+  if (options.packageImports && named.length) {
+    const read = (files: string[]) => new Map(files.flatMap((f): [string, string][] => {
+      try { return [[path.relative(dirPath, f).replace(/\\/g, '/'), fs.readFileSync(f, 'utf-8')]]; } catch { return []; }
+    }));
+    const data = getAllFiles(dirPath, ['.json', 'pnpm-workspace.yaml']);
+    const known = new Set(nodes.map(n => n.id));
+    const resolve = packageImportResolver(known, read(data.filter(f => isManifestFile(path.basename(f)))), read(data.filter(f => isAliasConfig(path.basename(f)))));
+    for (const edge of named) {
+      const file = resolve(edge.source, edge.target);
+      // An import the views resolve as written (`@/x` under src) is kept as written, like in the snapshots mined before.
+      if (file && file !== edge.source && file !== resolveSpecifier(known, edge.source, edge.target)) { edge.target = file; packageLinks++; }
     }
   }
 
@@ -328,5 +358,5 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
     return true;
   });
 
-  return { nodes, edges: deduped };
+  return { nodes, edges: deduped, ...(options.packageImports ? { packageLinks } : {}) };
 }

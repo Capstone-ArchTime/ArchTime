@@ -9,6 +9,7 @@ import ts from "typescript";
 import { BASE, fallbackPath, type ClientCall, type DevProxy, type ServerRoute } from "../../domain/c4/endpoints.js";
 import { CALL_SIGNATURES, DIALECTS, SERVICE_PATHS, moduleOf } from "../../domain/c4/integrations.js";
 import type { FileSignals, SourceRef } from "../../domain/c4/types.js";
+import { limited, readAliasSets, resolveAlias, type AliasSets } from "../services/tsPathAliases.js";
 
 const p = path.posix;
 const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
@@ -25,48 +26,22 @@ export interface Mod {
   decls: Map<string, ts.Node>;
 }
 
-/** Path aliases of one tsconfig/jsconfig folder ("@/*" -> "src/*"), and its baseUrl. */
-interface AliasSet { dir: string; baseUrl: string | null; paths: { prefix: string; targets: string[]; exact: boolean }[] }
-
 export class SourceIndex {
   readonly mods = new Map<string, Mod>();
   /** The Java files read, as text: javaRoutes.ts reads them; nothing here does. */
   readonly javaTexts = new Map<string, string>();
-  private readonly aliasSets: AliasSet[] = [];
+  private readonly aliasSets: AliasSets;
+  private readonly aliasFile = limited(base => this.fileFor(base));
 
   /** `texts`: source files by repository path; `configs`: tsconfig/jsconfig texts by path; `allFiles`: every path of the tree. */
   constructor(texts: Map<string, string>, configs: Map<string, string>, private readonly allFiles: Set<string>) {
-    for (const [file, text] of configs) this.readConfig(file, text, configs, 0);
-    this.aliasSets.sort((a, b) => b.dir.length - a.dir.length);
+    this.aliasSets = readAliasSets(configs);
     for (const [file, text] of [...texts].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const kind = file.endsWith("x") ? ts.ScriptKind.TSX : file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts") ? ts.ScriptKind.TS : ts.ScriptKind.JSX;
       const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
       this.mods.set(file, { file, sf, lines: text.split(/\r?\n/), bindings: new Map(), decls: new Map() });
     }
     for (const mod of this.mods.values()) this.indexModule(mod);
-  }
-
-  private readConfig(file: string, text: string, configs: Map<string, string>, depth: number, into?: AliasSet): void {
-    const parsed = ts.parseConfigFileTextToJson(file, text).config as { extends?: string; compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } } | undefined;
-    if (!parsed) return;
-    const dir = p.dirname(file) === "." ? "" : p.dirname(file);
-    const set = into ?? { dir, baseUrl: null, paths: [] };
-    if (typeof parsed.extends === "string" && parsed.extends.startsWith(".") && depth < 3) {
-      const base = p.normalize(p.join(dir, parsed.extends.endsWith(".json") ? parsed.extends : `${parsed.extends}.json`));
-      const baseText = configs.get(base);
-      if (baseText) this.readConfig(base, baseText, configs, depth + 1, set);
-    }
-    const opts = parsed.compilerOptions ?? {};
-    if (typeof opts.baseUrl === "string") set.baseUrl = p.normalize(p.join(dir, opts.baseUrl)).replace(/^\.$/, "");
-    for (const [key, targets] of Object.entries(opts.paths ?? {})) {
-      if (!Array.isArray(targets)) continue;
-      const root = set.baseUrl ?? dir;
-      set.paths.push({ prefix: key.replace(/\*$/, ""), exact: !key.endsWith("*"), targets: targets.filter(t => typeof t === "string").map(t => p.normalize(p.join(root, t.replace(/\*$/, ""))).replace(/^\.$/, "")) });
-    }
-    if (!into && (set.paths.length || set.baseUrl !== null)) {
-      const same = this.aliasSets.find(a => a.dir === set.dir);
-      if (same) { same.paths.push(...set.paths); same.baseUrl ??= set.baseUrl; } else this.aliasSets.push(set);
-    }
   }
 
   private fileFor(base: string): string | null {
@@ -79,14 +54,7 @@ export class SourceIndex {
   /** The repository file a specifier names from `from` (relative paths, tsconfig paths and baseUrl), or null (a package). */
   resolve(from: string, spec: string): string | null {
     if (spec.startsWith(".")) return this.fileFor(p.normalize(p.join(p.dirname(from), spec)));
-    const set = this.aliasSets.find(a => a.dir === "" || from.startsWith(`${a.dir}/`));
-    if (!set) return null;
-    for (const alias of set.paths) {
-      if (alias.exact ? spec !== alias.prefix : !spec.startsWith(alias.prefix)) continue;
-      for (const t of alias.targets) { const hit = this.fileFor(alias.exact ? t : p.join(t, spec.slice(alias.prefix.length))); if (hit) return hit; }
-    }
-    if (set.baseUrl !== null) return this.fileFor(p.join(set.baseUrl, spec));
-    return null;
+    return resolveAlias(this.aliasSets, from, spec, this.aliasFile);
   }
 
   private bind(mod: Mod, local: string, spec: string, imported: string) {

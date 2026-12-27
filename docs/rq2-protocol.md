@@ -43,7 +43,9 @@ Code: `BE/src/domain/mentor/architectureContext.ts` (block, assembly), `BE/src/a
 (`MENTOR_CONTEXT_VERSION = "1.3"`, `buildProjectContext(…, { version })`), `ProjectChatUseCase.ts` (`mentorProjectData`,
 `architectureForMentor`), `BE/src/domain/evaluation/testSet.ts`, `rq2Preflight.ts` (`RQ2_PROTOCOL_VERSION = "1.3"`).
 Version 1.2 remains available as `mentorProjectData(project, { version: "1.2" })` and produces the 1.2 text unchanged.
-The app's mentor uses 1.3 too, so C2 is still "the ArchTime mentor unchanged".
+The app's mentor used 1.3 too when the answers were collected, so C2 was "the ArchTime mentor unchanged". Since 2026-12-26 the
+app writes 1.4 (which commit and which files each number belongs to, whole paths, moved files read from Git, groupings made by
+different versions of ArchTime not compared); RQ2 still asks for 1.3 by name, and its results describe the mentor with 1.3.
 
 ### 1.3.3 Exact model input per condition
 

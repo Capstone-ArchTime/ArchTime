@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { proposeContainerGroups } from '../src/domain/c4/grouping.ts';
 
 const resources = ['orders','tickets','invoices','payments'];
@@ -86,4 +87,21 @@ test('C3 component ids survive files being added or removed: a key word, else th
   const plus = proposeContainerGroups([...paths, 'dir11/extra.ts'], [...edges, { source: 'dir11/extra.ts', target: paths[11] }], []);
   const anchored = louvain.components.find(c => c.memberIds.includes(paths[0]));
   assert.equal(plus.components.find(c => c.memberIds.includes(paths[0])).id, anchored.id, 'the group holding the anchor keeps its id');
+});
+test('C3 under ARCHTIME_METHOD=v1 proposes exactly what the published version did, with its name', () => {
+  const rng = seed => { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; };
+  const words = ['order','cart','ticket','mod'], generators = new Set(), names = new Set(), h = createHash('sha1');
+  for (let seed = 1; seed <= 60; seed++) {
+    const r = rng(seed * 7919), n = 20 + Math.floor(r() * 160), dirs = 3 + Math.floor(r() * 45);
+    const paths = Array.from({length:n},(_,i) => seed % 5 ? `src/d${i % dirs}/f${i}.ts` : `src/${words[i % 4]}${i % dirs}/${words[(i >> 2) % 4]}File${i}.ts`), edges = [];
+    for (let i = dirs; i < n; i++) if (r() < 0.8) edges.push({source:paths[i],target:paths[seed % 2 ? i % dirs : Math.floor(r() * n)]});
+    const p = proposeContainerGroups(paths,edges,[],'cluster-louvain-1');
+    generators.add(p.info.generator); names.add(p.info.algorithmVersion);
+    h.update(JSON.stringify(p));
+  }
+  assert.deepEqual([...generators].sort(),['container-louvain','feature-imports'],'both ways of grouping are covered');
+  assert.deepEqual([...names],['adaptive-v2']);
+  // Computed with grouping.ts and cluster.ts as of 97b61f2, before cluster-louvain-2 existed.
+  assert.equal(h.digest('hex'),'a85565190cb2357bb8070bc66a7ecb3d5e0a1075');
+  assert.equal(proposeContainerGroups(files,deps,[]).info.algorithmVersion,'adaptive-v3');
 });

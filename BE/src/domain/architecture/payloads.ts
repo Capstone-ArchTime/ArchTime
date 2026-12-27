@@ -1,4 +1,4 @@
-import type { buildView } from "./buildView.js";
+import type { buildView, StaleReason } from "./buildView.js";
 import type { validateView } from "./validate.js";
 import type { RefineReceipt } from "./llm/types.js";
 import type { LlmCapability } from "./llm/models.js";
@@ -6,19 +6,23 @@ import type { ReferenceComponent, ViewAssessment } from "./quality.js";
 import type { ArchitectureIdentification } from "./identify.js";
 import type { RepositorySuitability } from "../mining/suitability.js";
 import type { TimelineInfo } from "../mining/timeline.js";
-import type { ComponentMatching, Lineage } from "./matching.js";
+import type { ComponentMatching, Lineage, MoveSource } from "./matching.js";
+import type { PackageChanges } from "./packageChanges.js";
 import type { EvolutionEvaluation } from "./evaluation.js";
 import type { compactImpact, IMPACT_LABEL, ImpactProjection } from "./bridge.js";
 
 // What the architecture API returns. Moved here from infrastructure/services/ArchitectureService.ts so the application
 // layer can name these results without depending on the service; the service re-exports them.
 
+/** Whether a stored grouping may no longer fit its snapshot, and why (infrastructure/services/groupingState.ts: a newer algorithm does not make a confirmed one old). */
+export interface Staleness { stale: boolean; staleReasons?: StaleReason[] }
+
 export interface ArchitecturePayload {
   status: "ready" | "missing";
   snapshot: SnapshotSummary | null;
   view: ReturnType<typeof buildView> | null;
   validation: ReturnType<typeof validateView> | null;
-  mapping: { generator: string; algorithmVersion: string; createdAt: Date; stale: boolean; receipt: RefineReceipt | null } | null;
+  mapping: ({ generator: string; algorithmVersion: string; createdAt: Date; confirmed: boolean; receipt: RefineReceipt | null } & Staleness) | null;
   /** What the server can do with an AI model, so the UI can offer (or hide) the option and warn when prompts leave the network. */
   llm: LlmCapability;
   /** How meaningful the view is (see domain/architecture/quality.ts): grounding, cycles, layering, balance, and agreement with the reference and the previous snapshot. */
@@ -45,24 +49,37 @@ export interface ArchitectureOverviewPayload {
   suitability: (RepositorySuitability & { scanLevel: RepositorySuitability["level"] }) | null;
 }
 
-export interface MatchedSide {
+export interface MatchedSide extends Staleness {
   snapshot: { id: string; hash: string; title: string; date: Date };
-  /** The components were grouped from an older version of the snapshot graph or algorithm. */
-  stale: boolean;
   components: { id: string; name: string; role: string; files: number }[];
 }
 
 export interface ArchitectureMatchPayload {
   before: MatchedSide; after: MatchedSide; matching: ComponentMatching;
+  /** ArchTime made the two groupings in ways that do not compare (regrouped.ts): the changes may not come from the code, and none can be confirmed or rejected. */
+  regrouped: boolean;
+  /**
+   * With `regrouped`: the sides whose components have to be made again before the two compare; the other side can keep its names
+   * and its confirmation. Mining again, which `extraction` asks for when it does not compare, can add a side.
+   */
+  regenerate?: ("before" | "after")[];
   /** Whether both graphs were read alike (domain/mining/baseline.ts sameExtraction); false: groupings differ partly because of the extractor. */
   extraction: { comparable: boolean; before: string; after: string };
 }
+
+/** What changed between two snapshots in packages; moveSource says who paired the moved files (MoveSource in matching.ts). */
+export type ArchitecturePackagesPayload = PackageChanges & {
+  before: SnapshotSummary; after: SnapshotSummary; moveSource: MoveSource;
+  /** As in ArchitectureMatchPayload. sameFiles false: Kotlin files may have been read on one side only, so they may only look new or deleted. */
+  extraction: ArchitectureMatchPayload["extraction"] & { sameFiles: boolean };
+};
 
 export interface ArchitectureLineagePayload {
   snapshots: SnapshotSummary[];
   lineages: Lineage[];
   byComponent: Record<string, Record<string, string>>;
-  steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"] }[];
+  /** regrouped: ArchTime made the two groupings in ways that do not compare (regrouped.ts), so `changes` is left empty (nothing can be said about the code). */
+  steps: { from: string; to: string; summary: ComponentMatching["summary"]; changes: ComponentMatching["changes"]; regrouped?: boolean }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
   /**
@@ -105,7 +122,7 @@ export type EvidenceImpactPayload = ArchitectureImpactBase & {
   fileChanges: ImpactProjection["fileChanges"];
 } & (
   | { grouped: false; reason: string }
-  | ({ grouped: true; mapping: { generator: string; createdAt: Date; stale: boolean } } & Pick<ImpactProjection, "components" | "componentEdges" | "unmappedFiles" | "unmappedPairs">)
+  | ({ grouped: true; mapping: { generator: string; createdAt: Date } & Staleness } & Pick<ImpactProjection, "components" | "componentEdges" | "unmappedFiles" | "unmappedPairs">)
 );
 
 export type CommitImpact = {

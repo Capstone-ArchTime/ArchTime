@@ -19,7 +19,7 @@ import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/
 import { ArchitectureService } from "./ArchitectureService.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
 import { basisOf, chooseArchitecture } from "./OnboardingArchitecture.js";
-import { MiningService } from "./MiningService.js";
+import { MiningService, plainPaths } from "./MiningService.js";
 import type { HotspotsUnavailable, OnboardingGuide, OnboardingGuideDraft, SnapshotChanges } from "../../domain/onboarding/guideView.js";
 
 const MAX_FILES = 20_000;
@@ -58,7 +58,7 @@ export class OnboardingGuideService {
     const dir = MiningService.cloneDir(projectId);
     if (!fs.existsSync(path.join(dir, ".git")) && !fs.existsSync(path.join(dir, "HEAD"))) return null;
     const out = await simpleGit(dir).raw([
-      "log", "--no-merges", "--no-renames", "--name-only", `--max-count=${MAX_COMMITS + 1}`,
+      ...plainPaths(), "log", "--no-merges", "--no-renames", "--name-only", `--max-count=${MAX_COMMITS + 1}`,
       `--since=${since.toISOString()}`, `--until=${until.toISOString()}`, "--format=%x01%H%x09%cI", rev, "--",
     ]);
     const changes: FileChange[] = [];
@@ -208,7 +208,8 @@ export class OnboardingGuideService {
 
   /**
    * J3: the changes a manager confirmed, with their sizes and names from Compare and the diagram components their files
-   * fall under. A pair of snapshots that can no longer be compared (its components were removed) is left out.
+   * fall under. A pair of snapshots that can no longer be compared (its components were removed, or ArchTime made the two
+   * groupings in ways that do not compare) is left out.
    */
   private static async confirmedChanges(projectId: string, ownerOf: (file: string) => string | null): Promise<DraftChange[]> {
     const reviews = await ChangeReviewModel.find({ projectId, status: "confirmed" }).sort({ updatedAt: -1 }).limit(this.MAX_REVIEWED_CHANGES).lean();
@@ -229,10 +230,10 @@ export class OnboardingGuideService {
       if (!parsed) continue;
       const pair = `${review.beforeSnapshotId}|${review.afterSnapshotId}`;
       if (!matches.has(pair)) {
-        matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId).catch(() => null));
+        matches.set(pair, await ArchitectureService.match(projectId, review.beforeSnapshotId, review.afterSnapshotId, { askGit: false }).catch(() => null));
       }
       const match = matches.get(pair);
-      if (!match) continue;
+      if (!match || match.regrouped) continue;
       const split = (ids: string) => ids.split(",").filter(Boolean);
       const sides = (ids: string[], side: typeof match.before) => ids.map(id => {
         const c = side.components.find(x => x.id === id);

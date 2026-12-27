@@ -10,6 +10,7 @@ import { buildLine, createReader, readStep, sharedApps, traceComponent, type Evo
 import { Result } from './C4Compare';
 import { compareDrawing } from '@/features/c4/compareDrawing';
 import { prepareSequence } from '@/features/c4/viewport';
+import { readBy } from '@/features/extractor';
 
 type Props = { project: string; projectName: string; snapshots: Point[]; versions: ArchitectureVersion[];
   initial?: string; initialContainer?: string; vi: boolean };
@@ -213,7 +214,7 @@ export default function C4Timeline({ project, projectName, snapshots, versions, 
   const open = useCallback((value: string) => { play(false); setContainer(value); setComponent(''); }, []);
   // Stable while the drawn step stays, so a click on another step does not redraw the drawing before that step is read.
   const resultProps = useMemo(() => frame && ({ project, projectName, vi, ids: [frame.step.baseline?.id ?? frame.step.id, frame.step.id] as [string, string],
-    extractorChanged: !!frame.step.baseline && (frame.step.baseline.extractor ?? 'v1') !== (frame.step.extractor ?? 'v1') }), [frame, project, projectName, vi]);
+    extractorChanged: !!frame.step.baseline && readBy(frame.step.baseline.extractor) !== readBy(frame.step.extractor) }), [frame, project, projectName, vi]);
   if (!line.length) return <Alert type="info" showIcon message={vi
     ? 'Chưa có snapshot trên first-parent của nhánh mặc định. Cần dữ liệu nhánh từ lần quét hoặc mine.'
     : 'No default-branch first-parent snapshots. Branch metadata comes from a scan or mining.'} />;

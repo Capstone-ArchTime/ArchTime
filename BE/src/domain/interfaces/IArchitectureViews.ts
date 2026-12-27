@@ -1,7 +1,7 @@
 import type { ReferenceComponent } from "../architecture/quality.js";
 import type {
   ArchitectureEvaluationPayload, ArchitectureLineagePayload, ArchitectureMatchPayload, ArchitectureOptions,
-  ArchitectureOverviewPayload, ArchitecturePayload, CommitImpactsPayload, EvaluationOptions, EvidenceImpactPayload,
+  ArchitectureOverviewPayload, ArchitecturePackagesPayload, ArchitecturePayload, CommitImpactsPayload, EvaluationOptions, EvidenceImpactPayload,
 } from "../architecture/payloads.js";
 
 /** The architecture of a project's snapshots: views, styles, the people's reference, matching, lineage and evaluation. */
@@ -12,6 +12,7 @@ export interface IArchitectureViews {
   getReference(projectId: string): Promise<ReferenceComponent[]>;
   saveReference(projectId: string, components: ReferenceComponent[], userId: string): Promise<ReferenceComponent[]>;
   match(projectId: string, firstId: string, secondId: string): Promise<ArchitectureMatchPayload>;
+  packageChanges(projectId: string, firstId: string, secondId: string): Promise<ArchitecturePackagesPayload>;
   evidenceImpact(projectId: string, evidenceId: string): Promise<EvidenceImpactPayload>;
   commitImpacts(projectId: string, snapshotId?: string, limit?: unknown): Promise<CommitImpactsPayload>;
   lineage(projectId: string): Promise<ArchitectureLineagePayload>;

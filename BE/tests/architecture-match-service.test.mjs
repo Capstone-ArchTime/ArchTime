@@ -60,6 +60,8 @@ test('two snapshots are matched through their files, earlier one first whatever 
   assert.deepEqual(res.matching.changes.map(c => `${c.kind}:${c.before}>${c.after}${c.reason ? `/${c.reason}` : ''}`), ['kept:shop>cart,catalog/regrouped', 'renamed:users>accounts']);
   assert.equal(res.matching.successor.shop, 'catalog');
   assert.deepEqual(res.extraction, { comparable: true, before: 'v1', after: 'v1' });
+  // This project has no clone, so moved files are searched by their names (Git's list: git-renames.test.mjs).
+  assert.equal(res.matching.moveSource, 'names');
 });
 
 test('a snapshot without components is refused with a reason', async t => {

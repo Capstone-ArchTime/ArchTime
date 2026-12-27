@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { clusterFiles } from './cluster.js';
-import type { ClusterOptions } from './cluster.js';
+import { CLUSTER_ALGORITHMS, clusterFiles } from './cluster.js';
+import type { ClusterAlgorithm, ClusterOptions } from './cluster.js';
 import { deriveComponentEdges } from './derive.js';
 import { describeGroups } from './naming.js';
 import { resolveImportTarget } from './resolveImport.js';
@@ -22,7 +22,8 @@ export interface MappingComponent {
   memberIds: string[];
 }
 
-export const ALGORITHM_VERSION = 'cluster-louvain-1';
+/** The grouping the product computes; what a mapping was computed with is stored with it. */
+export const ALGORITHM_VERSION: ClusterAlgorithm = 'cluster-louvain-2';
 const EXCLUDED = /(^|\/)(node_modules|dist|build|coverage|__tests__|__mocks__|tests?)\/|\.(test|spec)\.[a-z]+$|\.d\.ts$/i;
 
 export const isAnalyzable = (path: string) => !EXCLUDED.test(path);
@@ -35,10 +36,22 @@ export function graphHash(graph: SnapshotGraph): string {
   return hash.digest('hex');
 }
 
+/**
+ * Why a stored mapping may no longer fit its snapshot: the graph changed, or the product groups with another version of the
+ * algorithm now. A grouping a person made is not made old by a newer algorithm.
+ */
+export type StaleReason = 'graph-changed' | 'algorithm-changed';
+export function staleReasons(mapping: { generator: string; algorithmVersion: string; graphHash: string }, graph: SnapshotGraph, algorithm: ClusterAlgorithm = ALGORITHM_VERSION): StaleReason[] {
+  return [
+    ...(mapping.graphHash !== graphHash(graph) ? ['graph-changed' as const] : []),
+    ...(mapping.generator !== 'manual' && mapping.algorithmVersion !== algorithm ? ['algorithm-changed' as const] : []),
+  ];
+}
+
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'component';
 
 /** Relative imports arrive already joined with the importer's folder; `@/x` and `~/x` mean `<nearest src folder>/x`. */
-function resolveSpecifier(files: ReadonlySet<string>, importer: string, target: string): string | null {
+export function resolveSpecifier(files: ReadonlySet<string>, importer: string, target: string): string | null {
   const direct = resolveImportTarget(files, target);
   if (direct) return direct;
   const alias = /^[@~]\/(.+)$/.exec(target);
@@ -65,9 +78,9 @@ export function fileDependencies(graph: SnapshotGraph): { files: string[]; edges
   return { files, edges: edges.sort((a, b) => a.source.localeCompare(b.source) || a.target.localeCompare(b.target)) };
 }
 
-export function proposeMapping(graph: SnapshotGraph, options: Partial<ClusterOptions> = {}): { components: MappingComponent[]; resolution: number } {
+export function proposeMapping(graph: SnapshotGraph, options: Partial<ClusterOptions> = {}, algorithm: ClusterAlgorithm = ALGORITHM_VERSION): { components: MappingComponent[]; resolution: number } {
   const { files, edges } = fileDependencies(graph);
-  const result = clusterFiles({ files, edges }, options);
+  const result = clusterFiles({ files, edges }, { ...CLUSTER_ALGORITHMS[algorithm], ...options });
   const fanIn = new Map<string, number>();
   for (const e of edges) fanIn.set(e.target, (fanIn.get(e.target) ?? 0) + 1);
   const named = describeGroups(result.groups, fanIn);

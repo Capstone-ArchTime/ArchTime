@@ -7,7 +7,7 @@
 // every answer (refusal, coverage), and the metrics below are computed per condition. Pure, so unit-testable.
 
 import { createHash } from "node:crypto";
-import { citedHashes, enforceClaimLabels, type ClaimLabel, type LabelCheck } from "../mentor/claimLabels.js";
+import { citedHashes, enforceClaimLabels, type CitationRule, type ClaimLabel, type LabelCheck } from "../mentor/claimLabels.js";
 import { bootstrapRatio, bootstrapRatioDifference, cohenKappa, gwetAC1, holm, type Ac1Result, type BootstrapOptions, type KappaResult, type RatioCluster } from "./stats.js";
 
 export type Condition = "C0" | "C1" | "C2";
@@ -83,10 +83,16 @@ export function mixedRuns(answers: Pick<RecordedAnswer, "condition" | "model" | 
   return out;
 }
 
-/** C2 goes through the mentor's citation check, exactly as in the app; C0 and C1 are kept as the model wrote them. */
+/**
+ * The citation rule RQ2 was run with: every bare hex word is a citation. The app has a newer one since 2026-12-26
+ * (claimLabels.ts CitationRule); here the old one stays, so that the published answers and claims come out the same.
+ */
+export const RQ2_CITATION_RULE: CitationRule = "any-hex-word";
+
+/** C2 goes through the mentor's citation check as protocol 1.3 ran it; C0 and C1 are kept as the model wrote them. */
 export function postProcess(condition: Condition, answer: string, isMinedCommit: (hash: string) => boolean): { text: string; check: LabelCheck | null } {
   if (condition !== "C2") return { text: answer.trim(), check: null };
-  const { text, check } = enforceClaimLabels(answer.trim(), isMinedCommit);
+  const { text, check } = enforceClaimLabels(answer.trim(), isMinedCommit, RQ2_CITATION_RULE);
   return { text, check };
 }
 
@@ -106,7 +112,7 @@ export function splitClaims(answer: string): ClaimPart[] {
   const push = (raw: string, label: ClaimLabel | null) => {
     const text = raw.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim();
     if (!text || WORDS(text) < 3) return;
-    out.push({ text, label, citations: citedHashes(text) });
+    out.push({ text, label, citations: citedHashes(text, RQ2_CITATION_RULE) });
   };
   const lines = answer.split("\n").map(l => l.trim());
   // A markdown table: its header row (followed by the |---| row) and that row are layout; each data row is a claim.

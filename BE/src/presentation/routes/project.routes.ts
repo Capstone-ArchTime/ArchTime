@@ -380,6 +380,7 @@ export function createProjectRouter(
    *               force:
    *                 type: boolean
    *                 example: false
+   *                 description: "range mode: also mine again the commits of the range that are already mined"
    *     responses:
    *       200:
    *         description: Mining job đã được tạo
@@ -440,6 +441,10 @@ export function createProjectRouter(
    *       - in: query
    *         name: until
    *         schema: { type: string, format: date }
+   *       - in: query
+   *         name: force
+   *         description: true thì tính cả các commit đã mining (mining lại)
+   *         schema: { type: boolean, default: false }
    *     responses:
    *       200:
    *         description: Kết quả ước tính
@@ -590,7 +595,7 @@ export function createProjectRouter(
    *         description: >
    *           Luôn có { label: "INFERENCE", note, evidence, snapshot, baseline, hasBaseline, fileChanges: { pairsAdded, pairsRemoved, filesAdded, filesRemoved }, grouped }.
    *           Nếu snapshot chưa có mapping thì grouped=false kèm reason (và chỉ có số liệu file thô ở fileChanges).
-   *           Nếu có (grouped=true) thì thêm mapping: { generator, createdAt, stale },
+   *           Nếu có (grouped=true) thì thêm mapping: { generator, createdAt, stale, staleReasons (graph-changed, algorithm-changed; chỉ có khi stale) },
    *           components: [{ id, filesAdded, filesRemoved, pairsAdded, pairsRemoved }],
    *           componentEdges: [{ id, kind (cross, internal hoặc unmapped), source, target, added, removed }] với added/removed = { totalFilePairs, filePairs: [{ source, target }] } (tối đa 10 cặp file mỗi bên),
    *           unmappedFiles: { total, files } (tối đa 20 file) và unmappedPairs (dependency mà cả hai file đều không thuộc component).
@@ -919,7 +924,7 @@ export function createProjectRouter(
    *         description: ID snapshot cần xem (mặc định snapshot mới nhất)
    *     responses:
    *       200:
-   *         description: Architecture map data
+   *         description: "Architecture map data; mapping: { generator, algorithmVersion, createdAt, stale, staleReasons (graph-changed, algorithm-changed; chỉ có khi stale), confirmed (PM đã xác nhận cách nhóm này), receipt }"
    *       401:
    *         $ref: '#/components/responses/Unauthorized'
    */
@@ -1075,8 +1080,33 @@ export function createProjectRouter(
    *       - { in: query, name: baseId, required: true, schema: { type: string } }
    *       - { in: query, name: targetId, required: true, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ before, after, matching: { links, changes, successor, moves, files, summary } }" }
+   *       200: { description: "{ before, after, regrouped (hai cách nhóm do ArchTime tạo theo cách không so sánh được: thay đổi có thể không đến từ mã nguồn, không xác nhận hay bác bỏ được), regenerate (chỉ khi regrouped: before và/hoặc after, bên cần tạo lại component), matching: { links, changes, successor, moves, moveSource (git | names), files, summary } }" }
    *       400: { description: Thiếu snapshot, hai snapshot trùng nhau, hoặc snapshot chưa có component }
+   *       404: { description: Snapshot không thuộc workspace này }
+   * /api/projects/{id}/architecture/packages:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Các thư mục (package) đổi gì giữa hai snapshot
+   *     description: >
+   *       Không cần snapshot đã có component và không dùng AI. Cho thấy những thay đổi nhỏ hơn một component. Mỗi thay đổi
+   *       nói về một thư mục mới, mất, chuyển chỗ, gộp hay tách, ở bất kỳ cấp nào, tính cả mọi thứ bên trong; inside là các
+   *       thư mục lớn nhất trong đó. removed: số file bị xoá nhiều hơn số file chuyển đi, after là nơi phần lớn hơn của số
+   *       còn lại chuyển đến. folderStays (renamed): chỉ một phần chuyển đi, thư mục cũ vẫn còn file. elsewhere (renamed,
+   *       merged, split): số file của thư mục đã mất chuyển đến nơi không được nêu tên. split: part là số file đi về từng nơi;
+   *       dưới hai nơi có từ 3 file trở lên thì chỉ là vài file rời nhau. isNew: thư mục sau chưa có file nào ở snapshot
+   *       trước. Một hai file rời một thư mục còn lại thì không báo. within: package (thư mục tối đa 3 cấp) có ở cả hai
+   *       snapshot mà thay đổi nằm gọn bên trong; inPackages: tổng của các package có nhiều thay đổi, mỗi file đếm một lần. restructured, reason "replaced": package có ở cả hai snapshot nhưng ít
+   *       nhất một nửa số file đã là file khác (direct: chỉ tính các file nằm ngay trong thư mục đó). extraction.sameFiles = false: có thể một trong hai snapshot do bản ArchTime
+   *       cũ đọc, bản này bỏ qua file Kotlin, nên file .kt báo mới hay bị xoá có thể vốn có ở cả hai; cũng có thể là false
+   *       khi cùng một bản đọc cả hai.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: baseId, required: true, schema: { type: string } }
+   *       - { in: query, name: targetId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ before, after, extraction: { comparable, before, after, sameFiles }, depth, packages, files, moveSource (git | names), changes: [{ kind, before, after (mỗi bên: { folder, files, inside, insideTotal, isNew, part }), reason, folderStays, elsewhere, direct, within, moved, added, removed }], inPackages: [{ folder, moved, added, removed }] }" }
+   *       400: { description: Thiếu snapshot hoặc hai snapshot trùng nhau }
    *       404: { description: Snapshot không thuộc workspace này }
    * /api/projects/{id}/architecture/lineage:
    *   get:
@@ -1087,6 +1117,7 @@ export function createProjectRouter(
    *     responses: { 200: { description: "{ snapshots, lineages, byComponent, steps }" } }
    */
   router.get("/:id/architecture/match", checkRole("read"), projectController.getArchitectureMatch);
+  router.get("/:id/architecture/packages", checkRole("read"), projectController.getArchitecturePackages);
 
   /**
    * @swagger
@@ -1144,6 +1175,7 @@ export function createProjectRouter(
    *     responses:
    *       200: { description: "{ review }" }
    *       400: { description: Dữ liệu sai }
+   *       409: { description: "Hai snapshot được ArchTime nhóm theo cách không so sánh được (regrouped): tạo lại component của bên mà /architecture/match nêu trong regenerate rồi quyết định" }
    */
   router.get("/:id/architecture/versions", checkRole("read"), projectController.getArchitectureVersions);
   router.put("/:id/architecture/versions/:snapshotId", checkRole("admin"), projectController.setArchitectureVersion);

@@ -19,10 +19,12 @@ ArchTime combines deterministic source-history analysis with AI-assisted reasoni
 1. **Mining** (`BE/src/infrastructure/services/MiningService.ts`, `DependencyExtractor.ts`) — scans the history, then mines
    commits in resumable batches of 50 into file-level dependency **snapshots** and commit-linked **evidence** records.
    JavaScript/TypeScript files (`.ts .tsx .js .jsx`) are parsed with the TypeScript Compiler API; an edge is a top-level
-   ES `import ... from '<literal>'` that resolves to a repository file (extension, `.js`→`.ts` and `index` resolution;
-   `@/` and `~/` aliases to the nearest `src/`). `export ... from`, `require()`, dynamic `import()` and other path
-   aliases are **not** read by the mining extractor (an opt-in `all-static` profile exists for the extractor evaluation
-   only). Other languages (C#, Java, Python, Go, Ruby, C/C++) are read with regular expressions and are not evaluated.
+   ES `import ... from '<literal>'` that resolves to a repository file: a relative path (extension, `.js`→`.ts` and
+   `index` resolution), `@/` and `~/` to the nearest `src/`, an alias of a `tsconfig` or `jsconfig` file, the name of a
+   workspace package, or a `#name` of a package's `imports`. The frozen method of the research evaluation
+   (`ARCHTIME_METHOD=v1`) reads only the first two. `export ... from`, `require()` and dynamic `import()` are **not** read
+   by the mining extractor (an opt-in `all-static` profile exists for the extractor evaluation only). Other languages
+   (C#, Java, Python, Go, Ruby, C/C++) are read with regular expressions and are not evaluated.
 2. **Deterministic clustering** (`BE/src/domain/architecture/cluster.ts`) — Louvain on a hub-damped dependency graph with
    a weak folder signal, post-processed towards 8–15 components; the same graph always gives the same grouping.
 3. **LLM refinement under verification** (`BE/src/domain/architecture/llm/`) — a pluggable LLM (Anthropic, Google, any

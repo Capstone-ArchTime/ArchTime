@@ -30,6 +30,7 @@ import { getArchitecture } from '@/features/architecture/api';
 import { ROLE_LABEL } from '@/features/architecture/scene';
 import { serializeHash } from '@/features/architecture/url-state';
 import type { ComponentRole } from '@/features/architecture/types';
+import { onlyAlgorithmChanged } from '@/features/architecture/grouping-state';
 import { dependencyCounts } from '@/features/dependency-counts';
 import { impactNote, andMore, baselineNote, changeLabel, deltaText, evidenceScopeText, getEvidenceImpact, impactSummary, linkedCommitMissing, linkedEvidence } from '@/features/evidence-bridge';
 import type { ComponentChange, EvidenceImpact, PairSample } from '@/features/evidence-bridge';
@@ -46,6 +47,7 @@ const MSG = defineMessages({
   unmapped: '{count} files in this change belong to no component', unmapped_one: '1 file in this change belongs to no component',
   deletedFiles: 'Files this commit deleted have no component in its grouping, so they are listed here too.',
   staleGrouping: 'The grouping stored for this commit is out of date, so the components shown may not match its current files.',
+  olderGrouping: 'These components were grouped by another version of ArchTime. The files did not change, so the components still match them.',
   resolvedNote: 'Dependencies are counted as resolved file-to-file imports, so these numbers can differ from the raw import counts at the top.',
   loading: 'Loading…', notAvailable: 'Not available: the comparison above did not load.', shownOnce: 'Shown once this commit is grouped into components.',
   firstNoChange: 'The first mined commit has no earlier snapshot, so no change can be shown.', between: 'between components', inside: 'inside one component', noComponent: 'to or from files in no component',
@@ -72,6 +74,7 @@ const MSG = defineMessages({
   unmapped: '{count} tệp trong thay đổi này không thuộc thành phần nào',
   deletedFiles: 'Các tệp commit này xoá không có thành phần trong cách nhóm của nó, nên cũng được liệt kê ở đây.',
   staleGrouping: 'Cách nhóm lưu cho commit này đã cũ, nên các thành phần hiển thị có thể không khớp với tệp hiện tại.',
+  olderGrouping: 'Các thành phần này được nhóm bằng một phiên bản khác của ArchTime. Các tệp không thay đổi nên các thành phần vẫn khớp với chúng.',
   resolvedNote: 'Phụ thuộc được đếm theo import tệp-tới-tệp đã phân giải, nên các con số này có thể khác số import thô ở trên.',
   loading: 'Đang tải…', notAvailable: 'Không có: phần so sánh phía trên chưa tải được.', shownOnce: 'Sẽ hiển thị khi commit này được nhóm thành thành phần.',
   firstNoChange: 'Commit đầu tiên đã mining không có ảnh chụp trước, nên không hiển thị được thay đổi.', between: 'giữa các thành phần', inside: 'trong một thành phần', noComponent: 'tới hoặc từ tệp không thuộc thành phần nào',
@@ -182,7 +185,8 @@ function AffectedComponents({ state, projectId, retry }: { state: ImpactState; p
         </ul>
         <p className="mt-1.5 text-[var(--at-muted)]">{tx('deletedFiles')}</p>
       </details>}
-      {impact.mapping.stale && <p className="text-xs text-[var(--at-warn)]">{tx('staleGrouping')}</p>}
+      {onlyAlgorithmChanged(impact.mapping) ? <p className="text-xs text-[var(--at-muted)]">{tx('olderGrouping')}</p>
+        : impact.mapping.stale && <p className="text-xs text-[var(--at-warn)]">{tx('staleGrouping')}</p>}
     </>}
     <Details bodyClassName="text-xs">
       <p>{impactNote()}</p>

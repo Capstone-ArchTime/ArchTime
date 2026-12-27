@@ -9,7 +9,7 @@ import { answerFileName, answerIdOf, CONDITIONS, promptVersionOf, type Question,
  * and recorded the decision in docs/rq2-protocol.md. Raise it together with the protocol document.
  */
 export const RQ2_PROTOCOL_VERSION = "1.3";
-/** The mentor context version protocol 1.3 prescribes for C1 and C2 (ProjectChatContext.ts MENTOR_CONTEXT_VERSION). */
+/** The mentor context version protocol 1.3 prescribes for C1 and C2; the app has used 1.4 since 2026-12-26 (ProjectChatContext.ts MENTOR_CONTEXT_VERSION). */
 export const RQ2_CONTEXT_VERSION = "1.3";
 
 /**

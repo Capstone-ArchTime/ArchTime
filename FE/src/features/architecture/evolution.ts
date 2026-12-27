@@ -32,7 +32,8 @@ export interface LineagePayload {
   lineages: { id: string; members: LineageMember[] }[];
   /** snapshotId -> componentId -> lineage id */
   byComponent: Record<string, Record<string, string>>;
-  steps: { from: string; to: string; changes: LineageChange[] }[];
+  /** regrouped: ArchTime read or grouped the two snapshots in ways that do not compare, so no change is claimed. */
+  steps: { from: string; to: string; changes: LineageChange[]; regrouped?: boolean }[];
   /** Set when older snapshots with components were left out: only the `window` most recent are followed. */
   truncated?: { window: number };
   /**
@@ -84,10 +85,13 @@ const timelineOf = (raw: unknown): { timeline: NonNullable<LineagePayload['timel
  * - 'off-timeline': the snapshot is not on the default branch's line, as the server says of the snapshot itself (never
  *   inferred from the lineage, which holds only its most recent window; review PR3-02);
  * - 'no-line': mining read the default branch but none of its snapshots has components yet, so nothing is followed
- *   (groupings of other branches are never chained instead; review PR3-01).
+ *   (groupings of other branches are never chained instead; review PR3-01);
+ * - 'regrouped': ArchTime read or grouped the snapshot and the one before it in ways that do not compare.
  */
-export function lineageNote(lineage: LineagePayload | null, snapshot: SnapshotSummary | null | undefined, hasEvolution: boolean): 'off-timeline' | 'no-line' | null {
-  if (hasEvolution || lineage?.timeline?.basis !== 'default-branch') return null;
+export function lineageNote(lineage: LineagePayload | null, snapshot: SnapshotSummary | null | undefined, hasEvolution: boolean): 'off-timeline' | 'no-line' | 'regrouped' | null {
+  if (hasEvolution) return null;
+  if (snapshot && lineage?.steps.some(s => s.to === snapshot.id && s.regrouped)) return 'regrouped';
+  if (lineage?.timeline?.basis !== 'default-branch') return null;
   if (snapshot?.onTimeline === false) return 'off-timeline';
   return lineage.snapshots.length === 0 ? 'no-line' : null;
 }
@@ -109,7 +113,7 @@ export function parseLineage(raw: unknown): LineagePayload {
     ...(Number(obj(r.truncated).window) > 0 ? { truncated: { window: Number(obj(r.truncated).window) } } : {}),
     ...(timelineOf(r.timeline) ?? {}),
     steps: arr(r.steps).map(obj).filter(s => str(s.from) && str(s.to)).map(s => ({
-      from: str(s.from), to: str(s.to),
+      from: str(s.from), to: str(s.to), ...(s.regrouped === true ? { regrouped: true } : {}),
       changes: arr(s.changes).map(obj).filter(c => KINDS.has(c.kind as EvolutionKind)).map(c => ({
         kind: c.kind as EvolutionKind, before: arr(c.before).map(str), after: arr(c.after).map(str), ...(str(c.reason) ? { reason: str(c.reason) } : {}),
       })),
@@ -119,10 +123,11 @@ export function parseLineage(raw: unknown): LineagePayload {
 
 const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')}${tx('and')}${names[names.length - 1]}`);
 
-/** The evolution of `snapshotId` against the previous snapshot with components, or null when the lineage does not cover it. */
+/** The evolution of `snapshotId` against the previous snapshot with components, or null when the lineage does not cover it or the two were grouped differently. */
 export function evolutionAt(lineage: LineagePayload | null, snapshotId: string | undefined): Evolution | null {
   if (!lineage || !snapshotId || !lineage.byComponent[snapshotId]) return null;
   const step = lineage.steps.find(s => s.to === snapshotId);
+  if (step?.regrouped) return null;
   if (!step) return { previous: null, marks: {}, items: [], counts: {}, ...(lineage.truncated ? { window: lineage.truncated.window } : {}) };
 
   const names = new Map<string, string>();

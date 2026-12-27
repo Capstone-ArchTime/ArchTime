@@ -1,5 +1,6 @@
 import { BadRequestError } from "../../../shared/errors/AppError.js";
 import type { ChatCitationItem, ChatCitations } from "../../../domain/entities/ChatConversation.js";
+import { wholeLines, wholePaths } from "../../../domain/mentor/architectureContext.js";
 
 export type { ChatCitationItem, ChatCitations };
 
@@ -23,6 +24,8 @@ export interface ChatSnapshot {
   resolvedAdded?: number | null; resolvedRemoved?: number | null;
   /** Position on the default branch's line (decision Q-30): a number on it, null off it, absent before mining read it. */
   timelineIndex?: number | null;
+  /** What read the commit (config/method.ts extractorLabel): absent on snapshots mined before it was kept. */
+  extractor?: string | null;
 }
 
 /**
@@ -82,6 +85,8 @@ export interface ChatContextInput {
    * first-parent line), each found, ambiguous or unknown. The research path never sets it, so its context is unchanged.
    */
   named?: NamedCommit[];
+  /** 1.4: the commits given anywhere in the data whose numbers may leave out Kotlin files that the newest snapshot has. */
+  noKotlin?: string[];
 }
 
 /**
@@ -150,11 +155,40 @@ function publicRepoUrl(repoUrl: string): string {
  * Versions of the mentor's PROJECT DATA (docs/rq2-protocol.md). 1.2: snapshots, evidence and the first file names of the
  * latest snapshot, cut at 24,000 characters. 1.3: snapshots and evidence (cut at 15,000 characters, the flag named
  * "dependency changes", no file-name list) followed by the ARCHITECTURE block (domain/mentor/architectureContext.ts).
+ * 1.4: 1.3 that says which commit and which files each number counts, and never cuts a file path. The app uses 1.4; RQ2
+ * was run with 1.3 and keeps asking for it (RQ2_CONTEXT_VERSION), so the texts of 1.2 and 1.3 must not change.
  */
-export type MentorContextVersion = "1.2" | "1.3";
-export const MENTOR_CONTEXT_VERSION: MentorContextVersion = "1.3";
-/** Character budget of the snapshot/evidence part in 1.3; the ARCHITECTURE block has its own (9,000). */
+export type MentorContextVersion = "1.2" | "1.3" | "1.4";
+export const MENTOR_CONTEXT_VERSION: MentorContextVersion = "1.4";
+/** Character budget of the snapshot/evidence part since 1.3; the ARCHITECTURE block has its own (9,000). */
 export const BASE_CONTEXT_CHARS_13 = 15_000;
+
+/**
+ * What the file numbers of this part count (1.4). The kinds of files and the folders left out are those of the extractor
+ * (DependencyExtractor.ts); tests/mentor-context-14.test.mjs checks that the two agree.
+ */
+export const FILES_LEGEND = "FILES: \"source files\" are the files ArchTime reads at a commit: .ts, .tsx, .js, .jsx, .java, .kt, .cs, .py, .go, .rb, .c, .cpp, .h and .hpp, tests included, without declaration files (.d.ts) and without the folders node_modules, bin, obj, target, dist, build and __pycache__. The repository holds more files than that. \"Changed files\" are the files of any type that a change touched.";
+/** Room for the paths of one CHANGE EVIDENCE line in 1.4: what six paths cut at 80 characters could take before. */
+const EVIDENCE_PATH_CHARS = 480;
+
+/** The files of an evidence line: six paths cut at 80 characters, or (1.4) the ones that fit whole and how many are left out. */
+function evidenceFilesText(sourceFiles: string[], whole: boolean): string {
+  const first = sourceFiles.slice(0, 6);
+  if (!whole) return first.length ? `; files: ${first.map(f => clip(f, 80)).join(", ")}` : "";
+  const shown = wholePaths(first, EVIDENCE_PATH_CHARS);
+  const rest = sourceFiles.length - shown.length;
+  return `${shown.length ? `; files: ${shown.join(", ")}` : ""}${rest ? `; ${rest} more files not listed` : ""}`;
+}
+
+/** Room kept for the header of CHANGE EVIDENCE, which is written after the lines are chosen. */
+const EVIDENCE_HEADER_CHARS = 120;
+
+/** The first records whose lines fit into `maxChars` together. */
+function fitting<T>(records: T[], lineOf: (record: T) => string, maxChars: number): T[] {
+  let left = maxChars;
+  const end = records.findIndex(r => (left -= lineOf(r).length + 1) < 0);
+  return end < 0 ? records : records.slice(0, end);
+}
 
 /** Plain-text project data for the prompt. Never includes the project's access token. */
 export function buildProjectContext(
@@ -163,17 +197,23 @@ export function buildProjectContext(
 ): { text: string; knownCommits: string[] } {
   const version = options.version ?? "1.2";
   const counts = options.counts ?? "raw";
-  const { project, snapshots, evidences } = input;
+  const { project, snapshots } = input;
+  const v14 = version === "1.4";
   // 1.3 replaces the list of file names by the folder summary of the ARCHITECTURE block.
-  const structure = version === "1.3" ? null : input.structure;
-  const changesLabel = version === "1.3" ? "dependency changes" : "architectural changes";
-  const maxChars = version === "1.3" ? BASE_CONTEXT_CHARS_13 : CHAT_LIMITS.maxContextChars;
+  const structure = version === "1.2" ? input.structure : null;
+  const changesLabel = version === "1.2" ? "architectural changes" : "dependency changes";
+  const maxChars = version === "1.2" ? CHAT_LIMITS.maxContextChars : BASE_CONTEXT_CHARS_13;
+  const sourceFiles = v14 ? "source files" : "files";
   const known = new Set<string>();
   const lines: string[] = [];
 
   lines.push(`PROJECT: ${clip(project.name, 120)}`);
   lines.push(`Repository: ${publicRepoUrl(project.repoUrl)}`);
   if (project.description) lines.push(`Description: ${clip(project.description, 400)}`);
+  if (v14) lines.push(FILES_LEGEND);
+  const noKotlin = v14 ? [...new Set((input.noKotlin ?? []).map(shortHash))] : [];
+  if (noKotlin.length) lines.push(`The numbers of ${noKotlin.map(h => `\`${h}\``).join(", ")} may leave out Kotlin files (.kt), which an older version of ArchTime did not read: do not compare them with the numbers of the other commits.`);
+  for (const h of noKotlin) known.add(h);
   if (counts === "resolved") lines.push(...countsLegend(options.topChanges));
 
   lines.push("", `SNAPSHOTS (newest first; showing ${snapshots.length} of ${input.snapshotTotal}):`);
@@ -181,7 +221,7 @@ export function buildProjectContext(
   for (const s of snapshots) {
     if (shortHash(s.hash)) known.add(shortHash(s.hash));
     const version = s.version ? ` ${clip(s.version, 30)}` : "";
-    lines.push(`- \`${shortHash(s.hash)}\`${version} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
+    lines.push(`- \`${shortHash(s.hash)}\`${version} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} ${sourceFiles}, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
   }
 
   if (input.named?.length) {
@@ -202,16 +242,20 @@ export function buildProjectContext(
       const line = s.timelineIndex === null ? " (not on the first-parent line of the default branch; it may still be in that branch's history through a merge)"
         : typeof s.timelineIndex === "number" ? " (on the first-parent line of the default branch)" : "";
       const prefix = n.prefixOnly ? " (older snapshot without a full hash: only its first 7 characters could be compared)" : "";
-      lines.push(`- \`${shown}\`${line}${prefix} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} files, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
+      lines.push(`- \`${shown}\`${line}${prefix} ${day(s.date)} "${clip(s.title, 120)}" by ${clip(s.author, 60)}: ${s.files} ${sourceFiles}, ${counts === "raw" ? `${s.archChanges} ${changesLabel}, +${s.depAdded}/-${s.depRemoved} dependencies` : countsText(s, "snapshot")}`);
     }
   }
 
-  lines.push("", `CHANGE EVIDENCE (newest first; showing ${evidences.length} of ${input.evidenceTotal}):`);
-  if (evidences.length === 0) lines.push("- none recorded yet");
+  const evidenceLine = (e: ChatEvidence) =>
+    `- [${clip(e.type, 40)}] \`${shortHash(e.commit)}\`${evidenceScopeText(e)} ${day(e.date)} "${clip(e.changeTitle, 120)}": ${clip(e.summary, 300)} (${e.files} ${v14 ? "changed files" : "files"}, ${evidenceCountsText(e, counts)}${evidenceFilesText(e.sourceFiles ?? [], v14)})`;
+  // 1.4 leaves out the oldest records that do not fit, so that no line is cut and the header gives the number shown.
+  const evidences = v14 ? fitting(input.evidences, evidenceLine, maxChars - lines.join("\n").length - EVIDENCE_HEADER_CHARS) : input.evidences;
+  // The snapshots above may follow the default branch alone; the evidence covers every mined branch, and 1.4 says so.
+  lines.push("", `CHANGE EVIDENCE (${v14 ? "commits of every branch, " : ""}newest first; showing ${evidences.length} of ${input.evidenceTotal}):`);
+  if (input.evidences.length === 0) lines.push("- none recorded yet");
   for (const e of evidences) {
     if (shortHash(e.commit)) known.add(shortHash(e.commit));
-    const files = (e.sourceFiles ?? []).slice(0, 6).map(f => clip(f, 80)).join(", ");
-    lines.push(`- [${clip(e.type, 40)}] \`${shortHash(e.commit)}\`${evidenceScopeText(e)} ${day(e.date)} "${clip(e.changeTitle, 120)}": ${clip(e.summary, 300)} (${e.files} files, ${evidenceCountsText(e, counts)}${files ? `; files: ${files}` : ""})`);
+    lines.push(evidenceLine(e));
   }
 
   if (structure) {
@@ -227,7 +271,7 @@ export function buildProjectContext(
   }
 
   let text = lines.join("\n");
-  if (text.length > maxChars) text = `${text.slice(0, maxChars)}\n(project data truncated)`;
+  if (text.length > maxChars) text = `${v14 ? wholeLines(text, maxChars) : text.slice(0, maxChars)}\n(project data truncated)`;
   return { text, knownCommits: [...known] };
 }
 

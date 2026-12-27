@@ -80,6 +80,81 @@ test("Mentor labels: INFERENCE and UNKNOWN are never changed, and words are not 
   assert.equal(enforceClaimLabels(answer, isMined).text, answer);
 });
 
+// ── hashes in file names (rule "names-apart", the app since 2026-12-26) ───────
+
+const BUILT = "[FACT] The largest files are `assets/js/00348b81.15f60abc75.js` and assets/js/01657c2b.3f0e8bf4ba.js (see `a1b2c3d`).";
+
+test("Mentor labels: hex words in file names and paths are no citations and stay in the text", () => {
+  const { text, check } = enforceClaimLabels(BUILT, isMined, "names-apart");
+  assert.equal(text, BUILT);
+  assert.deepEqual(check, { downgraded: 0, removedCitations: [], labels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 } });
+  for (const name of [
+    "00348b81.js", "main.00348b81.js", "chunk-00348b81.js", "00348b81-chunk.css", "vendor_00348b81.js", "docs/00348b81", "00348b81/index.ts", "./00348b81",
+    "src\\00348b81\\a.ts", "`assets/[00348b81].js`", "`assets/js/$00348b81`", "`src/icon+00348b81`", "0.0.0-experimental-00348b81", "[name].00348b81.js",
+    "550e8400-e29b-41d4-a716-44665544000a", "main.00348b81.{js,css}", "`packages/lib@00348b81/index.ts`", "`src/[id].00348b81.js`",
+  ]) {
+    const line = `The change touched ${name} twice.`;
+    assert.deepEqual(citedHashes(line, "names-apart"), [], name);
+    assert.equal(enforceClaimLabels(line, () => false, "names-apart").text, line);
+  }
+});
+
+test("Mentor labels: a made-up hash next to punctuation is still a citation and is removed", () => {
+  for (const [line, left] of [
+    ["It moved (deadbee1).", "It moved."], ["It moved in deadbee1.", "It moved in."], ["In deadbee1, it moved.", "In, it moved."], ["In deadbee1: it moved.", "In: it moved."],
+    ["- deadbee1 - it moved", "- - it moved"], ["-deadbee1 it moved", "- it moved"], ["**deadbee1** moved", "**** moved"], ["It moved in deadbee1.\nThen", "It moved in.\nThen"],
+    ["From deadbee1..deadbee2 it grew", "From.. it grew"], ["Run `git show deadbee1 -- src/app.ts`", "Run `git show -- src/app.ts`"], ["See `deadbee1:src/app.ts`", "See `:src/app.ts`"],
+    ["In `origin/main..deadbee1` it moved", "In `origin/main..` it moved"], ["In `deadbee1..origin/main` it moved", "In `..origin/main` it moved"], ["See `facebook/docusaurus@deadbee1`", "See `facebook/docusaurus@`"],
+    ["See `https://github.com/o/r/compare/deadbee1...deadbee2`", "See `https://github.com/o/r/compare/...`"], ["It moved in deadbee1.[UNKNOWN] Why?", "It moved in.[UNKNOWN] Why?"], ["[UNKNOWN]-deadbee1 moved", "[UNKNOWN]- moved"],
+    ["See https://github.com/o/r/commit/deadbee1.", "See https://github.com/o/r/commit/."], ["It moved in `deadbee1`.", "It moved in."], ["`src/app.ts` came with deadbee1 and `src/b.ts`", "`src/app.ts` came with and `src/b.ts`"],
+  ]) {
+    const { text, check } = enforceClaimLabels(line, isMined, "names-apart");
+    assert.equal(text, left);
+    assert.ok(check.removedCitations.length > 0, line);
+  }
+});
+
+test("Mentor labels: a file name backs no FACT, even when its hex part is a mined commit", () => {
+  assert.equal(enforceClaimLabels("[FACT] `js/a1b2c3d.js` was added.", isMined, "names-apart").text, "[INFERENCE] `js/a1b2c3d.js` was added.");
+  assert.equal(enforceClaimLabels("[FACT] a.js was added (a1b2c3d).", isMined, "names-apart").text, "[FACT] a.js was added (a1b2c3d).");
+});
+
+test("Mentor labels: two hashes joined by a slash or a hyphen, and a hash in the web address of a repository, are citations", () => {
+  const names = (line) => enforceClaimLabels(line, isMined, "names-apart");
+  for (const line of [
+    "[FACT] The jobs module was split in a1b2c3d/0f9e8d7.", "[FACT] It grew over a1b2c3d-0f9e8d7.", "[FACT] It was split (`a1b2c3d/0f9e8d7`).", "[FACT] It was split in a1b2c3d/0f9e8d7.[UNKNOWN] Why?",
+    "[FACT] See https://github.com/o/r/tree/a1b2c3d for the state.", "[FACT] See `https://github.com/o/r/blob/a1b2c3d/src/a.ts`.", "[FACT] See https://github.com/o/r/commit/a1b2c3d.patch.",
+  ]) assert.equal(names(line).text, line);
+  for (const [line, left, removed] of [
+    ["[FACT] Split in deadbe1/deadbe2 (`a1b2c3d`)", "[FACT] Split in (`a1b2c3d`)", ["deadbe1", "deadbe2"]], ["[FACT] Split in deadbe1/a1b2c3d.", "[FACT] Split in a1b2c3d.", ["deadbe1"]],
+    ["[FACT] Split in `a1b2c3d/deadbe1`.", "[FACT] Split in `a1b2c3d`.", ["deadbe1"]], ["[FACT] Split in `deadbe1-deadbe2`.", "[INFERENCE] Split in.", ["deadbe1", "deadbe2"]],
+    ["See https://github.com/o/r/blob/deadbe1/src/a.ts", "See https://github.com/o/r/blob//src/a.ts", ["deadbe1"]],
+  ]) assert.deepEqual([names(line).text, names(line).check.removedCitations], [left, removed]);
+  for (const name of [
+    "assets/deadbe1/deadbe2.js", "deadbe1-deadbe2.js", "chunk-deadbe1-deadbe2", "x/deadbe1/deadbe2", "`assets/[deadbe1-deadbe2].js`", "20260115-deadbe1", "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "assets/blob/deadbe1.js", "assets/tree/deadbe1", "https://cdn.example/raw/deadbe1.js",
+  ]) assert.equal(names(`It touched ${name} twice.`).text, `It touched ${name} twice.`);
+});
+
+test("Mentor labels: the old rule, which the published answers were checked with, still cuts them", () => {
+  for (const args of [[], ["any-hex-word"]]) {
+    const { text, check } = enforceClaimLabels(BUILT, isMined, ...args);
+    assert.equal(text, "[FACT] The largest files are `assets/js/..js` and assets/js/..js (see `a1b2c3d`).");
+    assert.deepEqual(check.removedCitations, ["00348b81", "15f60abc75", "01657c2b", "3f0e8bf4ba"]);
+  }
+  assert.deepEqual(citedHashes("main.00348b81.js"), ["00348b81"]);
+});
+
+test("Mentor labels: 2,000 blanks after an open bracket do not hold up the server, and the tidied text is the same", () => {
+  const started = performance.now();
+  for (const blank of [" ", "\t", "\u00a0"]) assert.equal(enforceClaimLabels(`[FACT] Moved (${blank.repeat(2_000)}deadbe1`, isMined).text.trimEnd(), "[INFERENCE] Moved (");
+  assert.ok(performance.now() - started < 1_000, "the time must not grow with the cube of their number");
+  for (const [line, left] of [
+    ["a (  see  `deadbe1` ,  ; ) b", "a b"], ["a ( cf. : , deadbe1 ) b", "a b"], ["a (xem\t:\tdeadbe1)\t.", "a."], ["a (\u00a0deadbe1 \u00a0)\tb", "a b"],
+    ["a ( x , deadbe1 ) b", "a ( x) b"], ["a\tb (deadbe1)", "a\tb"], ["a (see deadbe1", "a (see"], ["a , \t, deadbe1 b", "a, b"],
+  ]) assert.equal(enforceClaimLabels(line, isMined).text, left, line);
+});
+
 // ── in the chat use case ─────────────────────────────────────────────────────
 
 const query = (rows) => {
@@ -121,6 +196,41 @@ test("Mentor labels: the chat answer, its evidence panel and the saved history a
   assert.deepEqual(result.evidence.commits, ["a1b2c3d"]);
   assert.equal(saved[0].answer.content, result.answer);
   assert.deepEqual(saved[0].answer.labelCheck, result.labelCheck);
+});
+
+test("Mentor labels: the app keeps file names whole; under ARCHTIME_METHOD=v1 it answers as it did", async (t) => {
+  t.mock.method(SnapshotModel, "find", () => query([]));
+  t.mock.method(SnapshotModel, "countDocuments", async () => 0);
+  t.mock.method(SnapshotModel, "findOne", () => query(null));
+  t.mock.method(EvidenceModel, "find", () => query([]));
+  t.mock.method(EvidenceModel, "countDocuments", async () => 0);
+  t.mock.method(ArchitectureMappingModel, "find", () => query([]));
+  const prompts = [];
+  t.mock.method(LlmModelRegistry, "resolve", async () => ({
+    modelId: null, modelKey: "test", pricing: null,
+    client: { info: { model: "test-model", host: "localhost", external: false }, complete: async (messages) => { prompts.push(messages[0].content); return BUILT; } },
+  }));
+  const asked = [];
+  const useCase = new ProjectChatUseCase(
+    { assertCanAppend: async () => {}, append: async () => ({ id: "c1", title: "t" }) },
+    { record: async () => {} },
+    { among: async (projectId, hashes) => { asked.push(hashes); return [MINED[0]]; } },
+    viewerQuestions,
+    chatSources,
+  );
+  const ask = () => useCase.execute({ project: { id: "p1", name: "api", repoUrl: "https://git.example/api" }, userId: "u-names", messages: [{ role: "user", content: "Which files?" }] });
+  const saved = process.env.ARCHTIME_METHOD;
+  try {
+    delete process.env.ARCHTIME_METHOD;
+    assert.equal((await ask()).answer, BUILT);
+    process.env.ARCHTIME_METHOD = "v1";
+    assert.match((await ask()).answer, /`assets\/js\/\.\.js`/);
+  } finally {
+    if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
+  }
+  assert.deepEqual(asked, [["a1b2c3d"], ["00348b81", "15f60abc75", "01657c2b", "3f0e8bf4ba", "a1b2c3d"]]);
+  assert.match(prompts[0], /^FILES: "source files"/m);
+  assert.doesNotMatch(prompts[1], /source files/, "the project data of 1.3");
 });
 
 test("F-06 (WF-02): the 16th question within a minute is refused (MSG10); the first 15 are answered", async (t) => {

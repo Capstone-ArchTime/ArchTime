@@ -1,4 +1,4 @@
-import { apiRequest } from '@/api/client';
+import { apiRequest } from '../api/client.ts';
 import type { MonthCount } from './mining-coverage';
 
 export type MiningJobState = {
@@ -50,8 +50,9 @@ export async function getMiningOverview(projectId: string, signal?: AbortSignal)
   };
 }
 
-export async function getMiningEstimate(projectId: string, since: string, until: string, signal?: AbortSignal): Promise<MiningEstimate> {
-  const query = new URLSearchParams({ since, until });
+/** `force`: count the commits already mined too, as startMining with `force` mines them again. */
+export async function getMiningEstimate(projectId: string, since: string, until: string, force: boolean, signal?: AbortSignal): Promise<MiningEstimate> {
+  const query = new URLSearchParams({ since, until, ...(force ? { force: 'true' } : {}) });
   const body = await apiRequest<{ data?: MiningEstimate }>(`/projects/${encodeURIComponent(projectId)}/mining/estimate?${query}`, { signal });
   if (!body?.data || typeof body.data.toMine !== 'number') throw new Error('The server returned an invalid estimate.');
   return body.data;

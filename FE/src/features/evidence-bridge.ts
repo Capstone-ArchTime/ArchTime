@@ -2,6 +2,8 @@ import { projectHref } from './project-routes.ts';
 import { apiRequest } from '@/api/client';
 import { defineMessages, message } from '../i18n/define.ts';
 import type { Params } from '../i18n/index.ts';
+import { parseStaleReasons } from './architecture/grouping-state.ts';
+import type { Staleness } from './architecture/grouping-state.ts';
 
 const TEXT = defineMessages({
   note: 'INFERENCE: computed by comparing mined snapshots.', commitNotGrouped: 'This commit has not been grouped into components yet.',
@@ -87,7 +89,7 @@ interface ImpactHead {
 }
 export type EvidenceImpact = ImpactHead & (
   | { grouped: false; reason: string }
-  | { grouped: true; mapping: { generator: string; createdAt: string; stale: boolean }; components: TouchedComponent[]; componentEdges: ComponentChange[]; unmappedFiles: { total: number; files: string[] }; unmappedPairs: number }
+  | { grouped: true; mapping: { generator: string; createdAt: string } & Staleness; components: TouchedComponent[]; componentEdges: ComponentChange[]; unmappedFiles: { total: number; files: string[] }; unmappedPairs: number }
 );
 
 /** One commit in the list of commits that changed the components of a snapshot (counts only; the file pairs are in EvidenceImpact). */
@@ -177,9 +179,10 @@ export function parseEvidenceImpact(body: unknown): EvidenceImpact | null {
   const unmapped = isRec(data.unmappedFiles) ? data.unmappedFiles : {};
   const files = list(unmapped.files, MAX_FILES).filter((f): f is string => typeof f === 'string').map(f => f.slice(0, MAX_TEXT));
   const mapping = isRec(data.mapping) ? data.mapping : {};
+  const staleReasons = parseStaleReasons(mapping.staleReasons);
   return {
     ...head, grouped: true,
-    mapping: { generator: text(mapping.generator), createdAt: stamp(mapping.createdAt), stale: mapping.stale === true },
+    mapping: { generator: text(mapping.generator), createdAt: stamp(mapping.createdAt), stale: mapping.stale === true, ...(staleReasons.length ? { staleReasons } : {}) },
     components, componentEdges, unmappedFiles: { total: Math.max(count(unmapped.total), files.length), files }, unmappedPairs: count(data.unmappedPairs),
   };
 }

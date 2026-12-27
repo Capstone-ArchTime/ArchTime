@@ -35,14 +35,14 @@ import { connectDb } from "../src/config/db.js";
 import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel.js";
 import { SnapshotModel } from "../src/infrastructure/database/models/SnapshotModel.js";
 import { EvidenceModel } from "../src/infrastructure/database/models/EvidenceModel.js";
-import { answerSlots, contextStatsOf, minedCommitFilter, preflightProblems, questionsOf } from "../src/domain/evaluation/rq2Preflight.js";
+import { answerSlots, contextStatsOf, minedCommitFilter, preflightProblems, questionsOf, RQ2_CONTEXT_VERSION } from "../src/domain/evaluation/rq2Preflight.js";
 import { LlmModelRegistry } from "../src/infrastructure/llm/registry.js";
 import { mentorProjectData, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.js";
 import { mentorData } from "../src/infrastructure/services/projectChatSources.js";
 import { citedHashes, minedCommitMatcher } from "../src/domain/mentor/claimLabels.js";
 import {
   agreementOf, answerFileName, answerIdOf, buildSheets, comparisonsOf, CONDITIONS, finalVerdicts, fingerprint, messagesFor, metricsOf, mixedRuns, parseCsv,
-  postProcess, promptVersionOf, renderReport, toCsv,
+  postProcess, promptVersionOf, renderReport, RQ2_CITATION_RULE, toCsv,
   type AnswerKey, type ClaimKey, type Condition, type FailedAnswer, type Question, type RecordedAnswer,
 } from "../src/domain/evaluation/rq2.js";
 
@@ -120,7 +120,8 @@ async function preflight(a: Args) {
   if (!a.project || !a.repo) throw new Error("preflight and run need --project <id> and --repo <name>");
   const doc = await ProjectModel.findById(a.project).lean<{ _id: unknown; name: string; description?: string; repoUrl: string }>();
   const project = doc ? { id: String(doc._id), name: doc.name, description: doc.description, repoUrl: doc.repoUrl } : null;
-  const data = project ? await mentorProjectData(project, mentorData) : null;
+  // The protocol's own version of the project data, not the app's default, which has moved on (1.4).
+  const data = project ? await mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION }) : null;
   let model: { id: string } | { error: string };
   let resolved: Awaited<ReturnType<typeof LlmModelRegistry.resolve>> | null = null;
   try {
@@ -204,7 +205,7 @@ async function run(a: Args) {
       const answer: RecordedAnswer = {
         answerId, repo: a.repo, questionId: q.id, question: q.text, answerable: q.answerable, expected: q.expected, condition, run,
         model: modelId, modelInfo: { ...model.client.info }, promptVersion, contextSha256: ctx, ...(ctx ? { contextStats, contextVersion: context.version, contextWithheld: context.withheld } : {}), questionsVersion: qVersion, settings,
-        text, raw: raw.trim(), check, validCitations: citedHashes(text).filter(isMined), usage: seen ? usage : null,
+        text, raw: raw.trim(), check, validCitations: citedHashes(text, RQ2_CITATION_RULE).filter(isMined), usage: seen ? usage : null,
         latencyMs: Math.round(performance.now() - started), askedAt, status: "ok",
       };
       if (fs.existsSync(file)) {

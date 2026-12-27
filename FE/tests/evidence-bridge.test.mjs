@@ -9,6 +9,8 @@ const {
   baselineNote, evidenceScopeText,
 } = await import('../src/features/evidence-bridge.ts');
 
+const { onlyAlgorithmChanged } = await import('../src/features/architecture/grouping-state.ts');
+
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: undefined });
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined });
 const storage = () => ({ getItem: () => null, setItem() {} });
@@ -33,6 +35,12 @@ const edge = (id, source, target, added, removed, kind = 'cross') => ({ id, kind
 const commitsBody = (commits, extra = {}) => ({ label: 'INFERENCE', note: 'n', snapshot: snap(5), limit: 20, grouped: true, mapping: { generator: 'cluster-only', createdAt: '2024-02-02T00:00:00.000Z' }, commits, skipped: 0, ...extra });
 
 // ---- parseEvidenceImpact ---------------------------------------------------------------------------------------------------
+
+test('a grouping that only an older algorithm made is told apart from one whose files changed', () => {
+  const mapping = staleReasons => parseEvidenceImpact({ data: evidenceBody({ mapping: { generator: 'cluster+llm', createdAt: '', stale: true, staleReasons } }) }).mapping;
+  assert.deepEqual(mapping(['algorithm-changed', 'x']), { generator: 'cluster+llm', createdAt: '', stale: true, staleReasons: ['algorithm-changed'] });
+  assert.deepEqual([['algorithm-changed'], ['graph-changed'], ['graph-changed', 'algorithm-changed'], undefined].map(r => onlyAlgorithmChanged(mapping(r))), [true, false, false, false]);
+});
 
 test('a grouped evidence impact is read with its components, changed dependencies and unmapped files', () => {
   const impact = parseEvidenceImpact({ success: true, data: evidenceBody() });

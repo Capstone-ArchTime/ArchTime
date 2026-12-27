@@ -241,6 +241,12 @@ test("C3 projects the saved grouping onto the chosen container, reads evidence a
   assert.equal(first.data.mapping.source, "proposed");
   assert.equal(first.data.mapping.generator, "container-louvain");
   assert.equal(first.data.mapping.signals.files, 2);
+  // The frozen research mode groups with the frozen algorithm; the proposal kept from the other mode is not reused.
+  const method = process.env.ARCHTIME_METHOD;
+  process.env.ARCHTIME_METHOD = "v1";
+  try { assert.equal((await s.components(projectId, web, snapshotId)).data.mapping.algorithmVersion, "adaptive-v2"); }
+  finally { if (method === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = method; }
+  assert.equal(first.data.mapping.algorithmVersion, "adaptive-v3");
   const apiResult = await s.components(projectId, "api-api", snapshotId);
   assert.equal(apiResult.data.mapping.signals.files, 1);
   assert.equal(apiResult.data.components.length, 0);
@@ -282,6 +288,13 @@ test("C3 projects the saved grouping onto the chosen container, reads evidence a
   assert.deepEqual(stale.coverage.unassignedFiles, [api]);
   assert.equal(stale.relationships.length, 0);
   assert.equal((await cached.evidence(projectId, rel.id, snapshotId)).reason, "relationship-not-found");
+  // Only the grouping algorithm is newer: old until a manager confirms the components, by the rule of the Architecture Map.
+  await ArchitectureMappingModel.updateOne(scope, { $set: { generator: "cluster+llm", algorithmVersion: "cluster-louvain-1", graphHash: graphHash(graph) } });
+  const state = async () => { const { stale, staleReasons, confirmed } = (await cached.components(projectId, web, snapshotId)).data.mapping; return [stale, staleReasons, confirmed?.by]; };
+  assert.deepEqual(await state(), [true, ["algorithm-changed"], undefined]);
+  const { ArchitectureVersionModel } = await import("../src/infrastructure/database/models/ArchitectureReviewModels.ts");
+  await ArchitectureVersionModel.create({ ...scope, confirmedBy: "pm", confirmedAt: new Date() });
+  assert.deepEqual(await state(), [false, undefined, "pm"]);
   assert.deepEqual(await SnapshotModel.findById(snapshotId).lean(), before);
   assert.equal(await ArchitectureContainerAnalysisModel.countDocuments(scope), 1);
 });

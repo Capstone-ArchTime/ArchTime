@@ -21,6 +21,8 @@ import ArchitectureChangeSummary from '@/components/compare/ArchitectureChangeSu
 import { getArchitectureOverview } from '@/features/architecture/api';
 import type { ArchitectureOverview } from '@/features/architecture/overview';
 import ComponentMatchPanel from '@/components/compare/ComponentMatchPanel';
+import PackageChangesPanel from '@/components/compare/PackageChangesPanel';
+import { readBy } from '@/features/extractor';
 import CompareDiagram, { GROUP_HEIGHT, GROUP_WIDTH } from '@/components/compare/CompareDiagram';
 import CompareFilesDrawer from '@/components/compare/CompareFilesDrawer';
 import { OTHER, buildCompareGraph, layoutCompareGraph, compareFiles } from '@/features/compare-graph';
@@ -585,7 +587,7 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
           message={m.language === 'vi' ? 'Chưa có cặp snapshot phù hợp. Chọn hai phiên bản khác nhau để so sánh C4.' : 'No matching snapshot pair. Select two distinct revisions to compare C4.'} />}
         {c4 ? snapshotsLoaded && baseSnapshot && targetSnapshot && baseId !== targetId && <React.Suspense fallback={<p>Loading C4…</p>}>
           <C4Compare key={[selectedProjectId, baseId, targetId, reloadKey, c4Refresh].join(':')}
-            extractorChanged={(baseSnapshot.extractor ?? 'v1') !== (targetSnapshot.extractor ?? 'v1')}
+            extractorChanged={readBy(baseSnapshot.extractor) !== readBy(targetSnapshot.extractor)}
             project={selectedProjectId} projectName={selectedWorkspace?.name ?? ''} ids={[baseId, targetId]} vi={m.language === 'vi'}
             initialContainer={routeProject === selectedProjectId ? params.get('container') ?? undefined : undefined} />
           <Button onClick={() => refreshC4(k => k + 1)}>{m.language === 'vi' ? 'Tải lại C4' : 'Reload C4'}</Button>
@@ -600,7 +602,11 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
           </section>
         )}
 
-        {/* 3. FILE DETAIL: a drill-down, closed until asked for. */}
+        {/* 3. PACKAGES: what is too small to move a component; needs no components. */}
+        {match && selectedProjectId && match.baseId && match.targetId && match.baseId !== match.targetId
+          && <PackageChangesPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} />}
+
+        {/* 4. FILE DETAIL: a drill-down, closed until asked for. */}
         <details className="group/files space-y-6 border border-[var(--at-line)] bg-[var(--at-panel)] p-4 open:pb-6">
           <summary className="cursor-pointer select-none text-sm font-bold uppercase tracking-wide text-[var(--at-text)]">
             {m('fileDetails')} <span className="ml-2 text-xs font-normal normal-case tracking-normal text-[var(--at-muted)]">{m('fileDetailsHint')}</span>

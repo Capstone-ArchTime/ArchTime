@@ -3,7 +3,8 @@ import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { ArchitectureVersionModel, ChangeReviewModel } from "../database/models/ArchitectureReviewModels.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { REVIEW_NOTE_MAX, isReviewStatus, timelineOf, type ArchitectureVersion, type ReviewStatus } from "../../domain/architecture/versions.js";
-import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
+import { ArchitectureService } from "./ArchitectureService.js";
+import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 
 const parseNote = (value: unknown): string => {
   if (value === undefined || value === null) return "";
@@ -15,6 +16,8 @@ const snapshotId = (value: unknown, name: string): string => {
   if (typeof value !== "string" || !mongoose.isValidObjectId(value)) throw new BadRequestError(`Invalid ${name}.`, "VALIDATION_ERROR");
   return value;
 };
+
+const REGROUPED = "ArchTime read or grouped these two snapshots in different ways, so this change may not come from the code. Mine the project again if needed, regenerate the components that were made the older way, then decide.";
 
 type Groupings = { before: Date | null; after: Date | null };
 
@@ -84,7 +87,10 @@ export class ArchitectureReviewService {
     return rows.map(r => ({ changeKey: r.changeKey, status: r.status, note: r.note ?? "", reviewedBy: r.reviewedBy, reviewedAt: r.updatedAt, stale: staleness(r.groupings, now) }));
   }
 
-  /** Confirms or rejects one change; `detected` takes the decision back. */
+  /**
+   * Confirms or rejects one change; `detected` takes the decision back. Refused while ArchTime made the two groupings in ways
+   * that do not compare: the change may be ArchTime's own, and confirmed changes are taught in learning paths.
+   */
   static async review(projectId: string, input: { before: unknown; after: unknown; changeKey: unknown; status: unknown; note?: unknown }, userId: string) {
     const b = snapshotId(input.before, "before"), a = snapshotId(input.after, "after");
     if (b === a) throw new BadRequestError("Choose two different snapshots.", "VALIDATION_ERROR");
@@ -99,6 +105,7 @@ export class ArchitectureReviewService {
       return { changeKey: input.changeKey, status, note: "", reviewedBy: null, reviewedAt: null, stale: null };
     }
     const note = parseNote(input.note);
+    if (await ArchitectureService.regrouped(projectId, b, a)) throw new ConflictError(REGROUPED, "CONFLICT");
     // The decision is about these two groupings: recorded, so a later regrouping shows it as made on an older one.
     const groupings = await groupingsOf(projectId, b, a);
     const row = await ChangeReviewModel.findOneAndUpdate(key, { $set: { status, note, reviewedBy: userId, groupings } }, { upsert: true, new: true }).lean();

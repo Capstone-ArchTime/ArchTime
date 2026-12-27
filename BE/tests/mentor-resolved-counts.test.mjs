@@ -4,8 +4,11 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { buildProjectContext, citedEvidence } from '../src/application/use-cases/llm/ProjectChatContext.ts';
 import { mentorProjectData } from '../src/application/use-cases/llm/ProjectChatUseCase.ts';
+import { chatFocusSource } from '../src/infrastructure/services/chatFocusSource.ts';
 import { mentorData, productMentorData } from '../src/infrastructure/services/projectChatSources.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
+import { CommitChangeModel } from '../src/infrastructure/database/models/CommitChangeModel.ts';
+import { EvidenceModel } from '../src/infrastructure/database/models/EvidenceModel.ts';
 
 // ARCH-02A (decision Q-29): the product's mentor gives file dependencies first and names raw imports apart, the same way in
 // the snapshot lines, the evidence lines, the largest changes and the citations. The research path (mentorData, used by
@@ -74,7 +77,7 @@ test('the largest changes are ranked by file dependencies in the product, and th
   assert.doesNotMatch(resolved.context.text, /`1111111` 2026-10-02: \+1\/-1 dependencies/, 'S1 is not among the largest changes');
   const older = await mentorProjectData(project, source({ countBasis: 'resolved', countedTopChanges: async () => ({ basis: 'raw', changes: [{ hash: '0'.repeat(40), date: day(1), depAdded: 4, depRemoved: 1 }] }) }));
   assert.match(older.context.text, /counts raw imports: this workspace was mined before file dependencies were counted/);
-  const research = await mentorProjectData(project, source());
+  const research = await mentorProjectData(project, source(), { version: '1.3' }); // as scripts/rq2.ts asks for it
   assert.equal(research.counts, 'raw');
   assert.doesNotMatch(research.context.text, /COUNTS:|file dependencies/);
   assert.match(research.context.text, /- `1111111` 2026-10-02: \+1\/-1 dependencies/, 'raw ranking from topChanges, as published');
@@ -113,4 +116,61 @@ test('the product ranks largest changes by file dependencies; the research sourc
     if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
   }
   assert.equal(mentorData.countBasis, undefined, 'the research source has no count basis');
+});
+
+test('every list of commits the product reads says which extractor read each of them', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const row = (hash, d, extra) => ({ projectId: 'kt', hash, fullHash: hash.repeat(6).slice(0, 40), title: hash, author: 'a', date: new Date(day(d)), branches: [], depAdded: d, depRemoved: 0, ...extra });
+  const rows = await SnapshotModel.insertMany([row('6666666', 6, { extractor: 'current' }), row('7777777', 7, { extractor: 'java-types', resolvedAdded: 1, resolvedRemoved: 0 })]);
+  const said = (list) => list.map(s => [s.hash, s.extractor]);
+  const both = [['7777777', 'java-types'], ['6666666', 'current']];
+  assert.deepEqual(said(await productMentorData.recentSnapshots('kt', 10)), both);
+  assert.deepEqual(said(await productMentorData.namedSnapshots('kt', ['6666666', '7777777'])), both);
+  assert.deepEqual(said(await productMentorData.mappedSnapshots('kt', rows.map(r => String(r._id)))), [...both].reverse());
+  assert.deepEqual(said(await productMentorData.topChanges('kt', 10)), both);
+  assert.deepEqual(said((await productMentorData.countedTopChanges('kt', 10)).changes), [both[0]]);
+});
+
+test('evidence of a commit that left the repository is not given in the product; the research source and v1 list it', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const row = (hash, d, extra) => ({ projectId: 'gone', hash, fullHash: hash.repeat(6).slice(0, 40), title: hash, author: 'a', date: new Date(day(d)), branches: [], ...extra });
+  await SnapshotModel.insertMany([row('4444444', 4), row('5555555', 5, { missingSince: new Date() })]);
+  const record = (projectId, commit, d) => ({ projectId, commit, changeTitle: commit, type: 'DEPENDENCY CHANGE', repository: 'r', date: new Date(day(d)), summary: 's' });
+  await EvidenceModel.insertMany([record('gone', '4444444', 4), record('gone', '5555555', 5), record('other', '5555555', 5)]);
+  const read = async (source, projectId) => [(await source.recentEvidences(projectId, 10)).map(e => e.commit), await source.countEvidences(projectId)];
+  const saved = process.env.ARCHTIME_METHOD;
+  delete process.env.ARCHTIME_METHOD;
+  try {
+    assert.deepEqual(await read(productMentorData, 'gone'), [['4444444'], 1]);
+    assert.deepEqual(await read(productMentorData, 'other'), [['5555555'], 1], 'another project keeps its own');
+    assert.deepEqual(await read(mentorData, 'gone'), [['5555555', '4444444'], 2]);
+    process.env.ARCHTIME_METHOD = 'v1';
+    assert.deepEqual(await read(productMentorData, 'gone'), [['5555555', '4444444'], 2]);
+  } finally {
+    if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
+  }
+});
+
+test('the FOCUS block names only commits a citation can stand on: mined ones still in the repository; v1 lists every record', async t => {
+  if (unavailable) return t.skip(unavailable);
+  const nodes = [{ id: 'src/a.ts', name: 'a.ts', type: 'module' }];
+  const at = (d) => new Date(Date.UTC(2026, 9, d));
+  const full = (n) => String(n).padStart(7, '0').padEnd(40, 'a');
+  const row = (n, extra) => ({ projectId: 'focus', hash: full(n).slice(0, 7), fullHash: full(n), title: `commit ${n}`, author: 'a', date: at(n), branches: [], nodes, edges: [], ...extra });
+  // Commit 28 was squashed away and 3 to 27 were never mined: more of them than the block reads records.
+  await SnapshotModel.insertMany([row(1), row(2), row(28, { missingSince: new Date() }), row(30)]);
+  await CommitChangeModel.insertMany(Array.from({ length: 28 }, (_, i) => ({ projectId: 'focus', hash: full(i + 1), date: at(i + 1), files: ['src/a.ts'], parents: [] })));
+  const named = async () => {
+    const { text } = await chatFocusSource.describe('focus', { kind: 'file', id: 'src/a.ts' });
+    return text.slice(text.indexOf('Recent commits')).split('\n').map(l => l.replace(/^- `0*(\d+)`.*?( "commit \d+")? \(changed.*$/, '$1$2'));
+  };
+  const saved = process.env.ARCHTIME_METHOD;
+  delete process.env.ARCHTIME_METHOD;
+  try {
+    assert.deepEqual(await named(), ['Recent commits that changed it (mined commits only):', '2 "commit 2"', '1 "commit 1"']);
+    process.env.ARCHTIME_METHOD = 'v1';
+    assert.deepEqual(await named(), ['Recent commits that changed it:', '28 "commit 28"', '27', '26', '25', '24']);
+  } finally {
+    if (saved === undefined) delete process.env.ARCHTIME_METHOD; else process.env.ARCHTIME_METHOD = saved;
+  }
 });

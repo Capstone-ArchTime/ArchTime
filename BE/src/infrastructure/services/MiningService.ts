@@ -39,7 +39,8 @@ import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../..
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
-import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel } from '../../config/method.js';
+import '../../config/processGuards.js';
+import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel, type ExtractorVersion } from '../../config/method.js';
 import { graphHash } from '../../domain/architecture/buildView.js';
 import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
@@ -72,6 +73,17 @@ const isEvident = (basis: EvidenceBasis, diff: Counts) =>
  * large graph (50 commits of ~2,000 edges) needed over 100 MB at once and ran a 512 MB server out of memory.
  */
 const SNAPSHOTS_PER_INSERT = 5;
+/** Git for Windows refuses paths over 260 characters without it; elsewhere it changes nothing. */
+const LONG_PATHS = ['-c', 'core.longpaths=true'];
+/**
+ * Git prints a path with letters outside ASCII in quotes, each byte as a number ("src/\304\220..."), unless it is told
+ * not to; such a name is the name of no file in the snapshot. The frozen method (ARCHTIME_METHOD=v1) keeps the names it was run with.
+ */
+export const plainPaths = () => (evidenceBasis() === 'raw' ? [] : ['-c', 'core.quotepath=false']);
+/** A name recorded before that, with a byte outside ASCII as a number. */
+const NUMBERED_NAME = /^".*\\[2-3][0-7]{2}/;
+/** A lock of Git older than this is not of a checkout that is still running. */
+const STALE_LOCK_MS = 60_000;
 const BUSY_MESSAGE = 'A job is already queued or running for this workspace';
 /** Commits per `git log --no-walk` call when recording changed files: their hashes must fit on one command line. */
 const COMMITS_PER_LOG = 300;
@@ -236,7 +248,7 @@ export class MiningService {
     const pending = selectPending(commits, mined, request);
     return {
       inRange: inRange.length,
-      alreadyMined: inRange.length - (request.force ? 0 : pending.length),
+      alreadyMined: inRange.length - selectPending(commits, mined, { ...request, force: false }).length,
       toMine: pending.length,
       batchSize: batchSize(),
       batchCount: Math.ceil(pending.length / batchSize()),
@@ -350,6 +362,45 @@ export class MiningService {
   }
 
   // ---------- worker ----------
+
+  /**
+   * Puts one commit's files in the clone. A checkout that fails half way (a path too long for Windows, a full disk) leaves
+   * the files it had written, and Git does not take them away later because no commit it checked out has them: they were
+   * read as part of every commit after it. They are removed, and long paths are allowed. The frozen method
+   * (ARCHTIME_METHOD=v1) keeps the plain checkout its results were mined with.
+   */
+  private static async checkout(git: SimpleGit, hash: string, version: ExtractorVersion) {
+    if (version === 'v1') { await git.raw(['checkout', '--force', '--quiet', hash]); return; }
+    try {
+      await git.raw([...LONG_PATHS, 'checkout', '--force', '--quiet', hash]);
+    } catch (error) {
+      await this.removeLeftovers(git);
+      throw error;
+    }
+  }
+
+  /** Removes what no checked-out commit put in the clone; the clone holds nothing else (it is a cache, made here). */
+  private static async removeLeftovers(git: SimpleGit) {
+    try { await git.raw([...LONG_PATHS, 'clean', '-ffdxq']); } catch (error) { console.warn('[mining] files left by a stopped checkout could not be removed:', String((error as Error)?.message ?? error).slice(0, 200)); }
+  }
+
+  /**
+   * Makes the clone ready for a run, after one that was stopped inside a checkout and between the two methods.
+   *  - A checkout that was killed leaves Git's lock on the index, and every checkout after it would fail. One job works on a clone
+   *    and nothing else writes the index, so an old lock belongs to nobody. A fresh one can be of a Git that outlived the
+   *    server; it stays, and the run fails.
+   *  - The frozen method takes the clone as it finds it, except after the current method: on Windows its plain checkout cannot
+   *    take away the long paths that method wrote, and would read them as part of every commit. The clone is emptied then.
+   */
+  private static async prepareClone(git: SimpleGit, dir: string, version: ExtractorVersion) {
+    const usedByCurrent = path.join(dir, '.git', 'archtime-current'), lock = path.join(dir, '.git', 'index.lock');
+    if (version === 'v1' && !fs.existsSync(usedByCurrent)) return;
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > STALE_LOCK_MS) fs.rmSync(lock); } catch { /* no lock, or one still held */ }
+    if (version !== 'v1') { fs.writeFileSync(usedByCurrent, ''); await this.removeLeftovers(git); return; }
+    await git.raw([...LONG_PATHS, 'read-tree', '--empty']);
+    await git.raw([...LONG_PATHS, 'clean', '-ffdxq']);
+    fs.rmSync(usedByCurrent);
+  }
 
   private static repoDir(projectId: string) {
     return path.join(CACHE_ROOT, String(projectId));
@@ -473,7 +524,7 @@ export class MiningService {
       }
       const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
       const isMined = (hash: string) => index.full.has(hash) || index.short.has(hash.substring(0, 7));
-      // Read once, so one run never mixes extractor versions. Go imports through go.mod and Java imports by type,
+      // Read once, so one run never mixes extractor versions. Go imports through go.mod, Java imports by type, JS/TS imports through aliases and workspace packages,
       // unless the frozen v1 extractor is asked for (config/method.ts, Q-28).
       const version = extractorVersion();
       const basis = evidenceBasis();
@@ -487,6 +538,8 @@ export class MiningService {
       let failed = 0;
       let firstFailure = '';
       let lastWrite = 0;
+
+      if (batches.length) await this.prepareClone(git, this.repoDir(String(project._id)), version);
 
       for (let b = 0; b < batches.length; b++) {
         checkCancel();
@@ -502,9 +555,10 @@ export class MiningService {
           }
 
           try {
-            await git.raw(['checkout', '--force', '--quiet', commit.hash]);
-            const { nodes, edges } = extractDependencies(this.repoDir(String(project._id)), { goModules: version !== 'v1', javaTypes: version !== 'v1' });
-            const extractor = extractorLabel(version, nodes);
+            await this.checkout(git, commit.hash, version);
+            const current = version !== 'v1';
+            const { nodes, edges, packageLinks } = extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current });
+            const extractor = extractorLabel(version, nodes, packageLinks);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
@@ -625,7 +679,7 @@ export class MiningService {
    */
   private static async assessRepository(projectId: string, git: SimpleGit, tags: number): Promise<void> {
     try {
-      const files = (await git.raw(['ls-tree', '-r', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
+      const files = (await git.raw([...plainPaths(), 'ls-tree', '-r', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
       let packageJson: Record<string, unknown> | null = null;
       if (files.includes('package.json')) {
         try { packageJson = JSON.parse(await git.raw(['show', 'HEAD:package.json'])); } catch { packageJson = null; }
@@ -725,25 +779,27 @@ export class MiningService {
    * Records the files each commit changed, for the commits of the history not recorded yet (every commit, mined or not),
    * so the onboarding hotspots can count changes without the clone (OnboardingGuideService). The same rules as the
    * clone's `git log --no-renames --name-only`: a rename is a delete plus an add, a merge lists no file. A failure is
-   * logged and never fails the job: the hotspots then fall back to the clone.
+   * logged and never fails the job: the hotspots then fall back to the clone. Commits recorded with numbered names are
+   * recorded again, except by the frozen method.
    */
   private static async recordChangedFiles(projectId: string, git: SimpleGit, commits: CommitRef[], onStage: (stage: string) => Promise<void>): Promise<void> {
     try {
-      const known = new Set((await CommitChangeModel.find({ projectId }).select('hash -_id').lean()).map(r => r.hash));
+      const plain = plainPaths().length > 0;
+      const known = new Set((await CommitChangeModel.find({ projectId, ...(plain ? { files: { $not: NUMBERED_NAME } } : {}) }).select('hash -_id').lean()).map(r => r.hash));
       const missing = commits.filter(c => !known.has(c.hash));
       if (!missing.length) return;
       const parts = chunk(missing, COMMITS_PER_LOG);
       for (let i = 0; i < parts.length; i++) {
         await onStage(`Recording changed files (${Math.min((i + 1) * COMMITS_PER_LOG, missing.length)} of ${missing.length} commits)`);
         const out = await git.raw([
-          'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x01%H%x09%cI%x09%P', ...parts[i].map(c => c.hash), '--',
+          ...plainPaths(), 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x01%H%x09%cI%x09%P', ...parts[i].map(c => c.hash), '--',
         ]);
         const docs = parseChangedFiles(out).map(c => ({
           projectId, hash: c.hash, parents: c.parents, date: c.date,
           files: c.files.slice(0, FILES_PER_COMMIT), ...(c.files.length > FILES_PER_COMMIT ? { filesTruncated: true } : {}),
         }));
         if (docs.length) {
-          await CommitChangeModel.bulkWrite(docs.map(doc => ({ updateOne: { filter: { projectId, hash: doc.hash }, update: { $setOnInsert: doc }, upsert: true } })), { ordered: false });
+          await CommitChangeModel.bulkWrite(docs.map(doc => ({ updateOne: { filter: { projectId, hash: doc.hash }, update: plain ? { $set: doc } : { $setOnInsert: doc }, upsert: true } })), { ordered: false });
         }
       }
     } catch (error) {
@@ -831,11 +887,11 @@ export class MiningService {
     let changedFiles: string[] = [];
     try {
       if (scope === 'commit') {
-        patch = capPatch(await git.show([commit.hash, '--patch']));
-        changedFiles = (await git.show([commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
+        patch = capPatch(await git.raw([...plainPaths(), 'show', commit.hash, '--patch']));
+        changedFiles = (await git.raw([...plainPaths(), 'show', commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
       } else {
-        patch = capPatch(await git.raw(['diff', baseHash, commit.hash]));
-        changedFiles = (await git.raw(['diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
+        patch = capPatch(await git.raw([...plainPaths(), 'diff', baseHash, commit.hash]));
+        changedFiles = (await git.raw([...plainPaths(), 'diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
       }
     } catch { /* evidence is best-effort */ }
     let type = 'DEPENDENCY CHANGE';
