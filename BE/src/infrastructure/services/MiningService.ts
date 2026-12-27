@@ -3,6 +3,7 @@ import { assessSuitability } from '../../domain/mining/suitability.js';
 import { filesToRead, parseContributors, parseTree, repositoryOverview } from '../../domain/mining/repositoryOverview.js';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import fs from 'fs';
+import { getHeapStatistics } from 'node:v8';
 import path from 'path';
 import { ProjectModel } from '../database/models/ProjectModel.js';
 import { MiningJobModel, JobStatus, JobKind } from '../database/models/MiningJobModel.js';
@@ -31,6 +32,7 @@ import {
   type TagIndex,
 } from '../../domain/mining/miningPlan.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
+import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
 import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
 import { timelineFromRevList, timelineUpdates, type Timeline } from '../../domain/mining/timeline.js';
@@ -49,9 +51,24 @@ const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
 /** How much of a commit's error a failed job shows; the server log has all of it. */
 const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
+/** The jobs that clone, fetch or check out a repository. */
+const REPOSITORY_JOBS: ReadonlySet<string> = new Set([JobKind.SCAN, JobKind.MINE, JobKind.WATCH]);
+const SMALL_MACHINE_BYTES = 1024 ** 3;
+const OUT_OF_MEMORY_MESSAGE = 'This repository needs more memory than mining may use here. The commits mined so far are kept: mine again to go on from there.';
+// Trying again would end the same way.
+const NO_PROGRESS_MESSAGE = 'This repository needs more memory than mining may use here, and nothing new could be mined. The commits mined before are kept. Ask an administrator to give mining more memory.';
+const ENDED_EARLY_MESSAGE = 'Mining stopped unexpectedly. The commits mined so far are kept: mine again to go on from there.';
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
 const RECENT_GRAPHS = 64;
+/**
+ * The same value without a hold on the text it was cut from: V8 keeps a piece of a string as a pointer into the whole one,
+ * so the paths of one graph kept every source file of the commit in memory, and a capped patch the full one.
+ */
+const detached = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+/** What one file or link of a graph takes in memory, roughly; and the share of the heap that graphs in hand may take. */
+const BYTES_PER_ITEM = 400;
+const GRAPHS_SHARE_OF_HEAP = 1 / 5;
 /**
  * A mined graph with the extractor version that read it (absent on snapshots mined before it was kept: v1) and its
  * fingerprint (buildView.ts graphHash; absent on snapshots mined before it was kept).
@@ -112,7 +129,8 @@ const gitSafeEnv = () => Object.fromEntries(
 ) as Record<string, string>;
 
 /**
- * Batch mining. Jobs run in-process through a small queue:
+ * Batch mining. Jobs go through a small queue. The server gives each job that reads a repository a process of its own
+ * (`launch`), so one that runs out of memory ends alone; the others, and every job of a test or a script, run in place:
  *  - a `scan` job clones/fetches the repo and records its commit history (no AST work);
  *  - a `mine` job analyzes a chosen date range, or every commit not yet mined, in batches.
  * The repository is cached per project so continuing a partial mine does not re-clone.
@@ -122,10 +140,16 @@ export class MiningService {
   private static readonly queue: string[] = [];
   private static readonly running = new Set<string>();
   private static readonly cancelled = new Set<string>();
+  /** Starts a repository job in a process of its own; set by server.ts. Without it jobs run in this process. */
+  public static launch: LaunchMining | null = null;
+  /** The processes of the running repository jobs, by job. */
+  private static readonly processes = new Map<string, MiningProcess>();
+  /** Queued and running jobs that read a repository, and so get a process. */
+  private static readonly repositoryJobs = new Set<string>();
   /**
    * Workspaces whose job is being created right now. The "no active job" check and the insert are two database calls, so
    * two requests at once (a click and the automatic check) could both pass the check and run two jobs on one clone. Jobs
-   * run in this process (one back-end instance), so holding the workspace here for that moment keeps it to one job.
+   * are started by this process only (one back-end instance), so holding the workspace here for that moment keeps it to one job.
    */
   private static readonly claiming = new Set<string>();
   private static readonly credentials = new MongoOrganizationCredentialRepository();
@@ -141,13 +165,16 @@ export class MiningService {
    * LinkCommitsToTasksUseCase). Set by the container. Awaited so links follow the batch, but its errors are only logged:
    * a failed link never fails the mining job (POST /tasks/link links everything again).
    */
-  public static onBatchSaved: ((projectId: string, commits: { hash: string; fullHash: string; title: string; trailers: string[]; author: string; date: Date }[]) => Promise<unknown>) | null = null;
+  public static onBatchSaved: ((projectId: string, commits: SavedCommit[]) => Promise<unknown>) | null = null;
 
   private static async afterBatchSaved(projectId: string, snapshotDocs: any[]) {
-    const hook = this.onBatchSaved;
-    if (!hook || !snapshotDocs.length) return;
+    if (!snapshotDocs.length) return;
+    await this.linkBatch(projectId, snapshotDocs.map(d => ({ hash: d.hash, fullHash: d.fullHash, title: d.title, trailers: d.trailers ?? [], author: d.author, date: d.date })));
+  }
+
+  private static async linkBatch(projectId: string, commits: SavedCommit[]) {
     try {
-      await hook(projectId, snapshotDocs.map(d => ({ hash: d.hash, fullHash: d.fullHash, title: d.title, trailers: d.trailers ?? [], author: d.author, date: d.date })));
+      await this.onBatchSaved?.(projectId, commits);
     } catch (error) {
       console.error(`[tasks] linking commits of project ${projectId} to tasks failed:`, error);
     }
@@ -224,7 +251,9 @@ export class MiningService {
     // Queued, or "running" with no worker in this process (nothing would ever notice the flag): cancel at once.
     if (job.status === JobStatus.QUEUED || (job.status === JobStatus.RUNNING && !this.running.has(jobId))) {
       const at = this.queue.indexOf(jobId);
-      if (at >= 0) this.queue.splice(at, 1);
+      if (at >= 0) { this.queue.splice(at, 1); this.repositoryJobs.delete(jobId); }
+      // Its process may be starting and not have marked the job as running yet.
+      if (this.running.has(jobId)) this.requestStop(jobId);
       // A mining job left running by a dead worker set its project to ANALYZING: settle it before the job is shown ended.
       if (job.status === JobStatus.RUNNING && (job.kind === JobKind.MINE || job.kind === JobKind.WATCH)) await this.settleProjectStatus(String(job.projectId), false);
       job.stage = options.stage ?? (job.status === JobStatus.QUEUED ? 'Cancelled before start' : 'Cancelled');
@@ -232,7 +261,7 @@ export class MiningService {
       job.finishedAt = new Date();
       await job.save();
     } else if (job.status === JobStatus.RUNNING) {
-      this.cancelled.add(jobId);
+      this.requestStop(jobId);
       job.stage = 'Stopping after the current commit';
       await job.save();
     }
@@ -287,7 +316,7 @@ export class MiningService {
     };
   }
 
-  /** Called on boot: jobs run in this process, so anything still active was interrupted. */
+  /** Called on boot: a job never outlives the server that started it (miningWorker.ts), so anything still active was interrupted. */
   public static async recoverInterruptedJobs(): Promise<void> {
     const stale = await MiningJobModel.find({ status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } });
     for (const job of stale) {
@@ -307,8 +336,8 @@ export class MiningService {
     for (const { _id } of active) {
       const id = String(_id);
       const at = this.queue.indexOf(id);
-      if (at >= 0) this.queue.splice(at, 1);
-      this.cancelled.add(id);
+      if (at >= 0) { this.queue.splice(at, 1); this.repositoryJobs.delete(id); }
+      this.requestStop(id);
     }
     await Promise.all([
       SnapshotModel.deleteMany({ projectId }),
@@ -340,6 +369,7 @@ export class MiningService {
         batchSize: batchSize(),
         ...fields,
       });
+      if (REPOSITORY_JOBS.has(fields.kind as string)) this.repositoryJobs.add(job.id);
       this.queue.push(job.id);
       this.pump();
       return job.id;
@@ -349,17 +379,70 @@ export class MiningService {
   }
 
   private static pump() {
-    while (this.running.size < this.maxConcurrent && this.queue.length > 0) {
-      const jobId = this.queue.shift() as string;
+    while (this.running.size < this.maxConcurrent) {
+      const roomForAnother = [...this.running].filter(id => this.repositoryJobs.has(id)).length < this.maxProcesses();
+      const next = this.queue.findIndex(id => roomForAnother || !this.repositoryJobs.has(id));
+      if (next < 0) return;
+      const [jobId] = this.queue.splice(next, 1);
       this.running.add(jobId);
-      this.run(jobId)
+      (this.launch && this.repositoryJobs.has(jobId) ? this.runApart(jobId, this.launch) : this.run(jobId))
         .catch(console.error)
         .finally(() => {
           this.running.delete(jobId);
           this.cancelled.delete(jobId);
+          this.repositoryJobs.delete(jobId);
           this.pump();
         });
     }
+  }
+
+  /** How many repository jobs run at once: MINING_MAX_CONCURRENT, else one on a machine with less than 1 GB, where two would end each other. */
+  private static maxProcesses(): number {
+    const memory = process.constrainedMemory?.() ?? 0;
+    return this.launch && !process.env.MINING_MAX_CONCURRENT && memory > 0 && memory < SMALL_MACHINE_BYTES ? 1 : this.maxConcurrent;
+  }
+
+  /** Runs a repository job in its own process and settles the job when that process ended without doing so. */
+  private static async runApart(jobId: string, launch: LaunchMining) {
+    let end: MiningProcessEnd;
+    let saved = false;
+    try {
+      const child = launch(jobId, {
+        batchSaved: (projectId, commits) => { saved = true; return this.linkBatch(projectId, commits); },
+        historyChanged: projectId => this.afterHistoryChange(projectId),
+      });
+      this.processes.set(jobId, child);
+      if (this.cancelled.has(jobId)) child.stop();
+      end = await child.ended;
+    } catch (error) {
+      end = { code: null, signal: null, error: error as Error };
+    } finally {
+      this.processes.delete(jobId);
+    }
+    await this.settleAbandoned(jobId, end, saved);
+  }
+
+  private static async settleAbandoned(jobId: string, end: MiningProcessEnd, saved: boolean) {
+    const job = await MiningJobModel.findById(jobId);
+    if (!job || (job.status !== JobStatus.QUEUED && job.status !== JobStatus.RUNNING)) return;
+    console.error(`[mining] the process of job ${jobId} ended early:`, end.error?.message ?? `code ${end.code}, signal ${end.signal}`);
+    if (this.cancelled.has(jobId)) {
+      await this.finishJob(jobId, String(job.projectId), false, { status: JobStatus.CANCELLED, stage: 'Cancelled - mined commits were kept', finishedAt: new Date() });
+      return;
+    }
+    const error = !outOfMemory(end) ? ENDED_EARLY_MESSAGE : saved ? OUT_OF_MEMORY_MESSAGE : NO_PROGRESS_MESSAGE;
+    await this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + error, error, finishedAt: new Date() });
+  }
+
+  /** Tells a running job to stop at its next check, in whichever process it runs. */
+  public static requestStop(jobId: string) {
+    this.cancelled.add(jobId);
+    this.processes.get(jobId)?.stop();
+  }
+
+  /** Runs one queued job to its end in this process (miningWorker.ts). */
+  public static runHere(jobId: string): Promise<void> {
+    return this.run(jobId);
   }
 
   // ---------- worker ----------
@@ -533,6 +616,10 @@ export class MiningService {
       // Graphs of this batch (not saved yet) and of the last few commits mined, by full hash.
       const batchGraphs = new Map<string, MinedGraph>();
       const recent = new Map<string, MinedGraph>();
+      // On a small heap a large repository can not keep that many: it keeps fewer, and saves before the batch is full.
+      const sizeOf = (graph: MinedGraph) => graph.nodes.length + graph.edges.length;
+      const roomFor = Math.floor((getHeapStatistics().heap_size_limit * GRAPHS_SHARE_OF_HEAP) / BYTES_PER_ITEM);
+      let recentSize = 0;
       const graphOf = async (hash: string) => batchGraphs.get(hash) ?? recent.get(hash) ?? (await this.loadGraph(String(project._id), hash));
 
       const processedHashes = new Set<string>();
@@ -545,8 +632,18 @@ export class MiningService {
 
       for (let b = 0; b < batches.length; b++) {
         checkCancel();
-        const snapshotDocs: any[] = [];
-        const evidenceDocs: any[] = [];
+        let snapshotDocs: any[] = [];
+        let evidenceDocs: any[] = [];
+        let unsavedSize = 0;
+        // Persists what is analyzed so far, so a cancel or crash keeps it.
+        const save = async () => {
+          if (request.force) await this.replaceSnapshots(String(project._id), snapshotDocs);
+          else for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) await SnapshotModel.insertMany(part, { ordered: false });
+          if (evidenceDocs.length) await EvidenceModel.insertMany(evidenceDocs, { ordered: false });
+          await this.afterBatchSaved(String(project._id), snapshotDocs);
+          batchGraphs.clear();
+          [snapshotDocs, evidenceDocs, unsavedSize] = [[], [], 0];
+        };
 
         for (const commit of batches[b]) {
           checkCancel();
@@ -559,7 +656,7 @@ export class MiningService {
           try {
             await this.checkout(git, commit.hash, version);
             const current = version !== 'v1';
-            const { nodes, edges, packageLinks } = extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current });
+            const { nodes, edges, packageLinks } = detached(extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current }));
             const extractor = extractorLabel(version, nodes, packageLinks);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
@@ -582,7 +679,14 @@ export class MiningService {
 
             batchGraphs.set(commit.hash, graph);
             recent.set(commit.hash, graph);
-            if (recent.size > RECENT_GRAPHS) recent.delete(recent.keys().next().value!);
+            recentSize += sizeOf(graph);
+            unsavedSize += sizeOf(graph);
+            // The newest one stays whatever its size: the next commit is compared with it.
+            while (recent.size > RECENT_GRAPHS || (recentSize > roomFor && recent.size > 1)) {
+              const [oldest, dropped] = recent.entries().next().value!;
+              recent.delete(oldest);
+              recentSize -= sizeOf(dropped);
+            }
             index.full.add(commit.hash);
             processedHashes.add(shortHash);
           } catch (error) {
@@ -593,14 +697,10 @@ export class MiningService {
             console.warn(`[mining] project ${project._id}: commit ${shortHash} could not be read:`, reason);
           }
           processed++;
+          if (unsavedSize > roomFor) await save();
         }
 
-        // Persist the batch so a cancel or crash keeps everything analyzed so far.
-        if (request.force) await this.replaceSnapshots(String(project._id), snapshotDocs);
-        else for (const part of chunk(snapshotDocs, SNAPSHOTS_PER_INSERT)) await SnapshotModel.insertMany(part, { ordered: false });
-        if (evidenceDocs.length) await EvidenceModel.insertMany(evidenceDocs, { ordered: false });
-        await this.afterBatchSaved(String(project._id), snapshotDocs);
-        batchGraphs.clear();
+        await save();
         lastWrite = Date.now();
         await set({ stage: `Batch ${b + 1}/${batches.length} saved`, batchIndex: b + 1, processed, failedCommits: failed, progress: analysisProgress(processed, pending.length) });
       }
@@ -914,10 +1014,10 @@ export class MiningService {
     let changedFiles: string[] = [];
     try {
       if (scope === 'commit') {
-        patch = capPatch(await git.raw([...plainPaths(), 'show', commit.hash, '--patch']));
+        patch = detached(capPatch(await git.raw([...plainPaths(), 'show', commit.hash, '--patch'])));
         changedFiles = (await git.raw([...plainPaths(), 'show', commit.hash, '--name-only', '--format='])).split('\n').map(f => f.trim()).filter(Boolean);
       } else {
-        patch = capPatch(await git.raw([...plainPaths(), 'diff', baseHash, commit.hash]));
+        patch = detached(capPatch(await git.raw([...plainPaths(), 'diff', baseHash, commit.hash])));
         changedFiles = (await git.raw([...plainPaths(), 'diff', '--name-only', baseHash, commit.hash])).split('\n').map(f => f.trim()).filter(Boolean);
       }
     } catch { /* evidence is best-effort */ }
