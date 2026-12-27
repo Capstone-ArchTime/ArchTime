@@ -77,7 +77,7 @@ export function endedJobs(before: TrackedJob[], now: TrackedJob[], started: Read
 export function jobLink(job: Pick<TrackedJob, 'kind' | 'projectId'>): string {
   const project = encodeURIComponent(job.projectId);
   if (job.kind === 'conformance') return projectHref(job.projectId, '/project-maintainer/conformance');
-  if (job.kind === 'abstract') return `/workspace/${project}`;
+  if (job.kind === 'abstract') return `/workspace/${project}?tab=map`;
   return '/projects';
 }
 

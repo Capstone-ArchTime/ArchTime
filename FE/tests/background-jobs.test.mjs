@@ -32,7 +32,7 @@ test('a notice comes only for the person\'s own jobs that were running and have 
 
 test('each kind of job opens where its result is, and its notice says how it ended', () => {
   assert.equal(jobLink({ kind: 'conformance', projectId: 'p 1' }), '/p/p%201/manage/conformance');
-  assert.equal(jobLink({ kind: 'abstract', projectId: 'p1' }), '/workspace/p1');
+  assert.equal(jobLink({ kind: 'abstract', projectId: 'p1' }), '/workspace/p1?tab=map');
   assert.equal(jobLink({ kind: 'mine', projectId: 'p1' }), '/projects');
   assert.equal(kindLabel('other'), 'Background job');
   const job = { id: 'j', projectId: 'p', project: 'Shop', kind: 'conformance', progress: 100, mine: true };

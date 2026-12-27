@@ -1,25 +1,20 @@
-// The "Start here" tab of a workspace, and which view a workspace opens on. Someone who only reads a workspace opens on
-// "Start here" (the big picture, the reading order, where the code changes often, the decisions, who to ask); a project
-// manager opens on the map, as before. Any link that names a view (a C4 level, a focused component, a snapshot, a source)
-// opens that view for everyone.
+// The "Start here" tab of a workspace, and which view a workspace opens on: everyone, project managers
+// included, opens on "Start here" (the big picture, the reading order, where the code changes often, the decisions, who to
+// ask). Any link that names a view (a C4 level, a focused component, a snapshot, a source) opens that view.
 
 /** What the account may do in the workspace, once the server has said: unknown while it is asked, failed if it never answered. */
 export type WorkspaceAccess = 'maintainer' | 'reader' | 'unknown' | 'failed';
-export type WorkspaceTab = 'start' | 'map' | 'c4' | 'pending';
+export type WorkspaceTab = 'start' | 'map' | 'c4';
 
 /**
  * `linked`: the address names a view of the map (a focused or detailed component, a route, a snapshot or a source), so the
  * link asks for the map itself.
  */
-export function workspaceTab(input: { c4: boolean; tab: string | null; linked: boolean; access: WorkspaceAccess; sample: boolean }): WorkspaceTab {
+export function workspaceTab(input: { c4: boolean; tab: string | null; linked: boolean; sample: boolean }): WorkspaceTab {
   if (input.c4) return 'c4';
   if (input.sample) return 'map';
   if (input.tab === 'start') return 'start';
-  if (input.tab === 'map' || input.linked) return 'map';
-  if (input.access === 'reader') return 'start';
-  // Not known yet: wait rather than draw the map and swap it away a moment later.
-  if (input.access === 'unknown') return 'pending';
-  return 'map';
+  return input.tab === 'map' || input.linked ? 'map' : 'start';
 }
 
 /** The "Start here" tab of a workspace: where an invitation, the dashboard and the switcher send a newcomer. */

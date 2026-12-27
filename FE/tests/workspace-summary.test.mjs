@@ -41,7 +41,7 @@ test('the next step follows create, scan, mine, group into components', () => {
   assert.equal(nextStep({ id: 'p1', status: 'ANALYZING', totalCommits: 37 }).action, 'wait');
   assert.equal(nextStep({ id: 'p1', status: 'FAILED', totalCommits: 37 }).action, 'mine');
   const open = nextStep({ id: 'a/b', status: 'PARTIAL', totalCommits: 37 });
-  assert.equal(open.action, 'open'); assert.equal(open.to, '/workspace/a%2Fb');
+  assert.equal(open.action, 'open'); assert.equal(open.to, '/workspace/a%2Fb?tab=map');
   // Scanning and mining happen on the workspace's own page, not back on the list where it has to be found again.
   assert.equal(nextStep({ id: 'a/b', status: 'PENDING', totalCommits: null }).to, '/p/a%2Fb');
   assert.equal(nextStep({ id: 'p1', status: 'FAILED', totalCommits: 37 }).to, '/p/p1');

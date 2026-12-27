@@ -85,7 +85,7 @@ export function nextStep(w: Pick<Workspace, 'id' | 'status' | 'totalCommits'> & 
     if (w.status === 'ANALYZING') return { id: 'viewer-mining', action: 'wait', label: 'Mining in progress', hint: 'A project manager is mining this workspace. Its history appears once the first batch is stored.', to: detail };
     return { id: 'viewer-wait', action: 'wait', label: 'Waiting for a project manager', hint: 'Only project managers of this workspace can scan and mine its history. Its architecture appears here once they have.', to: detail };
   }
-  if (hasMinedHistory(w)) return { id: 'group', action: 'open', label: 'Group files into components', hint: 'Mined commits are ready. Open the architecture to name its components.', to: `/workspace/${id}` };
+  if (hasMinedHistory(w)) return { id: 'group', action: 'open', label: 'Group files into components', hint: 'Mined commits are ready. Open the architecture to name its components.', to: `/workspace/${id}?tab=map` };
   if (w.status === 'ANALYZING') return { id: 'mining', action: 'wait', label: 'Mining in progress', hint: 'Commits are being analyzed. This page shows them once the first batch is stored.', to: detail };
   if (w.status === 'FAILED') return { id: 'retry', action: 'mine', label: 'Try mining again', hint: 'The last mining run stored no commits. Open Mining to see the error and retry.', to: detail };
   if (w.totalCommits === null) return { id: 'scan', action: 'scan', label: 'Read the commit history', hint: 'Scan the repository so you can choose which commits to mine.', to: detail };
