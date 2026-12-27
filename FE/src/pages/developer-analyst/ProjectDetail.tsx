@@ -9,6 +9,7 @@ import { myRoleOf, peopleToAsk } from '@/features/people-to-ask';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { backTo } from '@/components/layout/back-link';
 import MiningPanel from '@/components/MiningPanel';
+import RepositoryOverview from '@/components/RepositoryOverview';
 import { translateOr } from '@/i18n';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message, useMessages } from '@/i18n/define';
@@ -203,6 +204,8 @@ const ProjectDetail: React.FC = () => {
                     </button>}
                   </section>
                 )}
+
+                <RepositoryOverview workspace={w} monthly={data.mining?.history?.monthly ?? []} />
 
                 <section aria-labelledby="suitability-title" className="bg-[var(--at-panel)] border border-[var(--at-line)] p-5 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">

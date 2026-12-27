@@ -32,6 +32,7 @@ export class MongoProjectRepository implements IProjectRepository {
       status: doc.status as ProjectStatus,
       history: doc.history as IProject["history"],
       ...(doc.suitability ? { suitability: doc.suitability as IProject["suitability"] } : {}),
+      ...(doc.overview ? { overview: doc.overview as IProject["overview"] } : {}),
       userId: String(doc.userId),
       ...(doc.organizationId ? { organizationId: String(doc.organizationId) } : {}),
       ...(doc.createdBy ? { createdBy: String(doc.createdBy) } : {}),
