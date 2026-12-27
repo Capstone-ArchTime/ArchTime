@@ -31,7 +31,7 @@ import type { EvolutionEvaluation } from "../../domain/architecture/evaluation.j
 import type { LlmCapability } from "../llm/runtime.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { LlmRunService } from "./LlmRunService.js";
-import { MiningService } from "./MiningService.js";
+import { MiningCache } from "./miningCache.js";
 import { gitRenames } from "./gitRenames.js";
 import { groupingState } from "./groupingState.js";
 import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
@@ -308,7 +308,7 @@ export class ArchitectureService {
    */
   private static async gitMoves(projectId: string, earlier: any, later: any): Promise<FileMove[] | null> {
     if (evidenceBasis() === "raw") return null;
-    return gitRenames(MiningService.cloneDir(projectId), earlier.fullHash ?? earlier.hash, later.fullHash ?? later.hash);
+    return gitRenames(MiningCache.cloneDir(projectId), earlier.fullHash ?? earlier.hash, later.fullHash ?? later.hash);
   }
 
   /**

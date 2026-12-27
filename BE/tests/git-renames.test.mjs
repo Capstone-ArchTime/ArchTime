@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitRenames, parseRenames, RETRY_AFTER_MS } from '../src/infrastructure/services/gitRenames.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
-import { MiningService } from '../src/infrastructure/services/MiningService.ts';
+import { MiningCache } from '../src/infrastructure/services/miningCache.ts';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
 import { ArchitectureMappingModel } from '../src/infrastructure/database/models/ArchitectureMappingModel.ts';
 import { ALGORITHM_VERSION, graphHash } from '../src/domain/architecture/buildView.ts';
@@ -200,7 +200,7 @@ async function withStored({ snapshots, mappings }, cloneDir, body) {
     mock.method(SnapshotModel, 'findOne', ({ _id }) => ({ lean: async () => snapshots.find(s => s._id === _id) ?? null })),
     mock.method(ArchitectureMappingModel, 'find', () => ({ lean: async () => mappings })),
     mock.method(ArchitectureService, 'timelineMappedSnapshots', async () => ({ snapshots, bySnapshot: new Map(mappings.map(m => [m.snapshotId, m])), truncated: false, timeline: null })),
-    mock.method(MiningService, 'cloneDir', () => cloneDir),
+    mock.method(MiningCache, 'cloneDir', () => cloneDir),
   ];
   try { return await body(); } finally { for (const m of mocks) m.mock.restore(); }
 }
@@ -251,7 +251,7 @@ test('the steps the mentor reads carry the same moves', async () => {
   const data = stored(moved, stages);
   const find = mock.method(SnapshotModel, 'find', () => ({ select: () => ({ lean: async () => data.snapshots }) }));
   const mappings = mock.method(ArchitectureMappingModel, 'find', () => ({ select: () => ({ lean: async () => data.mappings }) }));
-  const clone = mock.method(MiningService, 'cloneDir', () => moved.dir);
+  const clone = mock.method(MiningCache, 'cloneDir', () => moved.dir);
   try {
     const steps = await ArchitectureService.groupingSteps('p', ['s0', 's1', 's2']);
     assert.deepEqual(steps, [{ moves: null, regrouped: false }, { moves: allMoved, regrouped: false }, { moves: [], regrouped: false }]);

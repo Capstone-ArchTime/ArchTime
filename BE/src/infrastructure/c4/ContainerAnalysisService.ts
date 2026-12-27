@@ -22,7 +22,7 @@ import { ArchitectureMappingModel } from "../database/models/ArchitectureMapping
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
 import { JobKind, JobStatus, MiningJobModel } from "../database/models/MiningJobModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
-import { MiningService } from "../services/MiningService.js";
+import { MiningCache } from "../services/miningCache.js";
 import { health } from "./health.js";
 import { timelineContext } from "./timelineContext.js";
 import { chooseSnapshot, projectTimeline } from "../services/snapshotPolicy.js";
@@ -103,7 +103,7 @@ export interface FlowSource {
 }
 
 export interface ContainerAnalysisOptions {
-  /** Where a project's clone is (MiningService's cache by default). */
+  /** Where a project's clone is (the mining cache by default). */
   cloneDir?: (projectId: string) => string;
   /** How long a request waits for a running analysis before it answers "analyzing". */
   waitMs?: number;
@@ -136,7 +136,7 @@ export class ContainerAnalysisService implements IContainerAnalysis {
   private readonly proposals = new Map<string, ReturnType<typeof proposeContainerGroups>>();
 
   constructor(options: ContainerAnalysisOptions = {}) {
-    this.cloneDir = options.cloneDir ?? (id => MiningService.cloneDir(id));
+    this.cloneDir = options.cloneDir ?? (id => MiningCache.cloneDir(id));
     this.waitMs = options.waitMs ?? 20_000;
     this.reanalyzeIntervalMs = options.reanalyzeIntervalMs ?? 30_000;
     this.maxRecordBytes = options.maxRecordBytes ?? MAX_RECORD_BYTES;

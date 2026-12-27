@@ -32,6 +32,7 @@ import {
   type TagIndex,
 } from '../../domain/mining/miningPlan.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
+import { MiningCache } from './miningCache.js';
 import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
 import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
@@ -47,7 +48,6 @@ import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, ty
 import { graphHash } from '../../domain/architecture/buildView.js';
 import { diffResolved, resolveGraph, type ResolvedGraph } from '../../domain/architecture/bridge.js';
 
-const CACHE_ROOT = path.join(process.cwd(), 'mining-cache');
 /** How much of a commit's error a failed job shows; the server log has all of it. */
 const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
@@ -487,10 +487,10 @@ export class MiningService {
   }
 
   private static repoDir(projectId: string) {
-    return path.join(CACHE_ROOT, String(projectId));
+    return MiningCache.cloneDir(projectId);
   }
 
-  /** Where the workspace's clone lives (it may not exist): read-only users such as the onboarding guide read history there. */
+  /** Where the workspace's clone lives (it may not exist). Code that only reads the clone imports MiningCache instead. */
   public static cloneDir(projectId: string) {
     return this.repoDir(projectId);
   }
