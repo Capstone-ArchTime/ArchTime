@@ -2,6 +2,7 @@
 import { env } from "./config/env.js";
 import { connectDb } from "./config/db.js";
 import { MiningService } from "./infrastructure/services/MiningService.js";
+import { forkMining } from "./infrastructure/mining/miningProcess.js";
 import { LlmModelRegistry } from "./infrastructure/llm/registry.js";
 import { MongoUserRepository } from "./infrastructure/repositories/MongoUserRepository.js";
 import { MongoProjectRepository } from "./infrastructure/repositories/MongoProjectRepository.js";
@@ -15,6 +16,7 @@ async function start(): Promise<void> {
   const encrypted = await MongoProjectRepository.encryptLegacyTokens();
   if (encrypted) console.log(`Encrypted the repository token of ${encrypted} workspace(s) saved in plain text`);
   await MiningService.recoverInterruptedJobs();
+  if (process.env.MINING_OWN_PROCESS !== "off") MiningService.launch = forkMining;
   await LlmModelRegistry.seedFromEnv();
   const watchMinutes = watchIntervalMinutes();
   if (repositoryWatcher.start()) console.log(`Automatic check of confirmed workspaces every ${watchMinutes} min (WATCH_INTERVAL_MINUTES)`);
