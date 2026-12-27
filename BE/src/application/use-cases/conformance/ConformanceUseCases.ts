@@ -161,6 +161,27 @@ export class ListConformanceUseCase {
   }
 }
 
+/** The files of the newest mined commit and who imports whom, as indexes into `files`; null when nothing is mined yet. */
+export interface CodeImports { hash: string; date: Date; files: string[]; imports: [number, number][] }
+
+/**
+ * What the check reads, for the diagram editor: with it the page shows, while the project manager draws, which files a
+ * component covers and which arrows the code has. The same snapshot order and the same fileDependencies() as the check,
+ * so what the page shows before a confirmation is what a check of that commit would find. Paths only, never source code.
+ */
+export class ReadCodeImportsUseCase {
+  constructor(private readonly snapshots: Pick<IConformanceSnapshots, "after" | "graph">) {}
+
+  async execute(projectId: string): Promise<CodeImports | null> {
+    const newest = (await this.snapshots.after(projectId, null)).at(-1);
+    const graph = newest ? await this.snapshots.graph(newest.id) : null;
+    if (!newest || !graph) return null;
+    const { files, edges } = fileDependencies(graph);
+    const index = new Map(files.map((file, i) => [file, i]));
+    return { hash: newest.hash, date: newest.date, files, imports: edges.map(e => [index.get(e.source)!, index.get(e.target)!]) };
+  }
+}
+
 export class DecideFindingUseCase {
   constructor(private readonly store: IConformanceRepository, private readonly now: () => Date = () => new Date()) {}
 

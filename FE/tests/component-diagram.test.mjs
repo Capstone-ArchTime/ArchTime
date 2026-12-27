@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { parseDiagramImport, templateDiagram, TEMPLATES, suggestedDiagram, commonFolder, diagramPositions, canvasSize } = await import('../src/features/component-diagram.ts');
+const { parseDiagramImport, templateDiagram, TEMPLATES, diagramPositions, canvasSize } = await import('../src/features/component-diagram.ts');
 
 const ids = () => { let n = 0; return () => `id${++n}`; };
 
@@ -36,21 +36,6 @@ test('CF-10 templates: five styles, every arrow joins two boxes of the template'
     assert.ok(d.components.length >= 4, key);
     assert.ok(d.dependencies.every(e => known.has(e.source) && known.has(e.target) && e.source !== e.target), key);
   }
-});
-
-test('CF-10 suggestions: a box per found component, its shared folder as prefix, arrows with import counts', () => {
-  const view = {
-    components: [
-      { id: 'c1', name: 'billing', role: 'service', label: 'FACT', description: '', memberIds: ['f1', 'f2'] },
-      { id: 'c2', name: 'routes', role: 'controller', label: 'FACT', description: '', memberIds: ['f3'] },
-    ],
-    edges: [{ id: 'c2->c1', source: 'c2', target: 'c1', weight: 3, kinds: {}, evidence: [] }],
-    classes: [{ id: 'f1', path: 'src/billing/a.ts' }, { id: 'f2', path: 'src/billing/sub/b.ts' }, { id: 'f3', path: 'src/routes/r.ts' }],
-  };
-  const d = suggestedDiagram(view, ids());
-  assert.deepEqual(d.components.map(c => [c.name, c.kind, c.pathPrefixes]), [['billing', 'Service', ['src/billing']], ['routes', 'UI', ['src/routes']]]);
-  assert.deepEqual(d.dependencies.map(e => e.label), ['3 imports']);
-  assert.equal(commonFolder(['a/b/c.ts', 'a/d.ts']), 'a');
 });
 
 test('CF-10 layout: a dragged box keeps its place, the rest fill the grid, the canvas grows to hold them', () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, conformanceFingerprint, explainData,
+  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ReadCodeImportsUseCase, conformanceFingerprint, explainData,
 } from '../src/application/use-cases/conformance/ConformanceUseCases.ts';
 import { LlmError } from '../src/domain/architecture/llm/types.ts';
 import { AppError } from '../src/shared/errors/AppError.ts';
@@ -282,4 +282,15 @@ test('T5 a dismissed convention finding is never carried to another commit (its 
   const later = store.rows.find(f => f.type === 'convention' && f.snapshotHash === 'ccccccc');
   assert.equal(later.decision, null);
   assert.notEqual(later.key, first.key);
+});
+
+test('the diagram editor gets the files and imports of the newest commit, the same the check reads', async () => {
+  const snaps = snapshots();
+  const code = await new ReadCodeImportsUseCase(snaps).execute('p1');
+  assert.deepEqual([code.hash, code.date], ['ccccccc', day(3)]);
+  assert.deepEqual([...code.files].sort(), ['BE/src/db/orders.ts', 'BE/src/domain/order.ts', 'FE/src/page.tsx']);
+  assert.deepEqual(code.imports.map(([a, b]) => `${code.files[a]} > ${code.files[b]}`).sort(), ['BE/src/domain/order.ts > BE/src/db/orders.ts', 'FE/src/page.tsx > BE/src/domain/order.ts']);
+  assert.deepEqual(snaps.reads, ['s3'], 'only the newest graph is read');
+  assert.equal(await new ReadCodeImportsUseCase(snapshots([])).execute('p1'), null, 'nothing mined yet');
+  assert.equal(await new ReadCodeImportsUseCase(snapshots([{ id: 'gone', hash: 'ddddddd', date: day(4) }])).execute('p1'), null, 'a snapshot without its graph');
 });

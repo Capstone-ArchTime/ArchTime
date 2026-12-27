@@ -1,10 +1,9 @@
 import { normalizePathPrefix } from './path-prefixes.ts';
 import type { Component, Dependency } from './workspace-sync.ts';
-import type { ArchitectureView } from './architecture/types.ts';
 
-// CF-10 (design 08): ways to start a component diagram besides drawing it box by box: import an exported diagram, start
-// from a template of a known architecture style, or start from the components ArchTime suggests (the folder view of the
-// latest snapshot). Every start is a draft: the project manager edits and confirms it as before. Pure, tested under Node.
+// CF-10 (design 08): ways to start a component diagram besides drawing it box by box: import an exported diagram, or start
+// from a template of a known architecture style (diagram-setup.ts finds its folders, and starts from the code). Every start
+// is a draft: the project manager edits and confirms it as before. Pure, tested under Node.
 
 export const COMPONENT_KINDS = ['UI', 'Service', 'Database', 'Queue', 'External'] as const;
 export const MAX_IMPORTED_COMPONENTS = 200;
@@ -120,47 +119,6 @@ export function templateDiagram(key: TemplateKey, newId: () => string): DiagramC
     components: spec.components.map(([name, kind, description]) => ({ id: idOf.get(name)!, name, kind, description, pathPrefixes: [] })),
     dependencies: spec.dependencies.map(([from, to, label]) => ({ id: newId(), source: idOf.get(from)!, target: idOf.get(to)!, label })),
   };
-}
-
-/** The deepest folder holding every path, or '' when they share none. */
-export function commonFolder(paths: string[]): string {
-  const dirs = paths.map(p => p.split('/').slice(0, -1));
-  if (!dirs.length) return '';
-  const first = dirs[0];
-  let n = 0;
-  while (n < first.length && dirs.every(d => d[n] === first[n])) n++;
-  return first.slice(0, n).join('/');
-}
-
-const ROLE_KIND: Record<string, string> = { controller: 'UI', repository: 'Database', external: 'External', gateway: 'External' };
-
-/**
- * The components ArchTime found in a snapshot (the folder view, or the reconstructed components), as a draft diagram:
- * a box per component with the folder its files share as path prefix, and an arrow per dependency labelled with how
- * many imports back it. A folder already given to an earlier box is not given again (one prefix, one component).
- */
-export function suggestedDiagram(view: Pick<ArchitectureView, 'components' | 'edges' | 'classes'>, newId: () => string, limit = 40): DiagramContent {
-  const pathOf = new Map(view.classes.map(c => [c.id, c.path]));
-  const chosen = [...view.components].sort((a, b) => b.memberIds.length - a.memberIds.length || a.name.localeCompare(b.name)).slice(0, limit);
-  const idOf = new Map<string, string>();
-  const names = new Set<string>();
-  const taken = new Set<string>();
-  const components: Component[] = [];
-  for (const c of chosen) {
-    let name = (c.name || c.id).slice(0, 80);
-    for (let i = 2; names.has(name.toLowerCase()); i++) name = `${(c.name || c.id).slice(0, 76)} (${i})`;
-    names.add(name.toLowerCase());
-    const id = newId();
-    idOf.set(c.id, id);
-    const folder = normalizePathPrefix(commonFolder(c.memberIds.map(m => pathOf.get(m) ?? '').filter(Boolean)));
-    const prefixes = folder && !taken.has(folder) ? [folder] : [];
-    prefixes.forEach(p => taken.add(p));
-    components.push({ id, name, kind: ROLE_KIND[c.role] ?? 'Service', description: c.description?.slice(0, 1000) ?? '', pathPrefixes: prefixes });
-  }
-  const dependencies = view.edges
-    .filter(e => idOf.has(e.source) && idOf.has(e.target) && e.source !== e.target)
-    .map(e => ({ id: newId(), source: idOf.get(e.source)!, target: idOf.get(e.target)!, label: `${e.weight} import${e.weight === 1 ? '' : 's'}` }));
-  return { components, dependencies };
 }
 
 export const BOX = { width: 190, height: 80 };

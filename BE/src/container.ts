@@ -480,7 +480,7 @@ import { AdminLlmController, LlmController } from "./presentation/controllers/Ll
 
 export const llmController = new LlmController(new UserLlmUseCases(systemSettings, llmDependencies(), projectAccessPolicy));
 import { ProjectChatUseCase } from "./application/use-cases/llm/ProjectChatUseCase.js";
-import { CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, UnreadFindingsUseCase } from "./application/use-cases/conformance/ConformanceUseCases.js";
+import { CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ReadCodeImportsUseCase, UnreadFindingsUseCase } from "./application/use-cases/conformance/ConformanceUseCases.js";
 import { FindingNotifier, conformanceAfterMining, newFindingsOf } from "./application/use-cases/conformance/FindingNotifier.js";
 import { NotificationUseCases, findingAlerts } from "./application/use-cases/notifications/NotificationUseCases.js";
 import { MongoNotificationRepository } from "./infrastructure/repositories/MongoNotificationRepository.js";
@@ -554,6 +554,7 @@ export const conformanceController = new ConformanceController(
   new UnreadFindingsUseCase(projectAccessPolicy, conformanceRepository),
   findingNotifier,
   (projectId, userId, force) => MiningService.startConformanceJob(projectId, userId, force),
+  new ReadCodeImportsUseCase(mongoConformanceSnapshots),
 );
 // ── In-app notifications: the bell in the header, pushed as they happen ──
 export const notificationHub = new NotificationHub();
