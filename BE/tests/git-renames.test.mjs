@@ -112,10 +112,13 @@ test('a comparison that takes too long is stopped, gives null, and is not tried 
   assert.ok(Date.now() - started < 1_000);
 });
 
-test('after a while a comparison that took too long is tried again', async t => {
+test('a time limit that passes just as Git is done gives null and no empty list, and after a while Git is asked again', async t => {
   const { dir, hashes: [first, second] } = repository('slow', [{ 'a/One.ts': text('one') }, { 'b/Two.ts': text('one') }]);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  assert.equal(await gitRenames(dir, first, second, 1), null, 'no Git starts within a millisecond');
+  const asked = gitRenames(dir, first, second, 200);
+  await new Promise(setImmediate); // Git has been started, and ends while this process is busy: the limit is seen first
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+  assert.equal(await asked, null);
   t.mock.timers.tick(RETRY_AFTER_MS - 1);
   assert.equal(await gitRenames(dir, first, second), null, 'remembered');
   t.mock.timers.tick(1);

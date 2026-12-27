@@ -35,9 +35,20 @@ const gitEnv = () => ({
 /**
  * Runs Git on the clone. The clone is named with -C and is not the folder Git is started in: Windows looks for a program
  * in that folder first, and mining checks files out there, so a repository with its own `git.exe` would have it run.
+ * The time limit is kept here and not by execFile: when that one passes just as Git is done, it drops the output and still
+ * reports success, which would read as "no file was moved".
  */
-const git = (cloneDir: string, args: string[], timeout: number) => new Promise<{ error: ExecFileException | null; out: string }>(resolve => {
-  execFile("git", ["-C", cloneDir, ...args], { env: gitEnv(), windowsHide: true, timeout, killSignal: "SIGKILL", maxBuffer: MAX_OUTPUT_BYTES }, (error, out) => resolve({ error, out }));
+const git = (cloneDir: string, args: string[], timeoutMs: number) => new Promise<{ error: ExecFileException | null; out: string; late?: true }>(resolve => {
+  const child = execFile("git", ["-C", cloneDir, ...args], { env: gitEnv(), windowsHide: true, maxBuffer: MAX_OUTPUT_BYTES }, (error, out) => {
+    clearTimeout(limit);
+    resolve({ error, out });
+  });
+  const limit = setTimeout(() => {
+    resolve({ error: null, out: "", late: true });
+    child.stdout?.destroy(); // on Windows `git` may be a launcher, and the Git it started would keep these open
+    child.stderr?.destroy();
+    child.kill("SIGKILL");
+  }, timeoutMs);
 });
 
 /** The full hash; a short one (older snapshots kept no other) is looked up, and must be the start of exactly one commit. */
@@ -80,9 +91,9 @@ async function askGit(key: string, cloneDir: string, fromHash: string, toHash: s
 
   // Both hashes are 40 hex digits here, so neither can be read as an option or a path. -l0: no limit on the number of
   // files; with one, Git silently falls back to files that are equal or keep their name. Two empty files are no move.
-  const { error, out } = await git(cloneDir, ["diff-tree", "-r", "-z", "--name-status", "-M50%", "-l0", "--no-rename-empty", "--diff-filter=R", from, to], timeoutMs);
-  const moves = error ? null : parseRenames(out);
-  if (moves || error?.killed) {
+  const { error, out, late } = await git(cloneDir, ["diff-tree", "-r", "-z", "--name-status", "-M50%", "-l0", "--no-rename-empty", "--diff-filter=R", from, to], timeoutMs);
+  const moves = error || late ? null : parseRenames(out);
+  if (moves || late) {
     known.delete(key); // so that an answer tried again is the newest
     if (known.size >= MAX_KNOWN) known.delete(known.keys().next().value!);
     known.set(key, { moves, until: moves ? Infinity : Date.now() + RETRY_AFTER_MS });
