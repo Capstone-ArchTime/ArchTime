@@ -4,7 +4,8 @@ import {rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./d
 
 type Part=Section;
 export type Material=SourceFile & {sections:Part[]};
-type Passage={doc:number;parts:Part[];text:string};
+/** `text` is what is searched; `lead` the title and column names a part of a table is read under. */
+type Passage={doc:number;parts:Part[];text:string;lead?:string;size:number};
 type Vector=Float32Array;
 const model="qwen3-embedding:0.6b";
 const cache=new Map<string,{vector:Vector;until:number}>();
@@ -14,17 +15,25 @@ export function passages(files:Material[]){
   const out:Passage[]=[];
   files.forEach(({sections,type},doc)=>{
     for(const part of sections){
-      const last=out.at(-1);
+      const last=out.at(-1), raw=part.raw??part.text;
       if(type==="docx" && !part.origin && !part.image && last?.doc===doc &&
-         !last.parts[0].origin && !last.parts[0].history===!part.history && last.text.length+part.text.length<850 && last.parts.length<32){
-        last.text+="\n"+part.text;
+         !last.parts[0].origin && !last.parts[0].history===!part.history && last.size+raw.length<850 && last.parts.length<32){
+        last.text+="\n"+raw;
+        last.size+=raw.length+1;
         last.parts.push(part);
         continue;
       }
-      for(let i=0;i<Math.max(1,part.text.length);i+=900){
-        const text=part.text.slice(i,i+1050);
-        out.push({doc,parts:[{...part,text}],text});
-        if(i+1050>=part.text.length)break;
+      // Rows cut off from the top of their table are found by its title and column names too.
+      const lead=part.table?.caption;
+      const above=[lead,part.table?.header ? "" : part.table?.head].filter(Boolean).join("\n");
+      const prefix=part.raw && part.text.endsWith(part.raw) ? part.text.slice(0,-part.raw.length) : "";
+      const whole=part.raw && part.text.length>1050 ? part.raw : part.text;
+      for(let i=0;i<Math.max(1,whole.length);i+=900){
+        const text=whole.slice(i,i+1050), split=whole.length>1050;
+        const shown=split ? {...part,text:prefix+text,...(part.raw ? {raw:text} : {})} : part;
+        const words=split ? text : raw;
+        out.push({doc,parts:[shown],text:above ? above+"\n"+words : words,size:words.length,...(lead ? {lead} : {})});
+        if(i+1050>=whole.length)break;
       }
     }
   });
@@ -56,10 +65,10 @@ async function embedOnce(host:string,input:string[],signal:AbortSignal){
   });
 }
 
-async function vectors(projectId:string,texts:string[],queries:string[]){
+async function vectors(projectId:string,texts:string[],queries:string[],cancelled?:AbortSignal){
   const host=process.env.MENTOR_DOCUMENT_HOST??"";
   if(!/^127\.0\.0\.1:\d{1,5}$/.test(host)||process.env.MENTOR_EMBED_MODEL!==model)return;
-  const signal=AbortSignal.timeout(115000);
+  const late=AbortSignal.timeout(115000), signal=cancelled ? AbortSignal.any([cancelled,late]) : late;
   const keys=texts.map(t=>createHash("sha256").update(JSON.stringify([host,model,projectId,t])).digest("hex"));
   const missing=new Map<string,string>();
   const found=new Map<string,Vector>();
@@ -147,12 +156,16 @@ export function citations(given:Cited[],question:string,answer:string){
   return refs;
 }
 
-export async function retrieve(files:Material[],question:string,projectId:string){
+/** "Do not use the interval", "answer in English": how to answer, which no passage is about. */
+const INSTRUCTION=/^(?:(?:hãy|vui lòng|please)\s+)?(?:chỉ (?:cần )?(?:ghi|nêu|trả lời|viết|dùng|lấy)|trả lời|answer|respond|reply|ghi nguyên (?:mã|tên|số|văn)[.!]?$|(?:không|đừng)\s+(?:cần\s+)?(?:lấy|dùng|tính|kèm|nêu|ghi|thêm|giải thích|đưa|viết|suy đoán|đoán)|(?:do not|don['’]t|only|just)\s+(?:use|give|write|include|add|explain|take|guess|answer))(?!\p{L})/iu;
+
+export async function retrieve(files:Material[],question:string,projectId:string,signal?:AbortSignal){
   const chunks=passages(files);
-  const queries=question.split(/[?？;\n]+/).map(s=>s.trim()).filter(s=>s.length>6 && !/^(chỉ ghi|trả lời|answer in|respond in|ghi nguyên (?:mã|tên|số|văn)[.!]?$)/iu.test(s)).slice(0,4);
+  const queries=question.split(/[?？;\n]+|(?<=[.!])\s+/).map(s=>s.trim()).filter(s=>s.length>6 && !INSTRUCTION.test(s)).slice(0,4);
   if(!queries.length)queries.push(question);
   const texts=chunks.map(c=>c.text);
-  const semantic=await vectors(projectId,texts,queries).catch(error=>{
+  const semantic=await vectors(projectId,texts,queries,signal).catch(error=>{
+    if(signal?.aborted)throw error;
     console.warn("[mentor] documents searched by words only:",error instanceof Error?error.message:"no vectors");
     return undefined;
   });
@@ -177,10 +190,20 @@ export async function retrieve(files:Material[],question:string,projectId:string
     const hit=list.slice(1,6).find(h=>!selected.has(h.c));
     if(hit && hit.score>0 && hit.score>=list[0].score*0.6)selected.set(hit.c,hit.q);
   }
-  let budget=3500;
+  // A table longer than a passage is often found by its title, in the part without the row that was asked about: that row comes along.
+  const chosen=[...selected].flatMap(([c,q]):[Passage,string][]=>{
+    const caption=c.parts.find(p=>p.table)?.table;
+    if(!caption)return [[c,q]];
+    const rows=files[c.doc].sections.filter(s=>s.table && !s.table.header && s.table.caption===caption.caption && s.table.head===caption.head);
+    const scores=rank(rows.map(r=>r.table!.label),q), top=Math.max(0,...scores), row=rows[scores.indexOf(top)];
+    if(!top || [...selected.keys()].some(o=>o.doc===c.doc && o.parts.some(p=>p.number===row.number)))return [[c,q]];
+    return [[{doc:c.doc,parts:[row],text:row.text,size:0,lead:caption.caption},q],[c,q]];
+  });
+  // The room is for what the document says. The column names repeated in table rows come on top, up to a limit of their own.
+  let budget=3500, names=3000;
   const images:string[]=[];
   const given:Cited[]=[];
-  const text=[...selected].flatMap(([c,q])=>{
+  const text=chosen.flatMap(([c,q])=>{
     if(budget<=0 && !c.parts.some(p=>p.image))return [];
     const file=files[c.doc];
     const label={pdf:"trang",pptx:"slide",docx:"đoạn"}[file.type];
@@ -190,17 +213,21 @@ export async function retrieve(files:Material[],question:string,projectId:string
     const shown:Cited["parts"]=[];
     for(const p of block){
       if(budget<=0 && shown.length)break;
-      const text=p.text.slice(0,Math.max(0,budget));
-      budget-=text.length+1;
+      const raw=p.raw && names>0 ? p.raw : undefined;
+      if(raw && raw.length>budget && shown.length)break;
+      const text=raw ? p.text : (p.raw??p.text).slice(0,Math.max(0,budget));
+      budget-=(raw??text).length+1;
+      if(raw)names-=text.length-raw.length;
       shown.push({number:p.number,text,section:p});
     }
     given.push({doc:c.doc,query:q,label:name,parts:shown,image:block.some(p=>p.image)});
     const ref=name+" "+shown[0].number+(shown.length>1?"–"+shown.at(-1)!.number:"");
     for(const p of block)if(p.image && images.length<2 && !images.includes(p.image))images.push(p.image);
-    return "["+file.name+" · "+ref+"] "+shown.map(p=>p.text).join("\n");
+    return "["+file.name+" · "+ref+"] "+(c.lead ? c.lead+"\n" : "")+shown.map(p=>p.text).join("\n");
   }).join("\n");
   const mode=semantic?"Hybrid RAG":"BM25";
   const source=(answer:string)=>[...citations(given,question,answer)].map(([i,refs])=>files[i].name+" · "+[...refs].join(", ")).join("\n📄 Tài liệu · ")+" · "+mode+(images.length?" · OCR":"");
   const sources=(answer:string)=>sourcesOf(citedParts(given,question,answer),files,question,answer);
-  return {text,images,source,sources,rules:rulesOf(given.flatMap(g=>g.parts))};
+  const evidence=given.flatMap(g=>g.parts);
+  return {text,images,source,sources,rules:rulesOf(evidence),evidence};
 }

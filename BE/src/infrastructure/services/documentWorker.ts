@@ -1,5 +1,6 @@
 import {rank} from "./documentSearch.js";
 import type { Section, Word } from "./documentSources.js";
+import { readTables, type OfficeTable, type TablePart } from "./documentTables.js";
 // Separate process so a slow or malformed upload cannot occupy the HTTP event loop.
 import yauzl from "yauzl";
 import { SaxesParser } from "saxes";
@@ -114,6 +115,13 @@ function add(number: number, raw: string, lines?: string[]) {
   sections.push({ number, text, ...(lines ? {lines:lines.map(l=>l.replace(/\s+/gu," ").trim())} : {}) });
   remaining -= text.length;
 }
+/** The room is counted on what the file says, not on the column names repeated in every row. */
+function addRow(part: TablePart, caption: string, head: string) {
+  if (part.raw.length > remaining || sections.length >= 24000) throw Error("size");
+  const {at,text,raw,cells,label,header}=part;
+  sections.push({ number:at+1, text, raw, lines:cells.length ? cells.map(c=>c.text) : [raw], table:{caption,head,label,cells,...(header?{header}:{})} });
+  remaining -= raw.length;
+}
 
 async function pdf(bytes: Buffer) {
   const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -184,20 +192,32 @@ function parse(xml: string | undefined, open: (tag:string, attrs:Record<string,s
   p.write(xml).close();
 }
 const HISTORY=/^(?:[\divx]+[.)]?\s+)?(?:record of changes|(?:revision|version|change|document) (?:history|log)|lịch sử (?:thay đổi|sửa đổi|phiên bản|cập nhật)|(?:bảng )?theo dõi thay đổi)\s*:?$/iu;
-/** `history` receives the numbers of the lines in the table under a heading such as "Record of changes". */
-function paragraphs(xml: string | undefined, prefix: string, pictures?: number[], history?: Set<number>) {
+/** `history` receives the numbers of the lines in the table under a heading such as "Record of changes"; `tables` where each table and cell is. */
+function paragraphs(xml: string | undefined, prefix: string, pictures?: number[], history?: Set<number>, tables: OfficeTable[] = []) {
   let table = 0, listed = false;
+  const open: OfficeTable[] = [];
+  const on = (value?: string) => value !== undefined && !/^(?:0|false|off)$/i.test(value);
   let inText = false, current = "";
   const lines: string[] = [];
-  parse(xml,tag=>{
+  parse(xml,(tag,a)=>{
+    const inside=open.at(-1), row=inside?.rows.at(-1), cell=row?.cells.at(-1);
+    if (tag===prefix+":tbl") open.push({from:lines.length,to:lines.length,rows:[]});
+    else if (tag===prefix+":tr") inside?.rows.push({cells:[]});
+    else if (tag===prefix+":tc") row?.cells.push({lines:[],span:Math.min(60,Number(a.gridSpan)||1),...(on(a.vMerge)?{merged:true}:{})});
+    else if (tag==="a:tblPr" && inside) inside.firstRow=on(a.firstRow);
+    else if (tag==="w:tblLook" && inside) inside.firstRow=false; // Word sets it on nearly every table, whatever its first row holds
+    else if (tag==="w:tblHeader" && row && !cell) row.header=on(a["w:val"] ?? "1");
+    else if (tag==="w:gridBefore" && row) row.skip=Math.min(60,Number(a["w:val"])||0);
+    else if (tag==="w:gridSpan" && cell) cell.span=Math.min(60,Number(a["w:val"])||1);
+    else if (tag==="w:vMerge" && cell && a["w:val"]!=="restart") cell.merged=true;
     if (tag===prefix+":tbl" && !table++) listed=lines.slice(-2).some(s=>HISTORY.test(s.normalize("NFC").trim()));
     if (tag===prefix+":t") inText=true;
     if (tag==="a:blip" || tag==="c:chart") pictures?.push(lines.length+(current.trim()?1:0));
     if (tag===prefix+":tab" || tag===prefix+":br") current+=" ";
   },s=>{ if (inText) current+=s; },tag=>{
     if (tag===prefix+":t") inText=false;
-    if (tag===prefix+":p") { if (current.trim()) { if (table && listed) history?.add(lines.length); lines.push(current); } current=""; }
-    if (tag===prefix+":tbl") table--;
+    if (tag===prefix+":p") { if (current.trim()) { if (table && listed) history?.add(lines.length); for (const t of open) t.rows.at(-1)?.cells.at(-1)?.lines.push(lines.length); lines.push(current); } current=""; }
+    if (tag===prefix+":tbl") { table--; const done=open.pop(); if (done) { done.to=lines.length; tables.push(done); } }
   });
   return lines;
 }
@@ -288,16 +308,24 @@ async function office(bytes:Buffer,word:boolean) {
   if (word) {
     const positions:number[]=[];
     const history=new Set<number>();
-    const lines=paragraphs(files.get("word/document.xml"),"w",positions,history);
+    const tables:OfficeTable[]=[];
+    const lines=paragraphs(files.get("word/document.xml"),"w",positions,history,tables);
     // A caption is usually just under its picture, sometimes just above; otherwise the text before it leads to the picture.
     const isCaption=(s?:string)=>!!s && /^\s*(?:hình|ảnh|sơ đồ|biểu đồ|figure|fig\.|picture|diagram|chart)\s/iu.test(s);
     const near=positions.map(at=>[lines[at],lines[at-1]].find(isCaption) ?? lines[at-1] ?? lines[at]).map(s=>s?.replace(/\s+/gu," ").trim().slice(0,200));
     visuals(files,"word/document.xml",undefined,near);
-    lines.forEach((s,i)=>{
-      const before=sections.length;
-      add(i+1,s);
-      if(history.has(i) && sections.length>before)sections[sections.length-1].history=true;
-    });
+    const rows=readTables(tables,lines);
+    for(let i=0;i<lines.length;){
+      const before=sections.length, found=rows.get(i);
+      if(found){
+        // The title of a table is just above it; without one, the paragraph that leads to it says what it is about.
+        const caption=(lines[i-1]??"").replace(/\s+/gu," ").trim().slice(0,200);
+        const head=found.parts.filter(p=>p.header).map(p=>p.raw).join(" ").slice(0,300);
+        for(const part of found.parts)addRow(part,caption,head);
+      } else add(i+1,lines[i]);
+      if(history.has(i))for(const s of sections.slice(before))s.history=true;
+      i=found?.to ?? i+1;
+    }
     return;
   }
   const slides = new Map<string,string>();
@@ -313,8 +341,15 @@ async function office(bytes:Buffer,word:boolean) {
     if (!file || ++i>300) throw Error("slides");
     visuals(files,file,i);
     drawing(files.get(file),i);
-    const lines=paragraphs(files.get(file),"a");
-    add(i,lines.join(" "),lines);
+    const tables:OfficeTable[]=[];
+    const lines=paragraphs(files.get(file),"a",undefined,undefined,tables);
+    const rows=readTables(tables,lines),shown:string[]=[];
+    for(let j=0;j<lines.length;){
+      const found=rows.get(j);
+      shown.push(...(found ? found.parts.map(p=>p.text+".") : [lines[j]]));
+      j=found?.to ?? j+1;
+    }
+    add(i,shown.join(" "),lines);
   });
 }
 

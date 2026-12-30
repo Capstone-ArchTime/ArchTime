@@ -15,6 +15,10 @@ export interface Section {
   picture?: { w: number; h: number; nth: number; of: number };
   /** A row of the document's own change history: what it says may have been replaced since. */
   history?: boolean;
+  /** The words as printed, when `text` adds to them (a table row, which names its columns). Quotes come from here. */
+  raw?: string;
+  /** A row of a table: the title above the table, its column names, what the row is about, and its values. */
+  table?: { caption: string; head: string; label: string; cells: { column: string; text: string }[]; header?: boolean };
   /** The caption or paragraph beside a picture. */
   near?: string;
 }
@@ -43,9 +47,9 @@ function hits(text: string, facts: Set<string>) {
 const said = (question: string, answer: string) => { const asked = new Set(terms(question)); return new Set(terms(answer).filter(t => t.length > 2 && !asked.has(t))); };
 
 /** The sentence, or line of a slide, that best supports the answer; cut around the fact when it is long. */
-export function quoteOf(section: { text: string; lines?: string[] }, question: string, answer: string): string | undefined {
+export function quoteOf(section: { text: string; lines?: string[]; raw?: string }, question: string, answer: string): string | undefined {
   const lines = section.lines?.filter(line => section.text.includes(line));
-  const pieces = (lines?.length ? lines : [section.text]).flatMap(line => line.length > QUOTE ? line.split(/(?<=[.!?;])\s+(?=\S)/u) : [line]).filter(s => s.trim());
+  const pieces = (section.raw ? [section.raw] : lines?.length ? lines : [section.text]).flatMap(line => line.length > QUOTE ? line.split(/(?<=[.!?;])\s+(?=\S)/u) : [line]).filter(s => s.trim());
   if (!pieces.length) return undefined;
   const facts = factsOf(question, answer), lexical = rank(pieces, `${question} ${answer}`);
   const own = said(question, answer);
@@ -122,7 +126,7 @@ function sourceOf(file: SourceFile, cited: CitedPart, question: string, answer: 
   const source: DocumentSource = { fileId: file.fileId!, name: file.title ?? file.name, type: file.type, ref: cited.ref };
   if (file.type !== "docx") source.page = part.number;
   // What OCR did not read cannot be quoted from it; the picture itself is then the source.
-  let quote = scanned && !supported ? undefined : quoteOf({ text: part.text, lines: section?.lines }, question, answer);
+  let quote = scanned && !supported ? undefined : quoteOf({ text: part.text, lines: section?.lines, raw: section?.raw }, question, answer);
   // On a page, the line; in a picture, the labels the answer names, which can be apart (a bar and its value).
   const own = said(question, answer), labels = picture ? section!.words?.filter(w => hits(w.text, facts) || terms(w.text).some(t => own.has(t))) : undefined;
   let rect = labels?.length ? around(labels) : scanned && !picture ? areaOf(section!.words, quote) : undefined;
@@ -133,7 +137,7 @@ function sourceOf(file: SourceFile, cited: CitedPart, question: string, answer: 
     // The words in a picture are not in the preview's text: without its place, its caption is what can be found.
     else { rect = undefined; quote = section?.near; }
   }
-  if (file.type === "docx" && !source.page && quote && file.preview) source.page = pageOf(file.preview, quote, picture ? quote : part.text);
+  if (file.type === "docx" && !source.page && quote && file.preview) source.page = pageOf(file.preview, quote, picture ? quote : section?.raw ?? part.text);
   // To mark a sentence without the number that was asked for would point at the wrong place; its page is enough.
   if (quote && source.page && facts.size && !hits(quote, facts) && !scanned) quote = undefined;
   if (quote) source.quote = quote.slice(0, QUOTE);

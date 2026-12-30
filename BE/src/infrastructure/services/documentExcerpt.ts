@@ -6,20 +6,44 @@ import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MAX_MATERIAL_BYTES, type UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
-import { BadRequestError } from "../../shared/errors/AppError.js";
+import { AppError, BadRequestError, BusyError, CancelledError } from "../../shared/errors/AppError.js";
 
 // Reuse only the OCR layer. Each call must still open the authorized GridFS file.
 const cache=new Map<string,{text:string;words:Word[];lines:string[]}[]>();
 const pending=new Set<string>();
-const busy=()=>new BadRequestError("Đang nhận dạng bản scan dài trên máy. Vui lòng hỏi lại sau ít phút.");
+const busy=()=>new BusyError("Đang nhận dạng bản scan dài trên máy. Vui lòng hỏi lại sau ít phút.",60);
+
+/** Readers at the same time, and how many more may wait for one, and how long. */
+export const READERS={active:3,waiting:9,waitMs:20000};
 let active=0;
-export async function extract(bytes:Buffer, type:UploadedMaterialType,question=""):Promise<Section[]> {
-  if (bytes.length>MAX_MATERIAL_BYTES || active>=3) throw new BadRequestError("Document too large or reader busy. Please try again.");
+const line:{start:()=>void}[]=[];
+const full=()=>new BusyError("Máy chủ đang đọc nhiều tài liệu. Vui lòng hỏi lại sau ít giây.",10);
+/** A place among the readers, in the order of asking. Whoever leaves the line gives up the place. */
+function place(signal?:AbortSignal):Promise<void> {
+  if(signal?.aborted)return Promise.reject(new CancelledError());
+  if(active<READERS.active && !line.length){active++;return Promise.resolve();}
+  if(line.length>=READERS.waiting)return Promise.reject(full());
+  return new Promise<void>((resolve,reject)=>{
+    const leave=(error:Error)=>{line.splice(line.indexOf(entry),1);settle();reject(error);};
+    const timer=setTimeout(()=>leave(full()),READERS.waitMs);
+    const stop=()=>leave(new CancelledError());
+    const settle=()=>{clearTimeout(timer);signal?.removeEventListener("abort",stop);};
+    const entry={start:()=>{settle();resolve();}};
+    signal?.addEventListener("abort",stop,{once:true});
+    line.push(entry);
+  });
+}
+/** The place goes straight to the next in line, so nobody who asks later can take it. */
+function free(){const next=line.shift();if(next)next.start();else active--;}
+
+export async function extract(bytes:Buffer, type:UploadedMaterialType,question="",signal?:AbortSignal):Promise<Section[]> {
+  if (bytes.length>MAX_MATERIAL_BYTES) throw new BadRequestError("Document too large.");
   const source = import.meta.url.endsWith(".ts");
   const worker = fileURLToPath(new URL(source ? "./documentWorker.ts":"./documentWorker.js",import.meta.url));
   const key=type==="pdf"?createHash("sha256").update(bytes).digest("hex"):"";
   if(key && pending.has(key))throw busy();
-  active++;
+  await place(signal);
+  if(signal?.aborted){free();throw new CancelledError();}
   return new Promise<Section[]>((resolve,reject)=>{
       const child=fork(worker,[],{execArgv:["--max-old-space-size=192",...(source?["--import","tsx"]:[])],
         serialization:"advanced",stdio:["ignore","ignore","ignore","ipc"],windowsHide:true,
@@ -31,11 +55,14 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
       const done=()=>{
         if(finished)return;
         finished=true;
-        active--;
+        free();
+        signal?.removeEventListener("abort",stop);
         clearTimeout(timer);
         clearTimeout(notify);
         if(indexing)pending.delete(key);
       };
+      const stop=()=>{child.kill();done();reject(new CancelledError());};
+      signal?.addEventListener("abort",stop,{once:true});
       child.once("error",err=>{if(!child.pid)done();reject(err);});
       child.once("exit",()=>{done();resolve([]);});
       child.on("message",(result:unknown)=>{
@@ -97,7 +124,8 @@ export function selectSections(sections:Section[],question:string,type:UploadedM
     const part=c.value.slice(0,budget);
     parts.push({ref,text:part,section:sections[c.index]});
     budget-=part.length;
-    return "["+ref+"] "+part;
+    const table=sections[c.index].table;
+    return "["+ref+"] "+(table?.caption && !table.header ? table.caption+"\n" : "")+part;
   }).join("\n");
   return {text,parts,refs:[...new Set(parts.map(p=>p.ref))]};
 }
@@ -129,33 +157,45 @@ export function restoreNames(answer:string,extract:string,question:string) {
 /** Looks up previews made before; it never makes one, because an answer is waiting. */
 export interface PreviewLookup { index(key:string):Promise<PreviewIndex|null> }
 
-async function openMaterial(store:Pick<MongoMaterialStore,"open">,projectId:string,fileId:string,question:string,previews?:PreviewLookup):Promise<Material> {
+async function openMaterial(store:Pick<MongoMaterialStore,"open">,projectId:string,fileId:string,question:string,previews?:PreviewLookup,signal?:AbortSignal):Promise<Material> {
   const opened=await store.open(projectId,fileId);
   if(!opened) throw new BadRequestError("The assigned document is unavailable.");
   const {file,stream}=opened;
   const chunks:Buffer[]=[];
   let size=0;
   for await (const chunk of stream) {
+    if(signal?.aborted)throw new CancelledError();
     size+=chunk.length;
     if(size>MAX_MATERIAL_BYTES)throw new BadRequestError("Document too large.");
     chunks.push(chunk);
   }
   const bytes=Buffer.concat(chunks);
-  const sections=await extract(bytes,file.type,question);
+  const sections=await extract(bytes,file.type,question,signal);
   if(!sections.length)throw new BadRequestError("Không đọc được nội dung. Kiểm tra tệp, mật khẩu và số trang cần đọc.");
   return {name:file.name.replace(/[^\p{L}\p{N} ._()-]/gu," "),type:file.type,sections,
     fileId:file.fileId,title:file.name,preview:file.type==="pdf" ? null : await previews?.index(createHash("sha256").update(bytes).digest("hex"))};
 }
 
-export async function readMaterial(store:Pick<MongoMaterialStore,"open">,projectId:string,fileId:string,question:string,otherIds:string[]=[],previews?:PreviewLookup){
-  const files:Material[]=[];
-  for(const id of new Set([fileId,...otherIds])){
-    files.push(await openMaterial(store,projectId,id,question,previews));
+export async function readMaterial(store:Pick<MongoMaterialStore,"open">,projectId:string,fileId:string,question:string,others:readonly (string|{id:string;name?:string})[]=[],previews?:PreviewLookup,signal?:AbortSignal){
+  const files=[await openMaterial(store,projectId,fileId,question,previews,signal)];
+  // The document that is open must be read. Another one of the path that cannot be read is left out and named,
+  // because an answer without it would otherwise pass for one that looked everywhere.
+  const unread:string[]=[], seen=new Set([fileId]);
+  for(const other of others){
+    const {id,name}=typeof other==="string" ? {id:other,name:undefined} : other;
+    if(seen.has(id))continue;
+    seen.add(id);
+    try { files.push(await openMaterial(store,projectId,id,question,previews,signal)); }
+    catch(error){
+      if(signal?.aborted)throw new CancelledError();
+      if(!(error instanceof AppError))console.warn("[mentor] a document of the path could not be opened:",error instanceof Error ? error.message : "error");
+      unread.push(name?.trim() || "");
+    }
   }
   const file=files[0];
   const sections=file.sections;
   if(files.length>1 || (sections.length>3 && process.env.MENTOR_EMBED_MODEL)){
-    const found=await retrieve(files,question,projectId);
+    const found={...await retrieve(files,question,projectId,signal),unread};
     return files.length>1 ? found : {...found,restore:(answer:string)=>restoreNames(answer,found.text,question)};
   }
   const excerpt=selectSections(sections,question,file.type);
@@ -173,7 +213,8 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
     ];
     return sourcesOf(cited,files,question,answer);
   };
-  return {text:excerpt.text,images,sources,rules:rulesOf([...excerpt.parts,...pictures.map(s=>({text:s.text,section:s}))]),restore:(answer:string)=>restoreNames(answer,excerpt.text,question),source:(answer:string)=>{
+  const evidence=[...excerpt.parts,...pictures.map(s=>({text:s.text,section:s}))];
+  return {text:excerpt.text,images,sources,unread,evidence,rules:rulesOf(evidence),restore:(answer:string)=>restoreNames(answer,excerpt.text,question),source:(answer:string)=>{
     const used=images.length ? [...new Set([...refs,...references(excerpt.parts,answer)])] : references(excerpt.parts,answer);
     return fileName+" · "+used.join(", ")+(images.length?" · OCR":"");
   }};

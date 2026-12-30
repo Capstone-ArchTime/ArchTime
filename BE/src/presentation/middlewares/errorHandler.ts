@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { AppError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
+import { AppError, BusyError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
 import type { ErrorResponse } from "../../shared/utils/apiResponse.js";
 
 export function errorHandler(
@@ -27,12 +27,12 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof TooManyRequestsError) {
+  if (err instanceof TooManyRequestsError || err instanceof BusyError) {
     const body: ErrorResponse = {
       success: false,
       error: { code: err.code, message: err.message, retryAfterSeconds: err.retryAfterSeconds },
     };
-    res.set("Retry-After", String(err.retryAfterSeconds)).status(429).json(body);
+    res.set("Retry-After", String(err.retryAfterSeconds)).status(err.statusCode).json(body);
     return;
   }
 

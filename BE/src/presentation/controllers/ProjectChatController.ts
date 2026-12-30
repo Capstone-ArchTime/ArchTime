@@ -28,14 +28,22 @@ export class ProjectChatController {
   };
 
   public chat = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    // The browser closes the connection when the person presses Stop or leaves: the reading and the model stop with it.
+    const gone = new AbortController();
+    const left = () => { if (!res.writableFinished) gone.abort(); };
+    res.once("close", left);
     try {
       const { userId } = this.scope(req);
-      sendSuccess(res, await this.useCase.execute({
+      const answer = await this.useCase.execute({
+        signal: gone.signal,
         project: req.project!, userId, messages: req.body?.messages, conversationId: req.body?.conversationId, focus: req.body?.focus, snapshotId: req.body?.snapshotId,
         viewer: req.projectAccess?.role === "viewer", canSeeTasks: req.projectAccess?.actions.has("propose") === true,
-      }));
+      });
+      if (!gone.signal.aborted) sendSuccess(res, answer);
     } catch (error) {
-      next(error);
+      if (!gone.signal.aborted) next(error);
+    } finally {
+      res.off("close", left);
     }
   };
 

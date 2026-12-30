@@ -1,4 +1,5 @@
 import { readMaterial, type PreviewLookup } from "./documentExcerpt.js";
+import { checkNumbers, numberCorrection, numberGuidance, numbersIn, type NumberEvidence } from "./documentNumbers.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
 import type { ContextBlock, WorkFocusDescriber } from "../../application/use-cases/llm/ProjectChatUseCase.js";
 import { explainData } from "../../application/use-cases/conformance/ConformanceUseCases.js";
@@ -25,6 +26,18 @@ export interface WorkFocusDependencies {
   tasks: Pick<ITaskRepository, "listTasks" | "listSprints" | "listLinks">;
   commits: ICommitArchitectureSource;
   findings: Pick<IConformanceRepository, "findById">;
+}
+
+/** The extracts, with the check of the numbers an answer takes from them. */
+export function withNumbers<T extends { evidence: NumberEvidence[] }>({ evidence, ...found }: T, question: string) {
+  return {
+    ...found,
+    numbers: {
+      guidance: numberGuidance(evidence), of: numbersIn,
+      check: (answer: string) => checkNumbers(evidence, question, answer),
+      correction: (issues: ReturnType<typeof checkNumbers>) => numberCorrection(issues, evidence, question),
+    },
+  };
 }
 
 /** What the mentor is told about a learning step, a task or a finding. Reads only, and only within the project. */
@@ -61,8 +74,8 @@ export function createWorkFocusSource(deps: WorkFocusDependencies): WorkFocusDes
     // Resolve the attachment from the learner's assigned version only, never a client file identifier.
     const fileId=step.kind==="material" && step.material?.source==="upload" ? step.material.fileId : undefined;
     const store=deps.materials;
-    const attachments=learner.steps.flatMap(s=>s.kind==="material" && s.material?.source==="upload" && s.material.fileId ? [s.material.fileId] : []);
-    const document=fileId && store ? (q:string)=>readMaterial(store,projectId,fileId,q,attachments,deps.previews) : undefined;
+    const attachments=learner.steps.flatMap(s=>s.kind==="material" && s.material?.source==="upload" && s.material.fileId ? [{id:s.material.fileId,name:s.material.name ?? s.title}] : []);
+    const document=fileId && store ? async (q:string,signal?:AbortSignal)=>withNumbers(await readMaterial(store,projectId,fileId,q,attachments,deps.previews,signal),q) : undefined;
     return { name: step.title, cited, document, ...learningFocus({ path: learner, step, refs, code, changes: cited.evidences.map(changeLine) }) };
   }
 

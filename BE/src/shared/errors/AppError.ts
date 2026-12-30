@@ -121,6 +121,23 @@ export class TooManyRequestsError extends AppError {
   }
 }
 
+// ── 503 ───────────────────────────────────────────────────────────────────────
+/** The server has as much of this work as it can take now. Sent as 503 with a Retry-After header and `retryAfterSeconds` in the body. */
+export class BusyError extends AppError {
+  public readonly retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds: number) {
+    super(503, "SERVICE_UNAVAILABLE", message);
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
+/** The person stopped waiting (closed the page, pressed Stop). Nobody is there to read an answer, so nothing is saved or charged. */
+export class CancelledError extends AppError {
+  constructor() {
+    super(499, "BAD_REQUEST", "The request was cancelled.");
+  }
+}
+
 // ── 409 ───────────────────────────────────────────────────────────────────────
 export class ConflictError extends AppError {
   constructor(message = "Resource already exists", code: ErrorCode = "ALREADY_EXISTS") {
