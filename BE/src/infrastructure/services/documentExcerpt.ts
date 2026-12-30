@@ -6,6 +6,7 @@ import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MAX_MATERIAL_BYTES, type UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
+import { asksForPicture } from "../../domain/mentor/answerFormat.js";
 import { AppError, BadRequestError, BusyError, CancelledError } from "../../shared/errors/AppError.js";
 
 // Reuse only the OCR layer. Each call must still open the authorized GridFS file.
@@ -88,8 +89,8 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
         done();
         resolve(Array.isArray(result)?result:[]);
       });
-      const requested=Number(question.match(/(?:page|trang|slide|hình|ảnh|figure|image)\s*(\d+)/iu)?.[1]) || 0;
-      const visual=/(?:hình|ảnh|biểu đồ|sơ đồ|mũi tên|diagram|graph|figure|chart|picture|image|arrow)/iu.test(question);
+      const requested=Number(question.match(/(?<!\p{L})(?:page|trang|slide|(?<!mô\s+)hình|ảnh|figure|image)\s*(\d+)/iu)?.[1]) || 0;
+      const visual=asksForPicture(question);
       child.send({bytes,type,requested,visual,cached:cache.get(key),question:question.slice(0,1500)},err=>{if(err){child.kill();reject(err);}});
     });
 }

@@ -1,5 +1,5 @@
 import { readMaterial, type PreviewLookup } from "./documentExcerpt.js";
-import { checkNumbers, numberCorrection, numberGuidance, numbersIn, type NumberEvidence } from "./documentNumbers.js";
+import { checkNumbers, numberCorrection, numberGuidance, numbersAsked, numbersIn, type NumberEvidence } from "./documentNumbers.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
 import type { ContextBlock, WorkFocusDescriber } from "../../application/use-cases/llm/ProjectChatUseCase.js";
 import { explainData } from "../../application/use-cases/conformance/ConformanceUseCases.js";
@@ -34,6 +34,7 @@ export function withNumbers<T extends { evidence: NumberEvidence[] }>({ evidence
     ...found,
     numbers: {
       guidance: numberGuidance(evidence), of: numbersIn,
+      asked: (answer: string) => numbersAsked(evidence, question, answer),
       check: (answer: string) => checkNumbers(evidence, question, answer),
       correction: (issues: ReturnType<typeof checkNumbers>) => numberCorrection(issues, evidence, question),
     },

@@ -1,10 +1,20 @@
 // "And the other one?": a question about a document that only makes sense after the one before it. Pure.
 
-const REFERS = /^(?:còn|thế|vậy|rồi|tiếp|và|and|then|what\s+about|how\s+about|so)(?!\p{L})|thì\s+sao|(?<!\p{L})(?:nó|đó|này|kia|ấy|trên|vừa\s+rồi|trước\s+đó)(?!\p{L})|\b(?:it|its|that|those|these|this|them|they|former|latter|same|above|previous)\b/iu;
+const REFERS = /^(?:còn|thế|vậy|rồi|tiếp|và|and|then|what\s+about|how\s+about|so)(?!\p{L})|thì\s+sao|(?<!\p{L})(?:nó|đó|(?<!(?:tháng|quý|năm|tuần|ngày|kỳ|đợt)\s+)này|kia|ấy|trên|vừa\s+rồi|trước\s+đó)(?!\p{L})|\b(?:it|its|that|those|these|this|them|they|former|latter|same|above|previous)\b/iu;
 /** Whether the question leans on the one before: it points back, or is too short to say what it is about. */
 export const leansOn = (question: string) => REFERS.test(question.normalize("NFC").trim()) || question.trim().split(/\s+/u).length <= 4;
 
 export interface PastTurn { role: "user" | "assistant"; content: string }
+/** What to search for: the question, after the ones it leans on, back to the first that stands on its own. The last line is the question. */
+export function searchedWith(past: readonly PastTurn[], question: string): string {
+  const lines = [question];
+  for (const t of past.filter(t => t.role === "user").reverse()) {
+    if (!leansOn(lines[0])) break;
+    lines.unshift(t.content.replace(/\s+/gu, " ").trim());
+  }
+  return lines.join("\n");
+}
+
 const PAIRS = 2, CHARS = 500;
 const clip = (s: string) => s.length > CHARS ? `${s.slice(0, CHARS - 1)}…` : s;
 

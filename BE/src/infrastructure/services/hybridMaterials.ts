@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {askedColumns} from "./documentConditions.js";
 import {overlap,rank,terms} from "./documentSearch.js";
 import {rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
 
@@ -187,8 +188,11 @@ export async function retrieve(files:Material[],question:string,projectId:string
   const most=queries.length>1 ? 4 : 3;
   for(let round=0;round<3;round++)for(const list of results){
     if(selected.size>=most)break;
-    const hit=list.slice(1,6).find(h=>!selected.has(h.c));
-    if(hit && hit.score>0 && hit.score>=list[0].score*0.6)selected.set(hit.c,hit.q);
+    const next=list.slice(1,6).filter(h=>!selected.has(h.c) && h.score>0 && h.score>=list[0].score*0.6);
+    // The last place goes to another file that says something about it too, so that one long document does not hide the others.
+    const other=selected.size===most-1 ? next.find(h=>![...selected.keys()].some(c=>c.doc===h.c.doc)) : undefined;
+    const hit=other ?? next[0];
+    if(hit)selected.set(hit.c,hit.q);
   }
   // A table longer than a passage is often found by its title, in the part without the row that was asked about: that row comes along.
   const chosen=[...selected].flatMap(([c,q]):[Passage,string][]=>{
@@ -199,6 +203,14 @@ export async function retrieve(files:Material[],question:string,projectId:string
     if(!top || [...selected.keys()].some(o=>o.doc===c.doc && o.parts.some(p=>p.number===row.number)))return [[c,q]];
     return [[{doc:c.doc,parts:[row],text:row.text,size:0,lead:caption.caption},q],[c,q]];
   });
+  // "With the lining but no fan": the row that has such a column comes along when no part that was found does.
+  const conditions=(q:string,s:Section)=>askedColumns(q,s.table!.cells.slice(1).map(c=>c.column)).wanted.length>0;
+  const last=queries.at(-1)!, tabled=files.flatMap((f,doc)=>f.sections.flatMap(s=>s.table && !s.table.header && s.table.cells.length>2 ? [{doc,s}] : []));
+  if(tabled.length && !chosen.some(([c])=>c.parts.some(p=>p.table && !p.table.header && p.table.cells.length>2 && conditions(last,p)))){
+    const scores=rank(tabled.map(({s})=>s.table!.label+"\n"+s.table!.caption),last), top=Math.max(0,...scores);
+    const best=tabled.map((t,i)=>({...t,score:scores[i]})).filter(t=>top && t.score>=top*0.6 && conditions(last,t.s)).sort((a,b)=>b.score-a.score)[0];
+    if(best)chosen.unshift([{doc:best.doc,parts:[best.s],text:best.s.text,size:0,lead:best.s.table!.caption},last]);
+  }
   // The room is for what the document says. The column names repeated in table rows come on top, up to a limit of their own.
   let budget=3500, names=3000;
   const images:string[]=[];

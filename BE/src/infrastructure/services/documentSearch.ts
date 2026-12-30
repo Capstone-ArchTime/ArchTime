@@ -12,9 +12,25 @@ const glossary:Record<string,string>={
   "so do":"diagram","bieu do":"chart","thoi gian":"time","ngay":"days","phut":"minutes",
   "loi moi tham gia":"invitation","nguoi moi":"newcomer","hoc tap":"learning","khai pha":"mining"
 };
+/** Words of studies and tables whose spelling without marks would be another word ("nhãn" and "nhận"). */
+const marked:Record<string,string>={
+  "nhãn":"label","trích dẫn":"citation","lọc":"filter filtering","đầy đủ":"full complete","mâu thuẫn":"contradicted",
+  "khoảng tin cậy":"confidence interval","dữ liệu":"data","dự án":"project","bao phủ":"coverage","từ chối":"refusal",
+  "trung vị":"median","trung bình":"mean average","độ lệch chuẩn":"deviation","chi phí":"cost","tổng":"total","cả hai":"both",
+  "phát biểu":"claim statement","câu trả lời":"answer","câu hỏi":"question","được chấm":"judged scored graded","trễ":"late delayed"
+};
+const translated=(s:string)=>{
+  const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ")+" ";
+  return Object.entries(marked).filter(([vi])=>text.includes(" "+vi+" ")).flatMap(([,en])=>en.split(" "));
+};
 // For matching only: "commits" finds "commit", and WATCH_INTERVAL_MINUTES is also found by its words.
 const stem=(t:string)=>/^[a-z]{3,}[^su]s$/.test(t) && !t.endsWith("is") ? t.slice(0,-1) : t;
 const searchTerms=(s:string)=>terms(s).flatMap(t=>/[-_]/.test(t) ? [t,...t.split(/[-_]+/).filter(p=>p.length>2).map(stem)] : [stem(t)]);
+/** The words of a short text as they are written, with the English of the ones known here: to tell whether two names mean the same. */
+export const meanings=(s:string)=>new Set([
+  ...(s.normalize("NFC").toLowerCase().match(/[\p{L}\d]+/gu)??[]).filter(t=>!stop.has(terms(t)[0]??t)).map(stem),
+  ...translated(s).map(stem),
+]);
 /** How much of the question's own wording occurs in the texts, 0 to 1: low when they are in another language. */
 export function overlap(texts:string[],question:string){
   const asked=new Set(searchTerms(question).filter(t=>!stop.has(t)));
@@ -29,6 +45,7 @@ export function rank(texts:string[],question:string) {
     if((" "+q.replace(/[^\p{L}\d]+/gu," ")+" ").includes(" "+phrase+" "))
       for(const word of en.split(" ").map(stem)) if(!weights.has(word))weights.set(word,0.85);
   }
+  for(const word of translated(question).map(stem))if(!weights.has(word))weights.set(word,0.85);
   const df=new Map<string,number>();
   let total=0;
   const docs=texts.map(text=>{

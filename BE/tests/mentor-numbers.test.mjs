@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { word } from "./office-files.mjs";
 import { extract } from "../src/infrastructure/services/documentExcerpt.ts";
 import { readTables } from "../src/infrastructure/services/documentTables.ts";
-import { checkNumbers, numberCorrection, numberGuidance, numbersIn } from "../src/infrastructure/services/documentNumbers.ts";
+import { checkNumbers, numberCorrection, numberGuidance, numbersAsked, numbersIn } from "../src/infrastructure/services/documentNumbers.ts";
 import { passages, retrieve } from "../src/infrastructure/services/hybridMaterials.ts";
 import { quoteOf } from "../src/infrastructure/services/documentSources.ts";
 import { inVietnamese, numberFormat, onlyNumbers } from "../src/domain/mentor/answerFormat.ts";
-import { leansOn, pastTurns } from "../src/domain/mentor/documentFollowUp.ts";
+import { asksForPicture, plainRefusal, refuses } from "../src/domain/mentor/answerFormat.ts";
+import { askedColumns } from "../src/infrastructure/services/documentConditions.ts";
+import { leansOn, pastTurns, searchedWith } from "../src/domain/mentor/documentFollowUp.ts";
 
 delete process.env.MENTOR_DOCUMENT_HOST;
 const p = text => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -85,9 +87,10 @@ test("numbers that are right are left alone", async () => {
     ["What is the 95 % interval of cracked pieces for K0?", "The interval is 64.0 – 79.5 %."],
     ["Cracked pieces in K0?", "71.4% (95 % interval 64.0 to 79.5%)."],
     ["How many pieces were fired?", "412 pieces, 6.20 per day."],
-    [DOWN, "The document does not give it."],
+    ["How many kilns are there?", "The document does not give it."],
     ["Compare cracked and chipped pieces for K0", "Cracked pieces 71.4%, chipped pieces 30.5%."],
   ]) assert.deepEqual(await kinds(q, a), [], a);
+  assert.deepEqual(await kinds(DOWN, "The document does not give it."), ["Cracked pieces refusal"], "it does");
 });
 
 test("a number that is not there, not a percentage, or only the end of an interval", async () => {
@@ -102,6 +105,12 @@ test("a number given to a name that is not in the document, or with a sign it do
   assert.deepEqual(await kinds("How many cracked pieces in the Harbour yard?", "The document does not mention the Harbour yard."), []);
   const e = [{ text: "The change is −7.2 points, and 12.0 before" }];
   assert.deepEqual(["-7.2", "−7.2", "7.2", "-12.0"].map(a => checkNumbers(e, "Change?", a).length), [0, 0, 0, 1]);
+});
+
+test("the first word of a later sentence is not a name", async () => {
+  const q = "Lò nghỉ sau mấy ngày? Trong đó, cracked pieces của K0 là bao nhiêu?", found = [...await evidence(), { text: "Lò nghỉ sau 7 ngày." }];
+  assert.deepEqual(checkNumbers(found, q, "Lò nghỉ sau 7 ngày. Trong đó, cracked pieces của K0 là 71,4 %."), []);
+  assert.deepEqual(checkNumbers(found, "Cracked pieces of Zephyr?", "Zephyr has 71.4%.").map(i => i.value), ["Zephyr"]);
 });
 
 test("the row that was asked about comes with a later part of its table", async () => {
@@ -164,4 +173,122 @@ test("a question that leans on the one before gets the last turns about the same
   const past = pastTurns([...turn(1, path), ...turn(2, path), ...turn(3, { kind: "learning", pathId: "p2" }), ...turn(4, undefined, ""), ...turn(5, path)], "p1", "📄 Tài liệu · ");
   assert.deepEqual(past.map(t => t.content), ["q2", "a2", "q5", "a5"]);
   assert.deepEqual(pastTurns([], "p1", "📄"), []);
+});
+
+const SHOP = table(
+  row(["Chỉ số", "Lò Đông, tháng trước", "Lò Đông, tháng này", "Lò Tây, tháng trước", "Lò Tây, tháng này"], true),
+  row(["Mẻ nung mỗi tuần", "12.5", "14.1", "8.3", "9.7"]),
+  row(["Tỷ lệ mẻ nung hỏng", "21.4 %", "8.6 %", "4.2 %", "7.9 %"]),
+  row(["Tỷ lệ men sai màu", "3.3 %", "2.7 %", "1.8 %", "1.5 %"]),
+);
+const TRIAL = table(
+  row(["Metric", "A0: no training data", "A1: training data, no labels", "A2: full tutor"], true),
+  row(["Wrong answers", "81.5 %", "19.6 %", "26.1 %"]),
+  row(["95 % interval", "70.2 – 90.4 %", "12.3 – 28.8 %", "18.7 – 35.2 %"]),
+);
+const doubts = (found, question, answer) => checkNumbers(found, question, answer).map(i => `${i.value} ${i.kind}`);
+
+test("a question's conditions name columns by what they have and what they lack", () => {
+  const columns = ["A0: no training data", "A1: training data, no labels", "A2: full tutor"];
+  const wanted = q => askedColumns(q, columns).wanted.map(w => w.map(c => c.slice(0, 2)).join("|"));
+  assert.deepEqual(wanted("Tỷ lệ là bao nhiêu khi không có và khi có dữ liệu?"), ["A0", "A1"]);
+  assert.deepEqual(wanted("Khi có dữ liệu nhưng không gắn nhãn là bao nhiêu?"), ["A1"]);
+  assert.deepEqual(wanted("What was the rate without training data and with it?"), ["A0"]);
+  assert.deepEqual(wanted("Bản có dữ liệu, không nhãn là bao nhiêu?"), ["A1"]);
+  assert.deepEqual(wanted("Có bao nhiêu câu sai?"), []);
+  assert.deepEqual(askedColumns("Gắn nhãn làm tỷ lệ đổi thế nào so với chỉ có dữ liệu?", columns).base, [columns[1]]);
+  assert.deepEqual(askedColumns("Khi gắn thêm nhãn thì sao?", columns).against, [columns[1]]);
+  assert.deepEqual(askedColumns("Lò Đông tháng trước ra sao?", ["Lò Đông, tháng trước", "Lò Đông, tháng này", "Lò Tây, tháng trước"]).wanted, [["Lò Đông, tháng trước"]]);
+});
+
+test("a condition set apart by a comma is held to its number", async () => {
+  const found = await evidence(p("Table 2. Trial") + TRIAL), q = "Tỷ lệ trả lời sai là bao nhiêu khi không có và khi có dữ liệu?";
+  assert.deepEqual(doubts(found, q, "Khi không có dữ liệu, tỷ lệ là 81,5 %. Khi có dữ liệu, tỷ lệ là 19,6 %."), []);
+  assert.deepEqual(doubts(found, q, "Khi không có dữ liệu, tỷ lệ là 19,6 %. Khi có dữ liệu, tỷ lệ là 81,5 %."), ["19,6% condition", "81,5% condition"]);
+  assert.deepEqual(doubts(found, q, "Khi không có dữ liệu (A0), tỷ lệ là 26,1 %. Khi có dữ liệu (A1), tỷ lệ là 19,6 %."), ["26,1% condition"]);
+  assert.deepEqual(doubts(found, q, "Tỷ lệ là 81,5 %, khi không có dữ liệu, và 19,6 %, khi có dữ liệu."), []);
+  assert.deepEqual(doubts(found, q, "Khi không có và khi có dữ liệu, tỷ lệ lần lượt là 81,5 % và 19,6 %."), []);
+  assert.deepEqual(doubts(found, "Khi có dữ liệu, tỷ lệ trả lời sai giảm từ bao nhiêu xuống bao nhiêu?", "Khi có dữ liệu, tỷ lệ giảm từ 81,5 % xuống 19,6 %."), []);
+  assert.deepEqual(doubts(found, "How often was it wrong without and with training data?", "Without training data, it was wrong 81.5 % of the time; with training data, 19.6 %."), []);
+});
+
+test("a number of a condition the question does not ask about", async () => {
+  const found = await evidence(p("Table 2. Trial") + TRIAL);
+  const falls = "Tỷ lệ trả lời sai giảm từ mức nào xuống mức nào khi có dữ liệu?";
+  assert.deepEqual(doubts(found, falls, "A2: full tutor = 26.1 % | A0: no training data = 81.5 %").map(d => d.split(" ")[1]).at(0), "condition");
+  assert.deepEqual(doubts(found, falls, "Giảm từ 81,5 % xuống 26,1 %."), ["26,1% condition"]);
+  assert.deepEqual(doubts(found, falls, "Giảm từ 81,5 % xuống 19,6 %."), []);
+  const labels = "Gắn nhãn làm tỷ lệ trả lời sai đổi từ mức nào thành mức nào so với chỉ có dữ liệu?";
+  assert.deepEqual(doubts(found, labels, "Mức 81,5 % giảm xuống mức 19,6 %."), ["81,5% condition"]);
+  assert.deepEqual(doubts(found, labels, "Tăng từ 19,6 % lên 26,1 %."), []);
+  const text = numberCorrection(checkNumbers(found, falls, "Giảm từ 81,5 % xuống 26,1 %."), found, falls);
+  assert.match(text, /- "Wrong answers" for "A1: training data, no labels": 19\.6 %/);
+  assert.doesNotMatch(text, /does not give it/, "a way out is not offered when the row is there");
+});
+
+test("an interval is asked for: both ends of one, and nothing else", async () => {
+  const found = [...await evidence(p("Table 2. Trial") + TRIAL), { text: "Another reading: 13.0 [1; 36]" }];
+  const q = "Khoảng tin cậy của tỷ lệ trả lời sai khi có dữ liệu nhưng không gắn nhãn là từ bao nhiêu tới bao nhiêu?";
+  assert.deepEqual(doubts(found, q, "Từ 12,3 % đến 28,8 %."), []);
+  assert.deepEqual(doubts(found, q, "Từ 13.0 đến 36."), ["13.0 bound", "36 bound"]);
+  assert.deepEqual(doubts(found, q, "Từ 18,7 % đến 35,2 %."), ["35,2% condition"]);
+  assert.deepEqual(doubts(found, "Khoảng tin cậy của nó thì sao?", "Tỷ lệ giảm từ 81,5 % xuống 19,6 %.").filter(d => d.endsWith("bound")), ["81,5% bound", "19,6% bound"]);
+});
+
+test("a measure the document does not have is not answered with one beside it", async () => {
+  const found = await evidence(p("Bảng 3. Hai lò") + SHOP);
+  assert.deepEqual(doubts(found, "Tỷ lệ mẻ nung lại của Lò Đông là bao nhiêu?", "Tỷ lệ mẻ nung lại là 8.6 %."), [], "every word is known, and the label has one more");
+  assert.deepEqual(doubts(found, "Tỷ lệ trả hàng của Lò Đông tháng này là bao nhiêu?", "Tỷ lệ trả hàng là 2.7 %."), ["2.7% measure"]);
+  for (const [q, a] of [["Tỷ lệ mẻ nung hỏng của Lò Đông ở tháng trước và tháng này là bao nhiêu?", "21.4 % và 8.6 %."], ["Lò Tây có tỷ lệ mẻ nung hỏng tháng này là bao nhiêu?", "Là 7.9 %."], ["Tỷ lệ men sai màu của Lò Tây tăng hay giảm, từ mức nào tới mức nào?", "Giảm từ 1.8 % xuống 1.5 %."], ["Lò Đông nung mỗi tuần bao nhiêu mẻ trong tháng này?", "14.1 mẻ."]])
+    assert.deepEqual(doubts(found, q, a), [], q);
+  assert.deepEqual(doubts(found, "Tỷ lệ mẻ nung hỏng của Lò Đông tháng này là bao nhiêu?", "Là 7.9 %."), ["7.9% condition"]);
+});
+
+test("a question about a model or a situation is not about a picture", () => {
+  for (const q of ["Tỷ lệ của mô hình GPT-4o là bao nhiêu?", "Tình hình tháng này?", "Ví dụ điển hình là gì?", "Cảnh báo ảnh hưởng gì?", "Hoàn cảnh nào?", "Quy tắc hình thành thế nào?", "Cấu hình ở đâu?"]) assert.equal(asksForPicture(q), false, q);
+  for (const q of ["Hình 3 vẽ gì?", "Trong ảnh có gì?", "Sơ đồ có mấy mũi tên?", "What does the chart show?", "Mô hình trong hình 2 có mấy khối?"]) assert.equal(asksForPicture(q), true, q);
+});
+
+test("a chain of follow-up questions is searched back to the one that stands on its own", () => {
+  const said = (...questions) => questions.flatMap(content => [{ role: "user", content }, { role: "assistant", content: "x" }]);
+  const first = "Tỷ lệ mẻ nung hỏng của Lò Đông tháng này là bao nhiêu?";
+  assert.equal(searchedWith(said(first, "Còn Lò Tây thì sao?"), "Thế khoảng tin cậy của nó?"), `${first}\nCòn Lò Tây thì sao?\nThế khoảng tin cậy của nó?`);
+  assert.equal(searchedWith(said("Câu cũ không liên quan tới gì cả", first), "Còn Lò Tây?"), `${first}\nCòn Lò Tây?`);
+  assert.equal(searchedWith(said(first), "Lò Đông nung bao nhiêu mẻ mỗi tuần?"), "Lò Đông nung bao nhiêu mẻ mỗi tuần?");
+});
+
+test("'the document does not say' is doubted only when it has that row and that column", async () => {
+  const found = await evidence(p("Bảng 3. Hai lò") + SHOP), no = "Tài liệu không nêu thông tin này.";
+  assert.deepEqual(doubts(found, "Tỷ lệ mẻ nung hỏng của Lò Đông tháng này là bao nhiêu?", no), ["Tỷ lệ mẻ nung hỏng refusal"]);
+  assert.match(checkNumbers(found, "Tỷ lệ mẻ nung hỏng của Lò Đông tháng này là bao nhiêu?", no)[0].detail, /"Lò Đông, tháng này" = 8\.6 %/);
+  for (const q of ["Tỷ lệ mẻ nung hỏng của Lò Bắc tháng này là bao nhiêu?", "Tỷ lệ trả hàng của Lò Đông tháng này là bao nhiêu?", "Vì sao Lò Đông nung hỏng?"]) assert.deepEqual(doubts(found, q, no), [], q);
+  const trial = await evidence(p("Table 2. Trial") + TRIAL);
+  assert.deepEqual(doubts(trial, "What was the rate of wrong answers without training data?", "It is not in the extract."), ["Wrong answers refusal"]);
+  assert.deepEqual(doubts(trial, "What was the rate of wrong answers of GPT-4o without training data?", "It is not in the extract."), []);
+  const q = "Tỷ lệ wrong answers khi có dữ liệu nhưng không gắn nhãn?\nThế khoảng tin cậy khi có dữ liệu thì sao?";
+  assert.deepEqual(doubts(trial, q, "Khoảng tin cậy là 12,3 % đến 28,8 %."), [], "an interval rises from one end to the other whatever the measure does");
+  assert.match(numberCorrection(checkNumbers(trial, q, "Là 19,6 %."), trial, q), /- "95 % interval" for "A1: training data, no labels": 12\.3 – 28\.8 %/);
+  assert.deepEqual(doubts(trial, "Tỷ lệ wrong answers là bao nhiêu?\nThế khoảng tin cậy của nó thì sao?", "Khoảng tin cậy không được cung cấp trong bảng."), ["95 % interval refusal"], "the interval stands under its measure");
+  assert.equal(plainRefusal("not in the extract", true), "Tài liệu không nêu thông tin này.");
+  assert.equal(plainRefusal("Không trong extract", true), "Tài liệu không nêu thông tin này.");
+  assert.equal(plainRefusal("not in the extract", false), "not in the extract");
+  assert.deepEqual(["Không có 5 lò.", "Tỷ lệ giảm.", "It is not given."].map(refuses), [false, false, true]);
+});
+
+test("what a second answer may say: the level of the interval, a change that is no interval, the other row by its name", async () => {
+  const found = [...await evidence(p("Table 2. Trial") + TRIAL), { text: "Wrong answers fall from 81.5 % to 19.6 %." }];
+  const q = "Khoảng tin cậy của tỷ lệ wrong answers khi có dữ liệu nhưng không gắn nhãn là bao nhiêu?";
+  assert.deepEqual(doubts(found, q, "Khoảng tin cậy 95 % là từ 12,3 % đến 28,8 %, ở dòng \"95 % interval\"."), []);
+  assert.ok(doubts(found, q, "Là từ 81,5 % đến 19,6 %.").some(d => d.endsWith("bound")));
+  const shop = await evidence(p("Bảng 3. Hai lò") + SHOP);
+  assert.deepEqual(doubts(shop, "Tỷ lệ trả hàng của Lò Đông tháng này là bao nhiêu?", "Tỷ lệ trả hàng không được nêu. Bảng chỉ có tỷ lệ men sai màu là 2.7 %."), []);
+  const both = "Wrong answers khi không có và khi có dữ liệu?", said = "Là 81,5 % khi không có, 19,6 % khi có dữ liệu; bản đầy đủ là 26,1 %.";
+  assert.deepEqual(numbersAsked(found, both, said).map(n => n.raw), ["81,5", "19,6"]);
+});
+
+test("a row whose columns fit the conditions of the question is found beside prose that only has its words", async () => {
+  const prose = Array.from({ length: 8 }, (_, i) => p(`Note ${i}. Wrong answers with training data and labels are discussed here, with labels compared with training data alone. ${"The tutor was tried in three rooms. ".repeat(25)}`)).join("");
+  const sections = await read(prose + p("Table 2. Trial") + TRIAL);
+  const { text } = await retrieve([{ name: "trial.docx", type: "docx", sections }], "How do wrong answers change with training data but without labels?", "p");
+  assert.match(text, /Wrong answers \| A0: no training data = 81\.5 % \| A1: training data, no labels = 19\.6 %/);
 });

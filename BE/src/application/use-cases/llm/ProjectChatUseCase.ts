@@ -8,7 +8,7 @@ import { LlmError, sumUsage } from "../../../domain/architecture/llm/types.js";
 import type { LlmMessage, LlmUsage } from "../../../domain/architecture/llm/types.js";
 import type { RecordChatRunInput } from "../../../domain/architecture/llm/models.js";
 import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.js";
-import { AppError, BadRequestError, CancelledError, NotFoundError } from "../../../shared/errors/AppError.js";
+import { AppError, BadRequestError, CancelledError, NotFoundError, TooManyRequestsError } from "../../../shared/errors/AppError.js";
 import {
   buildProjectContext, CHAT_LIMITS, citedEvidence, parseChatMessages,
   shortHash, type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure, type NamedCommit,
@@ -21,8 +21,8 @@ import {
 } from "../../../domain/mentor/architectureContext.js";
 import { isTestSetRepo, testSetLocked } from "../../../domain/evaluation/testSet.js";
 import { fileDependencies, type SnapshotGraph } from "../../../domain/architecture/buildView.js";
-import { inVietnamese, numberFormat, onlyNumbers } from "../../../domain/mentor/answerFormat.js";
-import { leansOn, pastTurns, type PastTurn } from "../../../domain/mentor/documentFollowUp.js";
+import { asksForPicture, inVietnamese, numberFormat, onlyNumbers, plainRefusal, refuses } from "../../../domain/mentor/answerFormat.js";
+import { pastTurns, searchedWith, type PastTurn } from "../../../domain/mentor/documentFollowUp.js";
 import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
 import { correction, readRules, ruleGuidance, SECOND_TRY_TOKENS, type DocumentRule } from "../../../domain/mentor/documentRules.js";
 import { focusToStore, isWorkFocus, parseFocus, parseSnapshotId, type ElementFocus, type FocusContext, type WorkFocus } from "../../../domain/mentor/focus.js";
@@ -224,7 +224,7 @@ function throttle(userId: string): void {
   const recent = (recentRequests.get(userId) ?? []).filter(t => now - t < WINDOW_MS);
   if (recent.length >= MAX_REQUESTS_PER_WINDOW) {
     recentRequests.set(userId, recent);
-    throw new AppError(429, "RATE_LIMITED", "You are sending messages too quickly. Wait a moment and try again.");
+    throw new TooManyRequestsError((recent[0] + WINDOW_MS - now) / 1000, "You are sending messages too quickly. Wait a moment and try again.");
   }
   recent.push(now);
   recentRequests.set(userId, recent);
@@ -311,6 +311,8 @@ export interface NumberDoubt { kind: string; value: string; detail: string }
 export interface DocumentNumbers {
   guidance: string;
   of(answer: string): { raw: string; start: number; end: number }[];
+  /** Those that stand under the conditions the question names. */
+  asked(answer: string): { raw: string; start: number; end: number }[];
   check(answer: string): NumberDoubt[];
   correction(doubts: NumberDoubt[]): string;
 }
@@ -527,10 +529,9 @@ export class ProjectChatUseCase {
     // A model that sees one question alone cannot tell what "and the other one?" is about.
     const past: PastTurn[] = asked?.document && work?.kind === "learning" && conversationId && this.history.get
       ? pastTurns((await this.history.get(projectId, input.userId, conversationId)).messages, work.pathId ?? "", DOCUMENT_REF) : [];
-    const before = past.filter(t => t.role === "user").at(-1)?.content;
     stopIfCancelled();
     let document: Awaited<ReturnType<NonNullable<ContextBlock["document"]>>> | undefined;
-    try { document = await asked?.document?.(before && leansOn(question ?? "") ? `${before}\n${question}` : question ?? "", signal); }
+    try { document = await asked?.document?.(searchedWith(past, question ?? ""), signal); }
     catch (error) { stopIfCancelled(); throw error; }
     const textModel = resolved;
     // Optional second local model. It must independently satisfy the organization's policy.
@@ -540,7 +541,7 @@ export class ProjectChatUseCase {
       resolved = candidate;
     }
     const visual=!!document?.images?.length && (/(?:qwen[23](?:\.5)?-vl|llava|gemma3|ministral-3|mistral-small3|vision)/i.test(resolved.client.info.model) || process.env.MENTOR_VISION_MODEL===resolved.client.info.model);
-    if(document?.images?.length && !visual && (!document.text || /hình|ảnh|biểu đồ|sơ đồ|mũi tên|diagram|chart|image|arrow/iu.test(question??""))) {
+    if(document?.images?.length && !visual && (!document.text || asksForPicture(question??""))) {
       throw new BadRequestError("Câu hỏi này cần mô hình thị giác cục bộ. Hãy chọn mô hình hỗ trợ hình ảnh.");
     }
     const instructions = visual
@@ -615,24 +616,27 @@ export class ProjectChatUseCase {
       else if (read(answer).length) notice = `\n\n${vi ? "Ghi chú: đây là quy tắc trong tài liệu. Mã nguồn hiện có theo quy tắc hay không thì xem ở Conformance." : "Note: this is the rule in the document. Whether the code follows it now is shown in Conformance."}`;
     }
     // A number that is not what the document gives for the question: asked once more with what does not fit, never replaced.
+    // The first answer is left out of it: a small model repeats what it sees it has said.
     if (document?.numbers && !visual) {
       const { numbers } = document;
       let doubts = numbers.check(answer);
       if (doubts.length) {
         try {
-          const again = await complete(resolved, [...messages, { role: "assistant", content: answer }, { role: "user", content: numbers.correction(doubts) }], SECOND_TRY_TOKENS);
+          const again = await complete(resolved, [...messages.slice(0, -1), { role: "user", content: numbers.correction(doubts) }], SECOND_TRY_TOKENS);
           const better = document.restore ? document.restore(again) : again, left = numbers.check(better);
           const rules = (text: string) => document.rules?.length ? readRules(document.rules, question ?? "", text).filter(c => c.reading !== "kept").length : 0;
-          // An answer that gives up its numbers is taken only when it says that the document does not have them.
-          const honest = numbers.of(better).length > 0 || /không|chưa|\bnot\b|n['’]t\b|\bno\b/iu.test(better);
+          // An answer that gives up its numbers is taken only when it says that the document does not have them, and that can be so.
+          const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && doubts.some(d => !["direction", "condition", "refusal"].includes(d.kind));
           if (left.length < doubts.length && honest && rules(better) <= rules(answer)) { answer = better; doubts = left; }
         } catch (error) { console.warn("[mentor] the second try about a number failed:", error instanceof Error ? error.message : "error"); }
         stopIfCancelled();
       }
-      if (doubts.length) {
+      const row = doubts.find(d => d.kind === "refusal")?.value;
+      if (row) documentNotes.push(vi ? `Lưu ý: tài liệu có hàng "${row}" có thể trả lời câu này. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: the document has a row "${row}" that may answer this. Open the source below to check.`);
+      else if (doubts.length) {
         const which = [...new Set(doubts.map(d => d.value))].join(", ");
         documentNotes.push(vi ? `Lưu ý: chưa đối chiếu được ${which} với đúng chỉ tiêu và điều kiện trong tài liệu. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: ${which} could not be matched to the measure and condition asked about in the document. Open the source below to check.`);
-      } else if (format) answer = onlyNumbers(answer, numbers.of(answer), format) ?? answer;
+      } else if (format) answer = onlyNumbers(answer, numbers.of(answer), format) ?? onlyNumbers(answer, numbers.asked(answer), format) ?? answer;
     }
     if (document?.unread?.length) {
       const named = document.unread.filter(Boolean).map(n => `"${n}"`), count = document.unread.length;
@@ -641,6 +645,7 @@ export class ProjectChatUseCase {
     }
     for (const note of documentNotes) notice += `\n\n${note}`;
     stopIfCancelled();
+    if (document) answer = plainRefusal(answer, vi);
 
     const { info } = resolved.client;
     let conversation: ProjectChatResult["conversation"] = null;

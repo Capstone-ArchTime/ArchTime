@@ -114,9 +114,9 @@ export class UnprocessableEntityError extends AppError {
 /** A rate limit was hit. The error handler sends it as 429 with a Retry-After header and `retryAfterSeconds` in the body. */
 export class TooManyRequestsError extends AppError {
   public readonly retryAfterSeconds: number;
-  constructor(retryAfterSeconds: number) {
+  constructor(retryAfterSeconds: number, message?: string) {
     const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
-    super(429, "RATE_LIMITED", `Too many requests. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`);
+    super(429, "RATE_LIMITED", message ?? `Too many requests. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`);
     this.retryAfterSeconds = seconds;
   }
 }

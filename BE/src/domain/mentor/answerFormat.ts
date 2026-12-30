@@ -5,6 +5,15 @@
 /** Not with the `i` flag: it would let the range take the plain letter "s" (through U+017F), and every English text pass for Vietnamese. */
 export const inVietnamese = (text: string) => /[à-ỹđ]/u.test(text.normalize("NFC").toLowerCase());
 
+/** An answer that says the document does not have it, and gives nothing. */
+export const refuses = (text: string) => !/(?<![\p{L}\p{N}_-])\d/u.test(text) && /(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,2}(?:có|nêu|cung\s+cấp|đề\s+cập|tìm\s+thấy|được|trong|ghi|nói)(?!\p{L})|\b(?:not|n['’]t|no)\b/iu.test(text.normalize("NFC"));
+/** A small model copies "not in the extract" from its instructions, whatever the language of the question. */
+export const plainRefusal = (text: string, vietnamese: boolean) =>
+  vietnamese && /^\W*(?:(?:the\s+answer|it|this)\s+is\s+)?(?:not|không(?:\s+có)?)\s+(?:in|trong)\s+(?:the\s+)?extracts?\W*$/iu.test(text) ? "Tài liệu không nêu thông tin này." : text;
+
+/** Whether a question is about something drawn. "Mô hình" (model), "tình hình" (situation) and "ảnh hưởng" (influence) are not. */
+export const asksForPicture = (text: string) => /(?<!\p{L})(?:(?<!(?:mô|tình|điển|cấu|màn|loại|địa|truyền|vô|hữu)\s+)hình(?!\s+(?:thức|thành|dung|như))|ảnh(?!\s+hưởng)|biểu\s+đồ|sơ\s+đồ|mũi\s+tên)(?!\p{L})|\b(?:diagram|graph|figure|chart|picture|image|arrow)s?\b/iu.test(text.normalize("NFC"));
+
 export interface NumberFormat { /** The question without the instruction. */ question: string; count?: number; percent: boolean }
 
 const COUNTS: Record<string, number> = { một: 1, hai: 2, ba: 3, bốn: 4, năm: 5, one: 1, two: 2, three: 3, four: 4, five: 5 };

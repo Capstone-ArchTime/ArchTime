@@ -157,3 +157,15 @@ test("documents are read a few at a time; more wait, too many are told when to c
   assert.deepEqual([told.status, told.error.code, told.retry, told.error.retryAfterSeconds], [503, "SERVICE_UNAVAILABLE", "10", 10]);
   assert.deepEqual(await stored(), before);
 });
+
+test("asking too quickly is refused with the time to wait, in the header and in the body", async t => {
+  if (!need(t)) return;
+  const [kiln] = await path([["kiln.docx", KILN]]);
+  reply = () => "71.4% without a lining.";
+  let told;
+  for (let i = 0; i < 16 && told?.status !== 429; i++) told = await answer(kiln, "Cracked pieces of K0?");
+  assert.deepEqual([told.status, told.error.code], [429, "RATE_LIMITED"]);
+  assert.ok(told.error.retryAfterSeconds > 0 && told.error.retryAfterSeconds <= 60, String(told.error.retryAfterSeconds));
+  assert.equal(told.retry, String(told.error.retryAfterSeconds));
+  assert.match(told.error.message, /too quickly/);
+});
