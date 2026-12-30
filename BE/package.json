@@ -14,6 +14,7 @@
     "rq1:milestones": "tsx scripts/rq1-milestones.ts",
     "rq1:labels": "tsx scripts/rq1-labels.ts",
     "extractor-eval": "tsx scripts/extractor-eval.ts",
+    "extractor-agreement": "tsx scripts/extractor-agreement.ts",
     "reference-agreement": "tsx scripts/reference-agreement.ts",
     "reference-check": "tsx scripts/reference-check.ts",
     "jira-preview": "tsx scripts/jira-preview.ts",
