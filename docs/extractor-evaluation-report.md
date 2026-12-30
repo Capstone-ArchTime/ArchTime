@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Phiên bản | 2.1 (2026-11-24, audit: hồ sơ cú pháp `all-static`, lệnh `agree`, `validate`, `--syntax`, `results.json`, `summary.csv`; mục 5b, 7b). 2.0 (2026-11-16, T8). Bản 1.0 (2026-11-05, T33) dùng axios / nest / ArchTime |
+| Phiên bản | 2.2 (2026-12-30: mục 7c, mức khớp với dependency-cruiser, không phải precision/recall). 2.1 (2026-11-24, audit: hồ sơ cú pháp `all-static`, lệnh `agree`, `validate`, `--syntax`, `results.json`, `summary.csv`; mục 5b, 7b). 2.0 (2026-11-16, T8). Bản 1.0 (2026-11-05, T33) dùng axios / nest / ArchTime |
 | Protocol | [evaluation-protocol.md](evaluation-protocol.md) §3.3, §4, §7; [rq1-protocol.md](rq1-protocol.md) §1 (tập kiểm tra 5 repo) |
 | Trạng thái | **Chưa có kết quả đánh giá.** Phiếu mẫu cho 5 repo của tập kiểm tra đã được tạo với seed cố định, nhưng **chưa có nhãn nào**. Tài liệu này **không** chứa precision/recall/F1 của repo thật nào. |
 
@@ -150,3 +150,39 @@ npm run extractor-eval -- score --syntax both --truth ... --checkout ... (5 cặ
   là của `es-import`.
 
 Bảng mục 4 vẫn để trống: **chưa có nhãn nào (0/200)**.
+
+## 7c. Mức khớp với dependency-cruiser (2026-12-30)
+
+**Đây là mức khớp giữa hai công cụ, không phải độ chính xác.** Chưa có nhãn do người gán, và hai công cụ có thể cùng sai
+hoặc cùng bỏ sót một chỗ. Bảng mục 4 vẫn để trống.
+
+Phạm vi: 200 file mẫu ở mục 2, cùng commit. ArchTime chạy với các tùy chọn mà mining hiện dùng (`staticModules`,
+`packageImports`), dependency-cruiser 18.9.1 với TypeScript 5.9.3 và `tsconfig.json` gần file nhất. Chỉ tính cặp file mà
+đích nằm trong tập file JS/TS phân tích được.
+
+| Repo | ArchTime | dependency-cruiser: vừa clone / đã nối gói | Chung: vừa clone / đã nối gói | Khớp: vừa clone / đã nối gói |
+|---|---:|---:|---:|---:|
+| outline | 219 | 219 / 219 | 219 / 219 | 100% / 100% |
+| actual | 171 | 99 / 168 | 99 / 168 | 57,9% / 98,2% |
+| react-router | 119 | 107 / 107 | 104 / 104 | 85,2% / 85,2% |
+| react-admin | 124 | 105 / 105 | 105 / 105 | 84,7% / 84,7% |
+| docusaurus | 57 | 31 / 31 | 31 / 31 | 54,4% / 54,4% |
+| **Tổng** | **690** | **561 / 630** | **558 / 627** | **80,5% / 90,5%** |
+
+- Mẫu số là số cặp ít nhất một công cụ tìm ra: 693.
+- *Đã nối gói*: các gói trong workspace được nối vào `node_modules` của checkout. Không cài gói npm, không build.
+- **66 cặp lệch khi đã nối gói:** 58 cặp do `package.json` của gói trỏ vào thư mục build không có trong Git; 2 cặp khai báo
+  đuôi `.js` cho file `.ts`; 3 cặp liên quan file `.d.ts`, trong đó ở 2 cặp ArchTime có thể kém chính xác hơn; 3 cặp
+  dependency-cruiser nối gói npm `vite` sang `vite.ts` của repo. Chưa có người xác nhận từng cặp.
+- Chỉ JS và TS. Không nói gì về Java, Go, Python hay C#.
+
+Tái lập cột *vừa clone*:
+
+```
+mkdir ../cruiser && npm install --prefix ../cruiser dependency-cruiser@18.9.1 typescript@5.9.3
+cd BE
+npm run extractor-agreement -- --cruiser ../../cruiser --out extractor-results/tool-agreement.json \
+  --sheet eval/extractor/<repo>.json --checkout <dir> (5 cặp)
+```
+
+`--rule <repo>:<thư mục nguồn>:<thư mục đích>` so thêm một luật "không được phụ thuộc" trên toàn bộ file của thư mục nguồn.
