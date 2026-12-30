@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "eslint/no-control-regex": "warn",
+    "eslint/no-unused-vars": "warn",
+    "eslint/no-useless-escape": "warn"
+  },
+  "ignorePatterns": ["dist", "eval"]
+}
