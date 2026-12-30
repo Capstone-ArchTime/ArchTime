@@ -172,7 +172,7 @@ test("an accepted problem is asked about again after a commit without it, and on
   await p.decide("b", "accept", "until the event bus lands");
   await p.commit("c", ["b"], [README], BAD);
   await p.commit("x", ["a"], [ORDER], BAD, { line: false }); // left the default branch before the problem was there
-  assert.equal((await p.run()).newFindings, 1);
+  assert.equal((await p.run()).newFindings, 0, "only a branch has the open one: kept, not announced");
   assert.deepEqual(await p.states(), { b: "accepted", c: "accepted", x: "open" });
   await p.commit("d", ["c"], [ORDER], []);
   await p.commit("e", ["d"], [ORDER], BAD);
@@ -259,10 +259,10 @@ test("a branch left before the fix brings the problem back when it is merged: ne
   assert.equal((await p.run()).newFindings, 1, "the managers are told");
   const back = await p.at("d");
   assert.deepEqual([back.decision, back.recurredAfter], [null, "bbbbbbb"]);
-  // Fixed again after the merge: the default branch is clean, the abandoned branch is not said to be.
+  // Fixed again after the merge: the default branch is clean, the merged branch has nothing left to fix either.
   await p.commit("f", ["d"], [ORDER], []);
   await p.run();
-  assert.deepEqual(await p.states(), { a: "resolved:b", d: "resolved:f", e: "fix_requested" });
+  assert.deepEqual(await p.states(), { a: "resolved:b", d: "resolved:f", e: "resolved:f" });
 });
 
 test("a force push that drops the fixing commit opens the problem again", async t => {

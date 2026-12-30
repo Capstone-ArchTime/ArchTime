@@ -28,6 +28,13 @@ export interface IConformanceSnapshots {
    * anything, so no decision is carried and no finding is resolved.
    */
   lineage?(projectId: string): Promise<LineageStep[]>;
+  /**
+   * What the extractor of this commit reads in its base, when another version had read the base (ConformanceReading):
+   * the two commits can then be compared after all. Null when the base was not read again.
+   */
+  baseReading?(snapshotId: string): Promise<ConformanceGraph | null>;
+  /** For every commit in the default branch: the full hash of the first mined commit of its first-parent line that has it. */
+  enteredDefault?(projectId: string): Promise<Map<string, string>>;
   /** The files changed by the commits `hash` has and `base` has not (full hashes); null when that is not fully known. */
   changedBetween?(projectId: string, base: string, hash: string): Promise<Set<string> | null>;
 }
@@ -49,24 +56,41 @@ export interface FindingQuery {
   limit?: number;
 }
 
+/** What a finding takes over from the commit before it, being the same problem. */
+export interface CarriedState { notifiedAt: Date | null; notifiedTo?: string[]; since?: Date | null; countedAt?: Date | null }
+
+/** The commit the project stands at: the newest checked one of the default branch's first-parent line. */
+export interface CheckedHead { snapshotId: string; snapshotHash: string; commitDate: Date }
+
+/**
+ * People are told (e-mail, bell, badge) about a problem while the default branch has it: it is a finding of the checked
+ * head, or one the head could not prove gone. A finding of an older commit or of another branch is history: it stays
+ * readable and is not announced. A `convention` finding is about one commit's message, which no later commit changes, so
+ * it is told wherever the commit is. What was accepted, dismissed or given to somebody is no longer a question.
+ */
 export interface IConformanceRepository {
   /**
    * Stores the result of checking one snapshot: findings are upserted by (project, snapshot, key) keeping their decision,
-   * explanation and notifiedAt; findings the check no longer produces are removed if nothing happened to them, else
-   * marked outdated. By key: `inherited` gives the decision a finding goes on with from the snapshot before it, `told`
-   * when that one was e-mailed, `recurred` the commit that had resolved it,
+   * explanation and notifiedAt; findings the check no longer produces are removed if nothing happened to them (nobody
+   * decided on them or was told), else marked outdated, so a rule switched off and on again is no news. By key:
+   * `inherited` gives the decision a finding goes on with from the snapshot before it, `carried` who was told about that
+   * one and since when it is known, `recurred` the commit that had resolved it,
    * `recurredFiles` the importing files it had just before that. `continued` lists every finding that goes on
-   * from the snapshot before; when given, stored findings are brought in line with it too.
+   * from the snapshot before; when given, stored findings are brought in line with it too. `byDate`: the last check of
+   * this snapshot carried decisions over by date; those stay.
    */
   recordCheck(input: {
     check: IConformanceCheck;
     findings: (ConformanceFinding & { sourceName: string; targetName: string; importCount: number })[];
     inherited: ReadonlyMap<string, FindingDecision>;
-    told?: ReadonlyMap<string, Date>;
+    carried?: ReadonlyMap<string, CarriedState>;
     recurred?: ReadonlyMap<string, string>;
     recurredFiles?: ReadonlyMap<string, string[]>;
     continued?: ReadonlySet<string>;
+    byDate?: boolean;
   }): Promise<void>;
+  /** Null when no commit of the default branch was checked. Without a known default branch, the newest checked commit. */
+  head(projectId: string): Promise<CheckedHead | null>;
   checksOf(projectId: string, limit?: number): Promise<IConformanceCheck[]>;
   checkOf(projectId: string, snapshotId: string): Promise<IConformanceCheck | null>;
   /** The findings with these keys in every snapshot, outdated ones left out: a problem followed through the history. */
@@ -74,7 +98,9 @@ export interface IConformanceRepository {
   /** The findings of one snapshot, outdated ones left out. */
   ofSnapshot(projectId: string, snapshotId: string): Promise<IConformanceFinding[]>;
   /** Marks findings as fixed by a commit; returns those that were not resolved before. */
-  resolve(projectId: string, findingIds: string[], by: { snapshotId: string; hash: string; date: Date }): Promise<IConformanceFinding[]>;
+  resolve(projectId: string, findingIds: string[], by: { snapshotId: string; hash: string; date: Date; atMerge?: boolean }): Promise<IConformanceFinding[]>;
+  /** Every finding somebody was asked to fix and no commit has fixed yet. */
+  requestedFixes(projectId: string): Promise<IConformanceFinding[]>;
   /** Takes back what a commit had resolved: every key when `keys` is left out. */
   unresolve(projectId: string, bySnapshotId: string, keys?: string[]): Promise<void>;
   /** The snapshots some finding is resolved by. */
@@ -91,15 +117,20 @@ export interface IConformanceRepository {
   /** The same decision (or none) for several findings; returns how many changed. */
   setDecisions(projectId: string, findingIds: string[], decision: FindingDecision | null): Promise<number>;
   /**
-   * Takes the open findings of a project nobody was told about yet, by setting their notifiedAt to `at` in one write, so
-   * two runs never e-mail the same finding (BR-34). Returns the findings taken.
+   * Takes the problems to tell people about that not everybody was e-mailed about yet, by setting their notifiedAt to
+   * `at` in one write, so two runs never e-mail the same finding (BR-34). Returns the findings taken.
    */
   claimUnnotified(projectId: string, at: Date): Promise<IConformanceFinding[]>;
-  /** Gives findings taken by claimUnnotified back (the e-mail could not be sent), to be tried again next time. */
-  releaseClaim(projectId: string, at: Date): Promise<void>;
+  /**
+   * Ends a claim: `told` (account ids) have now had every finding of it. `done` false gives the findings back, to be
+   * sent to the others next time.
+   */
+  settleClaim(projectId: string, at: Date, told: string[], done: boolean): Promise<void>;
+  /** How many problems to tell people about the bell has not counted yet; counting them is what this does. */
+  countNew(projectId: string, at: Date): Promise<number>;
   /** Records that the user has looked at the project's findings now (MSG26). */
   markSeen(projectId: string, userId: string, at: Date): Promise<void>;
-  /** Open findings found since the user last looked, per project; projects with none are left out. */
+  /** Problems to tell people about that are known since the user last looked, per project; projects with none are left out. */
   unreadCounts(userId: string, projectIds: string[]): Promise<Map<string, number>>;
   setExplanation(projectId: string, findingId: string, explanation: FindingExplanation): Promise<IConformanceFinding | null>;
 }

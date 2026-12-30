@@ -113,7 +113,7 @@ test('claimUnnotified takes only open, undecided, current findings, and two clai
   assert.deepEqual(keys, ['a', 'c'], 'each open finding taken once, the decided one not at all');
   assert.equal((await repo.claimUnnotified('pn', day(22))).length, 0);
   const claimedAt = first.length ? first[0].notifiedAt : second[0].notifiedAt;
-  await repo.releaseClaim('pn', claimedAt);
+  await repo.settleClaim('pn', claimedAt, [], false);
   assert.ok((await repo.claimUnnotified('pn', day(23))).length >= 1, 'released findings can be taken again');
 });
 
@@ -122,10 +122,10 @@ test('unread counts distinct open problems found since the person last looked', 
   const p = 'pu';
   await repo.recordCheck({ check: { ...check('u1', '2020202', day(1), 2), projectId: p }, findings: [finding('x'), finding('y')], inherited: new Map() });
   await repo.recordCheck({ check: { ...check('u2', '3030303', day(2), 1), projectId: p }, findings: [finding('x')], inherited: new Map() });
-  assert.equal((await repo.unreadCounts('me', [p])).get(p), 2, 'x in two commits is one problem');
+  assert.equal((await repo.unreadCounts('me', [p])).get(p), 1, 'y is gone from the newest commit, and x in two commits is one problem');
   await repo.markSeen(p, 'me', new Date(Date.now() + 1000));
   assert.equal((await repo.unreadCounts('me', [p])).has(p), false);
-  assert.equal((await repo.unreadCounts('someone-else', [p])).get(p), 2, 'seen is per person');
+  assert.equal((await repo.unreadCounts('someone-else', [p])).get(p), 1, 'seen is per person');
   await repo.markSeen(p, 'me', day(1));
   assert.equal((await repo.unreadCounts('me', [p])).has(p), false, 'an older seen time never moves it back');
 });

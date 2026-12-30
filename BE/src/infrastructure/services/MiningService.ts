@@ -9,6 +9,7 @@ import { ProjectModel } from '../database/models/ProjectModel.js';
 import { MiningJobModel, JobStatus, JobKind } from '../database/models/MiningJobModel.js';
 import { SnapshotModel } from '../database/models/SnapshotModel.js';
 import { EvidenceModel } from '../database/models/EvidenceModel.js';
+import { BaseReadingModel } from '../database/models/BaseReadingModel.js';
 import { CommitChangeModel } from '../database/models/CommitChangeModel.js';
 import { ProjectStatus } from '../../domain/entities/Project.js';
 import {
@@ -346,6 +347,7 @@ export class MiningService {
       EvidenceModel.deleteMany({ projectId }),
       MiningJobModel.deleteMany({ projectId, status: { $nin: [JobStatus.RUNNING] } }),
       CommitChangeModel.deleteMany({ projectId }),
+      BaseReadingModel.deleteMany({ projectId }),
     ]);
     // A running worker stops at its next cancellation check; its directory is removed here regardless.
     fs.rmSync(this.repoDir(projectId), { recursive: true, force: true });
@@ -571,6 +573,7 @@ export class MiningService {
         scannedAt: new Date(),
       } } });
       await this.markVanishedCommits(String(project._id), git);
+      const headBefore = project.timeline?.head;
       const timeline = await this.markTimeline(String(project._id), git);
       await this.recordChangedFiles(String(project._id), git, commits, async (stage) => { checkCancel(); await set({ stage }); });
       const tags = await this.listTags(git);
@@ -605,7 +608,13 @@ export class MiningService {
       };
       if (watching) {
         // Nothing new: leave no trace, so a check every half hour does not fill the job lists.
-        if (!pending.length) { await rememberHeads(); await MiningJobModel.deleteOne({ _id: jobId }); return; }
+        if (!pending.length) {
+          await rememberHeads();
+          await MiningJobModel.deleteOne({ _id: jobId });
+          // The default branch can have moved to commits that were mined before (a fast-forward, a reset): what holds for its head is news.
+          if (timeline && timeline.head !== headBefore) this.afterHistoryChange(String(project._id));
+          return;
+        }
         await ProjectModel.updateOne({ _id: project._id }, { $set: { status: ProjectStatus.ANALYZING } });
       }
       const batches = chunk(pending, job.batchSize || batchSize());
@@ -721,7 +730,10 @@ export class MiningService {
       }
 
       // Snapshots mined before (in a gap this run filled, or under the old rule) may now have a nearer base.
-      if (processedHashes.size) await this.rebaseline(project, git, commits);
+      if (processedHashes.size) {
+        await this.rebaseline(project, git, commits);
+        await this.readBasesAgain(String(project._id), git, version, checkCancel);
+      }
       await rememberHeads();
       // The job's kind already says "Automatic check" wherever jobs are listed.
       const done = watching ? `${processed - failed} new commit${processed - failed === 1 ? '' : 's'} mined` : 'Completed';
@@ -1106,6 +1118,31 @@ export class MiningService {
       recounted++;
     }
     return recounted;
+  }
+
+  /**
+   * After an upgrade the first commit mined has a base that an older extractor version read, and a dependency missing from
+   * it may only have been read differently. The base is read once more, by the version of today, for the conformance check
+   * alone (BaseReadingModel): the stored snapshot, its counts and evidence, and what was measured against it stay. One
+   * commit per branch at most, since later commits have a base of the same version. A failure costs only that comparison.
+   */
+  private static async readBasesAgain(projectId: string, git: SimpleGit, version: ExtractorVersion, checkCancel: () => void): Promise<void> {
+    if (version === 'v1') return;
+    try {
+      const rows = await SnapshotModel.find({ projectId, baselineStatus: 'incompatible', missingSince: null }).select('incompatibleBase').lean() as { incompatibleBase?: string }[];
+      const bases = [...new Set(rows.map(r => r.incompatibleBase).filter((h): h is string => !!h))];
+      if (!bases.length) return;
+      const known = new Set((await BaseReadingModel.find({ projectId, fullHash: { $in: bases } }).select('fullHash -_id').lean()).map(r => r.fullHash));
+      for (const fullHash of bases.filter(h => !known.has(h))) {
+        checkCancel();
+        await this.checkout(git, fullHash, version);
+        const { nodes, edges, packageLinks, staticLinks } = detached(extractDependencies(this.repoDir(projectId), { goModules: true, javaTypes: true, packageImports: true, staticModules: true }));
+        await BaseReadingModel.updateOne({ projectId, fullHash }, { $set: { extractor: extractorLabel(version, nodes, packageLinks, staticLinks), nodes, edges } }, { upsert: true });
+      }
+    } catch (error) {
+      if (error instanceof CancelledError) throw error;
+      console.warn(`[mining] project ${projectId}: a base mined by an older version could not be read again`, error instanceof Error ? error.message : error);
+    }
   }
 
   /**

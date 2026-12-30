@@ -27,7 +27,7 @@ export function createConformanceRouter(
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
-   *       200: { description: "{ basis: 'code', confirmed, baselineCommit, componentsWithoutPaths, checks: [{ snapshotId, snapshotHash, commitDate, counts, checkedAt, stale }] }" }
+   *       200: { description: "{ basis: 'code', confirmed, baselineCommit, componentsWithoutPaths, head: { snapshotId, snapshotHash, commitDate } hoặc null (commit mới nhất đã kiểm trên nhánh mặc định), checks: [{ snapshotId, snapshotHash, commitDate, counts, checkedAt, stale }] }" }
    *   post:
    *     tags: [Conformance]
    *     summary: Kiểm tra các snapshot sau baseline với sơ đồ đã xác nhận (UC-40)
@@ -71,7 +71,7 @@ export function createConformanceRouter(
    *       - { in: query, name: type, schema: { type: string, enum: [forbidden-dependency, missing-required-dependency, undeclared-dependency, convention] } }
    *       - { in: query, name: limit, schema: { type: integer, maximum: 500 } }
    *     responses:
-   *       200: { description: "{ findings: [{ id, snapshotHash, type, severity, sourceName, targetName, files, imports, importCount, decision, explanation, resolutionStatus (open, fix_requested, resolved, accepted, dismissed), assigneeId, assigneeName, resolvedByHash, resolvedAt, recurredAfter, recurrence ({ after, place: same-files | other-files | some-files | unknown, filesBefore, filesSame, filesNew } hoặc null), commitUrl, resolvedByUrl }] }" }
+   *       200: { description: "{ findings: [{ id, snapshotHash, type, severity, sourceName, targetName, files, imports, importCount, decision, explanation, resolutionStatus (open, fix_requested, resolved, accepted, dismissed), assigneeId, assigneeName, resolvedByHash, resolvedAt, resolvedAtMerge (việc sửa giao trên nhánh phụ, đã hết ở commit merge), recurredAfter, recurrence ({ after, place: same-files | other-files | some-files | unknown, filesBefore, filesSame, filesNew } hoặc null), commitUrl, resolvedByUrl }] }" }
    */
   router.get("/:id/conformance/findings", auth, projectRoleMiddleware("read"), controller.findings);
 
@@ -153,12 +153,13 @@ export function createConformanceRouter(
    *     tags: [Conformance]
    *     summary: Gửi e-mail các finding mới ngay (thay vì chờ lần fetch/mine sau)
    *     description: >
-   *       Cùng quy tắc với e-mail tự động (RF-29, BR-34): chỉ finding mở, chưa quyết định, chưa từng được báo; mỗi finding
-   *       chỉ gửi một lần, tới chủ workspace, quản lý dự án và chủ tổ chức.
+   *       Cùng quy tắc với e-mail tự động (RF-29, BR-34): chỉ finding mở, chưa quyết định, chưa từng được báo, và còn ở commit
+   *       mới nhất đã kiểm trên nhánh mặc định (lỗi quy ước commit thì ở commit của nó). Mỗi người nhận mỗi vấn đề một lần.
+   *       Người nhận là quản lý dự án; workspace cá nhân thêm chủ workspace. Chủ tổ chức chỉ nhận khi là quản lý dự án.
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
-   *       200: { description: "{ findings, sent, recipients }: recipients 0 = không có ai để gửi; sent 0 khi có recipients = không gửi được (SMTP)" }
+   *       200: { description: "{ findings, problems, sent, recipients }: recipients = số người còn thiếu ở lần này, 0 khi findings > 0 = không có ai để gửi; sent < recipients = chưa gửi được hết, bấm lại chỉ gửi người còn thiếu" }
    */
   router.post("/:id/conformance/notify", auth, projectRoleMiddleware("write"), controller.notify);
 

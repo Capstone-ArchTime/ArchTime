@@ -23,6 +23,8 @@ export interface LineageStep {
   base: string | null;
   /** False when another extractor version read the base: a dependency that is gone may just be read differently. */
   comparable: boolean;
+  /** Not comparable, but the base was read again by this commit's extractor (IConformanceSnapshots.baseReading). */
+  baseReadAgain?: boolean;
   /** On the default branch's first-parent line; null when mining has not read that line. */
   onDefault: boolean | null;
   branches: string[];
@@ -47,6 +49,7 @@ export class Lineage {
   }
 
   step(id: string): LineageStep | null { return this.byId.get(id) ?? null; }
+  byHash(fullHash: string): LineageStep | null { return this.byFull.get(fullHash) ?? null; }
   baseOf(step: LineageStep): LineageStep | null { return step.base && step.base !== step.fullHash ? this.byFull.get(step.base) ?? null : null; }
   children(step: LineageStep): LineageStep[] { return this.childrenOf.get(step.fullHash) ?? []; }
 
@@ -104,7 +107,7 @@ export function sameLine(earlier: LineageStep, later: LineageStep): boolean {
 
 /** What a stored check depends on in the history; when it changes (a gap was mined, a branch was merged) the commit is checked again. */
 export const lineageKey = (step: LineageStep | null) =>
-  step ? [step.base ?? "", step.comparable ? "" : "x", step.onDefault === null ? "?" : step.onDefault ? "d" : "b"].join("|") : "";
+  step ? [step.base ?? "", step.comparable ? "" : step.baseReadAgain ? "r" : "x", step.onDefault === null ? "?" : step.onDefault ? "d" : "b"].join("|") : "";
 
 export interface VanishedFinding { type: string; imports: ImportRef[]; importCount: number; files: string[] }
 

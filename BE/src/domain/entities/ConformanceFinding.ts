@@ -25,6 +25,8 @@ export interface FindingDecision {
   inheritedFrom?: string | null;
   /** fix only: the person asked to change the code; null when nobody was named. */
   assigneeId?: string | null;
+  /** Carried over by date, before decisions followed the history: it stays when no commit in between passes it on. */
+  kept?: boolean;
 }
 
 /**
@@ -90,8 +92,14 @@ export interface IConformanceFinding {
   files: string[];
   decision: FindingDecision | null;
   explanation: FindingExplanation | null;
-  /** When the project managers were e-mailed about it (D6); never e-mailed twice. */
+  /** When everybody to be e-mailed about it had been (D6), here or in the commit it goes on from; never e-mailed twice. */
   notifiedAt: Date | null;
+  /** Those who got the e-mail (account ids): after a send that failed for some, only the others are tried again. */
+  notifiedTo?: string[];
+  /** Since when ArchTime knows this problem without a break; a commit that still has it takes the date over. */
+  since?: Date | null;
+  /** When the bell counted it. Null: not yet. Absent on findings stored before this was kept, which it had counted. */
+  countedAt?: Date | null;
   /** The last check of its snapshot no longer found it (the diagram or the rules changed), but it had been decided. */
   outdated: boolean;
   /** Short hash of the first mined commit without the problem, on the same line of history; null while the code has it. */
@@ -99,6 +107,8 @@ export interface IConformanceFinding {
   resolvedBySnapshotId?: string | null;
   /** Commit date of that commit. */
   resolvedAt?: Date | null;
+  /** The problem was on a branch, and the default branch is without it since that commit took the branch in. */
+  resolvedAtMerge?: boolean;
   /** The problem had been resolved by this commit (short hash) and is back. */
   recurredAfter?: string | null;
   /** Then: the importing files it had just before that commit, to tell the same place from another one. */

@@ -4,11 +4,11 @@ import { COMMIT_SIDE, checkCommitConvention } from "../../../domain/architecture
 import { fileDependencies } from "../../../domain/architecture/buildView.js";
 import { Lineage, lineageKey, removalExplained, sameLine } from "../../../domain/architecture/findingLineage.js";
 import { reachOf, waysCut } from "../../../domain/architecture/indirectReach.js";
-import type { ConformanceComponent } from "../../../domain/architecture/conformance.js";
+import type { ConformanceComponent, ImportRef } from "../../../domain/architecture/conformance.js";
 import type { LineageStep } from "../../../domain/architecture/findingLineage.js";
 import { FINDING_DECISIONS, resolutionStatusOf } from "../../../domain/entities/ConformanceFinding.js";
 import type { FindingDecision, FindingDecisionKind, IConformanceCheck, IConformanceFinding } from "../../../domain/entities/ConformanceFinding.js";
-import type { ConformanceGraph, IConformanceRepository, IConformanceSnapshots, FindingQuery, SnapshotRef } from "../../../domain/interfaces/IConformanceRepository.js";
+import type { CarriedState, ConformanceGraph, IConformanceRepository, IConformanceSnapshots, FindingQuery, SnapshotRef } from "../../../domain/interfaces/IConformanceRepository.js";
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
 import type { IWorkspace } from "../../../domain/entities/Workspace.js";
 import { confirmationOf } from "../../../domain/architecture/canonical.js";
@@ -48,7 +48,10 @@ export interface CheckSummary {
   checked: { snapshotId: string; hash: string; findings: number }[];
   /** Already checked against the same diagram and rules, at the same place in the history. */
   skipped: number;
-  /** Problems first met by this check, or back after a commit without them. One found again in a later commit is not new. */
+  /**
+   * Problems people are to be told about (IConformanceRepository) that no check had counted before: new on the default
+   * branch, or back after a commit without them. One that came and went between two checks, or that only a branch has, is not.
+   */
   newFindings: number;
   /** Problems a checked commit fixed, one entry per problem. */
   resolved: ResolvedProblem[];
@@ -100,15 +103,17 @@ export class CheckConformanceUseCase {
     if (steps) for (const id of await this.store.resolvers(projectId)) if (!history.step(id)) await this.store.unresolve(projectId, id);
     // What a commit takes over comes from its base, so the base goes first.
     const snapshots = history.ordered(await this.snapshots.after(projectId, after));
-    let done = 0;
+    // Commits whose base was checked again with another outcome: what they took over from it may be out of date.
+    const again = new Set<string>();
+    let done = 0, stopped = false;
     const progressed = async () => { done++; await options.onProgress?.(done, snapshots.length); };
     await options.onProgress?.(0, snapshots.length);
     for (const snapshot of snapshots) {
-      if (options.shouldStop?.()) break;
+      if (options.shouldStop?.()) { stopped = true; break; }
       const step = history.step(snapshot.id);
       const place = steps ? lineageKey(step) : undefined;
       const last = await this.store.checkOf(projectId, snapshot.id);
-      if (!options.force && last?.fingerprint === fingerprint && last.lineage === place && sameReading(last, snapshot)) { summary.skipped++; await progressed(); continue; }
+      if (!options.force && !again.has(snapshot.id) && last?.fingerprint === fingerprint && last.lineage === place && sameReading(last, snapshot)) { summary.skipped++; await progressed(); continue; }
       const graph = await this.snapshots.graph(snapshot.id);
       if (!graph) { await progressed(); continue; }
       const { files, edges } = fileDependencies(graph);
@@ -133,32 +138,35 @@ export class CheckConformanceUseCase {
       // not was fixed here, if what the commit changed explains it.
       const base = step ? history.baseOf(step) : null;
       const before = base ? await this.problemsAt(projectId, base, history, fingerprint, workspace) : new Map<string, IConformanceFinding>();
-      const inherited = new Map<string, FindingDecision>(), told = new Map<string, Date>(), continued = new Set<string>();
+      const inherited = new Map<string, FindingDecision>(), carried = new Map<string, CarriedState>(), continued = new Set<string>();
       const fixed: IConformanceFinding[] = [], unverified: string[] = [];
       for (const [key, f] of before) {
         if (!keys.has(key)) continue;
         continued.add(key);
-        if (f.notifiedAt) told.set(key, f.notifiedAt);
+        carried.set(key, { notifiedAt: f.notifiedAt, notifiedTo: f.notifiedTo, since: f.since ?? f.createdAt, countedAt: f.countedAt === undefined ? f.createdAt : f.countedAt });
         if (f.decision) inherited.set(key, carriedOn(f.decision, f.snapshotHash));
       }
       const gone = [...before.values()].filter(f => !keys.has(f.key) && f.type !== "convention");
       if (gone.length && step && base) {
-        const changed = step.comparable && files.length ? (await this.snapshots.changedBetween?.(projectId, base.fullHash, step.fullHash)) ?? null : null;
+        const reading = step.comparable || !step.baseReadAgain ? null : await this.snapshots.baseReading?.(snapshot.id) ?? null;
+        const now = reading ? this.readAgain(reading, workspace) : null;
+        const changed = (step.comparable || now) && files.length ? (await this.snapshots.changedBetween?.(projectId, base.fullHash, step.fullHash)) ?? null : null;
         const open = new Set((await this.store.checkOf(projectId, base.id))?.unverified ?? []);
-        for (const f of gone) {
+        for (const stored of gone) {
+          // Another extractor version read the base: what counts is what this one finds there.
+          const seen = now?.get(stored.key);
+          if (now && !seen) { unverified.push(stored.key); continue; }
+          const f = seen ? { ...stored, ...seen } : stored;
           const importsNow = result.dependencies.find(d => d.source === f.source && d.target === f.target)?.imports;
           const isFixed = !last?.disputed?.includes(f.key) && (f.type === "missing-required-dependency"
             ? removalExplained(f, changed, importsNow)
-            : await this.isGone(projectId, f, graph, components, changed, open.has(f.key) ? { base, step, history } : null));
+            : await this.isGone(projectId, f, graph, components, changed, open.has(f.key) ? { base, step, history } : null, reading));
           if (isFixed) fixed.push(f);
           else unverified.push(f.key);
         }
       }
       const starting = findings.filter(f => !continued.has(f.key)).map(f => f.key);
       const { recurred, recurredFiles } = step ? await this.recurrences(projectId, step, starting, history) : { recurred: new Map<string, string>(), recurredFiles: new Map<string, string[]>() };
-      // Met by an earlier check of this commit already; one whose carried decision is now withdrawn is news again.
-      const met = steps ? new Set((await this.store.ofSnapshot(projectId, snapshot.id)).filter(f => !f.decision?.inheritedFrom).map(f => f.key)) : new Set<string>();
-      summary.newFindings += starting.filter(key => !met.has(key)).length;
       const check: IConformanceCheck = {
         projectId, snapshotId: snapshot.id, snapshotHash: snapshot.hash, commitDate: snapshot.date, fingerprint, checkedAt: this.now(),
         counts: {
@@ -173,8 +181,9 @@ export class CheckConformanceUseCase {
         ...(snapshot.read ? { read: snapshot.read } : {}),
       };
       await this.store.recordCheck({
-        check, findings: findings.map((f, i) => ({ ...f, importCount: all[i].imports.length })), inherited, told, recurred, recurredFiles, ...(steps ? { continued } : {}),
+        check, findings: findings.map((f, i) => ({ ...f, importCount: all[i].imports.length })), inherited, carried, recurred, recurredFiles, ...(steps ? { continued, byDate: !!last && last.lineage === undefined } : {}),
       });
+      if (step && last && !sameKeys(last.unverified, unverified)) for (const next of history.children(step)) again.add(next.id);
       if (steps) {
         // This commit has the problem, or does not prove it gone: it can not have fixed it, whatever an earlier check said.
         await this.store.unresolve(projectId, snapshot.id, [...keys, ...unverified]);
@@ -183,7 +192,62 @@ export class CheckConformanceUseCase {
       summary.checked.push({ snapshotId: snapshot.id, hash: snapshot.hash, findings: findings.length });
       await progressed();
     }
+    // Half a history says nothing about the head: a check that was stopped leaves the counting to the next one.
+    if (stopped) return summary;
+    if (steps) summary.resolved.push(...await this.resolveMerged(projectId, history, components));
+    summary.newFindings = await this.store.countNew(projectId, this.now());
     return summary;
+  }
+
+  /** What the check finds in a base read again (IConformanceSnapshots.baseReading), by key. */
+  private readAgain(graph: ConformanceGraph, workspace: IWorkspace): Map<string, { imports: ImportRef[]; importCount: number; files: string[] }> {
+    const { files, edges } = fileDependencies(graph);
+    const { components = [], dependencies = [] } = workspace.diagram;
+    return new Map(checkConformance({ files, imports: edges, components, dependencies, rules: workspace.rules ?? [] }).findings
+      .map(f => [f.key, { imports: f.imports.slice(0, MAX_STORED_IMPORTS), importCount: f.imports.length, files: f.files }]));
+  }
+
+  /**
+   * Fixes somebody was asked for on a branch that the default branch has taken in since. The commits of the branch stay as
+   * they were found, but the request ends at the first commit of the default branch, from the merge on, whose code is
+   * without the problem: there is nothing left to do. A branch that is not merged keeps its requests, and so does one
+   * merged in a way Git does not record (a squash).
+   */
+  private async resolveMerged(projectId: string, history: Lineage, components: ConformanceComponent[]): Promise<ResolvedProblem[]> {
+    const asked = (await this.store.requestedFixes(projectId)).filter(f => f.type !== "convention" && history.step(f.snapshotId)?.onDefault === false);
+    if (!asked.length || !this.snapshots.enteredDefault) return [];
+    const entered = await this.snapshots.enteredDefault(projectId);
+    const byCommit = new Map<string, IConformanceFinding[]>();
+    for (const f of asked) {
+      const merge = entered.get(history.step(f.snapshotId)!.fullHash);
+      const clean = merge ? await this.firstWithout(projectId, f, history.byHash(merge), history, components) : null;
+      if (clean) byCommit.set(clean.id, [...byCommit.get(clean.id) ?? [], f]);
+    }
+    const out = new Map<string, ResolvedProblem>();
+    for (const [id, findings] of byCommit) {
+      const { hash, date } = history.step(id)!;
+      for (const f of await this.store.resolve(projectId, findings.map(f => f.id), { snapshotId: id, hash, date, atMerge: true })) {
+        out.set(`${f.key} ${f.decision?.assigneeId ?? ""}`, { key: f.key, hash, requested: true, assigneeId: f.decision?.assigneeId ?? null });
+      }
+    }
+    return [...out.values()];
+  }
+
+  /** The first checked commit of the default branch, from `from` on, that is without a problem a branch brought along. */
+  private async firstWithout(projectId: string, f: IConformanceFinding, from: LineageStep | null, history: Lineage, components: ConformanceComponent[]): Promise<LineageStep | null> {
+    const had = await this.snapshots.graph(f.snapshotId);
+    for (let step = from; step; step = history.children(step).find(s => s.onDefault) ?? null) {
+      const check = await this.store.checkOf(projectId, step.id);
+      // Not checked, or a project manager said that this commit did not fix it: nothing can be said from here on.
+      if (!check || check.disputed?.includes(f.key)) return null;
+      if (check.unverified?.includes(f.key) || (await this.store.ofSnapshot(projectId, step.id)).some(x => x.key === f.key)) continue;
+      if (f.type === "missing-required-dependency") return step;
+      const graph = await this.snapshots.graph(step.id);
+      if (!had || !graph?.nodes.length) return null;
+      const now = reachOf(graph, components, f.source, f.target, reachOf(had, components, f.source, f.target).computed);
+      if (!now.reaches && !now.blind.size) return step;
+    }
+    return null;
   }
 
   /**
@@ -220,9 +284,9 @@ export class CheckConformanceUseCase {
    * files no component owns, or by a path that cannot be followed (indirectReach.ts). `since`: the commit before did not
    * have it either and could not prove it; then this commit is the fix when it closes the way that was left.
    */
-  private async isGone(projectId: string, f: IConformanceFinding, graph: ConformanceGraph, components: ConformanceComponent[], changed: ReadonlySet<string> | null, since: { base: LineageStep; step: LineageStep; history: Lineage } | null): Promise<boolean> {
+  private async isGone(projectId: string, f: IConformanceFinding, graph: ConformanceGraph, components: ConformanceComponent[], changed: ReadonlySet<string> | null, since: { base: LineageStep; step: LineageStep; history: Lineage } | null, baseGraph: ConformanceGraph | null = null): Promise<boolean> {
     if (!changed?.size) return false;
-    const had = await this.snapshots.graph(f.snapshotId);
+    const had = baseGraph ?? await this.snapshots.graph(f.snapshotId);
     const seen = had ? reachOf(had, components, f.source, f.target).computed : new Map<string, number>();
     const now = reachOf(graph, components, f.source, f.target, seen);
     if (now.reaches || now.blind.size) return false;
@@ -289,6 +353,8 @@ export class CheckConformanceUseCase {
 const sameReading = (last: IConformanceCheck, snapshot: SnapshotRef) =>
   (last.read ? last.read === snapshot.read : !/^(no-)?static-/.test(snapshot.read ?? ""));
 
+const sameKeys = (a: readonly string[] = [], b: readonly string[] = []) => a.length === b.length && a.every(key => b.includes(key));
+
 const grouped = (findings: IConformanceFinding[]) => new Map(findings.map(f => [`${f.snapshotId} ${f.key}`, f]));
 
 /** A decision as a later commit takes it over: it names the commit it was made for. */
@@ -309,7 +375,7 @@ export class ListConformanceUseCase {
   async overview(projectId: string) {
     const workspace = await this.workspaces.findByProjectId(projectId);
     const confirmation = confirmationOf(workspace?.diagram);
-    const [checks, job] = await Promise.all([this.store.checksOf(projectId, 100), this.latestCheckJob?.(projectId) ?? Promise.resolve(null)]);
+    const [checks, head, job] = await Promise.all([this.store.checksOf(projectId, 100), this.store.head(projectId), this.latestCheckJob?.(projectId) ?? Promise.resolve(null)]);
     const current = workspace && confirmation.confirmedAt ? conformanceFingerprint(workspace) : null;
     return {
       /** Checked against the mined code; the rule evaluation of the drawn diagram says "diagram". */
@@ -318,6 +384,8 @@ export class ListConformanceUseCase {
       baselineCommit: confirmation.baselineCommit,
       componentsWithoutPaths: (workspace?.diagram?.components ?? []).filter(c => !(c.pathPrefixes ?? []).length).map(c => c.name),
       checks: checks.map(c => ({ ...c, stale: current !== null && c.fingerprint !== current })),
+      /** The commit the project stands at: the newest checked one of the default branch. */
+      head,
       /** The latest background check, running or finished; null when none was ever started. */
       job,
     };
@@ -551,7 +619,7 @@ function sum(usages: LlmUsage[]): LlmUsage | null {
 
 export interface UnreadProject { projectId: string; projectName: string; count: number }
 
-/** Open findings each project manager has not looked at yet, in the projects they can change (owner, project manager, org owner). */
+/** Problems the default branch has (IConformanceRepository) that each project manager has not looked at yet, in the projects they can change (owner, project manager, org owner). */
 export class UnreadFindingsUseCase {
   constructor(
     private readonly access: { readableProjects(user: { userId: string; role: string }): Promise<{ project: { id: string; name: string }; access: { actions: ReadonlySet<string> } }[]> },
