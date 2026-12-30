@@ -37,6 +37,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: BE/package-lock.json
+      # The document previews are made by LibreOffice; without it their conversion test would be skipped, which fails the job.
+      - name: LibreOffice for the document previews
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-writer libreoffice-impress
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit
