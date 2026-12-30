@@ -363,12 +363,12 @@ export default function ArchitectureWorkspace() {
     path: search.get('path') ?? undefined, entry: search.get('entry') ?? undefined, journey: search.get('journey') ?? undefined,
     challenge: c4Level === 'components' && search.get('challenge') === '1' ? true : undefined,
   } : null;
-  // "Start here" or the map (design: docs newcomer review N1/N4): someone who only reads opens on "Start here"; a link that
-  // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so a reader is not sent back to "Start here".
-  const tab = workspaceTab({ c4: !!c4Place, tab: search.get('tab'), linked: !!(parsed.focus || parsed.snapshot || parsed.source || parsed.route || parsed.detail), access, sample: !projectId });
+  // "Start here" or the map (design: docs newcomer review N1/N4): everyone opens on "Start here"; a link that
+  // names a view opens it. Leaving a C4 view for Dependencies says so in the address, so nobody is sent back to "Start here".
+  const tab = workspaceTab({ c4: !!c4Place, tab: search.get('tab'), linked: !!(parsed.focus || parsed.snapshot || parsed.source || parsed.route || parsed.detail), sample: !projectId });
   const setC4Place = useCallback((next: C4Place | null) => {
     const params = new URLSearchParams();
-    if (!next && projectId && access !== 'maintainer') params.set('tab', 'map');
+    if (!next && projectId) params.set('tab', 'map');
     if (next) {
       params.set('c4', next.level);
       if (next.mode) params.set('mode', next.mode);
@@ -385,7 +385,7 @@ export default function ArchitectureWorkspace() {
     }
     // Snapshot selection lives in the fragment, independently of the C4 filters.
     navigate({ search: params.toString(), hash });
-  }, [navigate, hash, projectId, access]);
+  }, [navigate, hash, projectId]);
   const openStart = () => navigate({ search: 'tab=start', hash });
   const openMap = () => navigate({ search: 'tab=map', hash });
   // A component named on "Start here" opens focused on the map. The fragment is written first (the viewer reads it from
@@ -578,7 +578,6 @@ export default function ArchitectureWorkspace() {
           place={c4Place} onPlace={setC4Place} onDependencies={projectId ? () => setC4Place(null) : undefined} exportBase={exportFileBase(exportInfo)}
           presenting={c4Present} onPresent={setC4Present} snapshotId={projectId ? snapshotParam : undefined} onHold={onHold} canAnalyze={canMaintain}
           readOnly={!!projectId && maintains?.projectId === projectId && !maintains.yes} />}
-        {tab === 'pending' && <div role="status" className="flex h-full items-center justify-center"><Spin /></div>}
         {tab === 'start' && projectId && <StartTab projectId={projectId} snapshotId={viewedSnapshot} hash={hash} projectName={title} role={known && !known.failed ? known.role : null}
           mined={arch.mined} onMine={canMaintain ? () => setMining(true) : undefined} names={shownNames}
           overview={archOverview} evolution={evolution} onContainers={() => setC4Place({ level: 'containers' })} onMap={openMap} onComponent={openComponent}

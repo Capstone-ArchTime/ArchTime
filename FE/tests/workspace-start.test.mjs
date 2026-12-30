@@ -2,20 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keyDecisions, pathOfWorkspace, peopleToAsk, startHref, workspaceTab } from '../src/features/workspace-start.ts';
 
-const opened = (over = {}) => workspaceTab({ c4: false, tab: null, linked: false, access: 'reader', sample: false, ...over });
+const opened = (over = {}) => workspaceTab({ c4: false, tab: null, linked: false, sample: false, ...over });
 
-test('someone who only reads a workspace opens on "Start here"; a project manager opens on the map', () => {
+test('a workspace opens on "Start here"', () => {
   assert.equal(opened(), 'start');
-  assert.equal(opened({ access: 'maintainer' }), 'map');
-  // Until the server has said, nothing is drawn only to be swapped away; if it never says, the map opens as before.
-  assert.equal(opened({ access: 'unknown' }), 'pending');
-  assert.equal(opened({ access: 'failed' }), 'map');
 });
 
 test('a link that names a view opens that view for everyone', () => {
   assert.equal(opened({ c4: true }), 'c4');
   assert.equal(opened({ tab: 'map' }), 'map');
-  assert.equal(opened({ access: 'maintainer', tab: 'start' }), 'start');
+  assert.equal(opened({ linked: true, tab: 'start' }), 'start');
   assert.equal(opened({ linked: true }), 'map');
   // Samples have no "Start here".
   assert.equal(opened({ sample: true }), 'map');
