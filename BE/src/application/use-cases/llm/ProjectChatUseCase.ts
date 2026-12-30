@@ -313,6 +313,8 @@ export interface DocumentNumbers {
   of(answer: string): { raw: string; start: number; end: number }[];
   /** Those that stand under the conditions the question names. */
   asked(answer: string): { raw: string; start: number; end: number }[];
+  /** The document has no value for what is asked ("n/a"). */
+  blank(): boolean;
   check(answer: string, before?: readonly NumberDoubt[]): NumberDoubt[];
   correction(doubts: NumberDoubt[]): string;
 }
@@ -626,7 +628,7 @@ export class ProjectChatUseCase {
           const better = document.restore ? document.restore(again) : again, left = numbers.check(better, doubts);
           const rules = (text: string) => document.rules?.length ? readRules(document.rules, question ?? "", text).filter(c => c.reading !== "kept").length : 0;
           // An answer that gives up its numbers is taken only when it says that the document does not have them, and that can be so.
-          const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && doubts.some(d => !["direction", "condition", "refusal"].includes(d.kind));
+          const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && (numbers.blank() || doubts.some(d => !["direction", "condition", "refusal", "change"].includes(d.kind)));
           if (left.length < doubts.length && honest && rules(better) <= rules(answer)) { answer = better; doubts = left; }
         } catch (error) { console.warn("[mentor] the second try about a number failed:", error instanceof Error ? error.message : "error"); }
         stopIfCancelled();

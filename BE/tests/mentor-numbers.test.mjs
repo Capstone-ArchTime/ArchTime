@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { word } from "./office-files.mjs";
 import { extract, references, selectSections } from "../src/infrastructure/services/documentExcerpt.ts";
 import { readTables } from "../src/infrastructure/services/documentTables.ts";
-import { checkNumbers, numberCorrection, numberGuidance, numbersAsked, numbersIn } from "../src/infrastructure/services/documentNumbers.ts";
+import { checkNumbers, numberCorrection, numberGuidance, numbersAsked, numbersBlank, numbersIn } from "../src/infrastructure/services/documentNumbers.ts";
 import { passages, retrieve } from "../src/infrastructure/services/hybridMaterials.ts";
 import { quoteOf } from "../src/infrastructure/services/documentSources.ts";
 import { inVietnamese, numberFormat, onlyNumbers } from "../src/domain/mentor/answerFormat.ts";
@@ -358,4 +358,77 @@ test("a row is cited by the paragraph the answer was read from, not by its first
   assert.match(found.source("It ends after 9 days."), new RegExp(`đoạn ${start + 1}(?!\\d)`));
   assert.match(source.quote, /9 days/);
   assert.deepEqual(references(selectSections(parts, q, "docx").parts, "It ends after 9 days."), [`đoạn ${start + 1}`], "a short document, read without a search");
+});
+
+const POOL = table(
+  row(["Chỉ số", "Trước khi có mái vòm", "Sau khi có mái vòm", "Sau khi thêm máy sưởi"], true),
+  row(["Tỷ lệ buổi bị hủy", "38.2 %", "17.4 %", "11.9 %"]),
+  row(["Lượt bơi mỗi ngày", "126", "173", "208"]),
+  row(["Độ đục của nước", "n/a", "2.6", "3.1"]),
+);
+const pool = () => evidence(p("Bảng 4. Bể bơi") + POOL);
+
+test("columns named by before and after, and what a comparison starts from", () => {
+  const columns = ["Trước khi có mái vòm", "Sau khi có mái vòm", "Sau khi thêm máy sưởi"], names = q => askedColumns(q, columns);
+  assert.deepEqual(names("Trước khi có mái vòm, tỷ lệ là bao nhiêu?").wanted, [[columns[0]]]);
+  assert.deepEqual(names("Tỷ lệ trước và sau khi có mái vòm là bao nhiêu?").wanted, [[columns[0]], [columns[1]]]);
+  assert.deepEqual(names("Sau khi có mái vòm, rồi trước khi có, tỷ lệ lần lượt là bao nhiêu?").wanted, [[columns[1]], [columns[0]]]);
+  const added = names("So với chỉ có mái vòm, thêm máy sưởi làm tỷ lệ thay đổi từ mức nào tới mức nào?");
+  assert.deepEqual([added.base, added.wanted], [[columns[1]], [[columns[1]], [columns[2]]]]);
+  assert.deepEqual(names("So với chỉ mái vòm, thêm máy sưởi làm tỷ lệ thay đổi ra sao?").base, [columns[1]], "said without a verb");
+  assert.deepEqual(names("Có mái vòm làm tỷ lệ đi từ đâu về đâu?").opposite, [columns[0]]);
+  assert.deepEqual(names("Thêm máy sưởi làm tỷ lệ đi từ đâu về đâu?").opposite, [], "the table does not say what it is without");
+  assert.deepEqual(names("Từ bản chưa có mái vòm sang bản có máy sưởi, tỷ lệ đi từ đâu về đâu?").opposite, [], "the question names the start itself");
+  assert.deepEqual(askedColumns("How did it change with the cover compared with no cover?", ["No cover", "Cover"]).base, ["No cover"]);
+});
+
+test("'from what to what' has two ends", async () => {
+  const e = await pool(), q = "Việc có mái vòm kéo tỷ lệ buổi bị hủy từ đâu về đâu?";
+  assert.deepEqual(checkNumbers(e, q, "Tỷ lệ buổi bị hủy giảm từ 38.2 % xuống 17.4 %."), []);
+  const one = checkNumbers(e, q, "Tỷ lệ buổi bị hủy là 17.4 %.");
+  assert.deepEqual(one.map(i => i.kind), ["change"]);
+  for (const issues of [one, checkNumbers(e, q, "Tài liệu không nêu.")]) {
+    const told = numberCorrection(issues, e, q);
+    assert.ok(told.indexOf('"Trước khi có mái vòm": 38.2 %') > 0 && told.indexOf('"Trước khi có mái vòm": 38.2 %') < told.indexOf('"Sau khi có mái vòm": 17.4 %'), "both ends, the start first");
+  }
+  assert.deepEqual(checkNumbers(e, q, "Tỷ lệ buổi bị hủy đi từ 17.4 % xuống 11.9 %.").map(i => i.kind).includes("condition"), true, "another start");
+  assert.deepEqual(checkNumbers(e, "Khoảng tin cậy của tỷ lệ buổi bị hủy là từ đâu đến đâu?", "Không có số liệu."), []);
+});
+
+test("'compared with only A, adding B' starts from A, also in the question after it", async () => {
+  const e = await pool(), q = "So với chỉ có mái vòm, thêm máy sưởi làm tỷ lệ buổi bị hủy thay đổi từ mức nào tới mức nào?";
+  assert.deepEqual(checkNumbers(e, q, "Tỷ lệ buổi bị hủy giảm từ 17.4 % xuống 11.9 %."), []);
+  assert.ok(checkNumbers(e, q, "Tỷ lệ buổi bị hủy giảm từ 38.2 % xuống 11.9 %.").length);
+  const next = `${q}\nVậy lượt bơi mỗi ngày thay đổi từ bao nhiêu tới bao nhiêu?`;
+  assert.deepEqual(checkNumbers(e, next, "Lượt bơi mỗi ngày tăng từ 173 lên 208."), []);
+  assert.deepEqual(checkNumbers(e, next, "Lượt bơi mỗi ngày tăng từ 126 lên 208.").map(i => i.kind), ["condition"]);
+  assert.deepEqual(askedColumns(`${q}\nCòn trước khi có mái vòm?`, ["Trước khi có mái vòm", "Sau khi có mái vòm", "Sau khi thêm máy sưởi"]).wanted, [["Trước khi có mái vòm"]], "a condition of its own replaces the earlier one");
+});
+
+test("two rows asked together are both right, also when one value stands in the text too", async () => {
+  const e = await evidence(p("Table 5. Ovens") + table(row(["Oven", "Mean heat", "Runs"], true), row(["Gas only", "81.3", "7"]), row(["Kiln with a fan", "84.9", "7"]), row(["Kiln without a fan", "79.6", "7"])) + p("Gas only reached 81.3 again in spring."));
+  const q = "Mean heat của cách chỉ dùng khí (gas only) và của Kiln không quạt là bao nhiêu?";
+  assert.deepEqual(checkNumbers(e, q, "Mean heat của gas only là 81.3, trong khi của Kiln không quạt là 79.6."), []);
+  assert.deepEqual(checkNumbers(e, "Mean heat của gas only là bao nhiêu?", "Là 84.9.").map(i => i.kind), ["row"], "one row asked, another read");
+});
+
+test("a cell without a value is the answer", async () => {
+  const e = await pool(), q = "Độ đục của nước trước khi có mái vòm là bao nhiêu?";
+  const issues = checkNumbers(e, q, "Độ đục của nước là 2.6.");
+  assert.deepEqual(issues.map(i => i.kind), ["condition"]);
+  assert.match(numberCorrection(issues, e, q), /"Độ đục của nước" for "Trước khi có mái vòm": n\/a/);
+  assert.equal(numbersBlank(e, q), true);
+  assert.equal(numbersBlank(e, "Độ đục của nước sau khi có mái vòm là bao nhiêu?"), false);
+  assert.equal(numbersBlank(e, "Độ đục của nước là bao nhiêu?"), false);
+});
+
+test("a name in small letters that the document does not have gets no number of the total", async () => {
+  const e = await evidence(p("Table 6. Coverage of the parser") + table(row(["Library", "Found", "Recall"], true), row(["lodash", "41", "58.6 %"]), row(["express", "36", "44.2 %"]), row(["All (micro)", "77", "50.9 %"])));
+  const q = "Recall của bộ đọc trên thư viện fastify là bao nhiêu?";
+  const issues = checkNumbers(e, q, "Recall của bộ đọc trên thư viện fastify là 50.9 %.");
+  assert.deepEqual(issues.map(i => [i.kind, i.value]), [["name", "fastify"]]);
+  assert.doesNotMatch(numberCorrection(issues, e, q), /50\.9/);
+  assert.deepEqual(checkNumbers(e, q, "Tài liệu không nêu thư viện fastify."), []);
+  assert.deepEqual(checkNumbers(e, "Recall của bộ đọc trên thư viện express là bao nhiêu?", "Recall trên thư viện express là 44.2 %."), []);
+  assert.deepEqual(checkNumbers(e, "Recall chung của bộ đọc là bao nhiêu?", "Recall chung là 50.9 %."), []);
 });
