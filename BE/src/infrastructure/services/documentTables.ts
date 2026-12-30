@@ -22,6 +22,8 @@ export interface TablePart {
   /** The words as printed, cell after cell. */
   raw: string;
   cells: { column: string; text: string }[];
+  /** Paragraph each of `cells` starts at. */
+  places: number[];
   /** The first cell of the row: what the row is about. */
   label: string;
   header?: boolean;
@@ -71,17 +73,17 @@ export function tableParts(table: OfficeTable, lines: readonly string[]): TableP
     const header = r < heads;
     if (header || whole) {
       const text = [...new Set(values.map(c => c.text))].join(" | ");
-      return [{ at, text, raw, label: "", cells: [], ...(header ? { header } : {}) }];
+      return [{ at, text, raw, label: "", cells: [], places: [], ...(header ? { header } : {}) }];
     }
     const cells = columns.flatMap((c, i) => c.text ? [{ column: names(i), text: c.text, at: c.at, own: c.own }] : [])
       .filter((c, i, all) => !(i && c.at === all[i - 1].at && c.text === all[i - 1].text));
     const label = columns[0]?.text ?? "", keep = cells.map(({ column, text }) => ({ column, text }));
     const text = keep.map(named).join(" | ");
-    if (text.length <= LONG) return [{ at, text, raw, cells: keep, label }];
+    if (text.length <= LONG) return [{ at, text, raw, cells: keep, places: cells.map(c => c.at), label }];
     // A row of long texts: each cell stands alone, and still says which row it is of.
     return cells.filter(c => c.own).map(c => {
       const own = { column: c.column, text: c.text }, about = c.text === label || !label ? "" : `${label.slice(0, HEADER_CELL)} | `;
-      return { at: c.at, text: about + named(own), raw: c.text, cells: [own], label };
+      return { at: c.at, text: about + named(own), raw: c.text, cells: [own], places: [c.at], label };
     });
   });
 }

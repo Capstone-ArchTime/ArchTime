@@ -35,7 +35,7 @@ export function withNumbers<T extends { evidence: NumberEvidence[] }>({ evidence
     numbers: {
       guidance: numberGuidance(evidence), of: numbersIn,
       asked: (answer: string) => numbersAsked(evidence, question, answer),
-      check: (answer: string) => checkNumbers(evidence, question, answer),
+      check: (answer: string, before?: Parameters<typeof checkNumbers>[3]) => checkNumbers(evidence, question, answer, before),
       correction: (issues: ReturnType<typeof checkNumbers>) => numberCorrection(issues, evidence, question),
     },
   };

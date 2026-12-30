@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { word } from "./office-files.mjs";
-import { extract } from "../src/infrastructure/services/documentExcerpt.ts";
+import { extract, references, selectSections } from "../src/infrastructure/services/documentExcerpt.ts";
 import { readTables } from "../src/infrastructure/services/documentTables.ts";
 import { checkNumbers, numberCorrection, numberGuidance, numbersAsked, numbersIn } from "../src/infrastructure/services/documentNumbers.ts";
 import { passages, retrieve } from "../src/infrastructure/services/hybridMaterials.ts";
@@ -291,4 +291,71 @@ test("a row whose columns fit the conditions of the question is found beside pro
   const sections = await read(prose + p("Table 2. Trial") + TRIAL);
   const { text } = await retrieve([{ name: "trial.docx", type: "docx", sections }], "How do wrong answers change with training data but without labels?", "p");
   assert.match(text, /Wrong answers \| A0: no training data = 81\.5 % \| A1: training data, no labels = 19\.6 %/);
+});
+
+const PARCELS = table(
+  row(["Measure", "R0: no scanner", "R1: scanner, no training", "R2: full kit"], true),
+  row(["Faulty parcels (Damaged or Not delivered)", "52.4 %", "31.6 %", "35.8 %"]),
+  row(["95 % interval (by depot)", "44.1 – 60.3 %", "24.7 – 38.2 %", "28.9 – 43.0 %"]),
+  row(["Damaged parcels", "21.7 %", "8.5 %", "12.9 %"]),
+);
+
+test("a follow-up that only changes the condition still asks for the interval", async () => {
+  const e = await evidence(), first = "What is the confidence interval of cracked pieces without the lining?";
+  for (const next of ["And with the lining but no fan?", "What about with the lining but without a fan?"]) {
+    const q = `${first}\n${next}`;
+    assert.deepEqual(checkNumbers(e, q, "With the lining but no fan it goes from 12.1 to 25.3 %."), [], next);
+    assert.deepEqual(checkNumbers(e, q, "With the lining but no fan it is 18.2 %.").map(i => i.kind), ["bound"], "the value is not the interval");
+    assert.match(numberCorrection(checkNumbers(e, q, "It is 18.2 %."), e, q), /12\.1 – 25\.3 %/);
+  }
+  assert.deepEqual(checkNumbers(e, `${first}\nAnd what is the share of chipped pieces with the lining but no fan?`, "It is 8.8 %."), [], "a follow-up with a measure of its own asks for its value");
+});
+
+test("a measure the document does not have: the second question offers no other row, and another row is not passed off in silence", async () => {
+  const e = await evidence(), q = "Glazed pieces with lining, no fan: how many %?";
+  const first = checkNumbers(e, q, "The share of glazed pieces is 18.2 %.");
+  assert.deepEqual(first.map(i => i.kind), ["measure"]);
+  const told = numberCorrection(first, e, q);
+  assert.doesNotMatch(told, /Rows of the document|What these rows give|Measure = /);
+  assert.match(told, /does not give it/);
+  const other = "The share of cracked pieces with the lining but no fan is 18.2 %.";
+  assert.deepEqual(checkNumbers(e, q, other, first).map(i => i.kind), ["measure"], "asked a second time, it still gives the number of another row");
+  assert.deepEqual(checkNumbers(e, q, "The document does not give the share of glazed pieces.", first), []);
+  // Words that many measures share ("tỷ lệ") do not make one the other.
+  const trees = await evidence(p("Bảng 1. Vườn cam") + table(row(["Chỉ tiêu", "Không che lưới", "Có che lưới"], true), row(["Tỷ lệ cây vàng lá", "31.2 %", "14.6 %"]), row(["Tỷ lệ đậu trái", "52.8 %", "66.1 %"])));
+  assert.ok(checkNumbers(trees, "Tỷ lệ cây gãy cành khi có che lưới là bao nhiêu?", "Tỷ lệ cây gãy cành là 66.1 %.").some(i => i.kind === "measure"));
+});
+
+test("a row named in full goes before one that shares a word with it", async () => {
+  const e = await evidence(p("Table 2. Parcels") + PARCELS), q = "What is the share of damaged parcels with the scanner but no training?";
+  assert.deepEqual(checkNumbers(e, q, "It is 8.5 %."), []);
+  assert.deepEqual(checkNumbers(e, q, "It is 31.6 %.").map(i => i.kind), ["row"]);
+  assert.match(numberCorrection(checkNumbers(e, q, "It is 31.6 %."), e, q), /Damaged parcels" for "R1: scanner, no training": 8\.5 %/);
+  const faulty = "What is the share of faulty parcels with the scanner but no training?";
+  assert.deepEqual(checkNumbers(e, faulty, "It is 31.6 %."), []);
+  assert.deepEqual(checkNumbers(e, faulty, "It is 8.5 %.").map(i => i.kind), ["row"]);
+  assert.deepEqual(checkNumbers(e, "What are the shares of faulty and of damaged parcels with the scanner but no training?", "Faulty parcels 31.6 % and damaged parcels 8.5 %."), []);
+  assert.deepEqual(checkNumbers(e, "What is the confidence interval of faulty parcels without the scanner?", "From 44.1 to 60.3 %."), []);
+});
+
+test("a column that is exactly the condition goes before one that has more", () => {
+  const columns = ["Without cover", "With cover", "With cover and heating"], vi = ["Không có mái che", "Có mái che", "Có mái che và sưởi"];
+  assert.deepEqual(askedColumns("What is the yield with cover?", columns).wanted, [["With cover"]]);
+  assert.deepEqual(askedColumns("What is the yield with cover and heating?", columns).wanted, [["With cover and heating"]]);
+  assert.deepEqual(askedColumns("Khi có mái che, năng suất là bao nhiêu?", vi).wanted, [["Có mái che"]]);
+  assert.deepEqual(askedColumns("Lắp mái che làm năng suất tăng từ mức nào tới mức nào?", vi).wanted, [["Có mái che"]]);
+  assert.deepEqual(askedColumns("Khi không có mái che, năng suất là bao nhiêu?", vi).wanted, [["Không có mái che"]]);
+  assert.deepEqual(askedColumns("Năng suất khi có cả mái che và sưởi là bao nhiêu?", vi).wanted, [["Có mái che và sưởi"]]);
+});
+
+test("a row is cited by the paragraph the answer was read from, not by its first cell", async () => {
+  const body = p("Table 3. Requirements") + table(row(["Code", "Requirement", "Actor"], true), row(["FR-1", "A guest invites a friend; the pass ends after 9 days.", "Guest"]), row(["FR-2", "A guard checks 3 gates.", "Guard"]));
+  const bytes = word(["Requirements"], { body }), q = "After how many days does the pass of a friend end?";
+  const parts = await extract(bytes, "docx"), start = parts.find(s => s.table?.label === "FR-1").number;
+  const found = await retrieve([{ fileId: "f", name: "Requirements.docx", type: "docx", sections: parts }], q, "place-test");
+  const [source] = found.sources("It ends after 9 days.");
+  assert.equal(source.ref, `đoạn ${start + 1}`);
+  assert.match(found.source("It ends after 9 days."), new RegExp(`đoạn ${start + 1}(?!\\d)`));
+  assert.match(source.quote, /9 days/);
+  assert.deepEqual(references(selectSections(parts, q, "docx").parts, "It ends after 9 days."), [`đoạn ${start + 1}`], "a short document, read without a search");
 });

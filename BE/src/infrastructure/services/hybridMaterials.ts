@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {askedColumns} from "./documentConditions.js";
 import {overlap,rank,terms} from "./documentSearch.js";
-import {rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
+import {placeOf,rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
 
 type Part=Section;
 export type Material=SourceFile & {sections:Part[]};
@@ -131,6 +131,7 @@ export function citedParts(given:Cited[],question:string,answer:string):CitedPar
   const codes=new Set(fresh.filter(isCode));
   const facts=new Set(fresh);
   const has=(text:string,keys:Set<string>)=>tokens(text).some(t=>keys.has(t));
+  const at=(p:CitedPart["parts"][number])=>placeOf(p,text=>new Set(tokens(text).filter(t=>facts.has(t))).size);
   const exact=given.map(g=>g.parts.some(p=>has(p.text,codes)));
   // A reply that is only the code needs no other passage for the same question. Any further fact keeps them all,
   // as do a separate question and a picture the model may have read directly.
@@ -143,11 +144,11 @@ export function citedParts(given:Cited[],question:string,answer:string):CitedPar
     const {doc,query}=g;
     if(plain && !held[i] && !g.image && given.some((o,j)=>held[j] && o.query===g.query))return [];
     if(only && !exact[i] && !g.image && given.some((o,j)=>exact[j] && o.query===g.query))return [];
-    if(exact[i])return g.parts.filter(p=>has(p.text,facts)).map(p=>({doc,query,ref:g.label+" "+p.number,parts:[p]}));
+    if(exact[i])return g.parts.filter(p=>has(p.text,facts)).map(p=>({doc,query,ref:g.label+" "+at(p),parts:[p]}));
     const count=g.parts.map(p=>new Set(tokens(p.text).filter(t=>facts.has(t))).size), most=Math.max(...count);
     const best=g.parts.filter((_,k)=>count[k]===most);
-    if(most && best.length<=2 && best.length<g.parts.length)return best.map(p=>({doc,query,ref:g.label+" "+p.number,parts:[p]}));
-    return [{doc,query,ref:g.label+" "+g.parts[0].number+(g.parts.length>1?"–"+g.parts.at(-1)!.number:""),parts:g.parts}];
+    if(most && best.length<=2 && best.length<g.parts.length)return best.map(p=>({doc,query,ref:g.label+" "+at(p),parts:[p]}));
+    return [{doc,query,ref:g.label+" "+(g.parts.length>1 ? g.parts[0].number+"–"+g.parts.at(-1)!.number : at(g.parts[0])),parts:g.parts}];
   });
 }
 /** The labels shown under the answer, by document. */

@@ -1,6 +1,6 @@
 import {retrieve,type Material} from "./hybridMaterials.js";
 import {createHash} from "node:crypto";
-import {rulesOf,sourcesOf,type CitedPart,type PreviewIndex,type Section,type Word} from "./documentSources.js";
+import {placeOf,rulesOf,sourcesOf,type CitedPart,type PreviewIndex,type Section,type Word} from "./documentSources.js";
 import {rank,terms} from "./documentSearch.js";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -131,12 +131,20 @@ export function selectSections(sections:Section[],question:string,type:UploadedM
   return {text,parts,refs:[...new Set(parts.map(p=>p.ref))]};
 }
 
+const factsIn=(answer:string)=>new Set(terms(answer).filter(t=>/\d/.test(t)));
+/** The reference of an extract; of a table row, the cell that holds the facts of the answer. */
+function refIn(p:{ref:string;section?:Section},keys:Set<string>) {
+  if(!p.section?.table)return p.ref;
+  const at=placeOf({number:p.section.number,section:p.section},text=>new Set(terms(text).filter(t=>keys.has(t))).size);
+  return p.ref.replace(/\d+$/,String(at));
+}
+
 // Prefer exact identifiers and quantities in the reply. When there is no
 // distinctive match, report the excerpts provided rather than guess a page.
-export function references(parts:{ref:string;text:string}[],answer:string) {
-  const keys=new Set(terms(answer).filter(t=>/\d/.test(t)));
+export function references(parts:{ref:string;text:string;section?:Section}[],answer:string) {
+  const keys=factsIn(answer);
   const hits=parts.filter(p=>terms(p.text).some(t=>keys.has(t)));
-  return [...new Set((hits.length?hits:parts).map(p=>p.ref))];
+  return [...new Set((hits.length?hits:parts).map(p=>refIn(p,keys)))];
 
 }
 
@@ -207,10 +215,10 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
   const refs=pictures.map(s=>(file.type==="pdf"?"trang":file.type==="pptx"?"slide":"hình")+" "+s.number);
   const fileName=file.name.replace(/[^\p{L}\p{N} ._-]/gu," ");
   const sources=(answer:string)=>{
-    const named=references(excerpt.parts,answer);
+    const named=references(excerpt.parts,answer),keys=factsIn(answer);
     const cited:CitedPart[]=[
       ...pictures.map((s,i)=>({doc:0,query:"",ref:refs[i],parts:[{number:s.number,text:s.text,section:s}]})),
-      ...excerpt.parts.filter(p=>named.includes(p.ref)).map(p=>({doc:0,query:"",ref:p.ref,parts:[{number:p.section!.number,text:p.text,section:p.section}]})),
+      ...excerpt.parts.filter(p=>named.includes(refIn(p,keys))).map(p=>({doc:0,query:"",ref:refIn(p,keys),parts:[{number:p.section!.number,text:p.text,section:p.section}]})),
     ];
     return sourcesOf(cited,files,question,answer);
   };

@@ -118,8 +118,8 @@ function add(number: number, raw: string, lines?: string[]) {
 /** The room is counted on what the file says, not on the column names repeated in every row. */
 function addRow(part: TablePart, caption: string, head: string) {
   if (part.raw.length > remaining || sections.length >= 24000) throw Error("size");
-  const {at,text,raw,cells,label,header}=part;
-  sections.push({ number:at+1, text, raw, lines:cells.length ? cells.map(c=>c.text) : [raw], table:{caption,head,label,cells,...(header?{header}:{})} });
+  const {at,text,raw,cells,places,label,header}=part;
+  sections.push({ number:at+1, text, raw, lines:cells.length ? cells.map(c=>c.text) : [raw], table:{caption,head,label,cells,places:places.map(i=>i+1),...(header?{header}:{})} });
   remaining -= raw.length;
 }
 

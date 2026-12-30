@@ -15,16 +15,28 @@ function conditionOf(column: string): Condition {
   const name = code ? nfc(column).replace(/^\s*\p{L}{1,3}\d+\s*[:.–-]?\s*/u, "") : nfc(column);
   for (const part of name.split(/[,;/]|(?<!\p{L})(?:and|but|và|nhưng)(?!\p{L})/iu).map(s => s.trim())) {
     const none = LACKS.exec(part);
-    for (const word of meanings(none ? part.slice(none[0].length) : part)) (none ? lacks : has).add(word);
+    for (const word of meanings(none ? part.slice(none[0].length) : part.replace(/^(?:with|có)(?!\p{L})/iu, ""))) (none ? lacks : has).add(word);
   }
   return { words: wordsOf(name), has, lacks };
 }
 
-const VERB = "(?:có|dùng|sử\\s+dụng|kèm|gắn|thêm|được\\s+cung\\s+cấp|cung\\s+cấp)";
+const VERB = "(?:có|lắp(?:\\s+đặt)?|dùng|sử\\s+dụng|kèm|gắn|thêm|được\\s+cung\\s+cấp|cung\\s+cấp)";
 const MARKER = new RegExp(`(?<!\\p{L})(?:(?<no>(?:không|chưa)(?:\\s+(?:hề|được))?(?:\\s+${VERB})*|without|w/o|no)|(?<yes>${VERB}(?:\\s+${VERB})*|with))(?!\\p{L})`, "giu");
 /** Where the thing a condition is about ends. */
 const END = /[,.;:?!()]|(?<!\p{L})(?:thì|là|so\s+với|nhưng|mà|khi|nếu|xuống|từ|của|trong|ở|làm|lần\s+lượt|but|when|is|was|are|were|compared|than|versus|vs|to|from|in|did)(?!\p{L})|(?<!\p{L})(?:và|hoặc|hay|and|or)\s+(?=(?:khi|không|chưa|có|bản|ở|with|without|the|no)(?!\p{L}))/iu;
 const AGAINST = /(?<!\p{L})(?:so\s+với|compared\s+(?:with|to)|versus|vs|than)(?!\p{L})/iu;
+
+/** The question without its conditions: "and with the lining but no fan?" leaves nothing it asks about. */
+export function withoutConditions(question: string): string {
+  let text = nfc(question), out = "";
+  for (let m = nextMark(text); m; m = nextMark(text)) {
+    const rest = text.slice(m.index + m[0].length), stop = END.exec(rest)?.index ?? rest.length;
+    out += `${text.slice(0, m.index)} `;
+    text = rest.slice(stop);
+  }
+  return out + text;
+}
+const nextMark = (text: string) => { MARKER.lastIndex = 0; const m = MARKER.exec(text); MARKER.lastIndex = 0; return m; };
 
 export interface AskedColumns {
   /** For each condition of the question, the columns that fit it. */
@@ -60,13 +72,18 @@ export function askedColumns(question: string, columns: readonly string[]): Aske
     const fit = known.map(c => ({ name: c.name, score: share(g.has, c.has) + share(g.lacks, c.lacks), clash: share(g.has, c.lacks) + share(g.lacks, c.has) }));
     for (const c of fit) if (c.clash) against.add(c.name);
     const top = Math.max(0, ...fit.filter(c => !c.clash).map(c => c.score));
-    const names = top ? fit.filter(c => !c.clash && c.score === top).map(c => c.name) : [];
+    const best = top ? fit.filter(c => !c.clash && c.score === top).map(c => c.name) : [];
+    // "With the lining" is the column that says just that, not the one that adds a fan.
+    const exact = known.filter(c => best.includes(c.name) && [...c.has].every(w => g.has.has(w)) && [...c.lacks].every(w => g.lacks.has(w)));
+    const names = exact.length === 1 ? [exact[0].name] : best;
     if (!names.length || names.length === columns.length) continue;
     wanted.push(names);
     if (g.at > versus) base.push(...names);
   }
+  // Named already, or by more of its words: "with the lining and a fan" is not also "with the lining".
+  const named = known.filter(c => wanted.some(w => w.includes(c.name)) || c.has.size > 1 && [...c.has].every(w => meanings(text).has(w)));
   // A column whose every word is in the question is named by it. One word can be there by chance.
   const said = new Set([...meanings(text), ...wordsOf(text)]);
-  for (const c of known) if (!c.lacks.size && c.words.length > 1 && c.words.every(w => said.has(w)) && !wanted.some(w => w.includes(c.name))) wanted.push([c.name]);
+  for (const c of known) if (!c.lacks.size && !against.has(c.name) && c.words.length > 1 && c.words.every(w => said.has(w)) && !wanted.some(w => w.includes(c.name)) && !named.some(o => c.has.size < o.has.size && [...c.has].every(w => o.has.has(w)))) wanted.push([c.name]);
   return { wanted, base, against: [...against].filter(n => !wanted.some(w => w.includes(n))) };
 }

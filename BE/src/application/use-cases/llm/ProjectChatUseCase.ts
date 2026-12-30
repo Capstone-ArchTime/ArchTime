@@ -313,7 +313,7 @@ export interface DocumentNumbers {
   of(answer: string): { raw: string; start: number; end: number }[];
   /** Those that stand under the conditions the question names. */
   asked(answer: string): { raw: string; start: number; end: number }[];
-  check(answer: string): NumberDoubt[];
+  check(answer: string, before?: readonly NumberDoubt[]): NumberDoubt[];
   correction(doubts: NumberDoubt[]): string;
 }
 
@@ -623,7 +623,7 @@ export class ProjectChatUseCase {
       if (doubts.length) {
         try {
           const again = await complete(resolved, [...messages.slice(0, -1), { role: "user", content: numbers.correction(doubts) }], SECOND_TRY_TOKENS);
-          const better = document.restore ? document.restore(again) : again, left = numbers.check(better);
+          const better = document.restore ? document.restore(again) : again, left = numbers.check(better, doubts);
           const rules = (text: string) => document.rules?.length ? readRules(document.rules, question ?? "", text).filter(c => c.reading !== "kept").length : 0;
           // An answer that gives up its numbers is taken only when it says that the document does not have them, and that can be so.
           const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && doubts.some(d => !["direction", "condition", "refusal"].includes(d.kind));

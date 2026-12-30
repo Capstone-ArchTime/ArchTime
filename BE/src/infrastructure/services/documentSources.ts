@@ -18,7 +18,7 @@ export interface Section {
   /** The words as printed, when `text` adds to them (a table row, which names its columns). Quotes come from here. */
   raw?: string;
   /** A row of a table: the title above the table, its column names, what the row is about, and its values. */
-  table?: { caption: string; head: string; label: string; cells: { column: string; text: string }[]; header?: boolean };
+  table?: { caption: string; head: string; label: string; cells: { column: string; text: string }[]; /** The number of each cell's first paragraph. */ places?: number[]; header?: boolean };
   /** The caption or paragraph beside a picture. */
   near?: string;
 }
@@ -26,6 +26,15 @@ export interface Section {
 export interface PreviewIndex { pages: string[]; images: { page: number; w: number; h: number; rect: DocumentRect }[] }
 export interface CitedPart { doc: number; query: string; ref: string; parts: { number: number; text: string; section?: Section }[] }
 export interface SourceFile { fileId?: string; title?: string; name: string; type: UploadedMaterialType; preview?: PreviewIndex | null }
+
+/** The paragraph a reader finds the facts at. A row is numbered by its first cell, and what was read stands in a later one. */
+export function placeOf(part: { number: number; section?: Section }, count: (text: string) => number): number {
+  const table = part.section?.table, places = table?.places;
+  if (!table || !places) return part.number;
+  const found = table.cells.map((c, i) => ({ at: places[i], n: i || table.cells.length === 1 ? count(c.text) : 0 }));
+  const most = Math.max(0, ...found.map(f => f.n));
+  return most ? found.find(f => f.n === most)!.at : part.number;
+}
 
 const QUOTE = 220, MAX_SOURCES = 6;
 export const compact = (s: string) => s.normalize("NFKC").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");
