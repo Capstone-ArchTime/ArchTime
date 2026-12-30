@@ -40,6 +40,8 @@ export interface Finding {
   assigneeName?: string | null;
   resolvedByHash?: string | null;
   resolvedAt?: string | null;
+  /** A fix asked for on a side branch that was no longer needed at the merge `resolvedByHash`. Older servers leave it out. */
+  resolvedAtMerge?: boolean;
   /** The problem had been fixed by this commit and is back. */
   recurredAfter?: string | null;
   /** Older servers leave it out. */
@@ -66,6 +68,8 @@ export interface Overview {
   baselineCommit: string | null;
   componentsWithoutPaths: string[];
   checks: Check[];
+  /** The newest checked commit of the default branch; null when there is none, absent from an older server. */
+  head?: { snapshotId: string; snapshotHash: string; commitDate: string } | null;
   /** Null when no background check was ever started (or the server is older). */
   job?: CheckJob | null;
 }
@@ -192,6 +196,25 @@ export function findingTitle(f: Pick<Finding, 'type' | 'sourceName' | 'targetNam
 export const latestCheck = (checks: Check[]): Check | null =>
   checks.reduce<Check | null>((best, c) => (!best || Date.parse(c.commitDate) > Date.parse(best.commitDate) ? c : best), null);
 
+/** The commit the page opens on: the head of the default branch, since a side branch can have a later date
+ * (with many of them, the head is not even among the newest checks the server lists). */
+export const startCommit = (o: Pick<Overview, 'checks' | 'head'>): string | undefined =>
+  o.head?.snapshotId ?? latestCheck(o.checks)?.snapshotId;
+
+/** The problems of a commit; null when the list reached the limit, so what is not in it may still be there. */
+export const problemsOf = (findings: readonly Finding[]): ReadonlySet<string> | null =>
+  findings.length < FINDINGS_LIMIT ? new Set(findings.filter(f => !f.outdated && resolutionOf(f) !== 'resolved').map(f => f.key)) : null;
+
+/**
+ * Whether an open finding of an earlier commit or another branch is not a problem of the newest commit. False when that is not
+ * known. A commit message never changes, so a convention finding is not judged by a later commit.
+ */
+export function missingAtHead(f: Finding, head: Overview['head'], atHead: ReadonlySet<string> | null): boolean {
+  if (!head || !atHead || f.type === 'convention' || f.snapshotId === head.snapshotId) return false;
+  const status = resolutionOf(f);
+  return (status === 'open' || status === 'fix_requested') && !atHead.has(f.key);
+}
+
 const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/conformance`;
 const json = (body: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -270,8 +293,11 @@ export function notifyMessage(r: NotifyResult): { kind: 'success' | 'info' | 'wa
   if (!r.findings) return { kind: 'info', text: cx('nothingNew') };
   if (!r.recipients) return { kind: 'warning', text: cx('nobody', { findings }) };
   if (!r.sent) return { kind: 'error', text: cx('notSent', { findings }) };
-  const people = r.sent === r.recipients ? cx('people', { count: r.recipients }) : cx('someOf', { sent: r.sent, count: r.recipients });
-  return { kind: 'success', text: cx('mailed', { findings, people }) };
+  if (r.sent < r.recipients) {
+    const text = cx('mailed', { findings, people: cx('someOf', { sent: r.sent, count: r.recipients }) });
+    return { kind: 'warning', text: `${text} ${cx('mailRest', { count: r.recipients - r.sent })}` };
+  }
+  return { kind: 'success', text: cx('mailed', { findings, people: cx('people', { count: r.recipients }) }) };
 }
 
 /** The people a fix can be given to, as the server accepts them. */

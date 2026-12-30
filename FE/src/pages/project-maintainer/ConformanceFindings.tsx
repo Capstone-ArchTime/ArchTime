@@ -8,7 +8,7 @@ import { Copy, ExternalLink, Mail, MessageCircleQuestionMark, ScanSearch } from 
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
 import { importNote, recurrenceText,
-  DECISIONS, FINDINGS_LIMIT, FINDING_TYPES, RESOLUTIONS, locateFinding, actionsFor, fixBrief, githubUrl, inView, isWorkspaceWide, latestPerProblem, pullRequestsUrl, resolutionOf, decideFinding, explainFinding, fetchAssignees, fetchFindings, fetchOverview, findingTitle, isRunning, latestCheck, notifyFindings, notifyMessage, runCheck, startProblem,
+  DECISIONS, FINDINGS_LIMIT, FINDING_TYPES, RESOLUTIONS, locateFinding, actionsFor, fixBrief, githubUrl, inView, isWorkspaceWide, latestPerProblem, pullRequestsUrl, resolutionOf, decideFinding, explainFinding, fetchAssignees, fetchFindings, fetchOverview, findingTitle, isRunning, missingAtHead, notifyFindings, notifyMessage, problemsOf, runCheck, startCommit, startProblem,
 } from '@/features/conformance';
 import type { DecisionKind, Finding, FindingView, Overview } from '@/features/conformance';
 import { useAuth } from '@/auth/auth-context';
@@ -20,7 +20,8 @@ import { defineMessages, message as translate, useMessages } from '@/i18n/define
 
 const MSG = defineMessages({
   mine: 'Assigned to me', resolvedView: 'Resolved', acrossCommits: 'Across every checked commit, one line for each problem.', noMine: 'No fix is assigned to you in this workspace.', noResolved: 'Nothing resolved yet. A finding moves here when a later commit no longer has it.',
-  assignedTo: 'Assigned to {name}.', assignedYou: 'Assigned to you.', noAssignee: 'Nobody is assigned.', someone: 'someone who left', resolvedLine: 'Resolved by commit {hash} on {date}.', resolvedPlain: 'Resolved.',
+  assignedTo: 'Assigned to {name}.', assignedYou: 'Assigned to you.', noAssignee: 'Nobody is assigned.', someone: 'someone who left', resolvedLine: 'Resolved by commit {hash} on {date}.', resolvedPlain: 'Resolved.', mergedLine: 'Gone at the merge in commit {hash} on {date}.',
+  notAtHead: 'Not in the newest commit', notAtHeadTip: 'The newest checked commit of the default branch ({hash}) does not have this problem: it is gone, or it is only on another branch.', newest: ' · newest',
   editFix: 'Change request', withdraw: 'Withdraw', requested: 'Fix requested.', requestedFrom: 'Fix requested from {name}. They get a notification.', fixTitle: 'Request a fix', editFixTitle: 'Change the fix request',
   assignee: 'Who fixes it? (optional)', assigneeNone: 'Nobody yet', assigneeHint: 'This person gets a notification with a link to the finding.', membersFailed: 'Could not load the members. You can still request the fix without an assignee.', fixNote: 'Note (optional)', you: '{name} (you)',
   next: 'Next: change the code on a branch, then open, review and merge the pull request on GitHub. ArchTime does not block merges. The finding resolves by itself once the merged change is mined and the problem is gone.',
@@ -40,7 +41,7 @@ const MSG = defineMessages({
   stale: 'The diagram or the rules changed since some commits were checked. Run the check to update their findings.', waiting: 'The check is waiting to start.', checkingStage: 'Checking in the background: {stage}',
   leave: 'You can leave this page and keep working; you will be told when it finishes. The findings below update when it does.', lastFailed: 'The last check failed.',
   afterBaseline: 'Commits after the baseline {hash} are checked.', everyCommit: 'The diagram was confirmed before anything was mined: every commit is checked.',
-  mailTip: 'E-mail the owner, the project managers and the organization owner about open findings nobody was told about yet. Each finding is e-mailed once; this also happens by itself after every fetch or mine.',
+  mailTip: 'E-mail open findings of the newest commit. In an organization workspace they go to its assigned project managers; in a personal one, to the owner and the project managers. Each person gets a finding once; this also happens by itself after every fetch or mine.',
   mail: 'E-mail new findings', checking: 'Checking…', run: 'Run check',
   runTip: 'Checks the commits after the baseline that were not checked against the current diagram and rules yet. A commit checked before is checked again by itself when the diagram, the rules or the baseline change.', noneChecked: 'No commit has been checked yet. Run the check, or mine new commits.', nothing: 'Nothing checked yet.',
   commitLabel: 'Commit', findingsCount: '{count} findings', findingsCount_one: '1 finding', recheck: ' · needs re-check', which: 'Which findings', open: 'Open', decided: 'Decided', all: 'All',
@@ -51,7 +52,8 @@ const MSG = defineMessages({
   limits: 'The check reads the code without running it: imports, re-exports, require and dynamic imports whose path is written in the code, also those that only take types. An import is a dependency, not proof that a function is called. A path computed while running is not read, so no finding does not mean no dependency. A forbidden dependency is not marked resolved while the code still reaches the other component through files outside every component, or loads a path that could not be read.',
 }, {
   mine: 'Giao cho tôi', resolvedView: 'Đã khắc phục', acrossCommits: 'Trên mọi commit đã kiểm tra, mỗi vấn đề một dòng.', noMine: 'Không có yêu cầu sửa nào giao cho bạn trong không gian làm việc này.', noResolved: 'Chưa có gì được khắc phục. Phát hiện chuyển sang đây khi một commit sau không còn vấn đề đó.',
-  assignedTo: 'Giao cho {name}.', assignedYou: 'Giao cho bạn.', noAssignee: 'Chưa giao cho ai.', someone: 'người đã rời đi', resolvedLine: 'Khắc phục bởi commit {hash} lúc {date}.', resolvedPlain: 'Đã khắc phục.',
+  assignedTo: 'Giao cho {name}.', assignedYou: 'Giao cho bạn.', noAssignee: 'Chưa giao cho ai.', someone: 'người đã rời đi', resolvedLine: 'Khắc phục bởi commit {hash} lúc {date}.', resolvedPlain: 'Đã khắc phục.', mergedLine: 'Đã hết khi merge ở commit {hash} lúc {date}.',
+  notAtHead: 'Không có ở commit mới nhất', notAtHeadTip: 'Commit mới nhất đã kiểm tra của nhánh mặc định ({hash}) không có vấn đề này: nó đã hết, hoặc chỉ nằm trên một nhánh khác.', newest: ' · mới nhất',
   editFix: 'Đổi yêu cầu', withdraw: 'Rút yêu cầu', requested: 'Đã yêu cầu sửa.', requestedFrom: 'Đã yêu cầu {name} sửa. Người này sẽ nhận được thông báo.', fixTitle: 'Yêu cầu sửa', editFixTitle: 'Đổi yêu cầu sửa',
   assignee: 'Ai sẽ sửa? (không bắt buộc)', assigneeNone: 'Chưa giao', assigneeHint: 'Người này nhận thông báo kèm liên kết tới phát hiện.', membersFailed: 'Không tải được thành viên. Bạn vẫn có thể yêu cầu sửa mà chưa giao cho ai.', fixNote: 'Ghi chú (không bắt buộc)', you: '{name} (bạn)',
   next: 'Tiếp theo: sửa mã trên một nhánh, rồi mở, review và merge pull request trên GitHub. ArchTime không chặn merge. Phát hiện tự chuyển sang đã khắc phục khi thay đổi đã merge được mining và vấn đề không còn.',
@@ -71,7 +73,7 @@ const MSG = defineMessages({
   stale: 'Sơ đồ hoặc quy tắc đã thay đổi kể từ khi một số commit được kiểm tra. Hãy chạy kiểm tra để cập nhật phát hiện.', waiting: 'Việc kiểm tra đang chờ bắt đầu.', checkingStage: 'Đang kiểm tra nền: {stage}',
   leave: 'Bạn có thể rời trang và tiếp tục làm việc; bạn sẽ được báo khi xong. Các phát hiện bên dưới sẽ cập nhật khi đó.', lastFailed: 'Lần kiểm tra gần nhất thất bại.',
   afterBaseline: 'Các commit sau mốc chuẩn {hash} được kiểm tra.', everyCommit: 'Sơ đồ được xác nhận trước khi có gì được mining: mọi commit đều được kiểm tra.',
-  mailTip: 'Gửi e-mail cho chủ sở hữu, quản lý dự án và chủ tổ chức về các phát hiện mở chưa ai được báo. Mỗi phát hiện chỉ được gửi một lần; việc này cũng tự chạy sau mỗi lần lấy hoặc mining.',
+  mailTip: 'Gửi email về các phát hiện mở của commit mới nhất. Dự án của tổ chức: gửi quản lý dự án được chỉ định. Dự án cá nhân: gửi chủ sở hữu và quản lý dự án. Mỗi người nhận một phát hiện một lần; việc này cũng tự chạy sau mỗi lần lấy hoặc mining.',
   mail: 'Gửi e-mail phát hiện mới', checking: 'Đang kiểm tra…', run: 'Chạy kiểm tra',
   runTip: 'Kiểm tra các commit sau mốc chuẩn chưa được kiểm tra với sơ đồ và quy tắc hiện tại. Commit đã kiểm tra sẽ tự được kiểm tra lại khi sơ đồ, quy tắc hoặc mốc chuẩn thay đổi.', noneChecked: 'Chưa commit nào được kiểm tra. Hãy chạy kiểm tra, hoặc mining commit mới.', nothing: 'Chưa kiểm tra gì.',
   commitLabel: 'Commit', findingsCount: '{count} phát hiện', recheck: ' · cần kiểm tra lại', which: 'Phát hiện nào', open: 'Mở', decided: 'Đã quyết', all: 'Tất cả',
@@ -92,7 +94,7 @@ function GithubLink({ href, children }: { href: string | null; children: string 
   return <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-[var(--at-link)] hover:underline">{children}<ExternalLink size={12} aria-hidden="true" /></a>;
 }
 
-function FindingCard({ finding, project, manages, onChange }: { finding: Finding; project: string; manages: boolean; onChange: (next: Finding) => void }) {
+function FindingCard({ finding, project, manages, past, onChange }: { finding: Finding; project: string; manages: boolean; /** The newest commit, when it does not have this problem. */ past?: string | null; onChange: (next: Finding) => void }) {
   const userId = useAuth().user?.id;
   const { message } = App.useApp();
   const [deciding, setDeciding] = useState<DecisionKind | null>(null);
@@ -150,6 +152,7 @@ function FindingCard({ finding, project, manages, onChange }: { finding: Finding
           <Tooltip title={view.help}><Tag color={view.color}>{view.label}</Tag></Tooltip>
           {finding.recurredAfter && <Tooltip title={recurrenceText(finding)}><Tag color="volcano">{m('recurred')}</Tag></Tooltip>}
           {finding.outdated && <Tooltip title={m('outdatedTip')}><Tag>{m('outdated')}</Tag></Tooltip>}
+          {past && <Tooltip title={m('notAtHeadTip', { hash: past })}><Tag tabIndex={0}>{m('notAtHead')}</Tag></Tooltip>}
         </div>
         <h4 className="font-semibold break-words">{findingTitle(finding)}</h4>
         <p className="text-xs text-[var(--at-muted)]">
@@ -182,7 +185,7 @@ function FindingCard({ finding, project, manages, onChange }: { finding: Finding
     </div>}
 
     {status === 'resolved' && <div className="space-y-1"><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-      <span>{finding.resolvedByHash && finding.resolvedAt ? m('resolvedLine', { hash: finding.resolvedByHash, date: when(finding.resolvedAt) }) : m('resolvedPlain')}</span>
+      <span>{finding.resolvedByHash && finding.resolvedAt ? m(finding.resolvedAtMerge ? 'mergedLine' : 'resolvedLine', { hash: finding.resolvedByHash, date: when(finding.resolvedAt) }) : m('resolvedPlain')}</span>
       <GithubLink href={githubUrl(finding.resolvedByUrl)}>{m('fixCommit')}</GithubLink>
     </p>
     {finding.type !== 'convention' && <p className="text-xs text-[var(--at-muted)]">{m('resolvedMeans')}</p>}</div>}
@@ -224,15 +227,21 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [query, setQuery] = useSearchParams();
   const linked = useProjectParam();
-  const [snapshotId, setSnapshotId] = useState<string | undefined>(() =>
-    linked === project ? query.get('snapshotId') || undefined : undefined);
+  // The commit lives in the URL too: a link opened while this page is already showing changes it. Without one, or with one
+  // that is not checked any more, it is the newest commit of the default branch.
+  const wanted = linked === project ? query.get('snapshotId') : null;
+  const snapshotId = overview ? (overview.checks.some(c => c.snapshotId === wanted) ? wanted! : startCommit(overview)) : undefined;
+  const setSnapshotId = (id: string) => setQuery(q => { const next = new URLSearchParams(q); next.set('snapshotId', id); return next; }, { replace: true });
   // The list lives in the URL, so a notification can open one and a reload keeps it.
   const status = VIEWS.find(v => v === query.get('view')) ?? 'open';
   const setStatus = (view: FindingView) => setQuery(q => { const next = new URLSearchParams(q); if (view === 'open') next.delete('view'); else next.set('view', view); return next; }, { replace: true });
   // A link from a notification names one finding: it is shown first, whichever commit it belongs to.
   const linkedId = linked === project ? query.get('finding') : null;
   const [linkedFinding, setLinkedFinding] = useState<Finding | 'gone' | null>(null);
-  const [findings, setFindings] = useState<Finding[] | null>(null);
+  /** What was read, and for which list: a list of another commit or view is never shown as this one. */
+  const [loaded, setLoaded] = useState<{ scope: string; list: Finding[] } | null>(null);
+  /** The problems of the newest commit; null when that is not known. */
+  const [atHead, setAtHead] = useState<ReadonlySet<string> | null>(null);
   /** The list reached the server's limit, so older findings may be missing from it. */
   const [capped, setCapped] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -245,8 +254,6 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
     fetchOverview(project, controller.signal)
       .then(next => {
         setOverview(next);
-        // Keep the commit the person was looking at if it is still there; otherwise show the newest one.
-        setSnapshotId(current => (current && next.checks.some(c => c.snapshotId === current) ? current : latestCheck(next.checks)?.snapshotId));
         setError(null);
         // Opening the findings is reading them (MSG26): the badge and the overview notice stop counting them.
         void markFindingsSeen(project);
@@ -266,18 +273,31 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
   }, [project, linkedId, revision]);
   const closeLinked = () => setQuery(q => { const next = new URLSearchParams(q); next.delete('finding'); return next; }, { replace: true });
 
+  const headId = overview?.head?.snapshotId;
+  useEffect(() => {
+    if (!headId) return;
+    const controller = new AbortController();
+    fetchFindings(project, { snapshotId: headId, limit: FINDINGS_LIMIT }, controller.signal)
+      .then(list => { if (!controller.signal.aborted) setAtHead(problemsOf(list)); })
+      .catch(() => { if (!controller.signal.aborted) setAtHead(null); }); // only a label depends on it
+    return () => controller.abort();
+  }, [project, headId, revision]);
+  const pastOf = (f: Finding) => (missingAtHead(f, overview?.head, atHead) ? overview!.head!.snapshotHash : null);
+
   const wide = isWorkspaceWide(status);
+  const scope = wide ? status : `${status}|${snapshotId ?? ''}`;
+  const findings = loaded?.scope === scope ? loaded.list : null;
   useEffect(() => {
     if (!wide && !snapshotId) return;
     const controller = new AbortController();
     const request = wide ? { status: status === 'mine' ? 'open' as const : 'resolved' as const, limit: FINDINGS_LIMIT } : { snapshotId, status: status === 'open' || status === 'decided' ? status : undefined };
     fetchFindings(project, request, controller.signal)
-      .then(list => { setCapped(wide && list.length >= FINDINGS_LIMIT); const shownNow = list.filter(f => inView(f, status, userId)); setFindings(wide ? latestPerProblem(shownNow) : shownNow); })
+      .then(list => { setCapped(wide && list.length >= FINDINGS_LIMIT); const shownNow = list.filter(f => inView(f, status, userId)); setLoaded({ scope, list: wide ? latestPerProblem(shownNow) : shownNow }); })
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : translate(MSG, 'findingsFailed')); });
     return () => controller.abort();
-  }, [project, snapshotId, status, wide, userId, revision]);
+  }, [project, snapshotId, status, wide, scope, userId, revision]);
   const changed = (next: Finding) => {
-    setFindings(list => (list ?? []).map(x => (x.id === next.id ? next : x)).filter(x => inView(x, status, userId)));
+    setLoaded(now => now && { ...now, list: now.list.map(x => (x.id === next.id ? next : x)).filter(x => inView(x, status, userId)) });
     setLinkedFinding(current => (current && current !== 'gone' && current.id === next.id ? next : current));
   };
 
@@ -355,7 +375,7 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
     {linkedId && !linkedFinding && !error && <p role="status" className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Spin size="small" />{m('linkedLoading')}</p>}
     {linkedId && linkedFinding && <section aria-label={m('linkedTitle')} className="space-y-3">
       <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{m('linkedTitle')}</h3><Button size="small" onClick={closeLinked}>{m('closeLinked')}</Button></div>
-      {linkedFinding === 'gone' ? <Alert type="info" showIcon title={m('linkedGone')} /> : <FindingCard finding={linkedFinding} project={project} manages={manages} onChange={changed} />}
+      {linkedFinding === 'gone' ? <Alert type="info" showIcon title={m('linkedGone')} /> : <FindingCard finding={linkedFinding} past={pastOf(linkedFinding)} project={project} manages={manages} onChange={changed} />}
     </section>}
 
     {!overview.checks.length
@@ -364,10 +384,10 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
         <div className="flex flex-wrap items-end gap-3">
           {!wide && <div className="w-full sm:w-96">
             <label htmlFor="conformance-commit" className="block text-xs text-[var(--at-muted)] mb-1">{m('commitLabel')}</label>
-            <Select id="conformance-commit" className="w-full" value={snapshotId} onChange={value => { setFindings(null); setSnapshotId(value); }}
-              options={overview.checks.map(c => ({ value: c.snapshotId, label: `${c.snapshotHash} · ${formatDate(c.commitDate)} · ${m('findingsCount', { count: c.counts.findings })}${c.stale ? m('recheck') : ''}` }))} />
+            <Select id="conformance-commit" className="w-full" value={snapshotId} onChange={setSnapshotId}
+              options={[...(overview.head && !overview.checks.some(c => c.snapshotId === headId) ? [{ value: overview.head.snapshotId, label: `${overview.head.snapshotHash}${m('newest')} · ${formatDate(overview.head.commitDate)}` }] : []), ...overview.checks.map(c => ({ value: c.snapshotId, label: `${c.snapshotHash}${c.snapshotId === headId ? m('newest') : ''} · ${formatDate(c.commitDate)} · ${m('findingsCount', { count: c.counts.findings })}${c.stale ? m('recheck') : ''}` }))]} />
           </div>}
-          <div className="max-w-full overflow-x-auto"><Segmented<FindingView> aria-label={m('which')} value={status} onChange={value => { setFindings(null); setStatus(value); }}
+          <div className="max-w-full overflow-x-auto"><Segmented<FindingView> aria-label={m('which')} value={status} onChange={setStatus}
             options={[{ value: 'open', label: m('open') }, { value: 'mine', label: m('mine') }, { value: 'resolved', label: m('resolvedView') }, { value: 'decided', label: m('decided') }, { value: 'all', label: m('all') }]} /></div>
         </div>
         {wide && <p className="text-xs text-[var(--at-muted)]">{m('acrossCommits')}{capped && ` ${m('capped', { n: FINDINGS_LIMIT })}`}</p>}
@@ -379,7 +399,7 @@ function Findings({ project, manages }: { project: string; manages: boolean }) {
           ? <div className="py-10 flex justify-center"><Spin /></div>
           : !findings.length
             ? <div className={panel}><Empty description={status === 'open' ? m('noOpen') : status === 'mine' ? m('noMine') : status === 'resolved' ? m('noResolved') : m('noFindings')} /></div>
-            : <div className="space-y-3">{findings.filter(f => !shownAbove || f.id !== shownAbove).map(f => <FindingCard key={f.id} finding={f} project={project} manages={manages} onChange={changed} />)}</div>}
+            : <div className="space-y-3">{findings.filter(f => !shownAbove || f.id !== shownAbove).map(f => <FindingCard key={f.id} finding={f} past={pastOf(f)} project={project} manages={manages} onChange={changed} />)}</div>}
       </>}
   </div>;
 }

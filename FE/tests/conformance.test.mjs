@@ -24,7 +24,7 @@ test('the check shown first is the newest commit checked, whatever order the lis
 test('the "E-mail new findings" result is worded for each case', async () => {
   const { notifyMessage } = await import('../src/features/conformance.ts');
   assert.deepEqual(notifyMessage({ findings: 3, sent: 2, recipients: 2 }), { kind: 'success', text: 'E-mailed 3 new findings to 2 people.' });
-  assert.deepEqual(notifyMessage({ findings: 1, sent: 1, recipients: 2 }), { kind: 'success', text: 'E-mailed 1 new finding to 1 of 2 people.' });
+  assert.deepEqual(notifyMessage({ findings: 1, sent: 1, recipients: 2 }), { kind: 'warning', text: 'E-mailed 1 new finding to 1 of 2 people. 1 person did not get it. Press again to e-mail only them.' });
   assert.equal(notifyMessage({ findings: 6, problems: 5, sent: 1, recipients: 1 }).text, 'E-mailed 5 new findings to 1 person.', 'counted as the e-mail counts');
   assert.equal(notifyMessage({ findings: 0, sent: 0, recipients: 0 }).kind, 'info');
   assert.match(notifyMessage({ findings: 2, sent: 0, recipients: 0 }).text, /nobody can receive them/);
@@ -105,4 +105,36 @@ test('a linked finding is found however old it is, reading no more than needed',
   assert.equal(deep.found, 'old');
   assert.ok(!deep.asked.includes('s25') && !deep.asked.includes('empty'), 'commits already read, or with nothing found, are not asked for');
   assert.equal((await run('never')).found, null);
+});
+
+test('the page opens on the head of the default branch, not on a later side branch', async () => {
+  const { startCommit } = await import('../src/features/conformance.ts');
+  const checks = [{ snapshotId: 'head', commitDate: '2026-12-01T00:00:00Z' }, { snapshotId: 'side', commitDate: '2026-12-09T00:00:00Z' }];
+  assert.equal(startCommit({ checks, head: { snapshotId: 'head', snapshotHash: 'aaa', commitDate: '2026-12-01T00:00:00Z' } }), 'head');
+  assert.equal(startCommit({ checks: [checks[1]], head: { snapshotId: 'head', snapshotHash: 'aaa', commitDate: '2026-12-01T00:00:00Z' } }), 'head', 'the list holds the newest checks only');
+  assert.equal(startCommit({ checks, head: null }), 'side', 'nothing checked on the default branch');
+  assert.equal(startCommit({ checks }), 'side', 'an older server');
+  assert.equal(startCommit({ checks: [], head: null }), undefined);
+});
+
+test('a finding is called gone from the newest commit only when that is known', async () => {
+  const { missingAtHead, problemsOf, FINDINGS_LIMIT } = await import('../src/features/conformance.ts');
+  const head = { snapshotId: 'head', snapshotHash: 'aaa', commitDate: '2026-12-01T00:00:00Z' };
+  const f = (key, more = {}) => ({ id: key, key, type: 'forbidden-dependency', snapshotId: 'side', decision: null, ...more });
+  const atHead = problemsOf([f('still', { snapshotId: 'head' }), f('old', { snapshotId: 'head', outdated: true })]);
+  assert.equal(missingAtHead(f('gone'), head, atHead), true);
+  assert.equal(missingAtHead(f('old'), head, atHead), true, 'the head no longer has it under the present rules');
+  assert.equal(missingAtHead(f('still'), head, atHead), false);
+  assert.equal(missingAtHead(f('gone', { decision: { kind: 'fix' } }), head, atHead), true, 'an assigned fix too');
+  assert.equal(missingAtHead(f('gone', { resolutionStatus: 'resolved' }), head, atHead), false, 'it already says resolved');
+  assert.equal(missingAtHead(f('gone', { type: 'convention' }), head, atHead), false, 'a message belongs to its commit');
+  assert.equal(missingAtHead(f('gone'), null, atHead), false);
+  assert.equal(missingAtHead(f('gone'), head, null), false);
+  assert.equal(problemsOf(Array.from({ length: FINDINGS_LIMIT }, (_, i) => f(String(i)))), null, 'a cut list proves nothing');
+});
+
+test('the e-mail link of a finding keeps the finding on its way to the page', async () => {
+  const { legacyProjectRedirect } = await import('../src/features/project-routes.ts');
+  assert.equal(legacyProjectRedirect('/project-maintainer/conformance', '?project=p1&finding=f1'), '/p/p1/manage/conformance?finding=f1');
+  assert.equal(legacyProjectRedirect('/project-maintainer/conformance', '?project=p1&snapshotId=s1'), '/p/p1/manage/conformance?snapshotId=s1');
 });

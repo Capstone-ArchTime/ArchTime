@@ -1,7 +1,7 @@
 // The AI mentor's conversations, kept above the pages so that moving between them (or to the full-screen AI Insights)
 // neither loses nor repeats one. One session per account and workspace: nothing of one is ever read by another.
 
-import { apiRequest } from '../api/client.ts';
+import { ApiError, apiRequest } from '../api/client.ts';
 import { askBody, askMentor, isElementFocus } from './ask-ai.ts';
 import type { AskAnswer, AskFocus } from './ask-ai.ts';
 import { fromStored, lastModel, readLabelCheck } from './chat-history.ts';
@@ -44,6 +44,14 @@ const server: MentorTransport = {
 };
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : '');
+/** When the same question may be asked again; undefined when the server refused the question itself (400, 402, 403, 404). */
+function retryAt(error: unknown): number | undefined {
+  if (!(error instanceof ApiError)) return 0;
+  if (error.status !== 429 && error.status < 500) return undefined;
+  return error.retryAfter ? Date.now() + error.retryAfter * 1000 : 0;
+}
+/** The exchanges the server is told about. A question that got no answer is left out with its error, so turns stay in pairs. */
+const answered = (messages: readonly ChatMessage[]) => messages.filter((m, i) => !m.isError && !(m.role === 'user' && messages[i + 1]?.isError));
 
 export function createMentorStore(transport: MentorTransport = server) {
   let account: string | null = null;
@@ -81,6 +89,31 @@ export function createMentorStore(transport: MentorTransport = server) {
       busy: false, opening: false,
       ...(unanswered ? { messages: s.messages.slice(0, -1), input: s.input || (unanswered.shown ? '' : unanswered.content) } : {}),
     });
+  }
+
+  async function ask(projectId: string, asked: ChatMessage, change: Partial<MentorSession> = {}): Promise<void> {
+    const s = get(projectId);
+    const messages = [...s.messages, asked];
+    const turns = answered(messages).map(m => ({ role: m.role, content: m.content }));
+    patch(projectId, { messages, busy: true, notice: '', ...change });
+    const controller = begin(projectId);
+    try {
+      const res = await transport.ask(projectId, askBody(turns, s.conversationId, asked.focus ?? null, asked.snapshotId), controller.signal);
+      if (controller.signal.aborted) return;
+      const now = get(projectId), documentSources = readDocumentSources(res.documentSources);
+      patch(projectId, {
+        busy: false, model: res.model ?? now.model, conversationId: res.conversation?.id ?? now.conversationId, saves: now.saves + (res.conversation ? 1 : 0),
+        messages: [...now.messages, {
+          id: nextId('assistant'), role: 'assistant', content: res.answer, timestamp: new Date(), evidence: res.evidence,
+          labelCheck: readLabelCheck(res.labelCheck), unsaved: !res.conversation,
+          ...(documentSources.length ? { documentSources } : {}),
+        }],
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      // Empty when there is nothing to say about it: the page then says so in its own words.
+      patch(projectId, { busy: false, messages: [...get(projectId).messages, { id: nextId('error'), role: 'assistant', isError: true, timestamp: new Date(), content: reason(error), retryAt: retryAt(error) }] });
+    } finally { finish(projectId, controller); }
   }
 
   return {
@@ -150,27 +183,15 @@ export function createMentorStore(transport: MentorTransport = server) {
         id: nextId('user'), role: 'user', content: question, timestamp: new Date(),
         ...(shown ? { shown } : {}), ...(focus ? { focus } : {}), ...(snapshotId ? { snapshotId } : {}),
       };
-      const messages = [...s.messages, asked];
-      const turns = messages.filter(m => !m.isError).map(m => ({ role: m.role, content: m.content }));
-      patch(projectId, { messages, busy: true, notice: '', ...(shown ? {} : { input: '' }) });
-      const controller = begin(projectId);
-      try {
-        const res = await transport.ask(projectId, askBody(turns, s.conversationId, focus, snapshotId), controller.signal);
-        if (controller.signal.aborted) return;
-        const now = get(projectId), documentSources = readDocumentSources(res.documentSources);
-        patch(projectId, {
-          busy: false, model: res.model ?? now.model, conversationId: res.conversation?.id ?? now.conversationId, saves: now.saves + (res.conversation ? 1 : 0),
-          messages: [...now.messages, {
-            id: nextId('assistant'), role: 'assistant', content: res.answer, timestamp: new Date(), evidence: res.evidence,
-            labelCheck: readLabelCheck(res.labelCheck), unsaved: !res.conversation,
-            ...(documentSources.length ? { documentSources } : {}),
-          }],
-        });
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        // Empty when there is nothing to say about it: the page then says so in its own words.
-        patch(projectId, { busy: false, messages: [...get(projectId).messages, { id: nextId('error'), role: 'assistant', isError: true, timestamp: new Date(), content: reason(error) }] });
-      } finally { finish(projectId, controller); }
+      await ask(projectId, asked, shown ? {} : { input: '' });
+    },
+
+    /** Asks the last question again after it failed, about the same thing as then. */
+    async retry(projectId: string): Promise<void> {
+      const s = get(projectId), failed = s.messages[s.messages.length - 1], asked = s.messages[s.messages.length - 2];
+      if (!account || s.busy || s.opening || !failed?.isError || failed.retryAt === undefined || failed.retryAt > Date.now() || asked?.role !== 'user') return;
+      patch(projectId, { messages: s.messages.slice(0, -2) });
+      await ask(projectId, { ...asked, id: nextId('user'), timestamp: new Date() });
     },
 
     /** Puts a saved conversation back; asking again continues it. False when it could not be read (the one shown stays). */

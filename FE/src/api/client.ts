@@ -8,6 +8,8 @@ export class ApiError extends Error {
   fields?: Record<string, string>;
   /** The server's own sentence before translation, for code that tells problems apart by their English wording. */
   raw?: string;
+  /** Seconds to wait before asking again, when the server said so (429, 503). */
+  retryAfter?: number;
   constructor(message: string, status: number, code?: string, fields?: Record<string, string>, raw?: string) {
     super(message);
     this.status = status;
@@ -41,6 +43,14 @@ async function renewToken() {
     }).finally(() => { renewal = null; });
   }
   return renewal;
+}
+
+/** Whole seconds from the Retry-After header, else from the body: another origin's page cannot read a header the server does not expose. */
+function retryAfterOf(response: Response, body: unknown): number | undefined {
+  const sent = (body as { error?: { retryAfterSeconds?: unknown } } | null)?.error?.retryAfterSeconds;
+  const header = response.headers.get('Retry-After');
+  const seconds = Math.ceil(Number(header?.trim() ? header : sent ?? NaN));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
 /** Sends the request with the session's token, renewing it once when the server says it expired. */
@@ -119,7 +129,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tim
             : translate('err.requestFailed', { status: response.status });
       const sent = typeof body?.error === 'object' && body?.error !== null ? body.error.fields : undefined;
       const fields = sent && typeof sent === 'object' ? Object.fromEntries(Object.entries(sent).filter(([, problem]) => typeof problem === 'string')) as Record<string, string> : undefined;
-      throw new ApiError(detail, response.status, code, fields, typeof serverMsg === 'string' ? serverMsg : undefined);
+      const problem = new ApiError(detail, response.status, code, fields, typeof serverMsg === 'string' ? serverMsg : undefined);
+      problem.retryAfter = retryAfterOf(response, body);
+      throw problem;
     }
     if (body === null) throw new Error(translate('err.invalidResponse'));
     return body as T;

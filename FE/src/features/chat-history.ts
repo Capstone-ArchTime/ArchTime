@@ -21,6 +21,8 @@ export interface ChatMessage {
   /** The documents behind the answer; absent from older ones. */
   documentSources?: DocumentSource[];
   isError?: boolean;
+  /** Asking the same question again may work: when (ms since 1970), or 0 for at once. */
+  retryAt?: number;
   /** The answer arrived but could not be written to the saved history. */
   unsaved?: boolean;
   /** Shown in place of the question sent (a quick explanation sends its brevity rule too). */

@@ -2,6 +2,7 @@ import { aiPrivacyText } from '@/features/ai-privacy';
 import { mentorStore } from '@/features/mentor-store';
 import { useMentorSession, useMentorPanel } from '@/features/ask-ai-context';
 import MentorChips from '@/components/ask/MentorChips';
+import RetryQuestion from '@/components/ask/RetryQuestion';
 import { focusLabel } from '@/features/ask-ai';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
@@ -50,7 +51,7 @@ const MSG = defineMessages({
   messages: '{count} messages', messages_one: '1 message', deleteSaved: 'Delete saved chat: {title}', onlyYou: 'Only you can see your saved chats.',
   noProjects: 'You have no workspaces yet. {link} and let it finish mining before asking questions.', addWorkspace: 'Add a workspace', loadingWorkspaces: 'Loading workspaces',
   whatKnow: 'What do you want to know about {name}?', thisWorkspace: 'this workspace', answersFrom: 'Answers come only from its mined snapshots and evidence; each claim is labelled FACT, INFERENCE or UNKNOWN.',
-  unsaved: 'This answer could not be saved to your history.', reading: 'Reading the evidence…', askLabel: "Ask about this workspace's architecture", askPlaceholder: 'Ask about changes, coupling or decisions…',
+  unsaved: 'This answer could not be saved to your history.', reading: 'Reading the evidence…', stop: 'Stop', askLabel: "Ask about this workspace's architecture", askPlaceholder: 'Ask about changes, coupling or decisions…',
   chooseStart: 'Choose a workspace to start', send: 'Send', uses: "Uses this workspace's snapshots and evidence.",
 }, {
   welcome: 'Xin chào! Tôi là ArchTime AI, trợ lý kiến trúc dựa trên bằng chứng. Hãy chọn một không gian làm việc, rồi hỏi về các thay đổi kiến trúc, kiểu gắn kết, hoặc lý do của các quyết định. Tôi chỉ trả lời từ các ảnh chụp và bằng chứng thay đổi đã lưu cho không gian làm việc đó, và gắn nhãn mỗi khẳng định là FACT, INFERENCE hoặc UNKNOWN.',
@@ -64,7 +65,7 @@ const MSG = defineMessages({
   messages: '{count} tin nhắn', deleteSaved: 'Xoá cuộc trò chuyện đã lưu: {title}', onlyYou: 'Chỉ bạn mới thấy các cuộc trò chuyện đã lưu của mình.',
   noProjects: 'Bạn chưa có không gian làm việc nào. {link} và đợi mining xong rồi hãy đặt câu hỏi.', addWorkspace: 'Thêm không gian làm việc', loadingWorkspaces: 'Đang tải không gian làm việc',
   whatKnow: 'Bạn muốn biết gì về {name}?', thisWorkspace: 'không gian làm việc này', answersFrom: 'Câu trả lời chỉ lấy từ các ảnh chụp và bằng chứng đã mining; mỗi khẳng định được gắn nhãn FACT, INFERENCE hoặc UNKNOWN.',
-  unsaved: 'Không lưu được câu trả lời này vào lịch sử.', reading: 'Đang đọc bằng chứng…', askLabel: 'Hỏi về kiến trúc của không gian làm việc này', askPlaceholder: 'Hỏi về thay đổi, gắn kết hoặc quyết định…',
+  unsaved: 'Không lưu được câu trả lời này vào lịch sử.', reading: 'Đang đọc bằng chứng…', stop: 'Dừng', askLabel: 'Hỏi về kiến trúc của không gian làm việc này', askPlaceholder: 'Hỏi về thay đổi, gắn kết hoặc quyết định…',
   chooseStart: 'Chọn một không gian làm việc để bắt đầu', send: 'Gửi', uses: 'Dùng các ảnh chụp và bằng chứng của không gian làm việc này.',
 });
 /** P2: someone who manages the workspace asks about its evolution; a member or viewer first needs to find their way in. */
@@ -221,7 +222,8 @@ const Insights: React.FC = () => {
 
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Enter that ends a word being composed (Vietnamese, Japanese input) is not a send.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void handleSend(inputValue);
     }
@@ -346,7 +348,7 @@ const Insights: React.FC = () => {
               ) : !fresh && (
                 <div className="mx-auto max-w-3xl space-y-6">
                   <AnimatePresence>
-                    {messages.map(message => {
+                    {messages.map((message, index) => {
                       const user = message.role === 'user';
                       return (
                         <motion.div key={message.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
@@ -367,6 +369,7 @@ const Insights: React.FC = () => {
                             <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">
                               {time(message.timestamp)}{labelCheckNote(message.labelCheck) ? ` · ${labelCheckNote(message.labelCheck)}` : ''}
                             </p>
+                            {message.isError && message.retryAt !== undefined && !isTyping && index === messages.length - 1 && <RetryQuestion projectId={selectedProjectId} at={message.retryAt} />}
                             {message.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
                           </div>
                         </motion.div>
@@ -379,6 +382,7 @@ const Insights: React.FC = () => {
                       <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--at-panel-2)]"><Bot size={13} className="text-[var(--at-link)]" /></span>
                       <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3 text-sm text-[var(--at-muted)]">
                         <Loader2 size={14} className="animate-spin text-[var(--at-link)]" /> {m('reading')}
+                        <button type="button" onClick={() => { mentorStore.cancel(selectedProjectId); requestAnimationFrame(() => inputRef.current?.focus()); }} className="text-xs text-[var(--at-link)] underline">{m('stop')}</button>
                       </div>
                     </motion.div>
                   )}

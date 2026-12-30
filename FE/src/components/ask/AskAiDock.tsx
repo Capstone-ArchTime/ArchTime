@@ -12,6 +12,7 @@ import { projectHref } from '@/features/project-routes';
 import Term from '@/components/Term';
 import { defineMessages, useMessages } from '@/i18n/define';
 import MentorChips from './MentorChips';
+import RetryQuestion from './RetryQuestion';
 
 const MSG = defineMessages({
   title: 'AI Mentor', shortcut: 'Ctrl+J', close: 'Close', newChat: 'New conversation', fullScreen: 'Open full screen, with your saved chats',
@@ -73,7 +74,7 @@ function Chat({ projectId }: { projectId: string }) {
         <p>{m.rich('intro', { fact: <Term key="f" id="fact" />, inference: <Term key="i" id="inference" />, unknown: <Term key="u" id="unknown" /> })}</p>
         {!focus && <p>{m('introFocus')}</p>}
       </div>}
-      {messages.map(t => t.role === 'user'
+      {messages.map((t, i) => t.role === 'user'
         ? <div key={t.id} className="flex flex-col items-end">
           {t.focus && <span className="mb-0.5 max-w-[90%] truncate px-1 at-caption text-[var(--at-muted)]">{m('askedAbout', { name: focusLabel(t.focus) })}</span>}
           <p className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm text-[var(--at-text)]">{t.shown ?? t.content}</p>
@@ -82,6 +83,7 @@ function Chat({ projectId }: { projectId: string }) {
           {t.isError
             ? <p role="alert" className="flex gap-2 rounded-xl border border-[var(--at-danger)]/30 bg-[var(--at-danger)]/10 px-3 py-2 text-sm text-[var(--at-danger-text)]"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />{t.content || m('failed')}</p>
             : <div className="rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2"><AssistantMessage content={t.content} evidence={t.evidence} sources={t.documentSources} projectId={projectId} /></div>}
+          {t.isError && t.retryAt !== undefined && !busy && i === messages.length - 1 && <RetryQuestion projectId={projectId} at={t.retryAt} />}
           {labelCheckNote(t.labelCheck) && <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">{labelCheckNote(t.labelCheck)}</p>}
           {t.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
         </div>)}
