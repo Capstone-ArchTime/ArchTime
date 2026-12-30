@@ -238,10 +238,7 @@ export class DeleteProjectRuleUseCase {
 }
 
 export class ToggleProjectRuleUseCase {
-  constructor(
-    private readonly workspaceRepository: IWorkspaceRepository,
-    private readonly projectRepository: IProjectRepository,
-  ) {}
+  constructor(private readonly workspaceRepository: IWorkspaceRepository) {}
 
   async execute(projectId: string, ruleId: string, userId?: string): Promise<IWorkspaceRule> {
     const ws = await this.workspaceRepository.findByProjectId(projectId);

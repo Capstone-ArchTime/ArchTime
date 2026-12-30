@@ -188,6 +188,22 @@ npm run dev
 
 You must have MongoDB running (either locally or via Atlas) and a `.env` file configured. The server will start on port `4000`.
 
+### Previews of Word and PowerPoint documents (LibreOffice)
+
+Learning documents in `.docx` and `.pptx` are shown in the browser as a PDF that LibreOffice makes on the server. Nothing is
+sent to another service. Without LibreOffice everything else works: PDF files are shown, Office files can be downloaded and
+the mentor still answers from them, but they have no preview and an answer names no page in them.
+
+| System | Install |
+| --- | --- |
+| Windows | Install LibreOffice from [libreoffice.org](https://www.libreoffice.org/download/), or unpack a copy to `%LOCALAPPDATA%\ArchTime\libreoffice-<version>` (then no administrator rights are needed) |
+| Debian, Ubuntu | `sudo apt-get install --no-install-recommends libreoffice-writer libreoffice-impress` |
+| macOS | `brew install --cask libreoffice` |
+
+Restart the back end afterwards. These places are found by themselves; for another one set `ARCHTIME_SOFFICE` in `BE/.env` to
+the full path of `soffice` (`soffice.com` on Windows). `ARCHTIME_PREVIEW_DIR` and `ARCHTIME_PREVIEW_WARM` are described in
+`BE/.env.example`. To check: upload a `.docx` as a learning document and open it; its pages appear after some seconds.
+
 ### Scripts
 
 | Command | Description |
@@ -195,7 +211,8 @@ You must have MongoDB running (either locally or via Atlas) and a `.env` file co
 | `npm run dev` | Start the backend development server using `tsx watch` |
 | `npm run build` | Compile TypeScript into the `dist/` directory |
 | `npm start` | Run the compiled production server |
-| `npm run lint` | Run ESLint |
+| `npm run lint` | Run Oxlint (errors fail, warnings are reported; also run by CI) |
+| `npm run typecheck` | Type-check the server and its scripts (also run by CI) |
 | `npm run db:init` | Create every collection and index of the data model (safe to re-run; keeps existing data) |
 | `npm run seed:demo` | `db:init`, then the demo accounts, organizations and workspaces (password `Test@12345`; see `docs/manual-test-guide.md`) |
 | `npm run seed:test -- --remove` | Delete the demo accounts and everything inside their workspaces |

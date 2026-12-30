@@ -156,13 +156,14 @@ Repo demo nhỏ nên check chỉ mất chưa tới một giây: thông báo *don
 
 Nút **E-mail new findings** (chỉ chủ/maintainer dùng được) có ở hai chỗ: trang *Conformance Findings* (cạnh **Run check**)
 và cuối hộp thoại **Manage mining** (mục *Conformance findings*, kèm nút **Open findings** mở thẳng trang findings). Nút gửi ngay e-mail các
-finding **mới, chưa quyết định, chưa từng được báo** — cùng nội dung với e-mail tự động. Thông báo sau khi bấm:
+finding **mới, chưa quyết định, chưa từng được báo và còn ở commit mới nhất của nhánh mặc định** — cùng nội dung với e-mail tự động. Thông báo sau khi bấm:
 
 | Thông báo | Nghĩa |
 |---|---|
 | *E-mailed N new findings to M people.* | Đã gửi |
-| *Nothing new to e-mail…* | Mọi finding mở đã được báo trước đó (tự động sau khi mine, hoặc bấm nút rồi), hoặc đã được quyết định |
-| *…but nobody can receive them…* | Chưa có chủ/maintainer nào có tài khoản hoạt động, e-mail đã xác minh; thêm người rồi bấm lại |
+| Gửi được một phần, còn N người | Bấm lại (hoặc lần fetch sau): chỉ người còn thiếu nhận |
+| *Nothing new to e-mail…* | Nhánh mặc định không còn vấn đề nào chưa báo: mọi finding mở đã được báo trước đó (tự động sau khi mine, hoặc bấm nút rồi), hoặc đã được quyết định |
+| *…but nobody can receive them…* | Chưa có quản lý dự án nào (workspace cá nhân: hoặc chủ) có tài khoản hoạt động, e-mail đã xác minh; chủ tổ chức không nhận nếu không là quản lý dự án |
 | *…could not be sent. Check the server's e-mail (SMTP) settings…* | SMTP lỗi; cửa sổ backend in lý do (`[conformance] could not e-mail findings…`); finding được giữ lại cho lần sau |
 
 Lưu ý: nếu mine xong hệ thống đã tự gửi thì bấm nút sẽ báo *Nothing new*. Muốn thấy nút gửi được: dùng **Run check**

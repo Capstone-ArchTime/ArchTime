@@ -735,7 +735,7 @@ export const projectMaintainerController = new ProjectMaintainerController({
   createRuleUseCase: new CreateProjectRuleUseCase(workspaceRepository, projectRepository),
   updateRuleUseCase: new UpdateProjectRuleUseCase(workspaceRepository, projectRepository),
   deleteRuleUseCase: new DeleteProjectRuleUseCase(workspaceRepository, projectRepository),
-  toggleRuleUseCase: new ToggleProjectRuleUseCase(workspaceRepository, projectRepository),
+  toggleRuleUseCase: new ToggleProjectRuleUseCase(workspaceRepository),
   evaluateRulesUseCase,
   getDecisionsUseCase: new GetProjectDecisionsUseCase(workspaceRepository, projectRepository),
   createDecisionUseCase: new CreateProjectDecisionUseCase(workspaceRepository, projectRepository, decisionSourceVerifier),

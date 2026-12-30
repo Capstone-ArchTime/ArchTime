@@ -135,14 +135,19 @@ code. The explanation is stored and reused, so it costs once.
 ### 2.5 Automatic check and notification
 
 After every fetch or mining job the check runs by itself (RF-29). It never delays or fails the mining job; a project
-without a confirmed diagram is skipped quietly. New findings are then sent in **one e-mail per project and run** to the
-owner, the active maintainers and the owners of the project's organization (BR-34). Each problem is listed once with its
-newest commit, errors first.
+without a confirmed diagram is skipped quietly. New findings are then sent in **one e-mail per project and run** (BR-34) to
+the project managers named in the project and, in a personal workspace, to its owner. The owner of an organization is
+told only when named project manager. Each problem is listed once with its newest commit, errors first.
+
+A finding about the code is news only while the newest checked commit of the **default branch** still has it. What only a
+side branch had, or what was gone before the merge, stays in the history and is not announced by e-mail, bell or badge. A
+finding about a commit message belongs to that commit and is announced wherever the commit is.
 
 A finding must never be e-mailed twice, even if two runs overlap. The notifier therefore **claims** the open, undecided
 findings that nobody was told about by setting their `notifiedAt` in a single write; MongoDB applies the update per
-document atomically, so two concurrent claims take disjoint sets. If no e-mail can be sent the claim is released for the
-next run; if at least one recipient was reached, the findings count as notified.
+document atomically, so two concurrent claims take disjoint sets. Each finding also keeps **who** was told. When some
+recipients could not be reached the claim is released, and the next run sends it to those alone. What was told is carried
+to the same problem in the next commits, so a problem that goes on is not announced again.
 
 Inside the application (MSG26), each person sees how many open problems were found since they last opened the findings
 of each project they maintain: a notice on the maintainer overview and a counter in the navigation. A problem found again
