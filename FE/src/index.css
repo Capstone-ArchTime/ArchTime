@@ -401,3 +401,5 @@ input, select, textarea { max-width: 100%; }
   .at-camera, .at-scene, .at-lane { transition: none; }
   .at-flow-dots, .at-fade-up { animation: none; }
 }
+/* The floating AI Mentor button: the end of a page can be scrolled clear of it. */
+[data-mentor-floats] #main-content { padding-bottom: 5.5rem; }

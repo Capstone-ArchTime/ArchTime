@@ -2,18 +2,26 @@ import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
 import { resolveSpecifier } from '../../domain/architecture/buildView.js';
+import { mergeReference, type ReferenceNote } from '../../domain/architecture/moduleReference.js';
 import { javaDependencies } from './javaDependencies.js';
 import { isManifestFile, packageImportResolver } from './packageImports.js';
+import { moduleReferences } from './moduleReferences.js';
 import { isAliasConfig } from './tsPathAliases.js';
 
 // The dependency extractor mining runs on every commit: the files of a checkout and the imports between them.
 // Moved out of MiningService unchanged so the extractor-accuracy evaluation (scripts/extractor-eval.ts, T33) measures
 // exactly the code mining uses. Behaviour changes here change both, on purpose.
 
-export type GraphNode = { id: string; name: string; type: string };
-export type GraphEdge = { source: string; target: string; type: string };
+/** `computed`: how many `require(...)` and `import(...)` of the file name a path worked out while running (staticModules only). */
+export type GraphNode = { id: string; name: string; type: string; computed?: number };
+/** The note says how the module is named (staticModules only). */
+export type GraphEdge = { source: string; target: string; type: string } & ReferenceNote;
 /** `packageLinks`: how many imports only `packageImports` could link; absent without that option. */
-export type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; packageLinks?: number };
+export type Graph = {
+  nodes: GraphNode[]; edges: GraphEdge[]; packageLinks?: number;
+  /** What only `staticModules` could read: edges no plain import gives, .mjs/.cjs/.mts/.cts files, and files with a computed path. Absent without it. */
+  staticLinks?: number;
+};
 
 export const edgeKey = (e: { source: string; target: string }) => `${e.source}\u0000${e.target}`;
 
@@ -46,8 +54,8 @@ export function getAllFiles(dirPath: string, exts: string[], arrayOfFiles: strin
  * Which JavaScript/TypeScript module syntax becomes an edge.
  *  - 'es-import' (default): top-level `import ... from '<literal>'` declarations only (including `import type` and
  *    side-effect `import '<literal>'`). This is the extractor the frozen test-set method was mined with (BE commit
- *    0c5e1f8, docs/rq1-protocol.md §1). Mining uses it; changing the default changes every RQ1 result and requires a
- *    full re-run of the test set.
+ *    0c5e1f8, docs/rq1-protocol.md §1). Mining with ARCHTIME_EXTRACTOR=v1 uses it; changing the default changes every RQ1 result and requires a
+ *    full re-run of the test set. The product reads more: see `staticModules` below.
  *  - 'all-static': additionally `export ... from '<literal>'`, `import x = require('<literal>')`, `require('<literal>')`
  *    and `import('<literal>')` anywhere in the file (a template literal without substitutions counts as a literal), and
  *    the `.mjs`, `.cjs`, `.mts`, `.cts` extensions. Computed specifiers (`require(name)`, `import(\`./${x}\`)`) are never
@@ -77,6 +85,13 @@ export interface ExtractOptions {
    * ARCHTIME_EXTRACTOR=v1 (config/method.ts).
    */
   packageImports?: boolean;
+  /**
+   * Read every way a JavaScript/TypeScript file names a module by a written path (moduleReferences.ts): re-exports,
+   * `require`, `import x = require`, `import()` and `import("...")` types, in .mjs/.cjs/.mts/.cts files too, and tell imports
+   * of types only apart. Off (the frozen v1 extractor) `moduleSyntax` decides. Mining turns it on unless
+   * ARCHTIME_EXTRACTOR=v1 (config/method.ts).
+   */
+  staticModules?: boolean;
 }
 
 /** The import paths of a Go file: `import "x"`, `import alias "x"` and every line of `import ( ... )` blocks. */
@@ -163,6 +178,7 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   const moduleSyntax = options.moduleSyntax ?? 'es-import';
   const goModules = options.goModules ?? false;
   const javaTypes = options.javaTypes ?? false;
+  const staticModules = options.staticModules ?? false;
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   /** Edges not written as a relative path: linked below once every file is known (packageImports only). */
@@ -171,19 +187,22 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   // --- TypeScript / JavaScript (AST-based) ---
   // Each file is parsed on its own and dropped before the next: only its syntax is read, so a ts.Program, which keeps
   // every file of the checkout plus the default lib in memory at once (~200 MB for this repository), is not needed.
-  for (const absPath of getAllFiles(dirPath, JS_EXTENSIONS[moduleSyntax])) {
+  for (const absPath of getAllFiles(dirPath, JS_EXTENSIONS[staticModules ? 'all-static' : moduleSyntax])) {
     const text = ts.sys.readFile(absPath);
     if (text === undefined) continue;
     const sourceFile = ts.createSourceFile(absPath, text, ts.ScriptTarget.Latest);
     if (sourceFile.isDeclarationFile) continue;
     const fileId = path.relative(dirPath, absPath).replace(/\\/g, '/');
-    nodes.push({ id: fileId, name: path.basename(fileId), type: 'module' });
-    for (const target of moduleSpecifiers(sourceFile, moduleSyntax)) {
+    const read = staticModules ? moduleReferences(sourceFile) : null;
+    nodes.push({ id: fileId, name: path.basename(fileId), type: 'module', ...(read?.computed ? { computed: read.computed } : {}) });
+    const written = read ? read.references : moduleSpecifiers(sourceFile, moduleSyntax).map(specifier => ({ specifier, via: undefined, typeOnly: undefined }));
+    for (const { specifier: target, via, typeOnly } of written) {
+      const how = { ...(typeOnly ? { typeOnly } : {}), ...(via ? { via: [via] } : {}) };
       if (target.startsWith('.')) {
         const resolved = path.join(path.dirname(fileId), target).replace(/\\/g, '/');
-        edges.push({ source: fileId, target: resolved, type: 'imports' });
+        edges.push({ source: fileId, target: resolved, type: 'imports', ...how });
       } else {
-        const edge: GraphEdge = { source: fileId, target, type: 'imports' };
+        const edge: GraphEdge = { source: fileId, target, type: 'imports', ...how };
         edges.push(edge);
         named.push(edge);
       }
@@ -340,7 +359,7 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   // Normalize edge targets to map to actual fileIds if they exist
   const nodeIds = new Set(nodes.map(n => n.id));
   edges.forEach(e => {
-    const possibleExts = ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.js', '.cs', '.java', '.py', '.go', '.rb', '.c', '.cpp', '.h', '.hpp'];
+    const possibleExts = ['.ts', '.tsx', '.js', '.jsx', ...(staticModules ? ['.mts', '.cts', '.mjs', '.cjs'] : []), '/index.ts', '/index.js', '.cs', '.java', '.py', '.go', '.rb', '.c', '.cpp', '.h', '.hpp'];
     for (const ext of possibleExts) {
       if (nodeIds.has(e.target + ext)) {
         e.target = e.target + ext;
@@ -350,13 +369,15 @@ export function extractDependencies(dirPath: string, options: ExtractOptions = {
   });
 
   // Deduplicate edges
-  const seen = new Set<string>();
+  const seen = new Map<string, GraphEdge>(), plain = new Set<string>();
   const deduped = edges.filter(e => {
-    const k = edgeKey(e);
-    if (seen.has(k)) return false;
-    seen.add(k);
+    const k = edgeKey(e), first = seen.get(k);
+    if (!e.via) plain.add(k);
+    if (first) { mergeReference(first, e); return false; }
+    seen.set(k, e);
     return true;
   });
 
-  return { nodes, edges: deduped, ...(options.packageImports ? { packageLinks } : {}) };
+  const staticLinks = deduped.filter(e => !plain.has(edgeKey(e))).length + nodes.filter(n => n.computed || /\.[cm][jt]s$/.test(n.id)).length;
+  return { nodes, edges: deduped, ...(options.packageImports ? { packageLinks } : {}), ...(staticModules ? { staticLinks } : {}) };
 }

@@ -30,3 +30,79 @@ test('the "E-mail new findings" result is worded for each case', async () => {
   assert.match(notifyMessage({ findings: 2, sent: 0, recipients: 0 }).text, /nobody can receive them/);
   assert.match(notifyMessage({ findings: 2, sent: 0, recipients: 3 }).text, /SMTP/);
 });
+
+const finding = (extra = {}) => ({
+  id: 'f1', snapshotId: 's1', snapshotHash: 'abc1234', commitDate: '2026-12-01T00:00:00Z', key: 'k', type: 'undeclared-dependency', ruleName: null,
+  sourceName: 'Web', targetName: 'DB', imports: [{ from: 'web/a.ts', to: 'db/b.ts' }], importCount: 1, decision: null, ...extra,
+});
+const fix = { kind: 'fix', note: 'Go through the API', by: 'u', at: '2026-12-02T00:00:00Z' };
+
+test('a requested fix is still open work; only a later commit resolves it', async () => {
+  const { actionsFor, inView, resolutionOf } = await import('../src/features/conformance.ts');
+  const views = f => ['open', 'mine', 'resolved', 'decided', 'all'].filter(v => inView(f, v, 'me'));
+  assert.deepEqual(views(finding()), ['open', 'all']);
+  assert.deepEqual(views(finding({ resolutionStatus: 'fix_requested', decision: fix })), ['open', 'all']);
+  assert.deepEqual(views(finding({ resolutionStatus: 'fix_requested', decision: fix, assigneeId: 'me' })), ['open', 'mine', 'all']);
+  assert.deepEqual(views(finding({ resolutionStatus: 'resolved', decision: fix, assigneeId: 'me' })), ['resolved', 'all']);
+  assert.deepEqual(views(finding({ resolutionStatus: 'accepted' })), ['decided', 'all']);
+  assert.equal(inView(finding({ resolutionStatus: 'fix_requested', assigneeId: null }), 'mine', undefined), false, 'nobody is not me');
+  // An older server sends no status: the decision says it.
+  assert.equal(resolutionOf(finding({ decision: fix })), 'fix_requested');
+  assert.equal(resolutionOf(finding({ resolutionStatus: 'something-new' })), 'open');
+  assert.deepEqual(actionsFor('fix_requested'), ['fix', 'accept', 'dismiss', 'reopen']);
+  assert.deepEqual(actionsFor('resolved'), ['reopen'], 'only "this commit did not fix it"');
+});
+
+test('workspace-wide lists show a problem once, at its newest commit, and keep each time it was resolved', async () => {
+  const { latestPerProblem } = await import('../src/features/conformance.ts');
+  const list = [finding({ id: 'old' }), finding({ id: 'new', commitDate: '2026-12-05T00:00:00Z' }), finding({ id: 'fixed', resolvedByHash: 'fff' }), finding({ id: 'other', key: 'k2', commitDate: '2026-12-03T00:00:00Z' })];
+  assert.deepEqual(latestPerProblem(list).map(f => f.id), ['new', 'other', 'fixed']);
+});
+
+test('only plain github.com links are opened', async () => {
+  const { githubUrl, pullRequestsUrl } = await import('../src/features/conformance.ts');
+  assert.equal(pullRequestsUrl('https://github.com/acme/shop.js/commit/abc'), 'https://github.com/acme/shop.js/pulls');
+  for (const bad of ['http://github.com/a/b', 'https://github.com.evil.example/a/b/', 'https://u:p@github.com/a/b/', 'https://github.com:8443/a/b/', 'javascript:alert(1)', '', null, undefined, 3]) {
+    assert.equal(githubUrl(bad), null, String(bad));
+    assert.equal(pullRequestsUrl(bad), null);
+  }
+});
+
+test('the text for the pull request names the finding, the commit, the note and the imports', async () => {
+  const { fixBrief } = await import('../src/features/conformance.ts');
+  assert.equal(fixBrief(finding({ decision: fix, importCount: 25 })),
+    'Web → DB is not in the diagram\nFound in commit abc1234\nNote: Go through the API\n\n- web/a.ts -> db/b.ts\n…and 5 more imports');
+});
+
+test('an assignee is sent only with a fix, and only when one was chosen', async t => {
+  const { mockGlobal } = await import('./mock-global.mjs');
+  const { decideFinding } = await import('../src/features/conformance.ts');
+  const store = { getItem: k => ({ accessToken: 'token', refreshToken: 'refresh' })[k] ?? null, setItem() {}, removeItem() {} };
+  mockGlobal(t, 'sessionStorage', store); mockGlobal(t, 'localStorage', { ...store, getItem: () => null });
+  const sent = [];
+  mockGlobal(t, 'fetch', async (_url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ data: { finding: {} } }), { status: 200, headers: { 'Content-Type': 'application/json' } }); });
+  await decideFinding('p', 'f', 'fix', 'n', 'u2');
+  await decideFinding('p', 'f', 'fix', '', null);
+  await decideFinding('p', 'f', 'accept', 'ok', 'u2');
+  assert.deepEqual(sent, [{ decision: 'fix', note: 'n', assigneeId: 'u2' }, { decision: 'fix', note: '' }, { decision: 'accept', note: 'ok' }]);
+});
+
+test('a linked finding is found however old it is, reading no more than needed', async () => {
+  const { FINDINGS_LIMIT, locateFinding } = await import('../src/features/conformance.ts');
+  const row = (id, day) => ({ id, commitDate: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z` });
+  const page = Array.from({ length: FINDINGS_LIMIT }, (_, i) => row(`new${i}`, 20));
+  const check = (snapshotId, day, findings = 1) => ({ snapshotId, commitDate: row('', day).commitDate, counts: { findings } });
+  const checks = [check('s25', 25), check('s20', 20), ...Array.from({ length: 7 }, (_, i) => check(`s${10 + i}`, 10 + i)), check('empty', 3, 0), check('s2', 2)];
+  const run = async (id, { first = page, resolved = [], old = {} } = {}) => {
+    const asked = [];
+    const read = async q => { asked.push(q.snapshotId ?? q.status ?? 'newest'); return q.snapshotId ? old[q.snapshotId] ?? [] : q.status === 'resolved' ? resolved : q.status === 'decided' ? [] : first; };
+    return { found: (await locateFinding(id, read, async () => checks))?.id ?? null, asked };
+  };
+  assert.deepEqual(await run('new3'), { found: 'new3', asked: ['newest'] });
+  assert.deepEqual(await run('x', { first: page.slice(1) }), { found: null, asked: ['newest'] }, 'a short history was read whole');
+  assert.deepEqual(await run('r', { resolved: [row('r', 5)] }), { found: 'r', asked: ['newest', 'open', 'resolved', 'decided'] });
+  const deep = await run('old', { old: { s2: [row('old', 2)] } });
+  assert.equal(deep.found, 'old');
+  assert.ok(!deep.asked.includes('s25') && !deep.asked.includes('empty'), 'commits already read, or with nothing found, are not asked for');
+  assert.equal((await run('never')).found, null);
+});

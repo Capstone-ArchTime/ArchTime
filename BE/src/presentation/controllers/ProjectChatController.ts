@@ -30,7 +30,19 @@ export class ProjectChatController {
   public chat = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { userId } = this.scope(req);
-      sendSuccess(res, await this.useCase.execute({ project: req.project!, userId, messages: req.body?.messages, conversationId: req.body?.conversationId, focus: req.body?.focus, viewer: req.projectAccess?.role === "viewer" }));
+      sendSuccess(res, await this.useCase.execute({
+        project: req.project!, userId, messages: req.body?.messages, conversationId: req.body?.conversationId, focus: req.body?.focus, snapshotId: req.body?.snapshotId,
+        viewer: req.projectAccess?.role === "viewer", canSeeTasks: req.projectAccess?.actions.has("propose") === true,
+      }));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public capabilities = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      this.scope(req);
+      sendSuccess(res, this.useCase.capabilities({ project: req.project!, viewer: req.projectAccess?.role === "viewer" }));
     } catch (error) {
       next(error);
     }

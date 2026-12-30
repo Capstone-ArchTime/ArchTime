@@ -1,9 +1,13 @@
 import mongoose, { Schema } from "mongoose";
+import { REFERENCE_KINDS } from "../../../domain/architecture/moduleReference.js";
 import { FINDING_DECISIONS } from "../../../domain/entities/ConformanceFinding.js";
 
 // Findings of the conformance check and the record of each check (domain/entities/ConformanceFinding.ts).
 
-const ImportSchema = new Schema({ from: { type: String, required: true }, to: { type: String, required: true } }, { _id: false });
+const ImportSchema = new Schema({
+  from: { type: String, required: true }, to: { type: String, required: true },
+  typeOnly: { type: Boolean, default: undefined }, via: { type: [{ type: String, enum: REFERENCE_KINDS }], default: undefined },
+}, { _id: false });
 
 const DecisionSchema = new Schema(
   {
@@ -12,6 +16,7 @@ const DecisionSchema = new Schema(
     by: { type: String, required: true },
     at: { type: Date, required: true },
     inheritedFrom: { type: String, default: null },
+    assigneeId: { type: String, default: undefined },
   },
   { _id: false },
 );
@@ -40,6 +45,12 @@ const ConformanceFindingSchema = new Schema(
     explanation: { type: ExplanationSchema, default: null },
     notifiedAt: { type: Date, default: null },
     outdated: { type: Boolean, default: false },
+    resolvedByHash: { type: String, default: null },
+    resolvedBySnapshotId: { type: String, default: null },
+    resolvedAt: { type: Date, default: null },
+    recurredAfter: { type: String, default: null },
+    recurredFiles: { type: [String], default: undefined },
+    reopenedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: "conformance_findings" },
 );
@@ -67,6 +78,10 @@ const ConformanceCheckSchema = new Schema(
       files: { type: Number, default: 0 },
     },
     unresolvedRules: { type: [String], default: [] },
+    lineage: { type: String, default: undefined },
+    read: { type: String, default: undefined },
+    unverified: { type: [String], default: undefined },
+    disputed: { type: [String], default: undefined },
   },
   { collection: "conformance_checks" },
 );

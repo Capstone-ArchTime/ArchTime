@@ -18,7 +18,7 @@ test("the check reports progress per commit and stops between two commits when a
   const snaps = [1, 2, 3].map(n => ({ id: `s${n}`, hash: `${n}${n}${n}${n}${n}${n}${n}`, date: day(n + 1) }));
   const recorded = [];
   const store = {
-    checkOf: async () => null, carriedDecisions: async () => new Map(),
+    checkOf: async () => null,
     recordCheck: async ({ check }) => { recorded.push(check.snapshotId); },
   };
   const uc = new CheckConformanceUseCase({ findByProjectId: async () => workspace }, {

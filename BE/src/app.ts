@@ -27,6 +27,7 @@ import {
   organizationController,
   orgUnitController,
   onboardingController,
+  onboardingMaterials,
   c4Controller,
   rateLimiter,
   taskUseCases,
@@ -37,6 +38,7 @@ import { createTaskRouter } from "./presentation/routes/task.routes.js";
 import { createOrganizationRouter } from "./presentation/routes/organization.routes.js";
 import { createRevisionRouter } from "./presentation/routes/revision.routes.js";
 import { createLearningRouter, createOnboardingRouter } from "./presentation/routes/onboarding.routes.js";
+import { createMaterialRouter } from "./presentation/routes/material.routes.js";
 import { createC4Router } from "./presentation/routes/c4.routes.js";
 import { createLlmRouter } from "./presentation/routes/llm.routes.js";
 import { createProjectChatRouter } from "./presentation/routes/projectChat.routes.js";
@@ -86,6 +88,7 @@ app.use("/api/projects", createTaskRouter(taskUseCases, jwtTokenService, project
 app.use("/api/projects", createProjectTransferRouter(transferProjectUseCase, jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createRevisionRouter(jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createOnboardingRouter(onboardingController, jwtTokenService, projectRoleMiddleware));
+app.use("/api/projects", createMaterialRouter(onboardingMaterials, jwtTokenService, projectRoleMiddleware));
 app.use("/api/onboarding", createLearningRouter(onboardingController, jwtTokenService));
 app.use("/api/projects", createC4Router(c4Controller, jwtTokenService, projectRoleMiddleware));
 app.use(

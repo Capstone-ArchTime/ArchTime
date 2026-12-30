@@ -183,7 +183,9 @@ export default function Stage({ drawing, selected, onSelect, onOpen, wire, onWir
           if (!r || !a || !b || !w.label || (!on && (quiet || drawing.size === 'small' || (near && calm)))) return null;
           const short = w.label.split(/[,/]/)[0].trim(), text = expert && w.label.length * 6.6 + 34 <= r.label.room ? w.label : short;
           // Simple says how the system's own parts talk; the words on the lines outward are for the expert view and the detail.
-          const roomy = r.label.room > 0 && text.length * 6.6 + 34 <= r.label.room, at = roomy ? r.label : besideLine(r.points);
+          const roomy = r.label.room > 0 && text.length * 6.6 + 34 <= r.label.room, mid = roomy ? r.label : besideLine(r.points);
+          // Between two cards one under the other the words stand beside the line: over it they would hide all of it.
+          const at = !roomy && r.points.every(q => q.x === r.points[0].x) ? { x: mid.x + text.length * 3.3 + 18, y: mid.y } : mid;
           if (!eye && (!roomy || !(expert || on || (!a.outside && !b.outside)))) return null;
           return <span key={w.id} aria-hidden data-wire-label={w.id} className="hy-mono pointer-events-none absolute whitespace-nowrap rounded border border-[var(--at-line)] bg-[var(--at-panel-2)] px-1.5 text-[11px] leading-[18px] text-[var(--at-muted)]" style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', zIndex: eye ? 2 : undefined, opacity: !eye && near && !(near.has(a.id) && near.has(b.id)) ? 0.2 : 1 }}>{text}</span>;
         })}

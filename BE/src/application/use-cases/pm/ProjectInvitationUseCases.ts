@@ -213,6 +213,12 @@ export class AcceptProjectInvitationUseCase {
       // Add to project membership
       const alreadyMember = await this.memberRepository.findByProjectAndUserId(invitation.projectId, user.id);
       if (!alreadyMember) {
+        // Older versions stored an "invited" row for an address without an account; it would block the membership (one row
+        // per address), and this acceptance is what it was waiting for.
+        const waiting = await this.memberRepository.findByProjectAndEmail(invitation.projectId, user.email);
+        if (waiting && !waiting.userId && waiting.status === MemberStatus.INVITED) {
+          await this.memberRepository.deleteByProjectAndId(invitation.projectId, waiting.id);
+        }
         await this.memberRepository.addMember({
           projectId: invitation.projectId,
           userId: user.id,

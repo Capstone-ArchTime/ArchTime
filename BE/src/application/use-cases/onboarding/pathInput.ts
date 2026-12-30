@@ -3,6 +3,9 @@ import {
   ONBOARDING_PATH_STATUSES,
   ONBOARDING_STEP_KINDS,
   type TourTarget,
+  MATERIAL_TYPES,
+  type MaterialType,
+  type OnboardingMaterial,
   REVEAL_ANSWERS,
   type IAssessmentSettings,
   type IOnboardingQuestion,
@@ -24,10 +27,13 @@ export const PATH_LIMITS = {
   explanation: 1000,
   refId: 100,
   maxAttempts: 10,
+  materialName: 200,
+  url: 2000,
 } as const;
 
 export interface StepInput {
   tour?: TourTarget;
+  material?: OnboardingMaterial;
   /** Present when the step already exists, so the progress of the people it was given to stays attached to it. */
   id?: string;
   kind: OnboardingStepKind;
@@ -47,6 +53,8 @@ export interface PathInput {
   /** Left out on an update means "keep what it is now". */
   status?: OnboardingPathStatus;
   steps: StepInput[];
+  /** Left out on an update means "keep what it is now". */
+  autoAssign?: boolean;
   /** The revision the editor loaded; required when saving an existing path. */
   expectedRevision?: number;
   /** F2: how its questions are scored. Left out means the defaults on a new path and "keep what it is now" on an update. */
@@ -120,6 +128,33 @@ function parseQuestion(fields: Fields, key: string, value: unknown): IOnboarding
     fields[`${key}.correctIndex`] = "Must point at one of the answers.";
   }
   return { prompt, options, correctIndex: correctIndex as number, explanation };
+}
+
+/**
+ * A document of a "material" step. A link must be a plain https address: no other scheme, and no user name or password in
+ * it. Of an uploaded file only the id is taken; its name, type and size are the ones stored with it.
+ */
+function parseMaterial(fields: Fields, key: string, value: unknown): OnboardingMaterial | undefined {
+  const m = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  if (m.source === "upload") {
+    if (typeof m.fileId === "string" && /^[a-f0-9]{24}$/i.test(m.fileId)) return { source: "upload", fileId: m.fileId.toLowerCase(), name: "", type: "pdf" };
+    fields[`${key}.fileId`] = "Upload the file first.";
+    return undefined;
+  }
+  if (m.source !== "link") {
+    fields[key] = "Give a link or an uploaded file.";
+    return undefined;
+  }
+  const raw = text(fields, `${key}.url`, m.url, PATH_LIMITS.url, true);
+  let url: URL | null = null;
+  try { url = new URL(raw); } catch { /* reported below */ }
+  if (raw && (!url || url.protocol !== "https:" || !url.hostname || url.username || url.password)) {
+    fields[`${key}.url`] = "Must be an https:// address without a user name or password.";
+  }
+  const name = text(fields, `${key}.name`, m.name, PATH_LIMITS.materialName, false) || url?.hostname || "";
+  const type = m.type === undefined ? "link" : m.type;
+  if (!MATERIAL_TYPES.includes(type as MaterialType)) fields[`${key}.type`] = `Must be one of: ${MATERIAL_TYPES.join(", ")}.`;
+  return { source: "link", url: url?.href ?? "", name, type: type as MaterialType };
 }
 
 /** Checks a learning path as sent by the editor; every problem is reported at once, by field. */
@@ -201,6 +236,7 @@ export function parsePathInput(body: unknown, { update }: { update: boolean }): 
         if (commit) step.commit = commit;
       }
       if (kind === "question") step.question = parseQuestion(fields, at("question"), s.question);
+      if (kind === "material") step.material = parseMaterial(fields, at("material"), s.material);
       steps.push(step);
     });
   }
@@ -214,11 +250,13 @@ export function parsePathInput(body: unknown, { update }: { update: boolean }): 
   }
 
   const assessment = parseAssessment(fields, input.assessment);
+  if (input.autoAssign !== undefined && typeof input.autoAssign !== "boolean") fields.autoAssign = "Must be true or false.";
 
   if (Object.keys(fields).length) throw new ValidationError("The learning path is not valid.", fields);
   return {
     title, description, ...(status ? { status } : {}), steps,
     ...(expectedRevision !== undefined ? { expectedRevision } : {}), ...(assessment ? { assessment } : {}),
+    ...(typeof input.autoAssign === "boolean" ? { autoAssign: input.autoAssign } : {}),
   };
 }
 

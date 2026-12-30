@@ -1,0 +1,51 @@
+// In-memory BM25 over one authorized document. No global index or remote embeddings.
+const normalize=(s:string)=>s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
+export const terms=(s:string):string[]=>normalize(s).match(/[\p{L}\d]+(?:[-_][\p{L}\d]+)*/gu)??[];
+const stop=new Set("la gi the nao o dau mot trong ve co cho toi nay duoc bao nhieu hay theo tu khi cua va voi den tren sau chi ghi tra loi bang tieng viet ngan gon the a an to what which how many are is of on in for and from do does".split(" "));
+const glossary:Record<string,string>={
+  "loi moi":"invitation invite","het han":"expires expiry expired expiration","xac thuc":"authentication verification",
+  "ma xac nhan":"verification code","mat khau":"password","thanh toan":"payment billing","don hang":"order",
+  "du an":"project","du lieu":"data","khong co can cu":"unsupported","thieu can cu":"unsupported",
+  "kiem thu":"testing tests","kich ban":"scenarios","muc tieu":"target","kiem thu tu dong":"automated",
+  "phat hien thay doi":"change detection","do chinh xac":"precision accuracy","kien truc":"architecture",
+  "quyen":"permissions role","thanh vien":"member","vi pham":"violation","phu thuoc":"dependency",
+  "so do":"diagram","bieu do":"chart","thoi gian":"time","ngay":"days","phut":"minutes",
+  "loi moi tham gia":"invitation","nguoi moi":"newcomer","hoc tap":"learning","khai pha":"mining"
+};
+// For matching only: "commits" finds "commit", and WATCH_INTERVAL_MINUTES is also found by its words.
+const stem=(t:string)=>/^[a-z]{3,}[^su]s$/.test(t) && !t.endsWith("is") ? t.slice(0,-1) : t;
+const searchTerms=(s:string)=>terms(s).flatMap(t=>/[-_]/.test(t) ? [t,...t.split(/[-_]+/).filter(p=>p.length>2).map(stem)] : [stem(t)]);
+/** How much of the question's own wording occurs in the texts, 0 to 1: low when they are in another language. */
+export function overlap(texts:string[],question:string){
+  const asked=new Set(searchTerms(question).filter(t=>!stop.has(t)));
+  if(!asked.size)return 0;
+  const known=new Set(texts.flatMap(searchTerms));
+  return [...asked].filter(t=>known.has(t)).length/asked.size;
+}
+export function rank(texts:string[],question:string) {
+  const q=normalize(question);
+  const weights=new Map(searchTerms(q).filter(t=>!stop.has(t)).map(t=>[t,1]));
+  for(const [phrase,en] of Object.entries(glossary)){
+    if((" "+q.replace(/[^\p{L}\d]+/gu," ")+" ").includes(" "+phrase+" "))
+      for(const word of en.split(" ").map(stem)) if(!weights.has(word))weights.set(word,0.85);
+  }
+  const df=new Map<string,number>();
+  let total=0;
+  const docs=texts.map(text=>{
+    const tokens=searchTerms(text);
+    total+=tokens.length;
+    const hits=new Map<string,number>();
+    for(const t of tokens) if(weights.has(t))hits.set(t,(hits.get(t)??0)+1);
+    for(const t of hits.keys())df.set(t,(df.get(t)??0)+1);
+    return {hits,n:tokens.length};
+  });
+  const avg=total/docs.length||1;
+  return docs.map(({hits,n})=>{
+    let score=0;
+    for(const [word,tf] of hits) {
+      const idf=Math.log(1+(docs.length-df.get(word)!+0.5)/(df.get(word)!+0.5));
+      score+=weights.get(word)!*idf*tf*2.2/(tf+1.2*(0.4+0.6*n/avg));
+    }
+    return score*(1+Math.min(hits.size,6)*0.22);
+  });
+}

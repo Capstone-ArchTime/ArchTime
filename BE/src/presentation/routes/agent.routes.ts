@@ -93,7 +93,10 @@ export function createAgentRouter(controller: AgentController): Router {
   return router;
 }
 
-/** Mounted at /api/projects: token management and the AGENTS.md download, for people. */
+/**
+ * Mounted at /api/projects: token management and the AGENTS.md download, for people. Members reach the same routes as
+ * project managers, for their own personal tokens only (AgentController.own).
+ */
 export function createAgentTokenRouter(controller: AgentController, jwtTokenService: JwtTokenService, projectRoleMiddleware: (action: ProjectAction) => RequestHandler): Router {
   const router = Router();
   const auth = createAuthenticateMiddleware(jwtTokenService);
@@ -105,7 +108,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *     summary: Danh sách project token (không bao giờ trả token hay hash)
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
-   *     responses: { 200: { description: "{ tokens: [{ id, name, prefix, createdAt, expiresAt, revokedAt, lastUsedAt, status, revealable }] }" } }
+   *     responses: { 200: { description: "{ tokens: [{ id, name, prefix, createdAt, expiresAt, revokedAt, lastUsedAt, status, revealable, personal, taskKeys, ownerId, ownerName, mine, blockedReason }] }; thành viên chỉ thấy token của mình" } }
    *   post:
    *     tags: [Agent]
    *     summary: Tạo project token (UC-44) - trả token một lần, sau đó xem lại bằng /reveal
@@ -113,14 +116,14 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     requestBody:
    *       required: true
-   *       content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 80 }, expiresInDays: { type: integer, minimum: 1, maximum: 90, default: 30 } } } } }
+   *       content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 80 }, expiresInDays: { type: integer, minimum: 1, maximum: 90, default: 30 }, personal: { type: boolean, description: "Token riêng của người tạo; token của thành viên luôn là token riêng" }, taskKeys: { type: array, items: { type: string }, maxItems: 20, description: "Chỉ cho đọc ngữ cảnh của các task này; bỏ trống là không giới hạn" } } } } }
    *     responses:
    *       200: { description: "{ token: 'atk_...', record }" }
    *       400: { description: Tên hoặc thời hạn không hợp lệ }
    *       409: { description: Đã có đủ 10 token đang hoạt động }
    */
-  router.get("/:id/agent-tokens", auth, projectRoleMiddleware("admin"), controller.listTokens);
-  router.post("/:id/agent-tokens", auth, projectRoleMiddleware("admin"), controller.createToken);
+  router.get("/:id/agent-tokens", auth, projectRoleMiddleware("propose"), controller.listTokens);
+  router.post("/:id/agent-tokens", auth, projectRoleMiddleware("propose"), controller.createToken);
   /**
    * @swagger
    * /api/projects/{id}/agent-tokens/{tokenId}:
@@ -133,7 +136,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *       - { in: path, name: tokenId, required: true, schema: { type: string } }
    *     responses: { 200: { description: "{ token }" }, 404: { description: Không có token đang hoạt động } }
    */
-  router.delete("/:id/agent-tokens/:tokenId", auth, projectRoleMiddleware("admin"), controller.revokeToken);
+  router.delete("/:id/agent-tokens/:tokenId", auth, projectRoleMiddleware("propose"), controller.revokeToken);
   /**
    * @swagger
    * /api/projects/{id}/agent-tokens/{tokenId}/reveal:
@@ -152,7 +155,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *       404: { description: Không có token này trong workspace }
    *       409: { description: Token đã thu hồi hoặc hết hạn, hoặc tạo trước khi có thể xem lại }
    */
-  router.post("/:id/agent-tokens/:tokenId/reveal", auth, projectRoleMiddleware("admin"), controller.revealToken);
+  router.post("/:id/agent-tokens/:tokenId/reveal", auth, projectRoleMiddleware("propose"), controller.revealToken);
   /**
    * @swagger
    * /api/projects/{id}/agent-tokens/{tokenId}/record:
@@ -168,7 +171,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *       404: { description: Không có token này trong workspace }
    *       409: { description: Token vẫn còn dùng được, cần thu hồi trước }
    */
-  router.delete("/:id/agent-tokens/:tokenId/record", auth, projectRoleMiddleware("admin"), controller.deleteToken);
+  router.delete("/:id/agent-tokens/:tokenId/record", auth, projectRoleMiddleware("propose"), controller.deleteToken);
   /**
    * @swagger
    * /api/projects/{id}/agent-tokens:
@@ -181,7 +184,7 @@ export function createAgentTokenRouter(controller: AgentController, jwtTokenServ
    *       - { in: query, name: status, required: true, schema: { type: string, enum: [inactive] } }
    *     responses: { 200: { description: "{ deleted }" }, 400: { description: Thiếu status=inactive } }
    */
-  router.delete("/:id/agent-tokens", auth, projectRoleMiddleware("admin"), controller.deleteInactiveTokens);
+  router.delete("/:id/agent-tokens", auth, projectRoleMiddleware("propose"), controller.deleteInactiveTokens);
   /**
    * @swagger
    * /api/projects/{id}/agents-md:

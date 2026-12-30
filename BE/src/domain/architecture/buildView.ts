@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { CLUSTER_ALGORITHMS, clusterFiles } from './cluster.js';
 import type { ClusterAlgorithm, ClusterOptions } from './cluster.js';
 import { deriveComponentEdges } from './derive.js';
+import { mergeReference, referenceNote, type ReferenceNote } from './moduleReference.js';
 import { describeGroups } from './naming.js';
 import { resolveImportTarget } from './resolveImport.js';
 import type { ArchClass, ArchComponent, ArchitectureView, ClassEdge, ComponentRole, Provenance } from './types.js';
 
 export interface SnapshotGraph {
   nodes: { id: string; name?: string; type?: string }[];
-  edges: { source: string; target: string; type?: string }[];
+  edges: ({ source: string; target: string; type?: string } & ReferenceNote)[];
 }
 
 /** What is persisted: which file belongs to which component, and how each component is described. */
@@ -61,19 +62,21 @@ export function resolveSpecifier(files: ReadonlySet<string>, importer: string, t
 }
 
 /** Resolved file-to-file dependencies between analyzable files (npm packages and unresolved imports are dropped). */
-export function fileDependencies(graph: SnapshotGraph): { files: string[]; edges: { source: string; target: string; kind: 'imports' }[] } {
+export function fileDependencies(graph: SnapshotGraph): { files: string[]; edges: ({ source: string; target: string; kind: 'imports' } & ReferenceNote)[] } {
   const files = [...new Set(graph.nodes.map(n => n.id).filter(isAnalyzable))].sort();
   const set = new Set(files);
-  const seen = new Set<string>();
-  const edges: { source: string; target: string; kind: 'imports' }[] = [];
+  const seen = new Map<string, ReferenceNote>();
+  const edges: ({ source: string; target: string; kind: 'imports' } & ReferenceNote)[] = [];
   for (const e of graph.edges) {
     if (!set.has(e.source)) continue;
     const target = resolveSpecifier(set, e.source, e.target);
     if (!target || target === e.source) continue;
     const key = `${e.source}\u0000${target}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push({ source: e.source, target, kind: 'imports' });
+    const known = seen.get(key);
+    if (known) { mergeReference(known, e); continue; }
+    const edge = { source: e.source, target, kind: 'imports' as const, ...referenceNote(e) };
+    seen.set(key, edge);
+    edges.push(edge);
   }
   return { files, edges: edges.sort((a, b) => a.source.localeCompare(b.source) || a.target.localeCompare(b.target)) };
 }

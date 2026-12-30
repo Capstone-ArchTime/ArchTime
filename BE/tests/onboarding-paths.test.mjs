@@ -542,3 +542,9 @@ test("C4 tour steps pin the chosen project snapshot and use the same assignment 
     assert.throws(()=>parsePathInput({...body,steps:[{...body.steps[0],tour:{...tour,...patch}}]},{update:false}),ValidationError);
   }
 });
+
+test("a mentor sees of each question whether it was got right, once it is finished; other steps say nothing", () => {
+  const steps = ["material", "question", "question", "question", "question"].map((kind, i) => ({ id: `s${i}`, kind }));
+  const at = new Date(), progress = { s0: { completedAt: at }, s1: { completedAt: at, attempts: 2, correct: true }, s2: { completedAt: at, attempts: 2, correct: false }, s3: { attempts: 1, correct: false }, s4: { completedAt: at, attempts: 1 } };
+  assert.deepEqual(stepProgressList({ steps }, progress).map(s => [s.correct, s.attempts]), [[null, 0], [true, 2], [false, 2], [null, 1], [true, 1]]);
+});

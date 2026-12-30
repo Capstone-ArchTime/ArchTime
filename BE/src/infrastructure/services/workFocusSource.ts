@@ -1,0 +1,106 @@
+import { readMaterial, type PreviewLookup } from "./documentExcerpt.js";
+import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
+import type { ContextBlock, WorkFocusDescriber } from "../../application/use-cases/llm/ProjectChatUseCase.js";
+import { explainData } from "../../application/use-cases/conformance/ConformanceUseCases.js";
+import type { OnboardingLearningUseCases } from "../../application/use-cases/onboarding/OnboardingLearningUseCases.js";
+import type { OnboardingDeps } from "../../application/use-cases/onboarding/OnboardingPorts.js";
+import { TaskImpactUseCase } from "../../application/use-cases/tasks/TaskUseCases.js";
+import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/buildView.js";
+import type { IConformanceRepository } from "../../domain/interfaces/IConformanceRepository.js";
+import type { ICommitArchitectureSource, ITaskRepository } from "../../domain/interfaces/ITaskRepository.js";
+import type { IWorkspaceRepository } from "../../domain/interfaces/IWorkspaceRepository.js";
+import { changeLine, findingFocus, jiraFocus, learningFocus, TASK_COMMITS, type LearnerPath, type LearnerStep } from "../../domain/mentor/workFocus.js";
+import { NotFoundError } from "../../shared/errors/AppError.js";
+import { chatFocusSource } from "./chatFocusSource.js";
+import { chooseSnapshot } from "./snapshotPolicy.js";
+import { citableCommits } from "./snapshotViewSource.js";
+
+export interface WorkFocusDependencies {
+  materials?: Pick<MongoMaterialStore, "open">;
+  /** Gives a source in a Word or PowerPoint file its page, once the file has a preview. */
+  previews?: PreviewLookup;
+  learning: Pick<OnboardingLearningUseCases, "view">;
+  onboarding: Pick<OnboardingDeps, "workspace">;
+  workspaces: Pick<IWorkspaceRepository, "findByProjectId">;
+  tasks: Pick<ITaskRepository, "listTasks" | "listSprints" | "listLinks">;
+  commits: ICommitArchitectureSource;
+  findings: Pick<IConformanceRepository, "findById">;
+}
+
+/** What the mentor is told about a learning step, a task or a finding. Reads only, and only within the project. */
+export function createWorkFocusSource(deps: WorkFocusDependencies): WorkFocusDescriber {
+  /** The code of the component a step is about, at the snapshot in view, else the one the step was written against, else the newest. */
+  async function componentCode(projectId: string, step: LearnerStep, inView: string | null): Promise<string | null> {
+    if (!step.componentId) return null;
+    type Graph = { _id: unknown; nodes?: SnapshotGraph["nodes"]; edges?: SnapshotGraph["edges"] };
+    const wanted = inView ?? step.revision?.snapshotId;
+    const snapshot = (wanted ? await chooseSnapshot<Graph>(projectId, wanted, "nodes edges") : null) ?? await chooseSnapshot<Graph>(projectId, null, "nodes edges");
+    if (!snapshot) return null;
+    const drawn = (await deps.workspaces.findByProjectId(projectId))?.diagram?.components.find(c => c.id === step.componentId);
+    const prefixes = (drawn?.pathPrefixes ?? []).filter(Boolean);
+    const files = prefixes.length
+      ? fileDependencies({ nodes: snapshot.nodes ?? [], edges: snapshot.edges ?? [] }).files.filter(f => prefixes.some(p => f === p || f.startsWith(`${p}/`)))
+      : undefined;
+    const found = await chatFocusSource.describe(projectId, { kind: "component", id: step.componentId, name: drawn?.name, files, snapshotId: String(snapshot._id) });
+    return found?.found ? found.text.split("\n").slice(1).join("\n") : null;
+  }
+
+  async function learning(projectId: string, pathId: string, stepId: string, userId: string, inView: string | null): Promise<ContextBlock> {
+    // The learner's own view: 404 unless the path is published and was given to this person, on the version they learn,
+    // and without the answer of a question they may not see yet.
+    const { path } = await deps.learning.view(projectId, pathId, userId);
+    const learner: LearnerPath = path;
+    const step = learner.steps.find(s => s.id === stepId);
+    if (!step) throw new NotFoundError("This path has no such step.");
+    const commit = step.revision?.commit;
+    const [{ refs }, cited, code] = await Promise.all([
+      deps.onboarding.workspace(projectId),
+      citableCommits(projectId, commit ? [commit] : []),
+      step.kind === "component" ? componentCode(projectId, step, inView) : null,
+    ]);
+    // Resolve the attachment from the learner's assigned version only, never a client file identifier.
+    const fileId=step.kind==="material" && step.material?.source==="upload" ? step.material.fileId : undefined;
+    const store=deps.materials;
+    const attachments=learner.steps.flatMap(s=>s.kind==="material" && s.material?.source==="upload" && s.material.fileId ? [s.material.fileId] : []);
+    const document=fileId && store ? (q:string)=>readMaterial(store,projectId,fileId,q,attachments,deps.previews) : undefined;
+    return { name: step.title, cited, document, ...learningFocus({ path: learner, step, refs, code, changes: cited.evidences.map(changeLine) }) };
+  }
+
+  async function jira(projectId: string, key: string): Promise<ContextBlock> {
+    const [tasks, sprints, allLinks] = await Promise.all([deps.tasks.listTasks(projectId), deps.tasks.listSprints(projectId), deps.tasks.listLinks(projectId)]);
+    const task = tasks.find(t => t.key === key);
+    if (!task) throw new NotFoundError("Task not found in this workspace.");
+    const links = allLinks.filter(l => l.taskKey === key);
+    // The page's own computation, for the newest commits only: each one reads two graphs.
+    const newest = links.slice(0, TASK_COMMITS.analyzed);
+    const [impact, cited] = await Promise.all([
+      new TaskImpactUseCase({ listTasks: async () => [task], listLinks: async () => newest }, deps.commits, deps.workspaces).execute(projectId, key),
+      citableCommits(projectId, links.slice(0, TASK_COMMITS.listed).map(l => l.hash)),
+    ]);
+    return {
+      name: task.summary, cited,
+      text: jiraFocus({
+        task, links, sprint: sprints.find(s => s.sprintId === task.sprintId) ?? null,
+        impact: { commits: impact.commits, mapped: !!impact.diagram }, changes: cited.evidences.map(changeLine),
+      }),
+    };
+  }
+
+  async function finding(projectId: string, findingId: string, inView: string | null): Promise<ContextBlock> {
+    const found = await deps.findings.findById(projectId, findingId);
+    if (!found) throw new NotFoundError("Finding not found.");
+    const [workspace, cited] = await Promise.all([
+      deps.workspaces.findByProjectId(projectId),
+      citableCommits(projectId, [found.snapshotHash, found.resolvedByHash, found.recurredAfter].filter((h): h is string => !!h)),
+    ]);
+    return { name: `${found.sourceName} → ${found.targetName}`, cited, text: findingFocus({ finding: found, facts: explainData(found, workspace), snapshotId: inView }) };
+  }
+
+  return {
+    describe(projectId, focus, asker) {
+      if (focus.kind === "learning") return learning(projectId, focus.pathId ?? "", focus.id, asker.userId, asker.snapshotId);
+      if (focus.kind === "jira") return jira(projectId, focus.id);
+      return finding(projectId, focus.id, asker.snapshotId);
+    },
+  };
+}

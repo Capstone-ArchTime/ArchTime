@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Tag, Tooltip, Typography } from 'antd';
 import { Download, Eye, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
 import {
-  DEFAULT_EXPIRY, EXPIRY_CHOICES, STATUS_LABEL, createToken, deleteInactiveTokens, deleteToken, downloadAgentsMd, isInactive, listTokens, revealToken, revokeToken, sortTokens,
+  DEFAULT_EXPIRY, EXPIRY_CHOICES, STATUS_LABEL, createToken, deleteInactiveTokens, deleteToken, downloadAgentsMd, isInactive, listTokens, mayReveal, revealToken, revokeToken, sortTokens,
 } from '@/features/agent-access';
 import type { AgentToken } from '@/features/agent-access';
 import AgentConnectGuide from './AgentConnectGuide';
@@ -17,7 +17,8 @@ const MSG = defineMessages({
   loadFailed: 'Could not load the tokens.', createFailed: 'Could not create the token.', revoked: '"{name}" was revoked. Agents using it are refused from now on.', revokeFailed: 'Could not revoke the token.',
   mdFailed: 'Could not generate AGENTS.md.', mdIntro: 'Put it at the root of the repository; download it again after the diagram changes.',
   mdDetails: 'Generated from the confirmed component diagram: components and their paths, allowed dependencies, rules, design decisions and the commit convention.', download: 'Download AGENTS.md',
-  tokens: 'Project tokens', tokensIntro: 'One token per agent or machine, for up to 90 days. Project managers can see it again while it works.',
+  tokens: 'Project tokens', tokensIntro: 'One token per agent or machine, for up to 90 days. Project managers can see workspace tokens again and revoke every token; a personal token is shown again only to its owner.',
+  personalTag: 'personal', personalBox: 'Personal: only I can see it again',
   tokensDetails: "A token lets an agent read this workspace's architecture context: never its source code, and nothing else of ArchTime. It can be revoked at any time. ArchTime keeps it encrypted, and every time someone sees it again goes into the audit log.", newToken: 'New token', retry: 'Retry',
   noTokens: 'No tokens yet. Create one for each agent or machine, so you can revoke them one by one.', created: ' · created {date}', revokedOn: ' · revoked {date}', expires: ' · expires {date}', lastUsed: ' · last used {date}',
   revokeTitle: 'Revoke "{name}"?', revokeBody: 'Agents using it are refused from their next request.', revoke: 'Revoke',
@@ -30,6 +31,7 @@ const MSG = defineMessages({
   newTitle: 'New project token', createToken: 'Create token', name: 'Name', nameExtra: 'Who uses it, e.g. Claude Code on my laptop, or CI pipeline.', expiresAfter: 'Expires after', days: '{n} days',
   createdTitle: 'Token "{name}" created', shownTitle: 'Token "{name}"', done: 'Done',
   keepSafe: 'Keep it like a password: whoever has it can read the architecture of this workspace. You can see it again here while it works.',
+  mineTitle: 'My tokens', mineIntro: 'One token for each agent or machine, for up to 90 days. Only you can see it again, and it stops working if you leave this workspace.', by: ' · by {name}', byYou: ' · by you', blocked: 'refused', blockedTip: 'The person who made it no longer has access to this workspace, so agents using it are refused.', managers: 'Project managers see that this token exists and can revoke it.',
   title: 'Agent Access', intro: "Let coding agents follow this workspace's architecture.",
   details: 'An agent connects to ArchTime as an MCP server with a project token, or reads an AGENTS.md file generated from the confirmed diagram.',
   delete: 'Delete', deleteTitle: 'Delete "{name}" from the list?', deleteBody: 'It already no longer works. The audit log keeps that it existed.',
@@ -40,7 +42,8 @@ const MSG = defineMessages({
   loadFailed: 'Không tải được các token.', createFailed: 'Không tạo được token.', revoked: 'Đã thu hồi "{name}". Agent dùng token này sẽ bị từ chối từ giờ.', revokeFailed: 'Không thu hồi được token.',
   mdFailed: 'Không tạo được AGENTS.md.', mdIntro: 'Đặt tệp ở thư mục gốc của repository; tải lại sau khi sơ đồ thay đổi.',
   mdDetails: 'Tạo từ sơ đồ thành phần đã xác nhận: các thành phần và đường dẫn, các phụ thuộc được phép, quy tắc, quyết định thiết kế và quy ước commit.', download: 'Tải AGENTS.md',
-  tokens: 'Token dự án', tokensIntro: 'Mỗi agent hoặc máy một token, dùng tối đa 90 ngày. Quản lý dự án xem lại được khi token còn hiệu lực.',
+  tokens: 'Token dự án', tokensIntro: 'Mỗi agent hoặc máy một token, dùng tối đa 90 ngày. Quản lý dự án xem lại được token của không gian làm việc và thu hồi được mọi token; token cá nhân chỉ chủ của nó xem lại được.',
+  personalTag: 'cá nhân', personalBox: 'Cá nhân: chỉ tôi xem lại được',
   tokensDetails: 'Token cho phép agent đọc ngữ cảnh kiến trúc của không gian làm việc này: không bao giờ là mã nguồn, và không gì khác của ArchTime. Có thể thu hồi bất cứ lúc nào. ArchTime lưu token ở dạng mã hoá, và mỗi lần có người xem lại đều được ghi vào nhật ký kiểm toán.', newToken: 'Token mới', retry: 'Thử lại',
   noTokens: 'Chưa có token nào. Hãy tạo cho mỗi agent hoặc máy một token để có thể thu hồi riêng từng cái.', created: ' · tạo {date}', revokedOn: ' · thu hồi {date}', expires: ' · hết hạn {date}', lastUsed: ' · dùng lần cuối {date}',
   revokeTitle: 'Thu hồi "{name}"?', revokeBody: 'Agent dùng token này sẽ bị từ chối từ yêu cầu tiếp theo.', revoke: 'Thu hồi',
@@ -53,6 +56,7 @@ const MSG = defineMessages({
   newTitle: 'Token dự án mới', createToken: 'Tạo token', name: 'Tên', nameExtra: 'Ai dùng nó, vd. Claude Code trên laptop của tôi, hoặc pipeline CI.', expiresAfter: 'Hết hạn sau', days: '{n} ngày',
   createdTitle: 'Đã tạo token "{name}"', shownTitle: 'Token "{name}"', done: 'Xong',
   keepSafe: 'Giữ như mật khẩu: ai có token đều đọc được kiến trúc của không gian làm việc này. Bạn xem lại được ở đây khi token còn hiệu lực.',
+  mineTitle: 'Token của tôi', mineIntro: 'Mỗi agent hoặc máy một token, dùng tối đa 90 ngày. Chỉ bạn xem lại được, và token ngừng hoạt động nếu bạn rời không gian làm việc này.', by: ' · của {name}', byYou: ' · của bạn', blocked: 'bị từ chối', blockedTip: 'Người tạo không còn quyền vào không gian làm việc này, nên agent dùng token bị từ chối.', managers: 'Quản lý dự án thấy được token này và có thể thu hồi.',
   title: 'Quyền truy cập của agent', intro: 'Cho các coding agent tuân theo kiến trúc của không gian làm việc này.',
   details: 'Agent kết nối với ArchTime như một MCP server bằng token dự án, hoặc đọc tệp AGENTS.md tạo từ sơ đồ đã xác nhận.',
   delete: 'Xoá', deleteTitle: 'Xoá "{name}" khỏi danh sách?', deleteBody: 'Token này đã không còn dùng được. Nhật ký kiểm toán vẫn ghi lại nó.',
@@ -62,7 +66,7 @@ const MSG = defineMessages({
 });
 const day = (iso: string | null) => (iso ? formatDate(iso) : '—');
 
-function Access({ project }: { project: string }) {
+function Access({ project, manages }: { project: string; manages: boolean }) {
   const { message } = App.useApp();
   const [tokens, setTokens] = useState<AgentToken[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +78,7 @@ function Access({ project }: { project: string }) {
   const [downloading, setDownloading] = useState(false);
   const [mdProblem, setMdProblem] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [form] = Form.useForm<{ name: string; expiresInDays: number }>();
+  const [form] = Form.useForm<{ name: string; expiresInDays: number; personal?: boolean }>();
   const m = useMessages(MSG);
 
   useEffect(() => {
@@ -85,10 +89,10 @@ function Access({ project }: { project: string }) {
     return () => controller.abort();
   }, [project, revision]);
 
-  async function create(values: { name: string; expiresInDays: number }) {
+  async function create(values: { name: string; expiresInDays: number; personal?: boolean }) {
     setSaving(true);
     try {
-      const { token, record } = await createToken(project, values.name.trim(), values.expiresInDays);
+      const { token, record } = await createToken(project, values.name.trim(), values.expiresInDays, manages && values.personal);
       setTokens(list => sortTokens([record, ...(list ?? [])]));
       setCreating(false); form.resetFields();
       setShown({ token, name: record.name, fresh: true });
@@ -169,15 +173,15 @@ function Access({ project }: { project: string }) {
     <section className={`${panel} space-y-4`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
-          <h3 className="text-lg font-semibold">{m('tokens')}</h3>
-          <p className="text-sm text-[var(--at-muted)] mt-1">{m('tokensIntro')}</p>
-          <Details className="mt-2"><p>{m('tokensDetails')}</p></Details>
+          <h3 className="text-lg font-semibold">{m(manages ? 'tokens' : 'mineTitle')}</h3>
+          <p className="text-sm text-[var(--at-muted)] mt-1">{m(manages ? 'tokensIntro' : 'mineIntro')}</p>
+          <Details className="mt-2"><p>{m('tokensDetails')}{manages ? '' : ` ${m('managers')}`}</p></Details>
         </div>
         <div className="flex flex-wrap gap-2">
-          {inactive > 0 && <Popconfirm title={m('clearTitle', { n: inactive })} description={m('clearBody')} okText={m('delete')} okButtonProps={{ danger: true }} onConfirm={clearInactive}>
+          {manages && inactive > 0 && <Popconfirm title={m('clearTitle', { n: inactive })} description={m('clearBody')} okText={m('delete')} okButtonProps={{ danger: true }} onConfirm={clearInactive}>
             <Button icon={<Trash2 size={14} />}>{m('clearInactive', { n: inactive })}</Button>
           </Popconfirm>}
-          <Button icon={<Plus size={14} />} onClick={() => { form.setFieldsValue({ name: '', expiresInDays: DEFAULT_EXPIRY }); setCreating(true); }}>{m('newToken')}</Button>
+          <Button icon={<Plus size={14} />} onClick={() => { form.setFieldsValue({ name: '', expiresInDays: DEFAULT_EXPIRY, personal: false }); setCreating(true); }}>{m('newToken')}</Button>
         </div>
       </div>
       {error && <Alert type="error" showIcon title={error} action={<Button size="small" onClick={() => setRevision(v => v + 1)}>{m('retry')}</Button>} />}
@@ -188,11 +192,11 @@ function Access({ project }: { project: string }) {
           : tokens && <ul className="divide-y divide-[var(--at-line)]" aria-label={m('tokens')}>
             {tokens.map(t => <li key={t.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm break-words"><KeyRound size={13} className="inline mr-1 align-[-2px]" aria-hidden="true" />{t.name} <Tag color={STATUS_LABEL[t.status].color}>{translateOr(`agentStatus.${t.status}`, STATUS_LABEL[t.status].label)}</Tag></p>
-                <p className="text-xs text-[var(--at-muted)] mt-1"><code>{t.prefix}…</code>{m('created', { date: day(t.createdAt) })}{t.status === 'revoked' ? m('revokedOn', { date: day(t.revokedAt) }) : m('expires', { date: day(t.expiresAt) })}{m('lastUsed', { date: day(t.lastUsedAt) })}</p>
+                <p className="text-sm break-words"><KeyRound size={13} className="inline mr-1 align-[-2px]" aria-hidden="true" />{t.name} <Tag color={STATUS_LABEL[t.status].color}>{translateOr(`agentStatus.${t.status}`, STATUS_LABEL[t.status].label)}</Tag>{manages && t.personal && <Tag className="ml-1">{m('personalTag')}</Tag>}{t.status === 'active' && t.blockedReason && <Tooltip title={m('blockedTip')}><Tag color="red" className="ml-1">{m('blocked')}</Tag></Tooltip>}</p>
+                <p className="text-xs text-[var(--at-muted)] mt-1"><code>{t.prefix}…</code>{manages && t.mine ? m('byYou') : manages && t.ownerName ? m('by', { name: t.ownerName }) : ''}{m('created', { date: day(t.createdAt) })}{t.status === 'revoked' ? m('revokedOn', { date: day(t.revokedAt) }) : m('expires', { date: day(t.expiresAt) })}{m('lastUsed', { date: day(t.lastUsedAt) })}</p>
               </div>
               {t.status === 'active' && <div className="flex flex-wrap gap-2">
-                {t.revealable
+                {!mayReveal(t) ? null : t.revealable
                   ? <Button size="small" icon={<Eye size={13} aria-hidden="true" />} loading={revealing === t.id} onClick={() => void reveal(t)}>{m('show')}</Button>
                   : <Tooltip title={m('noCopy')}><span><Button size="small" disabled icon={<Eye size={13} aria-hidden="true" />}>{m('show')}</Button></span></Tooltip>}
                 <Popconfirm title={m('revokeTitle', { name: t.name })} description={m('revokeBody')} okText={m('revoke')} okButtonProps={{ danger: true }} onConfirm={() => revoke(t)}>
@@ -225,6 +229,7 @@ function Access({ project }: { project: string }) {
       <Form form={form} layout="vertical" onFinish={create} initialValues={{ expiresInDays: DEFAULT_EXPIRY }}>
         <Form.Item name="name" label={m('name')} extra={m('nameExtra')} rules={[{ required: true, whitespace: true, max: 80 }]}><Input maxLength={80} /></Form.Item>
         <Form.Item name="expiresInDays" label={m('expiresAfter')}><Select options={EXPIRY_CHOICES.map(d => ({ value: d, label: m('days', { n: d }) }))} /></Form.Item>
+        {manages && <Form.Item name="personal" valuePropName="checked"><Checkbox>{m('personalBox')}</Checkbox></Form.Item>}
       </Form>
     </Modal>
 
@@ -242,8 +247,8 @@ function Access({ project }: { project: string }) {
 
 export default function AgentAccess() {
   const m = useMessages(MSG);
-  return <WorkspacePage title={m('title')} description={m('intro')}
+  return <WorkspacePage scope="readable" title={m('title')} description={m('intro')}
     details={<p>{m('details')}</p>}>
-    {project => <Access key={project} project={project} />}
+    {(project, _dirty, manages) => <Access key={project} project={project} manages={manages} />}
   </WorkspacePage>;
 }

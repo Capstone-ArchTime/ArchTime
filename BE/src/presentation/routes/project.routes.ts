@@ -634,6 +634,7 @@ export function createProjectRouter(
      *   post:
      *     tags: [Projects]
      *     summary: Mời thành viên mới vào dự án (Chỉ Quản lý dự án / Admin)
+     *     description: Gửi cùng một lời mời như POST /members/invite. Người được mời chỉ thành thành viên sau khi chấp nhận; phản hồi trả về member có status là invited.
      *     security:
      *       - BearerAuth: []
      *     parameters:
@@ -1490,6 +1491,7 @@ export function createProjectRouter(
      *   get:
      *     tags: [Projects - Diagram & Rules]
      *     summary: Đánh giá tự động mức độ tuân thủ quy tắc kiến trúc (PM-03)
+     *     description: Kiểm tra quy tắc trên sơ đồ đã vẽ (basis là diagram), không đọc mã nguồn. Kiểm tra mã nguồn nằm ở /conformance (basis là code).
      *     security:
      *       - BearerAuth: []
      *     parameters:

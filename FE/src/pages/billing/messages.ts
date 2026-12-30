@@ -83,6 +83,8 @@ export const BILL = defineMessages({
   prorationLatest: 'Latest period (current behaviour)', prorationSegment: 'Each paid period at its own price',
   prorationLatestHint: 'Seat price of the period bought last × days left ÷ days of that period. When a yearly plan was renewed early with a month, all days left are priced at the monthly rate.',
   prorationSegmentHint: 'Each paid period still to run is priced at the seat price paid for it (the rest of the year at the yearly rate, then the month at the monthly rate). Spaces with no recorded periods keep using the latest period.',
+  overTitle: '{count} people more than this plan covers', overTitle_one: '1 person more than this plan covers', overBody: 'Nobody is removed and everyone keeps their access. You can invite people again after you renew, add seats, or have fewer members.',
+  passed: 'Passed', notPassed: 'Not passed', totalsOnly: 'Totals for the whole organization. Workspaces and people are not named here.',
   prorationWarn: 'This changes the price of new add-seat orders only. Turn it on after the Product Owner has approved the policy.',
 }, {
   title: 'Gói & thanh toán', intro: 'Gói của bạn, AI credit còn lại trong tháng và các lần thanh toán.',
@@ -147,6 +149,8 @@ export const BILL = defineMessages({
   topupCredits: 'Số credit', topupPrice: 'Giá (VND)', save: 'Lưu', saved: 'Đã lưu danh mục gói.', saveFailed: 'Không lưu được.',
   allStatuses: 'Mọi trạng thái', allMethods: 'Mọi phương thức', reconcile: 'Kiểm tra giao dịch đang chờ ngay',
   reconciled: 'Đã kiểm tra {checked}: {paid} đã trả, {failed} thất bại, {expired} hết hạn, {applied} đã áp dụng, {reminded} đã nhắc gia hạn.',
+  overTitle: 'Nhiều hơn {count} người so với gói này', overBody: 'Không ai bị xoá và mọi người vẫn giữ quyền truy cập. Bạn mời thêm người được sau khi gia hạn, mua thêm seat hoặc giảm số thành viên.',
+  passed: 'Đạt', notPassed: 'Chưa đạt', totalsOnly: 'Số liệu tổng của cả tổ chức. Không nêu tên workspace hay người học.',
   spaceCol: 'Không gian', txn: 'Mã giao dịch', paidOnPage: 'Đã thanh toán trong trang này: {amount}',
   seatsLabel: 'Seat', seatsSub: 'đang dùng / đã mua', membersLabel: 'Thành viên', membersSub: 'thành viên và lời mời đang chờ',
   workspacesLabel: 'Workspace', workspacesSub: 'workspace cá nhân', unlimited: 'không giới hạn', creditInfo: 'Cách tính AI credit',

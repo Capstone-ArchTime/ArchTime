@@ -6,9 +6,17 @@
 import { BadRequestError } from "../../shared/errors/AppError.js";
 
 export type FocusKind = "component" | "file" | "dependency";
+/** Something of the workspace that is not on the map: a step of the asker's learning path, a Jira issue, a conformance finding. */
+export type WorkFocusKind = "learning" | "jira" | "finding";
 /** One end of a focus: an id on the map, its name as the page shows it, and (for a component) its files. */
 export interface FocusPart { id: string; name?: string; files?: string[] }
-export interface ChatFocus extends FocusPart { kind: FocusKind; to?: FocusPart; snapshotId?: string }
+export interface ElementFocus extends FocusPart { kind: FocusKind; to?: FocusPart; snapshotId?: string }
+/** `id`: the step's id (with the assigned path's id in `pathId`), the issue key, or the finding's id. See workFocus.ts. */
+export interface WorkFocus { kind: WorkFocusKind; id: string; name?: string; pathId?: string }
+export type ChatFocus = ElementFocus | WorkFocus;
+
+const WORK_KINDS: readonly unknown[] = ["learning", "jira", "finding"];
+export const isWorkFocus = (focus: ChatFocus): focus is WorkFocus => WORK_KINDS.includes(focus.kind);
 
 export const FOCUS_LIMITS = { id: 500, name: 120, files: 400, listed: 15, commits: 5, decisions: 5, imports: 15 } as const;
 
@@ -34,11 +42,40 @@ export function parseFocus(raw: unknown): ChatFocus | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new BadRequestError("focus must be an object.");
   const r = raw as Record<string, unknown>;
-  if (r.kind !== "component" && r.kind !== "file" && r.kind !== "dependency") throw new BadRequestError("focus.kind must be component, file or dependency.");
+  if (WORK_KINDS.includes(r.kind)) {
+    const { id, name } = part(r, "focus");
+    const kind = r.kind as WorkFocusKind;
+    if (kind !== "learning") return { kind, id: kind === "jira" ? id.toUpperCase() : id, ...(name ? { name } : {}) };
+    const pathId = text(r.pathId, FOCUS_LIMITS.id);
+    if (!pathId) throw new BadRequestError("focus.pathId is required for a learning step.");
+    return { kind, id, ...(name ? { name } : {}), pathId };
+  }
+  if (r.kind !== "component" && r.kind !== "file" && r.kind !== "dependency") throw new BadRequestError("focus.kind must be component, file, dependency, learning, jira or finding.");
   const base = part(r, "focus");
   const snapshotId = typeof r.snapshotId === "string" && /^[0-9a-f]{24}$/i.test(r.snapshotId) ? r.snapshotId : undefined;
   const to = r.kind === "dependency" ? part(r.to, "focus.to") : undefined;
   return { kind: r.kind, ...base, ...(to ? { to } : {}), ...(snapshotId ? { snapshotId } : {}) };
+}
+
+/** The snapshot the user is viewing, or null when none is given. A malformed id is refused, never read as "the newest". */
+export function parseSnapshotId(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !/^[0-9a-f]{24}$/i.test(raw)) throw new BadRequestError("snapshotId is not valid.");
+  return raw.toLowerCase();
+}
+
+/** Bytes of file paths kept with a saved question, per end of the focus, so a full conversation stays one small document. */
+const STORED_FILE_BYTES = 40_000;
+
+/** A focus as it is kept with the question it came with. */
+export function focusToStore(focus: ChatFocus, name?: string): ChatFocus {
+  if (isWorkFocus(focus)) return { ...focus, ...(focus.name || !name ? {} : { name: name.slice(0, FOCUS_LIMITS.name) }) };
+  const trim = <T extends FocusPart>(p: T): T => {
+    if (!p.files) return p;
+    let left = STORED_FILE_BYTES;
+    return { ...p, files: p.files.filter(f => (left -= Buffer.byteLength(f)) >= 0) };
+  };
+  return { ...trim(focus), ...(focus.to ? { to: trim(focus.to) } : {}) };
 }
 
 /** A grouping stored for the snapshot (ArchitectureMapping): its components with their files. */
@@ -49,7 +86,7 @@ export interface FocusDiagramComponent { id: string; name: string; pathPrefixes?
 export interface FocusCommit { hash: string; date: Date | string; title?: string; files: string[] }
 
 export interface FocusInput {
-  focus: ChatFocus;
+  focus: ElementFocus;
   snapshot: { hash: string };
   /** Source files of the snapshot and the imports between them (fileDependencies). */
   files: string[];

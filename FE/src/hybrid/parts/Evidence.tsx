@@ -34,7 +34,7 @@ function Aside({ label, dock, onClose, children, foot, close }: { label: string;
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
   }, []);
-  return <aside ref={box} aria-label={label} className={`hy-panel flex flex-col overflow-hidden ${PLACE[dock ?? 'over']}`} data-dock={dock ?? 'over'} style={{ background: 'var(--at-panel-2)' }} data-proof>
+  return <aside ref={box} aria-label={label} className={`hy-panel flex flex-col overflow-hidden ${PLACE[dock ?? 'over']}`} data-dock={dock ?? 'over'} style={{ background: 'var(--at-panel-2)' }} data-proof data-keep-clear>
   <button type="button" onClick={onClose} aria-label={close} className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-md text-[var(--at-muted)] hover:text-[var(--at-text)]"><X size={17} aria-hidden /></button>
   <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>{foot && <div className="border-t border-[var(--at-line)] p-3">{foot}</div>}
 </aside>;

@@ -9,6 +9,7 @@ const OnboardingAssignmentSchema = new Schema<IOnboardingAssignmentDocument>(
     pathId: { type: String, required: true, ref: "OnboardingPath" },
     userId: { type: String, required: true, ref: "User" },
     assignedBy: { type: String, required: true },
+    auto: { type: Boolean },
     assignedAt: { type: Date, default: Date.now },
     // Progress by step id. One key per step, so recording an answer is a single atomic write that cannot add a step twice.
     progress: { type: Schema.Types.Mixed, default: {} },

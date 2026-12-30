@@ -142,12 +142,49 @@ export function selectPending(commits: CommitRef[], mined: MinedIndex, request: 
 }
 
 /**
- * What the automatic check mines (a `watch` job): the commits not mined yet that are newer than the newest mined one.
- * Older gaps a project manager left unmined on purpose stay unmined. Nothing when nothing was ever mined.
+ * What the automatic check mines (a `watch` job): the commits not mined yet that are newer than the newest mined one, and
+ * those that arrived late: written earlier, but pushed or merged after the last check (`late`). Older gaps a project
+ * manager left unmined on purpose stay unmined. Nothing when nothing was ever mined.
  */
-export function selectNewCommits(commits: CommitRef[], mined: MinedIndex, newestMined: Date | null): CommitRef[] {
+export function selectNewCommits(commits: CommitRef[], mined: MinedIndex, newestMined: Date | null, late: ReadonlySet<string> = new Set()): CommitRef[] {
   if (!newestMined) return [];
-  return selectPending(commits, mined, { mode: "remaining", force: false }).filter((c) => c.date > newestMined);
+  return selectPending(commits, mined, { mode: "remaining", force: false }).filter((c) => c.date > newestMined || late.has(c.hash));
+}
+
+/** The commits no other commit has as a parent: the tips of the history as fetched. */
+export function headsOf(commits: Pick<CommitRef, "hash" | "parents">[]): string[] {
+  const parents = new Set(commits.flatMap((c) => c.parents));
+  return commits.filter((c) => !parents.has(c.hash)).map((c) => c.hash);
+}
+
+/**
+ * The commits that were not in the repository when its tips were `seenHeads`, and are not older than the oldest mined
+ * commit (what lies before that was left out on purpose). Only commits built on history already seen count, so a rewritten
+ * or imported history is not mined whole; nothing is late when no tip is remembered.
+ */
+export function lateCommits(commits: CommitRef[], seenHeads: readonly string[], oldestMined: Date | null): Set<string> {
+  const parents = new Map(commits.map((c) => [c.hash, c.parents]));
+  const seen = new Set<string>();
+  const stack = seenHeads.filter((h) => parents.has(h));
+  while (stack.length) {
+    const hash = stack.pop()!;
+    if (seen.has(hash)) continue;
+    seen.add(hash);
+    stack.push(...(parents.get(hash) ?? []));
+  }
+  if (!seen.size) return new Set();
+  // Walk forward from the seen commits: what is reached is built on them.
+  const children = new Map<string, string[]>();
+  for (const c of commits) for (const p of c.parents) (children.get(p) ?? children.set(p, []).get(p)!).push(c.hash);
+  const built = new Set<string>();
+  const next = [...seen].flatMap((h) => children.get(h) ?? []);
+  while (next.length) {
+    const hash = next.pop()!;
+    if (seen.has(hash) || built.has(hash)) continue;
+    built.add(hash);
+    next.push(...(children.get(hash) ?? []));
+  }
+  return new Set(commits.filter((c) => built.has(c.hash) && (!oldestMined || c.date >= oldestMined)).map((c) => c.hash));
 }
 
 export function chunk<T>(items: T[], size: number): T[][] {

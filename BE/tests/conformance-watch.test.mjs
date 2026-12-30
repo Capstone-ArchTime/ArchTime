@@ -101,7 +101,7 @@ test('new findings ring the bell of each person who answers for the workspace, o
 test('after mining: the check, the in-app notification of its findings, then the e-mail; a failed notification never stops the e-mail', async () => {
   const calls = [];
   const notifier = { notify: async p => { calls.push(['mail', p]); } };
-  const check = { execute: async () => ({ checked: [{ findings: 2 }, { findings: 0 }, { findings: 1 }], skipped: 0 }) };
+  const check = { execute: async () => ({ checked: [{ findings: 5 }], skipped: 0, newFindings: 3, resolved: [] }) };
   await conformanceAfterMining(check, notifier, async (p, n) => { calls.push(['bell', p, n]); })('p1');
   assert.deepEqual(calls, [['bell', 'p1', 3], ['mail', 'p1']]);
 

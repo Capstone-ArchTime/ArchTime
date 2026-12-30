@@ -159,3 +159,39 @@ test('an organization invitation opens that invitation; other kinds follow their
   assert.equal(notificationTarget({ ...invite, params: {} }), '/organizations', 'an older notification without the id still leads to the page');
   assert.equal(notificationTarget(raw()), '/project-maintainer/conformance?project=p1');
 });
+
+test('a requested fix names the dependency and opens that finding; resolved findings open the resolved list', () => {
+  const params = { projectId: 'p1', projectName: 'Shop', findingId: 'f1', sourceName: 'Web', targetName: 'DB', note: 'Use the API.', requestedByName: 'An' };
+  const asked = parseNotification(raw({ kind: 'conformance.fix-requested', params }));
+  assert.deepEqual(describeNotification(asked, 'en'), { title: 'Fix requested: Web → DB', body: 'An asked you to fix a conformance finding in Shop. Use the API.' });
+  assert.equal(describeNotification(asked, 'vi').title, 'Yêu cầu sửa: Web → DB');
+  assert.equal(notificationTarget(asked), '/p/p1/manage/conformance?finding=f1');
+  assert.equal(notificationTarget(parseNotification(raw({ kind: 'conformance.fix-requested', params: {} }))), raw().link);
+  assert.equal(describeNotification(parseNotification(raw({ kind: 'conformance.fix-requested', params: {} })), 'en').title, 'Fix requested: a conformance finding');
+  const done = parseNotification(raw({ kind: 'conformance.resolved', params: { projectId: 'p1', projectName: 'Shop', count: 2, hash: 'abcdef1234' } }));
+  assert.deepEqual(describeNotification(done, 'en'), { title: '2 findings resolved', body: 'Commit abcdef1 in Shop no longer has them.' });
+  assert.equal(notificationTarget(done), '/p/p1/manage/conformance?view=resolved');
+  assert.equal(notificationLook('conformance.resolved'), 'done');
+});
+
+test('a proposal asks its reviewers, and its author hears the answer with the reason', () => {
+  const of = (kind, params) => parseNotification(raw({ kind, params: { projectName: 'Shop', title: 'Split billing', ...params }, link: '/project-maintainer/approvals' }));
+  assert.deepEqual(describeNotification(of('approval.requested', { requestedByName: 'An' }), 'en'), { title: 'Proposal to review: Split billing', body: 'An proposed a change to Shop. Open it to approve or reject.' });
+  assert.deepEqual(describeNotification(of('approval.decided', { status: 'rejected', reason: 'Too wide.' }), 'en'), { title: 'Rejected: Split billing', body: 'Your proposal in Shop was reviewed. Too wide.' });
+  assert.equal(describeNotification(of('approval.decided', { status: 'approved' }), 'vi').title, 'Đã duyệt: Split billing');
+  assert.equal(notificationLook('approval.requested'), 'review');
+});
+
+test('one resolved finding is told in the singular, several in the plural', () => {
+  const body = count => describeNotification({ id: 'n', kind: 'conformance.resolved', params: { projectId: 'p', projectName: 'shop', count, hash: 'abc1234' }, link: '/', createdAt: '', readAt: null }, 'en').body;
+  assert.equal(body(1), 'Commit abc1234 in shop no longer has it.');
+  assert.equal(body(2), 'Commit abc1234 in shop no longer has them.');
+});
+
+test('a workspace nobody can review proposals for asks its organization for a manager; a decision opens the author\'s own proposals', () => {
+  const asked = parseNotification(raw({ kind: 'approval.needs-manager', params: { projectId: 'p1', projectName: 'Shop', requestedByName: 'An', organizationId: 'o1' }, link: '/organizations/o1' }));
+  assert.equal(describeNotification(asked, 'en').title, 'Shop needs a project manager');
+  assert.equal(describeNotification(asked, 'vi').title, 'Shop cần một quản lý dự án');
+  assert.equal(notificationTarget(asked), '/organizations/o1?tab=workspaces');
+  assert.equal(notificationTarget({ kind: 'approval.decided', params: { projectId: 'p1' }, link: '/project-maintainer/approvals' }), '/p/p1/propose-change');
+});

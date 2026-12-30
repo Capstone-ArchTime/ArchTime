@@ -1,15 +1,17 @@
+import AskMentorButton from '@/components/ask/AskMentorButton';
 import { useEffect, useState } from 'react';
 import { useProjectParam } from '@/features/useProjectParam';
 import { projectHref } from '@/features/project-routes';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Empty, Input, Modal, Progress, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
-import { Mail, MessageCircleQuestionMark, ScanSearch } from 'lucide-react';
+import { Copy, ExternalLink, Mail, MessageCircleQuestionMark, ScanSearch } from 'lucide-react';
 import { WorkspacePage } from './workspace';
 import { panel } from './workspace-store';
-import {
-  DECISIONS, FINDING_TYPES, decideFinding, explainFinding, fetchFindings, fetchOverview, findingTitle, isRunning, latestCheck, notifyFindings, notifyMessage, runCheck, startProblem,
+import { importNote, recurrenceText,
+  DECISIONS, FINDINGS_LIMIT, FINDING_TYPES, RESOLUTIONS, locateFinding, actionsFor, fixBrief, githubUrl, inView, isWorkspaceWide, latestPerProblem, pullRequestsUrl, resolutionOf, decideFinding, explainFinding, fetchAssignees, fetchFindings, fetchOverview, findingTitle, isRunning, latestCheck, notifyFindings, notifyMessage, runCheck, startProblem,
 } from '@/features/conformance';
-import type { DecisionKind, Finding, Overview } from '@/features/conformance';
+import type { DecisionKind, Finding, FindingView, Overview } from '@/features/conformance';
+import { useAuth } from '@/auth/auth-context';
 import { markFindingsSeen } from '@/features/unread-findings';
 import { trackJobs } from '@/features/background-jobs';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -17,6 +19,15 @@ import { localizeStage } from '@/i18n';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
+  mine: 'Assigned to me', resolvedView: 'Resolved', acrossCommits: 'Across every checked commit, one line for each problem.', noMine: 'No fix is assigned to you in this workspace.', noResolved: 'Nothing resolved yet. A finding moves here when a later commit no longer has it.',
+  assignedTo: 'Assigned to {name}.', assignedYou: 'Assigned to you.', noAssignee: 'Nobody is assigned.', someone: 'someone who left', resolvedLine: 'Resolved by commit {hash} on {date}.', resolvedPlain: 'Resolved.',
+  editFix: 'Change request', withdraw: 'Withdraw', requested: 'Fix requested.', requestedFrom: 'Fix requested from {name}. They get a notification.', fixTitle: 'Request a fix', editFixTitle: 'Change the fix request',
+  assignee: 'Who fixes it? (optional)', assigneeNone: 'Nobody yet', assigneeHint: 'This person gets a notification with a link to the finding.', membersFailed: 'Could not load the members. You can still request the fix without an assignee.', fixNote: 'Note (optional)', you: '{name} (you)',
+  next: 'Next: change the code on a branch, then open, review and merge the pull request on GitHub. ArchTime does not block merges. The finding resolves by itself once the merged change is mined and the problem is gone.',
+  nextConvention: 'Next: follow the convention in the coming commits. The message of this commit does not change, so the finding does not resolve by itself: a project manager accepts or dismisses it.',
+  recurred: 'Back again', resolvedMeans: 'The check no longer finds this dependency in the code. It does not test whether the feature still works.', notFixed: 'Reopen it if this commit did not really fix it.',
+  onGithub: 'Commit on GitHub', fixCommit: 'Fixing commit on GitHub', pulls: 'Pull requests on GitHub', copyBrief: 'Copy for the pull request', copied: 'Copied.', copyFailed: 'Could not copy.',
+  linkedTitle: 'The finding you opened', linkedGone: 'The finding in this link was not found among the commits checked most recently. The diagram, the rules or the history may have changed since.', linkedLoading: 'Looking for the finding in this link…', capped: 'Only the newest {n} were read, so older ones may be missing.', closeLinked: 'Close', readOnly: 'Only project managers decide on findings. You can read them, and see the fixes assigned to you.',
   reopened: 'Finding reopened.', marked: 'Marked as {label}.', decideFailed: 'Could not save the decision.', explainFailed: 'Could not explain this finding.', error: 'error', warning: 'warning',
   outdatedTip: 'The last check no longer finds this: the diagram or the rules changed since.', outdated: 'Outdated', imports: '{count} imports in {files}', imports_one: '1 import in {files}', files: '{count} files', files_one: '1 file',
   noFile: 'No file makes this dependency', commit: ' · commit', reopen: 'Reopen', hideExplanation: 'Hide explanation', explanation: 'Explanation', explain: 'Explain', decidedOn: '{label} on {date}',
@@ -36,8 +47,18 @@ const MSG = defineMessages({
   summary: '{files} files checked, {unmapped} outside every component · {errors} · {warnings} · checked {date}', errors: '{count} errors', errors_one: '1 error', warnings: '{count} warnings', warnings_one: '1 warning',
   unresolved: ' · {count} rules name a component the diagram no longer has', unresolved_one: ' · 1 rule names a component the diagram no longer has', noOpen: 'No open findings for this commit.', noFindings: 'No findings to show.',
   title: 'Conformance Findings', intro: 'Where new commits break the confirmed component diagram.',
-  details: 'Each new commit is checked for forbidden, missing and undeclared dependencies, and for messages that break the commit convention ({format}, {task}, {arch}). Every finding lists the files behind it.',
+  details: 'Each new commit is checked for forbidden, missing and undeclared dependencies, and for messages that break the commit convention ({format}, {task}, {arch}). For every dependency between components that gained or lost an import, on merge commits too, Arch-Change should name both components; the check reports it when neither is named. Write "none" only when there is no such import. Every finding lists the files behind it.',
+  limits: 'The check reads the code without running it: imports, re-exports, require and dynamic imports whose path is written in the code, also those that only take types. An import is a dependency, not proof that a function is called. A path computed while running is not read, so no finding does not mean no dependency. A forbidden dependency is not marked resolved while the code still reaches the other component through files outside every component, or loads a path that could not be read.',
 }, {
+  mine: 'Giao cho tôi', resolvedView: 'Đã khắc phục', acrossCommits: 'Trên mọi commit đã kiểm tra, mỗi vấn đề một dòng.', noMine: 'Không có yêu cầu sửa nào giao cho bạn trong không gian làm việc này.', noResolved: 'Chưa có gì được khắc phục. Phát hiện chuyển sang đây khi một commit sau không còn vấn đề đó.',
+  assignedTo: 'Giao cho {name}.', assignedYou: 'Giao cho bạn.', noAssignee: 'Chưa giao cho ai.', someone: 'người đã rời đi', resolvedLine: 'Khắc phục bởi commit {hash} lúc {date}.', resolvedPlain: 'Đã khắc phục.',
+  editFix: 'Đổi yêu cầu', withdraw: 'Rút yêu cầu', requested: 'Đã yêu cầu sửa.', requestedFrom: 'Đã yêu cầu {name} sửa. Người này sẽ nhận được thông báo.', fixTitle: 'Yêu cầu sửa', editFixTitle: 'Đổi yêu cầu sửa',
+  assignee: 'Ai sẽ sửa? (không bắt buộc)', assigneeNone: 'Chưa giao', assigneeHint: 'Người này nhận thông báo kèm liên kết tới phát hiện.', membersFailed: 'Không tải được thành viên. Bạn vẫn có thể yêu cầu sửa mà chưa giao cho ai.', fixNote: 'Ghi chú (không bắt buộc)', you: '{name} (bạn)',
+  next: 'Tiếp theo: sửa mã trên một nhánh, rồi mở, review và merge pull request trên GitHub. ArchTime không chặn merge. Phát hiện tự chuyển sang đã khắc phục khi thay đổi đã merge được mining và vấn đề không còn.',
+  nextConvention: 'Tiếp theo: theo đúng quy ước ở các commit sau. Thông điệp của commit này không đổi nên phát hiện không tự khắc phục: quản lý dự án chấp nhận hoặc bỏ qua nó.',
+  recurred: 'Tái diễn', resolvedMeans: 'Lần kiểm tra không còn thấy phụ thuộc này trong mã. Nó không kiểm thử chức năng còn chạy đúng hay không.', notFixed: 'Mở lại nếu commit này chưa thật sự khắc phục vấn đề.',
+  onGithub: 'Commit trên GitHub', fixCommit: 'Commit khắc phục trên GitHub', pulls: 'Pull request trên GitHub', copyBrief: 'Sao chép cho pull request', copied: 'Đã sao chép.', copyFailed: 'Không sao chép được.',
+  linkedTitle: 'Phát hiện bạn vừa mở', linkedGone: 'Không tìm thấy phát hiện của liên kết này trong các commit được kiểm tra gần đây. Sơ đồ, quy tắc hoặc lịch sử có thể đã thay đổi từ đó.', linkedLoading: 'Đang tìm phát hiện của liên kết này…', capped: 'Chỉ đọc {n} phát hiện mới nhất nên có thể thiếu phát hiện cũ hơn.', closeLinked: 'Đóng', readOnly: 'Chỉ quản lý dự án quyết định về phát hiện. Bạn có thể xem, và thấy các yêu cầu sửa giao cho mình.',
   reopened: 'Đã mở lại phát hiện.', marked: 'Đã đánh dấu là {label}.', decideFailed: 'Không lưu được quyết định.', explainFailed: 'Không giải thích được phát hiện này.', error: 'lỗi', warning: 'cảnh báo',
   outdatedTip: 'Lần kiểm tra gần nhất không còn thấy điều này: sơ đồ hoặc quy tắc đã thay đổi từ đó.', outdated: 'Đã cũ', imports: '{count} import trong {files}', files: '{count} tệp',
   noFile: 'Không tệp nào tạo ra phụ thuộc này', commit: ' · commit', reopen: 'Mở lại', hideExplanation: 'Ẩn giải thích', explanation: 'Giải thích', explain: 'Giải thích', decidedOn: '{label} lúc {date}',
@@ -57,29 +78,58 @@ const MSG = defineMessages({
   summary: '{files} tệp được kiểm tra, {unmapped} nằm ngoài mọi thành phần · {errors} · {warnings} · kiểm tra lúc {date}', errors: '{count} lỗi', warnings: '{count} cảnh báo',
   unresolved: ' · {count} quy tắc nhắc tới thành phần không còn trong sơ đồ', noOpen: 'Commit này không có phát hiện mở nào.', noFindings: 'Không có phát hiện để hiển thị.',
   title: 'Kết quả kiểm tra tuân thủ', intro: 'Những chỗ commit mới vi phạm sơ đồ thành phần đã xác nhận.',
-  details: 'Mỗi commit mới được kiểm tra các phụ thuộc bị cấm, thiếu hoặc chưa khai báo, và các thông điệp vi phạm quy ước commit ({format}, {task}, {arch}). Mỗi phát hiện liệt kê các tệp đứng sau nó.',
+  details: 'Mỗi commit mới được kiểm tra các phụ thuộc bị cấm, thiếu hoặc chưa khai báo, và các thông điệp vi phạm quy ước commit ({format}, {task}, {arch}). Với mỗi phụ thuộc giữa hai thành phần được thêm hoặc bỏ import, kể cả ở commit merge, Arch-Change nên ghi cả hai thành phần; phần kiểm báo khi không ghi thành phần nào. Chỉ ghi "none" khi không có import nào như vậy. Mỗi phát hiện liệt kê các tệp đứng sau nó.',
+  limits: 'Việc kiểm tra đọc mã mà không chạy nó: import, re-export, require và import động có đường dẫn viết sẵn trong mã, kể cả loại chỉ lấy kiểu. Import là một phụ thuộc, không chứng minh có lời gọi hàm. Đường dẫn chỉ tính ra lúc chạy thì không đọc được, nên không có phát hiện không có nghĩa là không có phụ thuộc. Phụ thuộc bị cấm không được ghi là đã khắc phục khi mã vẫn tới thành phần kia qua tệp nằm ngoài mọi thành phần, hoặc còn nạp một đường dẫn chưa đọc được.',
 });
 
-type Status = 'open' | 'decided' | 'all';
+type Person = { userId: string; name: string };
+const VIEWS: readonly FindingView[] = ['open', 'mine', 'resolved', 'decided', 'all'];
 const shown = 20;
 const when = (iso: string) => formatDateTime(iso);
 
-function FindingCard({ finding, project, onChange }: { finding: Finding; project: string; onChange: (next: Finding) => void }) {
+function GithubLink({ href, children }: { href: string | null; children: string }) {
+  if (!href) return null;
+  return <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-[var(--at-link)] hover:underline">{children}<ExternalLink size={12} aria-hidden="true" /></a>;
+}
+
+function FindingCard({ finding, project, manages, onChange }: { finding: Finding; project: string; manages: boolean; onChange: (next: Finding) => void }) {
+  const userId = useAuth().user?.id;
   const { message } = App.useApp();
   const [deciding, setDeciding] = useState<DecisionKind | null>(null);
   const [note, setNote] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [members, setMembers] = useState<Person[] | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [open, setOpen] = useState(false);
   const m = useMessages(MSG);
   const type = FINDING_TYPES[finding.type];
+  const status = resolutionOf(finding), view = RESOLUTIONS[status];
+  const commitUrl = githubUrl(finding.commitUrl);
+  const active = Array.isArray(members) ? members : [];
+
+  function start(kind: DecisionKind) {
+    const editing = kind === 'fix' && status === 'fix_requested';
+    setNote(editing ? finding.decision?.note ?? '' : '');
+    setAssignee(editing ? finding.assigneeId ?? '' : '');
+    setDeciding(kind);
+    if (kind === 'fix' && !Array.isArray(members)) {
+      fetchAssignees(project).then(setMembers).catch(() => setMembers('failed'));
+    }
+  }
+  async function copyBrief() {
+    try { await navigator.clipboard.writeText(fixBrief(finding)); message.success(m('copied')); }
+    catch { message.error(m('copyFailed')); }
+  }
 
   async function decide(kind: DecisionKind | 'reopen', text = '') {
     setBusy(true);
     try {
-      onChange(await decideFinding(project, finding.id, kind, text));
+      const assigneeId = kind === 'fix' ? assignee || null : null;
+      onChange(await decideFinding(project, finding.id, kind, text.trim(), assigneeId));
       setDeciding(null); setNote('');
-      message.success(kind === 'reopen' ? m('reopened') : m('marked', { label: DECISIONS[kind].label.toLowerCase() }));
+      const person = active.find(p => p.userId === assigneeId);
+      message.success(kind === 'reopen' ? m('reopened') : kind === 'fix' ? (person && person.userId !== userId ? m('requestedFrom', { name: person.name }) : m('requested')) : m('marked', { label: DECISIONS[kind].label.toLowerCase() }));
     } catch (error) {
       message.error(error instanceof Error ? error.message : m('decideFailed'));
     } finally { setBusy(false); }
@@ -97,7 +147,8 @@ function FindingCard({ finding, project, onChange }: { finding: Finding; project
         <div className="flex flex-wrap items-center gap-2">
           <Tag color={finding.severity === 'error' ? 'red' : 'gold'}>{finding.severity === 'error' ? m('error') : m('warning')}</Tag>
           <Tooltip title={type.help}><Tag>{type.label}</Tag></Tooltip>
-          {finding.decision && <Tooltip title={finding.decision.note || DECISIONS[finding.decision.kind].help}><Tag color={DECISIONS[finding.decision.kind].color}>{DECISIONS[finding.decision.kind].label}</Tag></Tooltip>}
+          <Tooltip title={view.help}><Tag color={view.color}>{view.label}</Tag></Tooltip>
+          {finding.recurredAfter && <Tooltip title={recurrenceText(finding)}><Tag color="volcano">{m('recurred')}</Tag></Tooltip>}
           {finding.outdated && <Tooltip title={m('outdatedTip')}><Tag>{m('outdated')}</Tag></Tooltip>}
         </div>
         <h4 className="font-semibold break-words">{findingTitle(finding)}</h4>
@@ -105,49 +156,85 @@ function FindingCard({ finding, project, onChange }: { finding: Finding; project
           {finding.files.length ? m('imports', { count: finding.importCount, files: m('files', { count: finding.files.length }) }) : m('noFile')}{m('commit')} <code>{finding.snapshotHash}</code>
         </p>
       </div>
-      <div className="flex flex-wrap gap-1 shrink-0">
-        {finding.decision
-          ? <Button size="small" loading={busy} onClick={() => decide('reopen')}>{m('reopen')}</Button>
-          : (Object.keys(DECISIONS) as DecisionKind[]).map(kind => <Tooltip key={kind} title={DECISIONS[kind].help}><Button size="small" danger={kind === 'fix'} disabled={busy} onClick={() => (DECISIONS[kind].needsNote ? setDeciding(kind) : decide(kind))}>{DECISIONS[kind].verb}</Button></Tooltip>)}
+      <div className="flex flex-wrap gap-1 sm:shrink-0">
+        <AskMentorButton label="AI Mentor" focus={{kind:'finding',id:finding.id,name:[finding.sourceName,finding.targetName].filter(Boolean).join(' → ') || finding.snapshotHash}} />
+        {manages && actionsFor(status).map(kind => kind === 'reopen'
+          ? <Tooltip key={kind} title={status === 'resolved' ? m('notFixed') : undefined}><Button size="small" loading={busy && !deciding} onClick={() => decide('reopen')}>{m(status === 'fix_requested' ? 'withdraw' : 'reopen')}</Button></Tooltip>
+          : <Tooltip key={kind} title={DECISIONS[kind].help}><Button size="small" type={kind === 'fix' && status === 'open' ? 'primary' : 'default'} disabled={busy} onClick={() => start(kind)}>{kind === 'fix' && status === 'fix_requested' ? m('editFix') : DECISIONS[kind].verb}</Button></Tooltip>)}
         <Button size="small" icon={<MessageCircleQuestionMark size={13} />} loading={explaining} onClick={() => (finding.explanation ? setOpen(v => !v) : explain())}>{finding.explanation ? (open ? m('hideExplanation') : m('explanation')) : m('explain')}</Button>
       </div>
     </div>
+
+    {finding.recurredAfter && <p className="text-xs text-[var(--at-muted)]">{recurrenceText(finding)}</p>}
 
     {finding.decision && <p className="text-xs text-[var(--at-muted)]">
       {m('decidedOn', { label: DECISIONS[finding.decision.kind].label, date: when(finding.decision.at) })}{finding.decision.inheritedFrom ? m('carried', { hash: finding.decision.inheritedFrom }) : ''}{finding.decision.note ? `: ${finding.decision.note}` : '.'}
     </p>}
 
+    {status === 'fix_requested' && <div className="space-y-2 border-l-2 border-[var(--at-warn)] pl-3 text-sm">
+      <p className="font-medium">{finding.assigneeId ? (finding.assigneeId === userId ? m('assignedYou') : m('assignedTo', { name: finding.assigneeName || m('someone') })) : m('noAssignee')}</p>
+      <p className="text-xs text-[var(--at-muted)]">{m(finding.type === 'convention' ? 'nextConvention' : 'next')}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <Button size="small" icon={<Copy size={12} />} onClick={() => void copyBrief()}>{m('copyBrief')}</Button>
+        <GithubLink href={commitUrl}>{m('onGithub')}</GithubLink>
+        <GithubLink href={pullRequestsUrl(commitUrl)}>{m('pulls')}</GithubLink>
+      </div>
+    </div>}
+
+    {status === 'resolved' && <div className="space-y-1"><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <span>{finding.resolvedByHash && finding.resolvedAt ? m('resolvedLine', { hash: finding.resolvedByHash, date: when(finding.resolvedAt) }) : m('resolvedPlain')}</span>
+      <GithubLink href={githubUrl(finding.resolvedByUrl)}>{m('fixCommit')}</GithubLink>
+    </p>
+    {finding.type !== 'convention' && <p className="text-xs text-[var(--at-muted)]">{m('resolvedMeans')}</p>}</div>}
+
     {finding.files.length > 0 && <details>
       <summary className="cursor-pointer text-sm">{m('filesToLook')}</summary>
       <ul className="mt-2 space-y-1 text-xs font-mono break-all">
-        {finding.imports.slice(0, shown).map(i => <li key={`${i.from}>${i.to}`}>{i.from} <span className="text-[var(--at-muted)]">{m('importsWord')}</span> {i.to}</li>)}
+        {finding.imports.slice(0, shown).map(i => <li key={`${i.from}>${i.to}`}>{i.from} <span className="text-[var(--at-muted)]">{m('importsWord')}</span> {i.to}{importNote(i) && <span className="text-[var(--at-muted)]"> · {importNote(i)}</span>}</li>)}
       </ul>
       {finding.importCount > shown && <p className="text-xs text-[var(--at-muted)] mt-1">{m('more', { n: finding.importCount - shown })}</p>}
     </details>}
 
     {open && finding.explanation && <div className="border-l-2 border-[var(--at-link)] pl-3 space-y-2">
       <p className="text-sm whitespace-pre-wrap">{finding.explanation.text}</p>
-      <p className="text-xs text-[var(--at-muted)]">{m('aiBy', { model: finding.explanation.model, date: when(finding.explanation.at) })} <Button type="link" size="small" className="!p-0" loading={explaining} onClick={() => explain(true)}>{m('askAgain')}</Button></p>
+      <p className="text-xs text-[var(--at-muted)]">{m('aiBy', { model: finding.explanation.model, date: when(finding.explanation.at) })} {manages && <Button type="link" size="small" className="!p-0" loading={explaining} onClick={() => explain(true)}>{m('askAgain')}</Button>}</p>
     </div>}
 
-    <Modal title={deciding ? m('decideTitle', { verb: DECISIONS[deciding].verb }) : ''} open={deciding !== null} okText={deciding ? DECISIONS[deciding].verb : m('save')} confirmLoading={busy}
-      okButtonProps={{ disabled: !note.trim() }} onOk={() => deciding && decide(deciding, note)} onCancel={() => { setDeciding(null); setNote(''); }}>
+    <Modal title={deciding === 'fix' ? m(status === 'fix_requested' ? 'editFixTitle' : 'fixTitle') : deciding ? m('decideTitle', { verb: DECISIONS[deciding].verb }) : ''} open={deciding !== null} okText={deciding && !(deciding === 'fix' && status === 'fix_requested') ? DECISIONS[deciding].verb : m('save')} confirmLoading={busy}
+      okButtonProps={{ disabled: !!deciding && DECISIONS[deciding].needsNote && !note.trim() }} onOk={() => deciding && decide(deciding, note)} onCancel={() => { setDeciding(null); setNote(''); }}>
       <p className="text-sm mb-3">{deciding && DECISIONS[deciding].help}</p>
-      <label htmlFor={`note-${finding.id}`} className="block text-xs text-[var(--at-muted)] mb-1">{m('why')}</label>
+      {deciding === 'fix' && <div className="mb-4">
+        <label htmlFor={`assignee-${finding.id}`} className="block text-xs text-[var(--at-muted)] mb-1">{m('assignee')}</label>
+        <Select id={`assignee-${finding.id}`} className="w-full" showSearch={{ optionFilterProp: 'label' }} loading={members === null} value={assignee} onChange={setAssignee}
+          options={[{ value: '', label: m('assigneeNone') },
+            // Until the members load, the person already assigned still reads as a name and not an id.
+            ...(assignee && !active.some(p => p.userId === assignee) ? [{ value: assignee, label: finding.assigneeName || m('someone') }] : []),
+            ...active.map(p => ({ value: p.userId, label: p.userId === userId ? m('you', { name: p.name }) : p.name }))]} />
+        <p className="mt-1 text-xs text-[var(--at-muted)]">{members === 'failed' ? m('membersFailed') : m('assigneeHint')}</p>
+      </div>}
+      <label htmlFor={`note-${finding.id}`} className="block text-xs text-[var(--at-muted)] mb-1">{m(deciding === 'fix' ? 'fixNote' : 'why')}</label>
       <Input.TextArea id={`note-${finding.id}`} rows={3} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} />
     </Modal>
   </article>;
 }
 
-function Findings({ project }: { project: string }) {
+function Findings({ project, manages }: { project: string; manages: boolean }) {
+  const userId = useAuth().user?.id;
   const { message } = App.useApp();
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [query] = useSearchParams();
+  const [query, setQuery] = useSearchParams();
   const linked = useProjectParam();
   const [snapshotId, setSnapshotId] = useState<string | undefined>(() =>
     linked === project ? query.get('snapshotId') || undefined : undefined);
-  const [status, setStatus] = useState<Status>('open');
+  // The list lives in the URL, so a notification can open one and a reload keeps it.
+  const status = VIEWS.find(v => v === query.get('view')) ?? 'open';
+  const setStatus = (view: FindingView) => setQuery(q => { const next = new URLSearchParams(q); if (view === 'open') next.delete('view'); else next.set('view', view); return next; }, { replace: true });
+  // A link from a notification names one finding: it is shown first, whichever commit it belongs to.
+  const linkedId = linked === project ? query.get('finding') : null;
+  const [linkedFinding, setLinkedFinding] = useState<Finding | 'gone' | null>(null);
   const [findings, setFindings] = useState<Finding[] | null>(null);
+  /** The list reached the server's limit, so older findings may be missing from it. */
+  const [capped, setCapped] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -169,13 +256,30 @@ function Findings({ project }: { project: string }) {
   }, [project, revision]);
 
   useEffect(() => {
-    if (!snapshotId) return;
+    if (!linkedId) return;
     const controller = new AbortController();
-    fetchFindings(project, { snapshotId, status: status === 'all' ? undefined : status }, controller.signal)
-      .then(setFindings)
+    setLinkedFinding(current => (current && current !== 'gone' && current.id === linkedId ? current : null));
+    locateFinding(linkedId, query => fetchFindings(project, query, controller.signal), () => fetchOverview(project, controller.signal).then(o => o.checks))
+      .then(found => { if (!controller.signal.aborted) setLinkedFinding(found ?? 'gone'); })
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : translate(MSG, 'findingsFailed')); });
     return () => controller.abort();
-  }, [project, snapshotId, status, revision]);
+  }, [project, linkedId, revision]);
+  const closeLinked = () => setQuery(q => { const next = new URLSearchParams(q); next.delete('finding'); return next; }, { replace: true });
+
+  const wide = isWorkspaceWide(status);
+  useEffect(() => {
+    if (!wide && !snapshotId) return;
+    const controller = new AbortController();
+    const request = wide ? { status: status === 'mine' ? 'open' as const : 'resolved' as const, limit: FINDINGS_LIMIT } : { snapshotId, status: status === 'open' || status === 'decided' ? status : undefined };
+    fetchFindings(project, request, controller.signal)
+      .then(list => { setCapped(wide && list.length >= FINDINGS_LIMIT); const shownNow = list.filter(f => inView(f, status, userId)); setFindings(wide ? latestPerProblem(shownNow) : shownNow); })
+      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : translate(MSG, 'findingsFailed')); });
+    return () => controller.abort();
+  }, [project, snapshotId, status, wide, userId, revision]);
+  const changed = (next: Finding) => {
+    setFindings(list => (list ?? []).map(x => (x.id === next.id ? next : x)).filter(x => inView(x, status, userId)));
+    setLinkedFinding(current => (current && current !== 'gone' && current.id === next.id ? next : current));
+  };
 
   const [mailing, setMailing] = useState(false);
   async function emailNow() {
@@ -216,6 +320,8 @@ function Findings({ project }: { project: string }) {
   if (!overview) return <div className="py-20 flex justify-center"><Spin /></div>;
 
   const selected = overview.checks.find(c => c.snapshotId === snapshotId) ?? null;
+  // The finding a link opened is already on top: the list below does not repeat it.
+  const shownAbove = linkedId && linkedFinding && linkedFinding !== 'gone' ? linkedFinding.id : null;
   const anyStale = overview.checks.some(c => c.stale);
   return <div className="space-y-5">
     {!overview.confirmed && <Alert type="warning" showIcon title={m('notConfirmed')}
@@ -234,7 +340,7 @@ function Findings({ project }: { project: string }) {
           ? <>{m.rich('afterBaseline', { hash: <code key="h">{overview.baselineCommit.slice(0, 7)}</code> })}</>
           : <>{m('everyCommit')}</>)}
       </div>
-      <div className="flex flex-wrap gap-2">
+      {manages && <div className="flex flex-wrap gap-2">
         <Tooltip title={m('mailTip')}>
           <Button icon={<Mail size={14} />} loading={mailing} disabled={!overview.confirmed || running} onClick={() => void emailNow()}>{m('mail')}</Button>
         </Tooltip>
@@ -242,38 +348,46 @@ function Findings({ project }: { project: string }) {
         <Tooltip title={m('runTip')}>
           <Button type="primary" icon={<ScanSearch size={14} />} loading={running || checking} disabled={!overview.confirmed} onClick={() => void check()}>{checking ? m('checking') : m('run')}</Button>
         </Tooltip>
-      </div>
+      </div>}
     </div>
+    {!manages && <p className="text-sm text-[var(--at-muted)]">{m('readOnly')}</p>}
+
+    {linkedId && !linkedFinding && !error && <p role="status" className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Spin size="small" />{m('linkedLoading')}</p>}
+    {linkedId && linkedFinding && <section aria-label={m('linkedTitle')} className="space-y-3">
+      <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{m('linkedTitle')}</h3><Button size="small" onClick={closeLinked}>{m('closeLinked')}</Button></div>
+      {linkedFinding === 'gone' ? <Alert type="info" showIcon title={m('linkedGone')} /> : <FindingCard finding={linkedFinding} project={project} manages={manages} onChange={changed} />}
+    </section>}
 
     {!overview.checks.length
       ? <div className={panel}><Empty description={overview.confirmed ? m('noneChecked') : m('nothing')} /></div>
       : <>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="w-full sm:w-96">
+          {!wide && <div className="w-full sm:w-96">
             <label htmlFor="conformance-commit" className="block text-xs text-[var(--at-muted)] mb-1">{m('commitLabel')}</label>
             <Select id="conformance-commit" className="w-full" value={snapshotId} onChange={value => { setFindings(null); setSnapshotId(value); }}
               options={overview.checks.map(c => ({ value: c.snapshotId, label: `${c.snapshotHash} · ${formatDate(c.commitDate)} · ${m('findingsCount', { count: c.counts.findings })}${c.stale ? m('recheck') : ''}` }))} />
-          </div>
-          <Segmented<Status> aria-label={m('which')} value={status} onChange={value => { setFindings(null); setStatus(value); }} options={[{ value: 'open', label: m('open') }, { value: 'decided', label: m('decided') }, { value: 'all', label: m('all') }]} />
+          </div>}
+          <div className="max-w-full overflow-x-auto"><Segmented<FindingView> aria-label={m('which')} value={status} onChange={value => { setFindings(null); setStatus(value); }}
+            options={[{ value: 'open', label: m('open') }, { value: 'mine', label: m('mine') }, { value: 'resolved', label: m('resolvedView') }, { value: 'decided', label: m('decided') }, { value: 'all', label: m('all') }]} /></div>
         </div>
-        {selected && <p className="text-xs text-[var(--at-muted)]">
+        {wide && <p className="text-xs text-[var(--at-muted)]">{m('acrossCommits')}{capped && ` ${m('capped', { n: FINDINGS_LIMIT })}`}</p>}
+        {!wide && selected && <p className="text-xs text-[var(--at-muted)]">
           {m('summary', { files: selected.counts.files, unmapped: selected.counts.unmappedFiles, errors: m('errors', { count: selected.counts.errors }), warnings: m('warnings', { count: selected.counts.warnings }), date: when(selected.checkedAt) })}
           {selected.unresolvedRules.length > 0 && m('unresolved', { count: selected.unresolvedRules.length })}
         </p>}
         {findings === null
           ? <div className="py-10 flex justify-center"><Spin /></div>
           : !findings.length
-            ? <div className={panel}><Empty description={status === 'open' ? m('noOpen') : m('noFindings')} /></div>
-            : <div className="space-y-3">{findings.map(f => <FindingCard key={f.id} finding={f} project={project}
-              onChange={next => setFindings(list => (list ?? []).map(x => (x.id === next.id ? next : x)).filter(x => status === 'all' || (status === 'open') === !x.decision))} />)}</div>}
+            ? <div className={panel}><Empty description={status === 'open' ? m('noOpen') : status === 'mine' ? m('noMine') : status === 'resolved' ? m('noResolved') : m('noFindings')} /></div>
+            : <div className="space-y-3">{findings.filter(f => !shownAbove || f.id !== shownAbove).map(f => <FindingCard key={f.id} finding={f} project={project} manages={manages} onChange={changed} />)}</div>}
       </>}
   </div>;
 }
 
 export default function ConformanceFindings() {
   const m = useMessages(MSG);
-  return <WorkspacePage title={m('title')} description={m('intro')}
-    details={<p>{m.rich('details', { format: <code key="f">type(scope): summary</code>, task: <code key="t">Task:</code>, arch: <code key="a">Arch-Change:</code> })}</p>}>
-    {project => <Findings key={project} project={project} />}
+  return <WorkspacePage scope="readable" title={m('title')} description={m('intro')}
+    details={<><p>{m.rich('details', { format: <code key="f">type(scope): summary</code>, task: <code key="t">Task:</code>, arch: <code key="a">Arch-Change:</code> })}</p><p>{m('limits')}</p></>}>
+    {(project, _dirty, manages) => <Findings key={project} project={project} manages={manages} />}
   </WorkspacePage>;
 }

@@ -1,14 +1,22 @@
-// The Ask-AI dock of a workspace: what it is asked about (the element in focus), the questions it suggests, and the
-// request it sends to the workspace's mentor (POST /projects/:id/chat, which adds a FOCUS block for the element; see
+// The AI mentor's panel: what it is asked about (an element, a learning step, a Jira task, a finding), the questions it
+// suggests, and the request it sends to the workspace's mentor (POST /projects/:id/chat, which adds a FOCUS block for the element; see
 // BE/src/domain/mentor/focus.ts). Answers and the saved conversations are the same as on the AI Insights page.
 
-import { apiRequest } from '../api/client.ts';
+import { ApiError, apiRequest } from '../api/client.ts';
 import type { ChatEvidence } from './chat-answer.ts';
 
-export type AskFocusKind = 'component' | 'file' | 'dependency';
+/** Elements of a snapshot, then records of the workspace: a step of an assigned path, a Jira task, a conformance finding. */
+export type AskFocusKind = 'component' | 'file' | 'dependency' | 'learning' | 'jira' | 'finding';
+const ELEMENT_KINDS: readonly string[] = ['component', 'file', 'dependency'];
+const RECORD_KINDS: readonly string[] = ['learning', 'jira', 'finding'];
+export const isElementFocus = (focus: { kind: AskFocusKind }) => ELEMENT_KINDS.includes(focus.kind);
 export interface AskFocusPart { id: string; name: string; files?: string[] }
-/** What the person was looking at when they asked; the server describes it from the snapshot. */
-export interface AskFocus extends AskFocusPart { kind: AskFocusKind; to?: AskFocusPart; snapshotId?: string }
+/** What the person was looking at when they asked; the server describes it from the snapshot, or from the record's id. */
+export interface AskFocus extends AskFocusPart {
+  kind: AskFocusKind; to?: AskFocusPart; snapshotId?: string;
+  /** The assigned path a learning step belongs to. */
+  pathId?: string;
+}
 
 /** As the server accepts them (FOCUS_LIMITS in BE/src/domain/mentor/focus.ts). */
 export const FOCUS_FILE_LIMIT = 400;
@@ -17,9 +25,10 @@ export const ASK_TIMEOUT_MS = 120_000;
 /** The last segment of a path, for a short label. */
 const base = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
-/** The words on the focus chip: a component's name, a file's name, or "A → B". */
+/** The words on the focus chip: a component's name, a file's name, "A → B", a task's key, or a record's title. */
 export function focusLabel(focus: AskFocus): string {
   if (focus.kind === 'dependency') return `${focus.name} → ${focus.to?.name ?? ''}`;
+  if (focus.kind === 'jira') return focus.id;
   return focus.kind === 'file' ? base(focus.name || focus.id) : focus.name || focus.id;
 }
 
@@ -41,10 +50,22 @@ const SUGGESTIONS: Record<AskFocusKind | 'workspace', Record<Language, string[]>
     en: ['Why does {name} depend on {to}?', 'Which files make {name} depend on {to}?', 'Is this dependency expected in this architecture?'],
     vi: ['Vì sao {name} phụ thuộc vào {to}?', 'Những file nào làm {name} phụ thuộc vào {to}?', 'Phụ thuộc này có hợp với kiến trúc không?'],
   },
+  learning: {
+    en: ['What should I take away from this step?', 'How does this step relate to the rest of the architecture?', 'Give me a hint, not the answer.'],
+    vi: ['Cần nắm được gì từ bước này?', 'Bước này liên quan thế nào tới phần còn lại của kiến trúc?', 'Cho tôi một gợi ý, đừng cho đáp án.'],
+  },
+  jira: {
+    en: ['What did the commits of {name} change in the architecture?', 'Which components does {name} touch?', 'What should I check before continuing {name}?'],
+    vi: ['Các commit của {name} đã thay đổi gì trong kiến trúc?', '{name} động tới những thành phần nào?', 'Cần kiểm tra gì trước khi làm tiếp {name}?'],
+  },
+  finding: {
+    en: ['Why is this a problem for the architecture?', 'What is the smallest change that would resolve it?', 'What could that change affect?'],
+    vi: ['Vì sao đây là vấn đề với kiến trúc?', 'Thay đổi nhỏ nhất để xử lý nó là gì?', 'Thay đổi đó có thể ảnh hưởng tới đâu?'],
+  },
 };
 
-/** The tab of the workspace the dock sits beside. */
-export type AskView = 'start' | 'containers' | 'components' | 'screens' | 'flows' | 'dependencies';
+/** What the panel sits beside: a tab of the workspace, or another of its pages. */
+export type AskView = 'start' | 'containers' | 'components' | 'screens' | 'flows' | 'dependencies' | 'compare' | 'tasks' | 'findings';
 
 const VIEW_NAME: Record<AskView, Record<Language, string>> = {
   start: { en: 'this architecture', vi: 'kiến trúc này' },
@@ -53,6 +74,9 @@ const VIEW_NAME: Record<AskView, Record<Language, string>> = {
   screens: { en: 'the Screens view', vi: 'góc nhìn Màn hình' },
   flows: { en: 'the Feature Flow view', vi: 'góc nhìn Luồng chức năng' },
   dependencies: { en: 'the Dependencies map', vi: 'bản đồ Phụ thuộc' },
+  compare: { en: 'the recent changes', vi: 'các thay đổi gần đây' },
+  tasks: { en: 'the Jira tasks', vi: 'các task Jira' },
+  findings: { en: 'the conformance findings', vi: 'các phát hiện về tuân thủ kiến trúc' },
 };
 const VIEW_ASK: Record<AskView, Record<Language, string>> = {
   start: { en: 'the main parts and what to read first', vi: 'các phần chính và nên đọc gì trước' },
@@ -61,6 +85,9 @@ const VIEW_ASK: Record<AskView, Record<Language, string>> = {
   screens: { en: 'the main screens and which backend calls they make', vi: 'các màn hình chính và lời gọi backend của chúng' },
   flows: { en: 'how a request goes from its endpoint through handler, use case, service and data, with one example', vi: 'một request đi từ endpoint qua handler, use case, service tới dữ liệu thế nào, kèm một ví dụ' },
   dependencies: { en: 'the main groups and the heaviest dependencies between them', vi: 'các nhóm chính và những phụ thuộc nặng nhất giữa chúng' },
+  compare: { en: 'what changed in the architecture and which commits did it', vi: 'kiến trúc đã thay đổi gì và commit nào làm việc đó' },
+  tasks: { en: 'what the linked commits changed in the architecture', vi: 'các commit được liên kết đã thay đổi gì trong kiến trúc' },
+  findings: { en: 'which rules are broken, and where', vi: 'quy tắc nào bị vi phạm, và ở đâu' },
 };
 const BRIEF: Record<Language, string> = {
   en: 'Answer in at most 4 short bullet points, under 80 words.',
@@ -78,6 +105,12 @@ export function quickExplain(view: AskView, focus: AskFocus | null, language: La
     const name = focusLabel(focus);
     const what = focus.kind === 'dependency'
       ? (language === 'vi' ? `Giải thích nhanh vì sao có phụ thuộc ${name}.` : `Quickly explain why ${name} exists.`)
+      : focus.kind === 'learning'
+      ? (language === 'vi' ? `Tóm tắt nhanh bước học "${name}": cần hiểu điều gì. Nếu là câu hỏi, chỉ gợi ý, không nêu đáp án.` : `Quickly sum up the learning step "${name}": what to understand. If it is a question, give a hint, not the answer.`)
+      : focus.kind === 'jira'
+      ? (language === 'vi' ? `Giải thích nhanh task ${name}: các commit của nó đã thay đổi gì trong kiến trúc.` : `Quickly explain task ${name}: what its commits changed in the architecture.`)
+      : focus.kind === 'finding'
+      ? (language === 'vi' ? `Giải thích nhanh phát hiện "${name}": vì sao bị báo và nên xử lý từ đâu.` : `Quickly explain the finding "${name}": why it was raised and where to start fixing it.`)
       : (language === 'vi' ? `Giải thích nhanh ${name}: nó làm gì, dùng gì, ai dùng nó.` : `Quickly explain ${name}: what it does, what it uses, what uses it.`);
     return `${what} ${BRIEF[language]}`;
   }
@@ -91,17 +124,33 @@ export function quickExplain(view: AskView, focus: AskFocus | null, language: La
 export function suggestedQuestions(focus: AskFocus | null, language: Language): string[] {
   const list = SUGGESTIONS[focus?.kind ?? 'workspace'][language];
   if (!focus) return list;
-  const name = focus.kind === 'file' ? base(focus.name || focus.id) : focus.name || focus.id;
+  const name = focus.kind === 'dependency' ? focus.name || focus.id : focusLabel(focus);
   return list.map(q => q.replaceAll('{name}', name).replaceAll('{to}', focus.to?.name ?? ''));
 }
 
 /** The focus as the server reads it: files capped, empty parts left out. */
 export function focusPayload(focus: AskFocus): Record<string, unknown> {
+  // A record is looked up by the server from its id: besides its name, nothing the page knows about it is sent.
+  if (!isElementFocus(focus)) {
+    return { kind: focus.kind, id: focus.id, ...(focus.name ? { name: focus.name } : {}), ...(focus.kind === 'learning' && focus.pathId ? { pathId: focus.pathId } : {}) };
+  }
   const part = (p: AskFocusPart) => ({ id: p.id, name: p.name, ...(p.files?.length ? { files: p.files.slice(0, FOCUS_FILE_LIMIT) } : {}) });
   return {
     kind: focus.kind, ...part(focus),
     ...(focus.kind === 'dependency' && focus.to ? { to: part(focus.to) } : {}),
     ...(focus.snapshotId ? { snapshotId: focus.snapshotId } : {}),
+  };
+}
+
+/** The focus of a saved message; null when there is none, or none this page knows. */
+export function readFocus(value: unknown): AskFocus | null {
+  const v = value as Partial<AskFocus> | null;
+  if (!v || typeof v !== 'object' || typeof v.id !== 'string' || typeof v.kind !== 'string') return null;
+  if (!ELEMENT_KINDS.includes(v.kind) && !RECORD_KINDS.includes(v.kind)) return null;
+  const to = v.to && typeof v.to.id === 'string' ? { id: v.to.id, name: typeof v.to.name === 'string' ? v.to.name : v.to.id } : null;
+  return {
+    kind: v.kind, id: v.id, name: typeof v.name === 'string' ? v.name : v.id, ...(to ? { to } : {}),
+    ...(typeof v.snapshotId === 'string' ? { snapshotId: v.snapshotId } : {}), ...(typeof v.pathId === 'string' ? { pathId: v.pathId } : {}),
   };
 }
 
@@ -111,12 +160,14 @@ export interface AskAnswer {
   evidence: ChatEvidence | null;
   model: { name: string; host: string; external: boolean };
   labelCheck?: unknown;
+  /** Newer servers name the documents behind the answer; read with readDocumentSources. */
+  documentSources?: unknown;
   conversation: { id: string; title: string } | null;
 }
 
-/** The body of one question: the conversation so far, where it is saved, and the element in focus. */
-export function askBody(turns: readonly AskTurn[], conversationId: string | null, focus: AskFocus | null) {
-  return { messages: turns, ...(conversationId ? { conversationId } : {}), ...(focus ? { focus: focusPayload(focus) } : {}) };
+/** The body of one question: the conversation so far, where it is saved, the snapshot on the page and what is in focus. */
+export function askBody(turns: readonly AskTurn[], conversationId: string | null, focus: AskFocus | null, snapshotId?: string) {
+  return { messages: turns, ...(conversationId ? { conversationId } : {}), ...(snapshotId ? { snapshotId } : {}), ...(focus ? { focus: focusPayload(focus) } : {}) };
 }
 
 export async function askMentor(projectId: string, body: ReturnType<typeof askBody>, signal?: AbortSignal): Promise<AskAnswer> {
@@ -126,7 +177,18 @@ export async function askMentor(projectId: string, body: ReturnType<typeof askBo
   return res.data;
 }
 
-/** Ctrl+J (Cmd+J on a Mac) opens and closes the dock, except while typing in a field that is not the dock's own. */
+/** Whether the account may ask here: 'no' when the server says so, or does not show it the workspace; 'error' when the server could not be asked. */
+export type MentorAccess = 'loading' | 'yes' | 'no' | 'error';
+export async function fetchMentorAccess(projectId: string, signal?: AbortSignal): Promise<'yes' | 'no' | 'error'> {
+  try {
+    const res = await apiRequest<{ data?: { canChat?: unknown } }>(`/projects/${encodeURIComponent(projectId)}/chat/capabilities`, { signal });
+    return res.data?.canChat === true ? 'yes' : 'no';
+  } catch (error) {
+    return error instanceof ApiError && [401, 403, 404].includes(error.status) ? 'no' : 'error';
+  }
+}
+
+/** Ctrl+J (Cmd+J on a Mac) opens and closes the panel. */
 export function isDockShortcut(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
   return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j';
 }

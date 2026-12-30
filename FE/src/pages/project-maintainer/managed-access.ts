@@ -8,7 +8,7 @@ export function describeAccessError(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** The workspace a page opens first: the one in the link when the account maintains it, else the first it maintains. */
-export function pickWorkspace(projects: readonly ProjectSummary[], requested?: string | null) {
-  return projects.find(p => p.id === requested)?.id ?? projects[0]?.id ?? '';
+/** The workspace a page opens first: the one in the link when it is listed, else the first the account maintains, else the first. */
+export function pickWorkspace(projects: readonly ProjectSummary[], requested?: string | null, managed?: ReadonlySet<string>) {
+  return projects.find(p => p.id === requested)?.id ?? projects.find(p => managed?.has(p.id))?.id ?? projects[0]?.id ?? '';
 }

@@ -17,6 +17,7 @@ import { ProjectModel } from "../src/infrastructure/database/models/ProjectModel
 import { ProjectMemberModel } from "../src/infrastructure/database/models/ProjectMemberModel.js";
 import { OnboardingPathModel } from "../src/infrastructure/database/models/OnboardingPathModel.js";
 import { SpaceAccountModel } from "../src/infrastructure/database/models/BillingModels.js";
+import { MongoMaterialStore } from "../src/infrastructure/repositories/MongoMaterialStore.js";
 import { spaceKeyOf } from "../src/domain/billing/billing.js";
 import { UserRole, UserStatus } from "../src/domain/entities/User.js";
 import { OrganizationRole } from "../src/domain/entities/Organization.js";
@@ -186,7 +187,8 @@ async function seedPath(projectId: string, by: string) {
   ];
   await OnboardingPathModel.updateOne(
     { projectId, title: WELCOME_PATH },
-    { $set: { description: SEED_NOTE, status: "published", steps, updatedBy: by }, $setOnInsert: { createdBy: by, revision: 1 } },
+    // Given by itself to whoever joins (newcomer2, invited during a demo).
+    { $set: { description: SEED_NOTE, status: "published", autoAssign: true, steps, updatedBy: by },$setOnInsert: { createdBy: by, revision: 1 } },
     { upsert: true },
   );
 }
@@ -206,6 +208,8 @@ async function remove() {
     if (projectIds.length) related += (await db.collection(name).deleteMany({ projectId: { $in: projectIds } })).deletedCount;
     if (orgIds.length) related += (await db.collection(name).deleteMany({ organizationId: { $in: orgIds } })).deletedCount;
   }
+  // Uploaded learning documents name their workspace in the file's metadata.
+  for (const id of projectIds) await new MongoMaterialStore().removeByProject(id);
   await SpaceAccountModel.deleteMany({ spaceKey: { $in: [
     ...orgIds.map(organizationId => spaceKeyOf({ kind: "organization", organizationId })),
     ...userIds.map(userId => spaceKeyOf({ kind: "personal", userId })),

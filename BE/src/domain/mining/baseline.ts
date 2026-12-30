@@ -35,8 +35,12 @@ interface ExtractedGraph {
   nodes: readonly { id: string }[];
 }
 
+/** The versions that read re-exports, require and import(). */
+const READS_STATIC = ['static-links', 'no-static-package-links', 'no-static-links'];
 /** The versions that link package and alias imports of JavaScript/TypeScript, and those that read Java and Kotlin by type. */
-const READS_PACKAGES = ['package-links', 'no-package-links'], BY_TYPE = ['java-types', ...READS_PACKAGES];
+const READS_PACKAGES = ['package-links', 'no-package-links', ...READS_STATIC], BY_TYPE = ['java-types', ...READS_PACKAGES];
+
+const isJavaScript = (n: { id: string }) => /\.([jt]sx?|[cm][jt]s)$/.test(n.id);
 
 /**
  * Whether two graphs can be diffed. The extractor versions read everything alike except Go, Java, Kotlin and
@@ -48,14 +52,18 @@ const READS_PACKAGES = ['package-links', 'no-package-links'], BY_TYPE = ['java-t
  * - Kotlin: only those read it. Beside another version, whether the other commit had Kotlin files is not known;
  * - JavaScript/TypeScript: "package-links" has imports linked through an alias or a workspace package, which the versions
  *   before left out, so it does not compare with them when they had such files. "no-package-links" looked and found none.
+ *   "static-links" is the same for re-exports, `require` and `import()`, and "no-static-..." looked and found none.
  */
 export function sameExtraction(before: ExtractedGraph, after: ExtractedGraph): boolean {
   const a = before.extractor || 'v1', b = after.extractor || 'v1';
   if (a === b) return true;
   const has = (graph: ExtractedGraph, ext: string) => graph.nodes.some(n => n.id.endsWith(ext));
   if ((a === 'v1') !== (b === 'v1') && (has(before, '.go') || has(after, '.go'))) return false;
-  const leftOut = (version: string, graph: ExtractedGraph) => !READS_PACKAGES.includes(version) && graph.nodes.some(n => /\.[jt]sx?$/.test(n.id));
-  if ((a === 'package-links' && leftOut(b, after)) || (b === 'package-links' && leftOut(a, before))) return false;
+  const leftOut = (version: string, graph: ExtractedGraph) => !READS_PACKAGES.includes(version) && graph.nodes.some(isJavaScript);
+  const linksPackages = (version: string) => version === 'package-links' || version === 'no-static-package-links';
+  if ((linksPackages(a) && leftOut(b, after)) || (linksPackages(b) && leftOut(a, before))) return false;
+  const missedStatic = (version: string, graph: ExtractedGraph) => !READS_STATIC.includes(version) && graph.nodes.some(isJavaScript);
+  if ((a === 'static-links' && missedStatic(b, after)) || (b === 'static-links' && missedStatic(a, before))) return false;
   return !(BY_TYPE.includes(a) !== BY_TYPE.includes(b) && ((has(before, '.java') && has(after, '.java')) || has(before, '.kt') || has(after, '.kt')));
 }
 

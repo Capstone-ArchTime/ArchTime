@@ -1,4 +1,4 @@
-import { apiRequest } from '@/api/client';
+import { apiDownload, apiRequest } from '@/api/client';
 import { canonicalStatus, type CanonicalStatus } from './canonical-map.ts';
 
 // Learning paths: written by a workspace's mentors, given to its members, followed step by step.
@@ -13,7 +13,10 @@ export interface TourTarget {
   label: string;
   signature: string;
 }
-export type StepKind = 'tour' | 'component' | 'commit' | 'adr' | 'question';
+export type StepKind = 'tour' | 'component' | 'commit' | 'adr' | 'question' | 'material';
+/** A document to read: an https link, or a file uploaded to ArchTime (PDF, DOCX, PPTX). */
+export type MaterialType = 'pdf' | 'docx' | 'pptx' | 'link';
+export type Material = { source: 'link' | 'upload'; url?: string; fileId?: string; name: string; type: MaterialType; size?: number };
 export type PathStatus = 'draft' | 'published';
 
 /**
@@ -28,6 +31,7 @@ export type Question = { prompt: string; options: string[]; correctIndex?: numbe
 
 export type PathStep = {
   tour?: TourTarget;
+  material?: Material;
   id: string; kind: StepKind; title: string; body: string;
   componentId?: string; adrId?: string; commitTitle?: string; question?: Question;
   revision: StepRevision; assessment?: StepAssessment;
@@ -54,6 +58,8 @@ export type MyPath = Progress & {
   nextStep: NextStep | null;
   /** F1: the plan version learned (null: given before versions); its state. */
   version?: number | null; state?: AssignmentState;
+  /** How they did on the questions (older servers leave it out); 'auto': given on joining the workspace. */
+  score?: Score; assignedBy?: 'auto' | 'manual';
 };
 export type LearnerPath = {
   id: string; projectId: string; title: string; description: string; steps: LearnerStep[];
@@ -71,15 +77,18 @@ export type PathSummary = {
   assigned: number; finished: number; outdatedSteps: number; missingSteps: number;
   /** F1: the latest published version, and how many people still learn an older one. */
   publishedVersion?: number | null; onOlderVersion?: number;
+  /** Given by itself to everyone who joins the workspace, once published. */
+  autoAssign?: boolean;
 };
 export type MentorPath = {
   id: string; projectId: string; title: string; description: string; status: PathStatus; steps: PathStep[]; revision: number; updatedAt: string;
-  assessment?: AssessmentSettings; publishedVersion?: number | null;
+  assessment?: AssessmentSettings; publishedVersion?: number | null; autoAssign?: boolean;
 };
 export type LearnerProgress = Progress & {
   userId: string; name: string | null; email: string | null; assignedAt: string; lastActivityAt: string;
-  steps: { stepId: string; completed: boolean; completedAt: string | null; attempts: number }[];
-  version?: number | null; state?: AssignmentState; score?: Score;
+  /** `correct` of a finished question; servers that leave it out are read through the score. */
+  steps: { stepId: string; completed: boolean; completedAt: string | null; attempts: number; correct?: boolean | null }[];
+  version?: number | null; state?: AssignmentState; score?: Score; assignedBy?: 'auto' | 'manual';
 };
 export type PathProgress = {
   path: { id: string; title: string; status: PathStatus; steps: { id: string; kind: StepKind; title: string }[]; publishedVersion?: number | null; assessment?: AssessmentSettings };
@@ -178,6 +187,28 @@ export async function assignPath(projectId: string, pathId: string, userIds: str
 
 export async function unassignPath(projectId: string, pathId: string, userId: string): Promise<void> {
   await apiRequest(`${one(projectId, pathId)}/assignments/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+}
+
+const materials = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/onboarding-materials`;
+
+/** Uploads a document for the steps of this workspace's paths; the server checks its type and size again. */
+export async function uploadMaterial(projectId: string, file: File, type: string): Promise<Material> {
+  const body = await apiRequest<Envelope<{ material: Material }>>(materials(projectId), {
+    method: 'POST', headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name) }, body: file,
+  }, 120_000);
+  const material = data(body, 'uploaded file').material;
+  if (!material || typeof material.fileId !== 'string') throw new Error('The server returned an invalid uploaded file.');
+  return material;
+}
+
+/** An uploaded document; asked for with the session, so only people of the workspace get it. */
+export async function downloadMaterial(projectId: string, fileId: string): Promise<{ blob: Blob; filename: string | null }> {
+  return apiDownload(`${materials(projectId)}/${encodeURIComponent(fileId)}`, {}, 120_000);
+}
+
+/** The document as pages to read here (a PDF, whatever it was uploaded as), for the same people as the file itself. A Word file or a deck is turned into one the first time, which takes a while. */
+export async function previewMaterial(projectId: string, fileId: string, signal?: AbortSignal): Promise<Blob> {
+  return (await apiDownload(`${materials(projectId)}/${encodeURIComponent(fileId)}/preview`, { signal }, 300_000)).blob;
 }
 
 const person = (projectId: string, pathId: string, userId: string) => `${one(projectId, pathId)}/assignments/${encodeURIComponent(userId)}`;

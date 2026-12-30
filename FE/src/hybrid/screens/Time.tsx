@@ -104,11 +104,17 @@ export default function Time({ h, nav, pick, list: listed }: { h: Hybrid; nav: R
   const tell = (i: ChangeItem | undefined) => { cam.set(null); if (!i) setPanelOpen(undefined); go({ sel: i && keyOf ? keyOf(i.row.id) : undefined }, { quiet: true }); };
   const reset = () => { cam.set(null); setPanelOpen(undefined); };
 
+  // Beside the panel each of the two moments may be too narrow for two parts next to each other: they stand one under the other, whole.
+  const tight = !overlay && room.w >= 900 && (room.w - 372) / 2 < 384 && (panelOpen === 'list' || (panelOpen === 'proof' && !!item));
   const drawPair = useCallback((f: Frame, list: ChangeItem[], told?: ChangeItem) => {
+    if (tight) {
+      const { ids } = partsShown(f.pair, list, Math.max(2, Math.floor(((room.h - 46) / 0.74 - 46) / 90)), false), end = f.pair.diff.links.find(l => l.id === told?.row.id);
+      return pairDrawing(f.pair, end ? new Set([end.source, end.target]) : ids, say, { told: told?.row.id, aspect: 1, maxWires: 12, column: true });
+    }
     const width = overlay || room.w < 640 ? room.w : room.w / 2, cols = Math.max(2, Math.floor((width + 60) / 276)), rows = Math.max(2, Math.floor((room.h - 20) / 86));
     const { ids } = partsShown(f.pair, list, Math.min(cols * rows, expert ? 40 : 12), amount === 'all' ? 'around' : amount === 'parts');
     return pairDrawing(f.pair, ids, say, { told: told?.row.id, aspect: width / Math.max(160, room.h), maxWires: amount === 'all' ? Infinity : expert || amount === 'parts' ? 40 : 12, scene: `${h.id}|${f.a.id}|${f.level}|${overlay}|${amount}|${expert}|${room.w}|${room.h}` });
-  }, [room, overlay, amount, expert, say, h.id]);
+  }, [room, overlay, amount, expert, say, h.id, tight]);
   const drawing = useMemo(() => (frame ? drawPair(frame, items, item) : undefined), [frame, items, item, drawPair]);
 
   // Playing keeps the start and moves the end, one commit at a time, each shown once it is read.
@@ -235,7 +241,7 @@ export default function Time({ h, nav, pick, list: listed }: { h: Hybrid; nav: R
             : <div className={`flex min-h-0 flex-1 ${dock === 'below' ? 'flex-col' : ''}`}><div className={`relative flex min-h-0 min-w-0 flex-1 ${overlay ? '' : 'max-md:flex-col'}`}>{overlay ? <div className="flex min-w-0 flex-1" data-commit={`${fa.hash}..${fb.hash}`}><Stage drawing={drawing} label={`${m('overlay')}, ${m('span', { from: formatDate(fa.date), to: formatDate(fb.date) })}`} camera={cam} expert={expert} selected={isNode ? current : undefined} wire={isNode ? undefined : current} onSelect={onCard} focus={focusIds} edited={expert || verdict === 'inside' ? 'edge' : 'mark'} inset={inset} reserve={46} least={0.74} calm={!expert} /></div> : <>{pane('before')}<div aria-hidden className="shrink-0 bg-[var(--at-overlay-edge)] max-md:h-px md:w-px" />{pane('after')}</>}
               <div className="absolute bottom-3 left-[148px] z-10 max-md:left-[138px]"><AmountMenu drawing={drawing} amount={amount} expert={expert} onAmount={x => { setAmount(x); cam.set(null); }} /></div>
               {!dock && beside}</div>{/* Its own length is scrolled inside: it never makes the drawings taller. */}{dock && <div className={`relative shrink-0 ${dock === 'beside' ? 'w-[368px]' : 'h-[312px]'}`}>{beside}</div>}</div>}
-      {frame && <div className="flex min-h-[60px] shrink-0 items-center gap-3 border-t max-md:flex-wrap border-[var(--at-line)] py-2 pl-5 pr-3" data-change={current ?? ''} data-reading={item?.reading}>
+      {frame && <div className="flex min-h-[60px] shrink-0 items-center gap-3 border-t max-md:flex-wrap border-[var(--at-line)] py-2 pl-5 pr-3" data-change={current ?? ''} data-reading={item?.reading} data-keep-clear>
         {!item ? <>
           <p className="min-w-0 flex-1 text-[15px]"><span className="line-clamp-2">{pick && ahead ? m('preparing', ahead) : playing || pending ? <><b className="font-semibold">{m('nowPlaying', { date: formatDate(fb.date) })}</b> {playing && stops.length < end - a && <span className="text-[var(--at-muted)]" data-stops>{m('playSome', { n: stops.length, total: end - a })} </span>}<span className="text-[var(--at-muted)]">{fb.title.split('\n')[0]}</span></> : verdict === 'none' ? m('noneHelp') : verdict === 'inside' ? m('insideHelp') : m(steps.length < items.length ? (expert ? 'toldOf' : 'toldMain') : 'toldN', { count: steps.length, total: items.length })}</span></p>
           {within && !playing && <Action onClick={() => { reset(); setAmount('short'); go({ level: within.id, a: fa.hash, b: fb.hash, sel: undefined }); }} data-within={within.id}>{m('within', { name: within.name })}<ArrowRight size={16} aria-hidden /></Action>}

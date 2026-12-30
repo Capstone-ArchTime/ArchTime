@@ -108,3 +108,26 @@ test('a replay stops at every commit of a short way, and at 40 of a long one: th
   }
   const unknown = line(200); unknown[50] = { id: '50', baseline: null }; assert.ok(playStops(unknown, 0, 199, 40).includes(50), 'a commit whose size is not known is not passed over');
 });
+
+test('each side says what its own commit has: files before and after, and how much a link carried', () => {
+  const sized = (id, n) => ({ ...part(id), members: Array.from({ length: n }, (_, k) => ({ path: `${id}/${k}.ts`, lines: 1 })) });
+  const pair = pairOf(view([sized('a', 14), part('b')], [link('a', 'b', 2)]), view([sized('a', 15), part('b'), part('c')], [link('a', 'b', 3), link('a', 'c', 1)]));
+  const ids = new Set(pair.diff.rows.filter(r => r.type === 'node').map(r => r.id)), told = pair.diff.links.find(l => l.evidenceCount === 1).id;
+  for (const column of [false, true]) {
+    const d = pairDrawing(pair, ids, say, { aspect: 1.2, maxWires: 12, told, column }), was = sideOf(d, 'before'), now = sideOf(d, 'after');
+    const card = (x, name) => x.cards.find(c => c.name === name), wire = x => x.wires.find(w => w.target.endsWith('b'));
+    assert.deepEqual([card(was, 'A').sub, card(now, 'A').sub, card(was, 'B').sub, card(now, 'B').sub], ['14', '15', '4', '4']);
+    assert.deepEqual([card(was, 'A').node.members.length, card(now, 'A').node.members.length], [14, 15]);
+    assert.deepEqual([wire(was).weight, wire(now).weight, wire(was).from, wire(now).from], [2, 3, 'before', 'after']);
+    assert.equal(card(was, 'A').id, card(now, 'A').id);
+    assert.equal(card(was, 'A').change, 'modified');
+    assert.ok(!card(was, 'C') && card(now, 'C'), 'a part that is new is not drawn before');
+  }
+});
+
+test('in a narrow pane the two ends of the link stand one under the other, first', () => {
+  const pair = KINDS.added(8), key = keysOf(pair), l = pair.diff.links.at(-1);
+  const d = pairDrawing(pair, new Set(pair.diff.rows.filter(r => r.type === 'node').map(r => r.id)), say, { aspect: 1, maxWires: 12, told: l.id, column: true });
+  assert.equal(new Set(d.plan.cards.map(c => c.x)).size, 1);
+  assert.deepEqual([...d.plan.cards].sort((a, b) => a.y - b.y).slice(0, 2).map(c => c.id), [key(l.source), key(l.target)]);
+});

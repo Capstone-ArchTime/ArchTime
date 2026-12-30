@@ -13,6 +13,8 @@
 // Pure and deterministic (N-07): no clock, no randomness, every list sorted, so the same input gives the same output
 // whatever order it came in. Files and imports come from buildView.ts fileDependencies (resolved, file to file).
 
+import { referenceNote, type ReferenceNote } from './moduleReference.js';
+
 export interface ConformanceComponent { id: string; name: string; pathPrefixes?: string[] }
 export interface ConformanceRule {
   id: string;
@@ -27,14 +29,14 @@ export interface ConformanceRule {
 
 export interface ConformanceInput {
   files: string[];
-  imports: { source: string; target: string }[];
+  imports: ({ source: string; target: string } & ReferenceNote)[];
   components: ConformanceComponent[];
   /** Dependencies the diagram declares, by component id. */
   dependencies: { source: string; target: string }[];
   rules: ConformanceRule[];
 }
 
-export interface ImportRef { from: string; to: string }
+export interface ImportRef extends ReferenceNote { from: string; to: string }
 
 export interface ComponentDependency { source: string; target: string; imports: ImportRef[] }
 
@@ -92,7 +94,7 @@ export function assignFiles(files: string[], components: ConformanceComponent[])
 }
 
 /** Imports between files of two different components, grouped by (source, target), sorted. */
-export function componentDependencies(imports: { source: string; target: string }[], owner: ReadonlyMap<string, string>): ComponentDependency[] {
+export function componentDependencies(imports: ({ source: string; target: string } & ReferenceNote)[], owner: ReadonlyMap<string, string>): ComponentDependency[] {
   const groups = new Map<string, ComponentDependency>();
   const seen = new Set<string>();
   for (const edge of imports) {
@@ -103,7 +105,7 @@ export function componentDependencies(imports: { source: string; target: string 
     seen.add(importKey);
     const key = `${source}\u0000${target}`;
     const group = groups.get(key) ?? { source, target, imports: [] };
-    group.imports.push({ from: edge.source, to: edge.target });
+    group.imports.push({ from: edge.source, to: edge.target, ...referenceNote(edge) });
     groups.set(key, group);
   }
   return [...groups.values()]

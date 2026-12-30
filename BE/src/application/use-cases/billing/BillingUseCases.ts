@@ -367,7 +367,7 @@ export class BillingUseCases {
 
   async listOrders(query: { status?: unknown; gateway?: unknown; page?: unknown; limit?: unknown }) {
     const status = ["pending", "paid", "failed", "expired"].includes(String(query.status)) ? query.status as OrderStatus : undefined;
-    const gateway = ["momo", "vnpay", "simulator"].includes(String(query.gateway)) ? query.gateway as Gateway : undefined;
+    const gateway = ["momo", "vnpay", "payos", "simulator"].includes(String(query.gateway)) ? query.gateway as Gateway : undefined;
     const page = Math.max(1, Math.floor(Number(query.page) || 1));
     const limit = Math.min(100, Math.max(1, Math.floor(Number(query.limit) || 20)));
     const { orders, total } = await this.d.orders.list({ status, gateway }, page, limit);

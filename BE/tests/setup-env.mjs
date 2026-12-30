@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 // dotenv would otherwise read BE/.env: its AI keys, its database address and its mail account. Point it at nothing.
 process.env.DOTENV_CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "no-dotenv-for-tests");
 
+// The tests create and drop databases: only ever on this computer, whatever address a shell or a CI variable holds.
+const testServer = process.env.MONGODB_TEST_URI;
+if (testServer && !/^mongodb:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(testServer)) {
+  throw new Error("MONGODB_TEST_URI must be a MongoDB on this computer (mongodb://127.0.0.1:27017): the tests drop databases.");
+}
+
 // What config/env.ts insists on, with harmless values (the .invalid domain never resolves, so nothing can be sent).
 Object.assign(process.env, {
   JWT_SECRET: "test-jwt-secret",
@@ -19,6 +25,9 @@ Object.assign(process.env, {
   MONGODB_URI: "mongodb://127.0.0.1:27017/archtime-test",
   CORS_ORIGIN: "http://localhost:5173",
 });
+
+// An upload does not start LibreOffice behind a test; the preview tests ask for it themselves.
+process.env.ARCHTIME_PREVIEW_WARM = "0";
 
 // No AI model is configured: a test must say so itself if it needs one, never pick up a developer's real key.
 for (const name of [

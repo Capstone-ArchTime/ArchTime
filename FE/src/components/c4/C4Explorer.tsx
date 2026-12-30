@@ -708,7 +708,7 @@ export default function C4Explorer({ tourFocus, source, projectId, projectName, 
           quietLabels={'quiet' in drawn ? drawn.quiet : undefined} ariaLabel={drawn.aria} badge={badge} exportFrame={exportFrame} presenting={presenting} onPresent={present}
           exportName={`${exportBase}-c4-${place.level}${place.component ? `-${place.component}` : place.container ? `-${place.container}` : ''}`} />
       </div>
-      {panel && !presenting && <aside aria-label={m('inspector')} className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
+      {panel && !presenting && <aside aria-label={m('inspector')} data-keep-clear className="w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--at-line)] bg-[var(--at-chrome)] p-4 2xl:w-[24rem]">
         {checking && (health && hasData(components) ? <C4Health data={health} view={components.data} vi={vi} project={projectId} light={!dark}
           manage={canAnalyze} source={sourceLink} active={issue} node={selected?.type==='node'?selected.id:undefined}
           choose={key=>{chooseIssue(key);setSelected(key?.startsWith('node:')?{type:'node',id:key.slice(5)}:null);}}/>

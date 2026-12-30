@@ -156,7 +156,7 @@ function ProposalEditor({ projectId }: { projectId: string }) {
   }
 
   return <div className="space-y-5">
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
       <section className={featurePanel} aria-labelledby="propose-components">
         <div className="flex items-center justify-between gap-3 mb-3"><h3 id="propose-components" className="text-lg font-semibold">{m('components')}</h3><Button size="small" icon={<Plus size={14} />} onClick={() => openComponent(null)}>{m('addComponent')}</Button></div>
         {!draft.components.length ? <Empty description={m('noComponents')} /> : <ul className="divide-y divide-[var(--at-line)]">

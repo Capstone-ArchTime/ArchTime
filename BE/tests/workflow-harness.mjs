@@ -74,5 +74,5 @@ export async function startWorkflowApp(prefix) {
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   };
-  return { call, signIn, tokenOf, user, project, organization, stop };
+  return { base, call, signIn, tokenOf, user, project, organization, stop };
 }

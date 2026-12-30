@@ -17,8 +17,8 @@ const savedPath = {
 };
 const keys = i => `key-${i}`;
 
-test('the five kinds of step have a label each', () => {
-  assert.deepEqual(STEP_KINDS.map(k => k.kind), ['component', 'commit', 'adr', 'question', 'tour']);
+test('the six kinds of step have a label each', () => {
+  assert.deepEqual(STEP_KINDS.map(k => k.kind), ['component', 'commit', 'adr', 'question', 'material', 'tour']);
   assert.equal(kindLabel('adr'), 'Design decision');
   assert.equal(kindLabel('question'), 'Question');
 });
@@ -179,4 +179,33 @@ test('a fresh step starts blank, with a question ready for when the kind is chan
   assert.deepEqual([step.kind, step.title, step.componentId, step.adrId, step.commit, step.repin], ['question', '', '', '', '', false]);
   assert.deepEqual(step.question, { prompt: '', options: ['', ''], correctIndex: 0, explanation: '' });
   assert.notEqual(newStep('question', 'a').question.options, newStep('question', 'b').question.options, 'steps do not share their lists');
+});
+
+test('completed and passed are told apart', async () => {
+  const { outcomeOf, outcomeTag } = await import('../src/features/onboarding-view.ts');
+  const score = passed => ({ questions: 2, finished: 2, correct: 1, score: 50, passed });
+  const all = { done: 3, total: 3 };
+  assert.deepEqual([outcomeOf({ done: 2, total: 3 }, score(true)), outcomeOf(all, undefined), outcomeOf(all, score(null)), outcomeOf(all, score(true)), outcomeOf(all, score(false)), outcomeOf({ done: 0, total: 0 }, undefined)],
+    ['open', 'completed', 'completed', 'passed', 'not_passed', 'open']);
+  assert.deepEqual(outcomeTag('not_passed'), { label: 'completed, not passed', color: 'orange' });
+  assert.equal(outcomeTag('open'), null);
+});
+
+test('a document step needs a safe link or an uploaded file, and auto-assign is sent only when known', async () => {
+  const { checkDraft, draftFromPath, newDraft, newStep, payloadFromDraft } = await import('../src/features/onboarding-view.ts');
+  const step = { ...newStep('material', 'k'), title: 'Read' };
+  const draft = material => ({ ...newDraft(), title: 'P', steps: [{ ...step, material: material ?? step.material }] });
+  assert.equal(checkDraft(draft())['steps[0].material'], 'Give an https link.');
+  assert.equal(checkDraft(draft({ source: 'link', url: 'http://x.example/a.pdf', name: '', type: 'link' }))['steps[0].material'], 'Give an https link.');
+  assert.equal(checkDraft(draft({ source: 'upload', name: '', type: 'pdf' }))['steps[0].material'], 'Upload a file.');
+  const good = draft({ source: 'link', url: 'https://x.example/a.pdf', name: 'Slides', type: 'link' });
+  assert.deepEqual(checkDraft(good), {});
+  const sent = payloadFromDraft(good);
+  assert.deepEqual(sent.steps[0], { kind: 'material', title: 'Read', body: '', material: { source: 'link', url: 'https://x.example/a.pdf', name: 'Slides', type: 'pdf' } });
+  assert.equal('autoAssign' in sent, false, 'an older server is not sent a field it does not know');
+  assert.equal(payloadFromDraft({ ...good, autoAssign: true }).autoAssign, true);
+  const path = { id: 'p', projectId: 'w', title: 'P', description: '', status: 'published', revision: 2, updatedAt: '', autoAssign: true, steps: [{ id: 's', kind: 'material', title: 'Read', body: '', revision: {}, material: sent.steps[0].material }] };
+  const loaded = draftFromPath(path, () => 'k');
+  assert.equal(loaded.autoAssign, true);
+  assert.deepEqual(payloadFromDraft(loaded).steps[0].material, sent.steps[0].material);
 });

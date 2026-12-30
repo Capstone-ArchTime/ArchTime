@@ -231,7 +231,7 @@ function TripBar({ m, trip, fit, got, route, found, simple, name, line, onSystem
   else if (stop && gaps.length) note = m('partly', { names: gaps.map(g => g.name).join(', ') });
   else if (trip.lost) note = m('lost');
   else if (hop && name(hop.from) && name(hop.to)) note = m(hop.against ? 'against' : 'noTie', { a: name(hop.from), b: name(hop.to) });
-  return <footer aria-label={m('onWay')} data-trip={at} data-side={side ? '' : undefined} data-why={fit && !placed ? fit : why ?? (gaps.length && stop ? 'partly' : hop ? 'no-relation' : undefined)} onKeyDown={e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d && placed && !side && at + d >= -1 && at + d < n) { e.preventDefault(); onStop(at + d); } }}
+  return <footer aria-label={m('onWay')} data-keep-clear data-trip={at} data-side={side ? '' : undefined} data-why={fit && !placed ? fit : why ?? (gaps.length && stop ? 'partly' : hop ? 'no-relation' : undefined)} onKeyDown={e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d && placed && !side && at + d >= -1 && at + d < n) { e.preventDefault(); onStop(at + d); } }}
     className="shrink-0 border-t border-[var(--at-line)] bg-[var(--at-panel)] px-5 py-2.5 max-md:px-3">
     <div className="flex items-center gap-4 max-md:flex-wrap max-md:gap-y-2">
       <Art name={stop?.art ?? 'learning-path'} size={52} eager />

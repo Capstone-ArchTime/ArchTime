@@ -15,7 +15,7 @@ import { connectDb } from "../src/config/db.js";
 const MODELS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/infrastructure/database/models");
 
 export async function initDatabase(log: (line: string) => void = console.log): Promise<number> {
-  for (const file of readdirSync(MODELS).filter(f => /Model\.ts$/.test(f)).sort()) {
+  for (const file of readdirSync(MODELS).filter(f => /Models?\.ts$/.test(f)).sort()) {
     await import(pathToFileURL(path.join(MODELS, file)).href);
   }
   const names = mongoose.modelNames().sort();

@@ -1,0 +1,24 @@
+/* The text of a page, over its picture (from pdfjs-dist/web/pdf_viewer.css; only what the reader uses). */
+.at-reader-text {
+  position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal;
+  text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; color-scheme: only light;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.at-reader-text :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.at-reader-text > :not(.markedContent), .at-reader-text .markedContent span:not(.markedContent) {
+  --font-height: 0; --scale-x: 1; --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.at-reader-text .markedContent { display: contents; }
+.at-reader-text ::selection { background: rgb(37 99 235 / 0.28); color: transparent; }
+
+/* What is marked on a page. The page is always white paper, so these do not follow the theme. */
+.at-reader-mark { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; }
+.at-reader-mark[data-kind='source'] { background: rgb(255 200 40 / 0.55); }
+.at-reader-mark[data-kind='area'] { background: rgb(255 200 40 / 0.22); outline: 2px solid rgb(217 119 6); outline-offset: 2px; }
+.at-reader-mark[data-kind='search'] { background: rgb(96 165 250 / 0.42); }
+.at-reader-mark[data-kind='active'] { background: rgb(251 146 60 / 0.75); }
+@media (forced-colors: active) { .at-reader-mark { forced-color-adjust: none; } }

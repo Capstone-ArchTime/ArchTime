@@ -51,3 +51,20 @@ test('a batch answers every request in order and leaves out notifications', asyn
   assert.deepEqual(out.map(a => a.id), [1, 2]);
   assert.equal(await handleMcp([{ jsonrpc: '2.0', method: 'notifications/initialized' }], 'p1', contexts), null);
 });
+
+test('a token limited to a task is offered one tool, answers for that task only, and never reaches the rest', async () => {
+  const only = ['T47'], call = (name, args) => handleMcp(rpc('tools/call', { name, arguments: args }), 'p1', contexts, only);
+  const { tools } = (await handleMcp(rpc('tools/list'), 'p1', contexts, only)).result;
+  assert.deepEqual(tools.map(t => t.name), ['get_task_context']);
+  assert.doesNotMatch((await handleMcp(rpc('initialize', {}), 'p1', contexts, only)).result.instructions, /get_file_context/);
+  assert.deepEqual(JSON.parse((await call('get_task_context', { task: ' t47 ' })).result.content[0].text).task, { key: ' t47 ' });
+  const before = asked.length;
+  for (const task of ['T46', '', undefined, ['T47'], { $ne: '' }]) {
+    const refused = await call('get_task_context', { task });
+    assert.equal(refused.result.isError, true);
+    assert.equal(refused.result.content[0].text, 'This token is not for that task.');
+  }
+  assert.equal((await call('get_file_context', { file: 'src/a.ts' })).error.code, -32602);
+  assert.equal((await call('get_architecture_overview', {})).error.code, -32602);
+  assert.equal(asked.length, before, 'nothing was read for a refused call');
+});

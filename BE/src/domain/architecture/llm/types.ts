@@ -1,4 +1,6 @@
 export interface LlmMessage {
+  /** Created only by the assigned-document reader, never populated by chat request parsing. */
+  documentImages?: string[];
   role: 'system' | 'user' | 'assistant';
   content: string;
 }

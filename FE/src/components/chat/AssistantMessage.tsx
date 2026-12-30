@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
+import SourceChips from '@/components/reader/SourceChips';
+import { useKeepBack } from '@/components/layout/use-keep-back';
 import { Tooltip } from 'antd';
 import { term } from '@/features/glossary';
 import { getLanguage } from '@/i18n';
@@ -9,6 +11,7 @@ import {
   countedItems, depsLabel, evidenceHref, parseAnswer, toggleDetail,
   type AnswerSegment, type ChatEvidence, type CitedItem, type EvidenceDetail,
 } from '@/features/chat-answer';
+import type { DocumentSource } from '@/features/document-sources';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message } from '@/i18n/define';
 import type { Params } from '@/i18n';
@@ -74,6 +77,7 @@ function ChipButton({ expanded, controls, label, tone, onClick, children }: Chip
 }
 
 function CommitCard({ item, commit, projectId }: { item: CitedItem | undefined; commit: string; projectId: string }) {
+  const keepBack = useKeepBack();
   if (!item) return <p className="text-xs text-[var(--at-muted)] pr-8">{tx('noDetails', { commit })}</p>;
   const snapshotOnly = item.kind === 'snapshot';
   return (
@@ -99,7 +103,7 @@ function CommitCard({ item, commit, projectId }: { item: CitedItem | undefined; 
         </ul>
       )}
       {!snapshotOnly && (
-        <Link to={evidenceHref(projectId, item.commit)} className="inline-flex items-center gap-1 at-label text-[var(--at-link)] hover:underline uppercase" style={mono}>
+        <Link to={evidenceHref(projectId, item.commit)} state={keepBack} className="inline-flex items-center gap-1 at-label text-[var(--at-link)] hover:underline uppercase" style={mono}>
           {tx('openEvidence')} <ExternalLink size={10} />
         </Link>
       )}
@@ -170,10 +174,11 @@ function DetailPanel({ id, innerRef, detail, evidence, items, projectId, onPick,
   );
 }
 
-interface Props { content: string; evidence?: ChatEvidence | null; projectId: string }
+interface Props { content: string; evidence?: ChatEvidence | null; sources?: readonly DocumentSource[]; projectId: string }
 
 /** An answer from the assistant: labels as badges, and cited commits, files and dependencies that open what is behind them. */
-export default function AssistantMessage({ content, evidence, projectId }: Props) {
+export default function AssistantMessage({ content, evidence, sources, projectId }: Props) {
+  const keepBack = useKeepBack();
   const items = evidence?.items ?? [];
   const interactive = items.length > 0;
   const [detail, setDetail] = useState<EvidenceDetail | null>(null);
@@ -213,7 +218,7 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
           {segment.value}
         </button>
       ) : (
-        <Link key={index} to={evidenceHref(projectId, segment.commit)} aria-label={label} className="px-1 bg-[var(--at-accent)]/10 text-[var(--at-link)] text-[12px] underline decoration-dotted underline-offset-2 hover:bg-[var(--at-accent)]/25" style={mono}>
+        <Link key={index} to={evidenceHref(projectId, segment.commit)} state={keepBack} aria-label={label} className="px-1 bg-[var(--at-accent)]/10 text-[var(--at-link)] text-[12px] underline decoration-dotted underline-offset-2 hover:bg-[var(--at-accent)]/25" style={mono}>
           {segment.value}
         </Link>
       );
@@ -256,6 +261,8 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
         })}
       </div>
 
+      {sources && <SourceChips projectId={projectId} sources={sources} />}
+
       {evidence && (
         <div className="mt-4 pt-4 border-t border-[var(--at-line)]">
           <div className="flex items-center gap-2 mb-3">
@@ -272,7 +279,7 @@ export default function AssistantMessage({ content, evidence, projectId }: Props
                 <GitCommit size={10} /> {commit}
               </ChipButton>
             ) : (
-              <Link key={commit} to={evidenceHref(projectId, commit)} aria-label={tx('showCommit', { commit })} className={`${CHIP} ${CHIP_IDLE} ${CHIP_HOVER} ${FOCUSABLE} text-[var(--at-link)]`} style={mono}>
+              <Link key={commit} to={evidenceHref(projectId, commit)} state={keepBack} aria-label={tx('showCommit', { commit })} className={`${CHIP} ${CHIP_IDLE} ${CHIP_HOVER} ${FOCUSABLE} text-[var(--at-link)]`} style={mono}>
                 <GitCommit size={10} /> {commit}
               </Link>
             ))}

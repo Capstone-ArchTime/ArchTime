@@ -1,4 +1,4 @@
-import type { AssignmentState, IAssessmentAttempt, IOnboardingAssignment, IOnboardingPath, IOnboardingStep, IPlanVersion, IStepProgress } from "../../../domain/entities/OnboardingPath.js";
+import type { AssignmentState, IAssessmentAttempt, IOnboardingAssignment, IOnboardingPath, IOnboardingStep, IPlanVersion, IStepProgress, OnboardingMaterial } from "../../../domain/entities/OnboardingPath.js";
 import type { StepRevision, StepRevisionAssessment } from "../../../domain/onboarding/stepRevision.js";
 import type { ReferenceWorkspace } from "../../../domain/onboarding/stepReference.js";
 
@@ -6,7 +6,7 @@ import type { ReferenceWorkspace } from "../../../domain/onboarding/stepReferenc
 export type AssessedStep = Pick<IOnboardingStep, "kind" | "componentId" | "adrId" | "revision">;
 
 export type NewPath = Omit<IOnboardingPath, "id" | "createdAt" | "updatedAt">;
-export type PathContent = Pick<IOnboardingPath, "title" | "description" | "status" | "steps" | "updatedBy" | "assessment">;
+export type PathContent = Pick<IOnboardingPath, "title" | "description" | "status" | "steps" | "updatedBy" | "assessment" | "autoAssign">;
 export type NewPlanVersion = Omit<IPlanVersion, "id">;
 /** An answer as written: the assignment after it, and `refused` when no attempt was left (nothing was written then). */
 export type AnswerResult = IOnboardingAssignment & { refused?: boolean };
@@ -38,7 +38,7 @@ export interface AssignmentStore {
   listByUser(userId: string, limit: number): Promise<IOnboardingAssignment[]>;
   find(pathId: string, userId: string): Promise<IOnboardingAssignment | null>;
   /** Gives the path (at plan `version`) to the person; giving it again changes nothing, the version they have included. */
-  assign(projectId: string, pathId: string, userId: string, assignedBy: string, version?: number | null): Promise<void>;
+  assign(projectId: string, pathId: string, userId: string, assignedBy: string, version?: number | null, auto?: boolean): Promise<void>;
   unassign(pathId: string, userId: string): Promise<boolean>;
   removeByPath(pathId: string): Promise<void>;
   /** Marks the step done. The first time stays: doing it again changes nothing. Null when the person has no such assignment. */
@@ -80,6 +80,8 @@ export interface OnboardingDeps {
   /** Whether each step still holds, in the order given: its commit, and the component or decision it is about. */
   assess(projectId: string, steps: AssessedStep[]): Promise<StepRevisionAssessment[]>;
   workspace(projectId: string): Promise<WorkspaceFacts>;
+  /** The uploaded files of the project among these ids; one that is missing or another project's is left out. */
+  materials?(projectId: string, fileIds: string[]): Promise<Map<string, Pick<OnboardingMaterial, "name" | "type" | "size">>>;
   /** Whether the person belongs to the project now: its owner or an active member. */
   isMember(projectId: string, userId: string): Promise<boolean>;
   people(userIds: string[]): Promise<Map<string, { name: string; email: string }>>;

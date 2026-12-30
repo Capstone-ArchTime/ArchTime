@@ -13,10 +13,13 @@ export const COMMIT_CONVENTION = {
   types: ["feat", "fix", "refactor", "test", "docs", "chore"],
   trailers: [
     { name: "Task", meaning: "The task id the commit belongs to." },
-    { name: "Arch-Change", meaning: "none, or the components whose dependencies the commit changes (they need an architecture change request)." },
+    { name: "Arch-Change", meaning: "The components at both ends of every dependency between components for which the commit adds or removes imports, for example \"Billing, Orders\". Removing one counts too, so do more imports where the dependency was already there, and so does a merge that brings the change in. The check reports a dependency when neither of its two components is named; name both, so a reader sees which one it is. Write none only when no imports between two components are added or removed." },
   ],
-  example: "fix(billing): stop reading orders directly\n\nTask: D6\nArch-Change: none",
+  example: "fix(billing): stop reading orders directly\n\nTask: D6\nArch-Change: Billing, Orders",
 };
+
+/** What decides the Arch-Change trailer, told with every answer: a dependency taken away is easily left out. */
+const ARCH_CHANGE_GUIDANCE = "Before you write the commit, list every dependency between two components for which it adds or removes imports, new files included, and name both components of each in the Arch-Change trailer (the check asks for at least one of the two, for each dependency). A fix that removes a dependency changes it too. Write Arch-Change: none only when that list is empty.";
 
 export interface ComponentRef { id: string; name: string; kind: string; description: string; pathPrefixes: string[] }
 export interface RuleRef { rule: string; severity: "error" | "warning"; rationale: string }
@@ -82,7 +85,8 @@ export function agentContextFor(rawFile: unknown, workspace: Pick<IWorkspace, "d
   context.guidance.push(
     `Keep changes to ${own.name} inside its responsibility${own.description ? `: ${own.description}` : "."}`,
     "Only add imports to components listed in allowedDependencies. Any other dependency departs from the confirmed diagram and will be reported by the conformance check.",
-    "If the change needs a new dependency, say so in the commit (Arch-Change trailer) so a project manager can raise an architecture change request.",
+    ARCH_CHANGE_GUIDANCE,
+    "A new dependency the diagram does not have also needs an architecture change request from a project manager.",
   );
   return context;
 }
@@ -161,7 +165,9 @@ export function taskContextFor(
   } else {
     pack.guidance.push(
       "Only add imports between components that allowedDependencies lists. Any other dependency departs from the confirmed diagram and will be reported by the conformance check.",
-      `Name the task in every commit (Task: ${task.key}); if a new dependency is needed, say so in the Arch-Change trailer so a project manager can raise an architecture change request.`,
+      `Name the task in every commit, merges included (Task: ${task.key}).`,
+      ARCH_CHANGE_GUIDANCE,
+      "A new dependency the diagram does not have also needs an architecture change request from a project manager.",
     );
   }
   return pack;
@@ -261,6 +267,18 @@ export function newAgentToken(): { token: string; hash: string; prefix: string }
 }
 
 export const hashAgentToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const MAX_TOKEN_TASKS = 20;
+const TASK_KEY = /^[A-Z][A-Z0-9_-]{0,60}$/;
+
+/** The task keys a token is limited to, as stored; [] for no limit, null when the value is not a list of task keys. */
+export function tokenTaskKeys(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  // An empty list is refused: read as "no limit", it would open more than was asked for.
+  if (!Array.isArray(value) || !value.length || value.length > MAX_TOKEN_TASKS) return null;
+  const keys = value.map(k => (typeof k === "string" ? k.trim().toUpperCase() : ""));
+  return keys.every(k => TASK_KEY.test(k)) ? [...new Set(keys)] : null;
+}
 
 /** Days until expiry, between 1 and MAX_TOKEN_DAYS; null when the value is not a whole number in that range. */
 export function tokenDays(value: unknown): number | null {

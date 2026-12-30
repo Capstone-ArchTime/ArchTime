@@ -17,6 +17,13 @@ export interface OpenAiCompatibleConfig {
 }
 
 /**
+ * A small Qwen 3 vision model thinks aloud about a picture until its room is used up, and answers nothing; asking Ollama for
+ * no thinking (`reasoning_effort: none`) alone does not stop it. It is also given its thinking as already done, and answers at once.
+ * Only for pictures, which only go to a model on this machine.
+ */
+const THINKS = /qwen-?3.*vl/i, NO_THINKING = { role: 'assistant', content: '<think>\n\n</think>\n\n' };
+
+/**
  * For models you host yourself (Ollama, vLLM, LM Studio and similar servers that speak the chat-completions protocol),
  * so a repository never has to leave your network. Plain HTTP to a server you configure; it does not call Claude.
  */
@@ -50,15 +57,23 @@ export class OpenAiCompatibleClient implements LlmClient {
   private async send(messages: LlmMessage[], options: CompleteOptions): Promise<string> {
     const timeout = AbortSignal.timeout(this.config.timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const silent = messages.some(m => m.documentImages?.length) && THINKS.test(this.config.model);
     let response: Response;
     const started = performance.now();
     try {
       response = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
+        method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}) },
         body: JSON.stringify({
           model: this.config.model,
-          messages,
+          messages: [...messages.map(({role,content,documentImages}) => {
+            if (!documentImages?.length) return {role,content};
+            if (this.info.external || role!=="user") throw Error("Document image destination not permitted");
+            return {role,content:[
+              ...documentImages.map(jpeg=>({type:"image_url",image_url:{url:"data:image/jpeg;base64,"+jpeg}})),
+              {type:"text",text:content}
+            ]};
+          }), ...(silent ? [NO_THINKING] : [])], ...(silent ? { reasoning_effort: 'none' } : {}),
           ...(this.config.temperature === null ? {} : { temperature: this.config.temperature ?? 0 }),
           max_tokens: options.maxTokens ?? this.config.maxTokens ?? 8000,
           ...(this.jsonMode && !options.plain ? { response_format: { type: 'json_object' } } : {}),
@@ -77,7 +92,7 @@ export class OpenAiCompatibleClient implements LlmClient {
     options.onUsage?.(usageOf(body?.usage, messages, content), Math.round(performance.now() - started));
     if (choice?.finish_reason === 'length') throw new LlmError('truncated', 'The answer was cut off before it finished.');
     if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) throw new LlmError('other', 'The server returned no text.');
-    return choice.message.content;
+    return silent ? choice.message.content.replace(/^[\s\S]*<\/think>\s*(?=\S)/, '') : choice.message.content;
   }
 }
 

@@ -14,7 +14,7 @@ import { useAskAi } from '@/features/ask-ai-context';
 import { sectionFeature } from '@/features/c4/journey-notes';
 import { apiC4Source } from '@/features/c4/source';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs, type MyPath, type ProjectMember, type WorkspaceDecision } from '@/features/onboarding-api';
-import { learningHref, mentorHref } from '@/features/onboarding-context';
+import { learningHref } from '@/features/onboarding-context';
 import { progressText } from '@/features/onboarding-view';
 import { projectHref } from '@/features/project-routes';
 import { projectRoleLabel } from '@/features/role-labels';
@@ -161,8 +161,8 @@ export default function StartPilot({ projectId, projectName: name, role, mined: 
     const ask = p('question', { name });
     return <><p className="mb-3 text-[var(--at-muted)]">{askable.length || people === undefined ? p('people') : p('nobody')}</p>
       <ul className="grid gap-2 sm:grid-cols-2">{askable.slice(0, 4).map(x => <li key={x.userId} className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--at-line)] px-3 py-2"><span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hy-accent-soft)] text-sm font-semibold text-[var(--at-link)]">{x.name.trim()[0]?.toUpperCase()}</span><span className="min-w-0"><b className="block truncate font-semibold">{x.name}{x.userId === user?.id && ` (${p('you')})`}</b><span className="block truncate text-[13px] text-[var(--at-muted)]" title={x.email}>{projectRoleLabel(x.role)} · {x.email}</span></span></li>)}</ul>
-      {mined !== false && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--at-line)] pt-4"><span className="min-w-0 flex-1 text-[13px] text-[var(--at-muted)]">{p('askAiBody')}</span>
-        {askAi ? <Action onClick={() => askAi.ask(null, ask)}><MessageCircleQuestionMark size={16} aria-hidden />{p('askAi')}</Action> : <Action to={mentorHref(projectId, ask)}><MessageCircleQuestionMark size={16} aria-hidden />{p('askAi')}</Action>}</div>}</>;
+      {askAi && mined !== false && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--at-line)] pt-4"><span className="min-w-0 flex-1 text-[13px] text-[var(--at-muted)]">{p('askAiBody')}</span>
+        <Action onClick={() => askAi.ask(null, ask)}><MessageCircleQuestionMark size={16} aria-hidden />{p('askAi')}</Action></div>}</>;
   };
 
   const plain = `hy-panel hy-dots flex min-h-[250px] flex-1 shrink-0 items-center gap-10 overflow-hidden px-8 py-6 ${TALL}`;

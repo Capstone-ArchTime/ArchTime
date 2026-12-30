@@ -86,7 +86,7 @@ test("N-07: checking the same snapshots again, any number of times, gives exactl
     assert.deepEqual(await countsOf(), counts);
   }
   // Without force nothing is re-checked, and nothing changes either.
-  assert.deepEqual(await check.execute(projectId), { baselineCommit: null, checked: [], skipped: 2 });
+  assert.deepEqual(await check.execute(projectId), { baselineCommit: null, checked: [], skipped: 2, newFindings: 0, resolved: [] });
   assert.deepEqual(await snapshotOf(), findings);
 });
 
@@ -96,9 +96,12 @@ test("N-08: a project token reads only its own project, opens no other API, and 
   if (!connected) return t.skip("MongoDB is not reachable");
   const a = await seedProject("Alpha", "orders");
   const b = await seedProject("Bravo", "billing");
+  // A token works while the person who made it is an active account with a role in the project.
+  const ownerOf = new Map([a, b].map(p => [p.projectId, p.owner]));
+  for (const id of ownerOf.values()) await UserModel.create({ _id: id, name: "Owner", email: `owner-${id}@x.test`, passwordHash: "$2b$10$abcdefghijklmnopqrstuv", isVerified: true, role: "developer-analyst", status: "active" });
   const token = async (projectId, extra = {}) => {
     const { token, hash, prefix } = newAgentToken();
-    await AgentTokenModel.create({ projectId, name: "agent", tokenHash: hash, prefix, createdBy: "u", createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000), revokedAt: null, revokedBy: null, lastUsedAt: null, ...extra });
+    await AgentTokenModel.create({ projectId, name: "agent", tokenHash: hash, prefix, createdBy: ownerOf.get(projectId), createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000), revokedAt: null, revokedBy: null, lastUsedAt: null, ...extra });
     return token;
   };
   const tokenA = await token(a.projectId), tokenB = await token(b.projectId);

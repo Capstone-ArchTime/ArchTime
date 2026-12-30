@@ -140,6 +140,20 @@ test('self-hosted client speaks the chat-completions protocol', async () => {
   } finally { await srv.close(); }
 });
 
+test('a Qwen 3 vision model is given its thinking as done, for a picture only', async () => {
+  const srv = await server((req, res) => json(res, 200, { choices: [{ message: { content: 'aloud\n</think>\n\nok' }, finish_reason: 'stop' }] }));
+  try {
+    const ask = [{ role: 'system', content: 's' }, { role: 'user', content: 'q' }], picture = [ask[0], { ...ask[1], documentImages: ['aGk='] }];
+    const client = model => new OpenAiCompatibleClient({ baseUrl: srv.url, model, timeoutMs: 5000, jsonMode: false });
+    assert.equal(await client('qwen3-vl:2b').complete(picture), 'ok', 'what it still thought aloud is left out'); await client('qwen3-vl:2b').complete(ask); await client('llava:7b').complete(picture);
+    const [seen, words, other] = srv.requests.map(r => r.body.messages);
+    assert.deepEqual(seen.map(m => m.role), ['system', 'user', 'assistant']);
+    assert.match(seen[2].content, /^<think>\s*<\/think>\s*$/);
+    assert.equal(words.length, 2); assert.equal(other.length, 2);
+    assert.deepEqual(srv.requests.map(r => r.body.reasoning_effort), ['none', undefined, undefined]);
+  } finally { await srv.close(); }
+});
+
 test('self-hosted client turns failures into typed errors', async () => {
   const cases = [[401, {}, 'auth'], [403, {}, 'auth'], [429, {}, 'rate_limit'], [500, {}, 'other'], [404, {}, 'request'], [200, { choices: [{ message: { content: 'x' }, finish_reason: 'length' }] }, 'truncated'], [200, { choices: [] }, 'other'], [200, { nope: 1 }, 'other']];
   for (const [status, body, kind] of cases) {

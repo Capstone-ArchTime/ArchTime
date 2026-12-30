@@ -1,6 +1,7 @@
-import type { AnswerResult, AssessmentSettings, AssignmentState, LearnerProgress, MentorPath, MigrationPreview, PathPayload, PathStatus, PathSummary, Progress, Score, StepAssessment, StepKind } from './onboarding-api';
+import type { AnswerResult, AssessmentSettings, AssignmentState, LearnerProgress, Material, MentorPath, MigrationPreview, PathPayload, PathStatus, PathSummary, Progress, Score, StepAssessment, StepKind } from './onboarding-api';
 
 import { lx } from './onboarding-messages.ts';
+import { blankMaterial, materialPayload, safeMaterialUrl } from './learning-materials.ts';
 
 /** F2: the scoring of a path that sets none: as before scoring existed (BE DEFAULT_ASSESSMENT). */
 export const DEFAULT_ASSESSMENT: AssessmentSettings = { passingScore: null, maxAttempts: null, revealAnswers: 'after_correct' };
@@ -8,11 +9,11 @@ export const DEFAULT_ASSESSMENT: AssessmentSettings = { passingScore: null, maxA
 // What the learning-path pages show and send, kept out of the components so it can be tested without rendering them.
 
 // Label and hint are read when shown, so they follow the chosen language.
-const kind = (k: StepKind, label: 'kindTour' | 'kindComponent' | 'kindCommit' | 'kindAdr' | 'kindQuestion') => ({
+const kind = (k: StepKind, label: 'kindTour' | 'kindComponent' | 'kindCommit' | 'kindAdr' | 'kindQuestion' | 'kindMaterial') => ({
   kind: k, get label() { return lx(label); }, get hint() { return lx(`${label}Hint`); },
 });
 export const STEP_KINDS: { kind: StepKind; readonly label: string; readonly hint: string }[] = [
-  kind('component', 'kindComponent'), kind('commit', 'kindCommit'), kind('adr', 'kindAdr'), kind('question', 'kindQuestion'), kind('tour', 'kindTour'),
+  kind('component', 'kindComponent'), kind('commit', 'kindCommit'), kind('adr', 'kindAdr'), kind('question', 'kindQuestion'), kind('material', 'kindMaterial'), kind('tour', 'kindTour'),
 ];
 export const kindLabel = (kind: StepKind): string => STEP_KINDS.find(k => k.kind === kind)?.label ?? kind;
 
@@ -77,6 +78,18 @@ export function scoreText(score: Score | undefined): string {
   return score.passed == null ? base : `${base} · ${score.passed ? lx('scorePassed') : lx('scoreFailed')}`;
 }
 
+/** Finishing every step and passing the questions are two things: a path with a pass mark can be completed and not passed. */
+export type Outcome = 'open' | 'completed' | 'passed' | 'not_passed';
+export function outcomeOf(progress: Pick<Progress, 'done' | 'total'>, score: Score | undefined): Outcome {
+  if (!progress.total || progress.done < progress.total) return 'open';
+  return score?.passed == null ? 'completed' : score.passed ? 'passed' : 'not_passed';
+}
+const OUTCOME = { completed: ['outcomeCompleted', 'green'], passed: ['outcomePassed', 'green'], not_passed: ['outcomeNotPassed', 'orange'] } as const;
+/** The tag of a finished path; null while it is still open. */
+export function outcomeTag(outcome: Outcome): { label: string; color: string } | null {
+  return outcome === 'open' ? null : { label: lx(OUTCOME[outcome][0]), color: OUTCOME[outcome][1] };
+}
+
 /** What moving someone to a new version does, one line per kind of change (empty kinds left out). */
 export function migrationLines(preview: MigrationPreview): string[] {
   const list = (steps: { title: string }[]) => steps.map(s => s.title).join(', ');
@@ -106,6 +119,28 @@ export function attentionText(path: Pick<PathSummary, 'outdatedSteps' | 'missing
   return parts.join(', ');
 }
 
+/** How a step stands for a mentor. A question can be finished and still be wrong: every try was used up. */
+export type StepMark = 'open' | 'done' | 'right' | 'wrong' | 'answered';
+export function stepMark(step: { completed: boolean; correct?: boolean | null }, kind: StepKind | undefined, score: Score | undefined): StepMark {
+  if (!step.completed) return 'open';
+  if (kind !== 'question') return 'done';
+  if (typeof step.correct === 'boolean') return step.correct ? 'right' : 'wrong';
+  // Without the answer of this question, the score settles it only when all the finished ones went the same way.
+  if (score && score.finished > 0 && score.correct === score.finished) return 'right';
+  if (score && score.finished > 0 && score.correct === 0) return 'wrong';
+  return 'answered';
+}
+/** The mark of a finished question in words; empty for any other step. */
+export function questionMarkText(mark: StepMark, attempts: number): string {
+  if (mark === 'right') return attempts <= 1 ? lx('markRight1') : lx('markRightN', { n: attempts });
+  if (mark === 'wrong') return lx('markWrong');
+  return mark === 'answered' ? lx('markAnswered', { count: attempts }) : '';
+}
+/** The tries on each question, in the order of the path; empty until one was answered. */
+export function triesText(attempts: readonly number[]): string {
+  return attempts.some(n => n > 0) ? lx('triesByQuestion', { list: attempts.map(n => n || '–').join(', ') }) : '';
+}
+
 export type LearnerState = 'not started' | 'in progress' | 'finished';
 export function learnerState(progress: Pick<LearnerProgress, 'done' | 'total'>): LearnerState {
   if (progress.total > 0 && progress.done >= progress.total) return 'finished';
@@ -129,19 +164,20 @@ export type DraftStep = {
   id?: string;
   kind: StepKind; title: string; body: string;
   tour?: import('./onboarding-api').TourTarget;
+  material?: Material;
   componentId: string; adrId: string; commit: string;
   question: DraftQuestion;
   /** Pin the step to the current revision again when saving. */
   repin: boolean;
 };
-export type PathDraft = { title: string; description: string; status: PathStatus; steps: DraftStep[]; expectedRevision?: number; assessment?: AssessmentSettings };
+export type PathDraft = { autoAssign?: boolean; title: string; description: string; status: PathStatus; steps: DraftStep[]; expectedRevision?: number; assessment?: AssessmentSettings };
 
 const blankQuestion = (): DraftQuestion => ({ prompt: '', options: ['', ''], correctIndex: 0, explanation: '' });
 
 export const newDraft = (): PathDraft => ({ title: '', description: '', status: 'draft', steps: [], assessment: { ...DEFAULT_ASSESSMENT } });
 
 export function newStep(kind: StepKind, key: string): DraftStep {
-  return { key, kind, title: '', body: '', componentId: '', adrId: '', commit: '', question: blankQuestion(), repin: false };
+  return { key, kind, title: '', body: '', componentId: '', adrId: '', commit: '', question: blankQuestion(), repin: false, ...(kind === 'material' ? { material: blankMaterial() } : {}) };
 }
 
 /** A saved path as an editable draft; saving it sends back the revision it was loaded at. */
@@ -151,10 +187,12 @@ export function draftFromPath(path: MentorPath, keyOf: (index: number) => string
     description: path.description,
     status: path.status,
     expectedRevision: path.revision,
+    ...(path.autoAssign === undefined ? {} : { autoAssign: path.autoAssign }),
     assessment: { ...(path.assessment ?? DEFAULT_ASSESSMENT) },
     steps: path.steps.map((step, i) => ({
       key: keyOf(i), id: step.id, kind: step.kind, title: step.title, body: step.body,
       ...(step.tour ? {tour:step.tour}:{}),
+      ...(step.material ? { material: step.material } : step.kind === 'material' ? { material: blankMaterial() } : {}),
       componentId: step.componentId ?? '', adrId: step.adrId ?? '',
       commit: step.kind === 'commit' ? step.revision.commit ?? '' : '',
       question: step.question
@@ -173,6 +211,7 @@ export function payloadFromDraft(draft: PathDraft): PathPayload {
     status: draft.status,
     ...(draft.expectedRevision !== undefined ? { expectedRevision: draft.expectedRevision } : {}),
     ...(draft.assessment ? { assessment: draft.assessment } : {}),
+    ...(draft.autoAssign === undefined ? {} : { autoAssign: draft.autoAssign }),
     steps: draft.steps.map(step => ({
       ...(step.id ? { id: step.id } : {}),
       kind: step.kind,
@@ -180,6 +219,7 @@ export function payloadFromDraft(draft: PathDraft): PathPayload {
       body: step.body.trim(),
       ...(step.repin ? { repin: true } : {}),
       ...(step.kind === 'tour' ? { tour:step.tour, ...(step.adrId ? {adrId:step.adrId}:{}) } : {}),
+      ...(step.kind === 'material' && step.material ? { material: materialPayload(step.material) } : {}),
       ...(step.kind === 'component' ? { componentId: step.componentId } : {}),
       ...(step.kind === 'adr' ? { adrId: step.adrId } : {}),
       ...(step.kind === 'commit' && step.commit.trim() ? { commit: step.commit.trim() } : {}),
@@ -225,6 +265,10 @@ export function checkDraft(draft: PathDraft): Record<string, string> {
     const at = (name: string) => `steps[${i}].${name}`;
     if (!step.title.trim()) problems[at('title')] = lx('stepTitle');
     if (step.kind==='tour' && !step.tour) problems[at('tour')]=lx('chooseTour');
+    if (step.kind === 'material') {
+      const material = step.material;
+      if (material?.source === 'upload' ? !material.fileId : !safeMaterialUrl(material?.url)) problems[at('material')] = lx(material?.source === 'upload' ? 'chooseFile' : 'needLink');
+    }
     const ref = REF_FIELD[step.kind];
     if (ref && !step[ref]) problems[at(ref)] = step.kind === 'component' ? lx('chooseComponent') : lx('chooseAdr');
     if (step.kind === 'commit' && !step.commit.trim() && !step.id) problems[at('commit')] = lx('chooseCommit');

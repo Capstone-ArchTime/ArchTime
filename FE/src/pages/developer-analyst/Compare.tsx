@@ -1,3 +1,4 @@
+import { useMentorPage } from '@/features/ask-ai-context';
 import { apiRequest } from '@/api/client';
 import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
@@ -152,6 +153,7 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
   const snapshots = useMemo(() => withMilestones(rawSnapshots, versions, milestoneLabel), [rawSnapshots, versions]);
   const [baseId, setBaseId] = useState<string>('');
   const [targetId, setTargetId] = useState<string>('');
+  useMentorPage({projectId:selectedProjectId,view:'compare',snapshotId:snapshotsLoaded && targetId || undefined});
   const [compareData, setCompareData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [match, setMatch] = useState<{ result: ComponentMatchResult | null; error: string | null; loading: boolean; baseId: string; targetId: string } | null>(null);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { agentContextFor, buildAgentsMd, hashAgentToken, newAgentToken, tokenDays, COMMIT_CONVENTION } from '../src/domain/agent/context.ts';
-import { AgentContextUseCases, AgentTokenUseCases, MAX_ACTIVE_TOKENS } from '../src/application/use-cases/agent/AgentUseCases.ts';
+import { AgentContextUseCases, AgentTokenUseCases, assertMayRead, MAX_ACTIVE_TOKENS } from '../src/application/use-cases/agent/AgentUseCases.ts';
 import { MongoAgentTokenRepository, AgentTokenModel } from '../src/infrastructure/repositories/MongoAgentTokenRepository.ts';
 import { AppError } from '../src/shared/errors/AppError.ts';
 
@@ -67,7 +67,7 @@ test('design decisions about the component, newest first, deprecated ones left o
   const ctx = agentContextFor('BE/src/billing/invoice.ts', workspace());
   assert.deepEqual(ctx.decisions.map(d => [d.number, d.status]), [[3, 'Proposed'], [1, 'Accepted']]);
   assert.equal(ctx.commitConvention, COMMIT_CONVENTION);
-  assert.ok(ctx.guidance.some(g => g.includes('Arch-Change')));
+  assert.ok(ctx.guidance.some(g => /adds or removes.*Arch-Change/.test(g) && /none only when/.test(g)));
 });
 
 test('a file no prefix covers gets no component and is told to ask; a path outside the repository is refused', () => {
@@ -170,7 +170,7 @@ test('SM-12 active -> expired: authenticate takes only a known, unexpired, unrev
   const repo = memoryTokens();
   const uc = new AgentTokenUseCases(repo, projects, undefined, () => now);
   const { token, record } = await uc.create({ projectId: 'p1', userId: 'u', name: 'agent', expiresInDays: 1 });
-  assert.deepEqual(await uc.authenticate(`Bearer ${token}`), { tokenId: record.id, projectId: 'p1' });
+  assert.deepEqual(await uc.authenticate(`Bearer ${token}`), { tokenId: record.id, projectId: 'p1', taskKeys: [] });
   await new Promise(r => setImmediate(r));
   assert.deepEqual(repo.rows[0].lastUsedAt, now);
   for (const [header, pattern] of [[undefined, /Bearer atk_/], ['Bearer eyJhbGciOi.jwt.token', /Bearer atk_/], [`Bearer ${newAgentToken().token}`, /not known/], [token, /Bearer atk_/]]) {
@@ -319,4 +319,24 @@ test('the Mongo repository deletes only revoked or expired tokens of the project
   assert.equal(await repo.removeInactive('d1', now), 1);
   assert.deepEqual((await repo.listByProject('d1')).map(x => x.id), [live.id]);
   assert.equal((await repo.listByProject('d2')).length, 1);
+});
+
+test('a token can be limited to task keys: kept, shown, audited; a limit that is no list of keys is refused, never read as none', async () => {
+  const audit = [], uc = new AgentTokenUseCases(memoryTokens(), projects, async e => { audit.push(e); });
+  const { token, record } = await uc.create({ projectId: 'p1', userId: 'u', name: 'T47', taskKeys: [' t47 ', 'T47'] });
+  assert.deepEqual(record.taskKeys, ['T47']);
+  assert.deepEqual((await uc.authenticate(`Bearer ${token}`)).taskKeys, ['T47']);
+  assert.deepEqual(audit.at(-1).details.taskKeys, ['T47']);
+  assert.ok(!JSON.stringify(audit).includes(token));
+  for (const taskKeys of [[], 'T47', [''], [1], ['T47', null], ['a b'], Array(21).fill('T1'), {}]) {
+    await assert.rejects(uc.create({ projectId: 'p1', userId: 'u', name: 'x', taskKeys }), e => e.statusCode === 400, JSON.stringify(taskKeys));
+  }
+  const open = await uc.create({ projectId: 'p1', userId: 'u', name: 'all' });
+  assert.deepEqual([open.record.taskKeys, (await uc.authenticate(`Bearer ${open.token}`)).taskKeys], [[], []]);
+});
+
+test('every way in keeps to the limit: files, the overview and other tasks are 403', () => {
+  assert.doesNotThrow(() => assertMayRead(['T47'], { task: 't47' }));
+  for (const ask of ['file', 'overview', { task: 'T46' }, { task: undefined }, { task: ['T47'] }]) assert.throws(() => assertMayRead(['T47'], ask), e => e.statusCode === 403);
+  for (const ask of ['file', 'overview', { task: 'T46' }]) assert.doesNotThrow(() => assertMayRead([], ask));
 });

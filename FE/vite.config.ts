@@ -1,13 +1,40 @@
+import { createReadStream, existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 // https://vite.dev/config/
 const startPilot = (command: string, mode: string) => process.env.VITE_HYBRID_START ?? loadEnv(mode, process.cwd(), 'VITE_').VITE_HYBRID_START ?? (command === 'serve' ? 'opt-in' : 'off');
 
+/**
+ * What pdf.js reads while it draws a page (character maps, the standard fonts, picture decoders, colour profiles), served by
+ * ArchTime itself: nothing of a document, not even which font it uses, is asked of another site. See components/reader/pdf.ts.
+ */
+function pdfjsFiles(): Plugin {
+  const root = path.resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
+  const base = `assets/pdfjs-${JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version}`;
+  const folders = ['cmaps', 'standard_fonts', 'wasm', 'iccs'];
+  return {
+    name: 'archtime-pdfjs-files',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const [folder, file, more] = (req.url ?? '').split('?')[0].replace(`/${base}/`, '').split('/').map(decodeURIComponent);
+        if (!req.url?.startsWith(`/${base}/`) || more !== undefined || !folders.includes(folder) || !/^[\w.-]+$/.test(file ?? '') || !existsSync(path.join(root, folder, file))) { next(); return; }
+        if (file.endsWith('.wasm')) res.setHeader('Content-Type', 'application/wasm');
+        if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
+        createReadStream(path.join(root, folder, file)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const folder of folders) for (const file of readdirSync(path.join(root, folder)))
+        this.emitFile({ type: 'asset', fileName: `${base}/${folder}/${file}`, source: readFileSync(path.join(root, folder, file)) });
+    },
+  };
+}
+
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pdfjsFiles()],
   define: {
     // The C4 demo data ships only with the dev server or a build made with VITE_C4_DEMO=true (an approved preview).
     // A compile-time constant, so a production build without the flag drops the demo and its data chunk entirely.
@@ -45,6 +72,8 @@ export default defineConfig(({ command, mode }) => ({
               priority: 20,
               includeDependenciesRecursively: false,
             },
+            // Only the document reader loads it, and only when a document is opened.
+            { name: 'pdfjs', test: /[\\/]node_modules[\\/]pdfjs-dist[\\/]/, priority: 10, includeDependenciesRecursively: false },
           ],
         },
       },

@@ -10,6 +10,7 @@ import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspace
 import type { IWorkspaceDiagram } from "../../../domain/entities/Workspace.js";
 import type { LatestCommitLookup } from "../../../domain/interfaces/ILatestCommit.js";
 import { settleConfirmation } from "../../../domain/architecture/canonical.js";
+import type { ApprovalEvents } from "../notifications/NotificationUseCases.js";
 import { settleComponentPaths } from "../workspace/SetComponentPathsUseCase.js";
 
 /**
@@ -79,7 +80,12 @@ export class GetProjectApprovalsUseCase {
 }
 
 export class CreateApprovalRequestUseCase {
-  constructor(private readonly projectRepository: IProjectRepository, private readonly approvals: IApprovalRequestRepository) {}
+  constructor(
+    private readonly projectRepository: IProjectRepository,
+    private readonly approvals: IApprovalRequestRepository,
+    /** Tells the people who may answer it. */
+    private readonly events?: Pick<ApprovalEvents, "requested">,
+  ) {}
 
   async execute(input: CreateApprovalInput): Promise<IApprovalRequest> {
     const project = await this.projectRepository.findById(input.projectId);
@@ -90,7 +96,7 @@ export class CreateApprovalRequestUseCase {
     }
 
     if ((input.type ?? ApprovalType.ARCHITECTURE_CHANGE) === ApprovalType.ARCHITECTURE_CHANGE) proposedDiagram(input.data);
-    return this.approvals.create({
+    const created = await this.approvals.create({
       projectId: input.projectId,
       title: input.title.trim(),
       description: input.description?.trim() ?? "",
@@ -99,6 +105,8 @@ export class CreateApprovalRequestUseCase {
       requestedBy: input.requestedBy,
       data: input.data ?? {},
     });
+    await this.events?.requested(created);
+    return created;
   }
 }
 
@@ -118,6 +126,8 @@ export class ApproveRequestUseCase {
     private readonly approvals: IApprovalRequestRepository,
     private readonly workspaceRepository?: IWorkspaceRepository,
     private readonly latestCommit?: LatestCommitLookup,
+    /** Tells the author. */
+    private readonly events?: Pick<ApprovalEvents, "decided">,
   ) {}
 
   async execute(input: ReviewApprovalInput): Promise<IApprovalRequest> {
@@ -165,12 +175,13 @@ export class ApproveRequestUseCase {
       };
     });
     if (!reviewed) throw new NotFoundError("Approval request not found.");
+    await this.events?.decided(reviewed);
     return reviewed;
   }
 }
 
 export class RejectRequestUseCase {
-  constructor(private readonly approvals: IApprovalRequestRepository) {}
+  constructor(private readonly approvals: IApprovalRequestRepository, private readonly events?: Pick<ApprovalEvents, "decided">) {}
 
   async execute(input: ReviewApprovalInput): Promise<IApprovalRequest> {
     const reviewed = await this.approvals.review(input.approvalId, input.projectId, async (approval) => {
@@ -192,6 +203,7 @@ export class RejectRequestUseCase {
       };
     });
     if (!reviewed) throw new NotFoundError("Approval request not found.");
+    await this.events?.decided(reviewed);
     return reviewed;
   }
 }

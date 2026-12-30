@@ -437,12 +437,27 @@ test("UC-34: onboarding progress of an organization sums every path of every wor
     { listByPaths: async projectId => assignments[projectId] ?? [] },
     { people: async ids => new Map(ids.map(id => [id, { name: id.toUpperCase(), email: `${id}@acme.io` }])) },
   );
-  const r = await uc.organizationProgress([{ id: "p1", name: "acme-api" }, { id: "p2", name: "acme-web" }, { id: "p3", name: "empty" }]);
-  assert.equal(r.workspaces.length, 2);
-  assert.deepEqual(r.workspaces[0].paths[0], { pathId: "a", title: "Path a", status: "published", steps: 2, learners: 2, completed: 1, averagePercent: 75 });
-  assert.deepEqual(r.totals, { workspaces: 2, paths: 2, people: 2, assignments: 3, completed: 1, averagePercent: 50 });
-  assert.equal(r.learners[0].percent, 0);   // who is furthest behind comes first
-  assert.equal(r.learners[0].name, "CARL");
+  // Totals only: no workspace, path or person is named to the organization's owners (BR-ACC-12).
+  assert.deepEqual(await uc.organizationProgress(["p1", "p2", "p3"]),
+    { totals: { workspaces: 2, paths: 2, people: 2, assignments: 3, completed: 1, averagePercent: 50, passed: 0, notPassed: 0 } });
+});
+
+test("UC-34: finishing every step is not passing: the two are counted apart", async () => {
+  const question = { id: "q", kind: "question", title: "q", question: { prompt: "?", options: ["a", "b"], correctIndex: 0, explanation: "" } };
+  const path = { id: "a", projectId: "p1", title: "A", status: "published", steps: [question], assessment: { passingScore: 80, maxAttempts: 1, revealAnswers: "never" } };
+  const given = (userId, progress) => ({ pathId: "a", userId, assignedAt: NOW, updatedAt: NOW, progress });
+  const uc = new OnboardingPathUseCases({ list: async () => [path] }, { listByPaths: async () => [
+    given("carl", { q: { completedAt: NOW, correct: true } }), given("dan", { q: { completedAt: NOW, correct: false } }), given("eve", {}),
+  ] }, {});
+  const { totals } = await uc.organizationProgress(["p1"]);
+  assert.deepEqual([totals.assignments, totals.completed, totals.passed, totals.notPassed], [3, 2, 1, 1]);
+});
+
+test("the administrator's payment list filters by every gateway, payOS included", async () => {
+  const asked = [];
+  const billing = new BillingUseCases({ orders: { list: async filter => { asked.push(filter.gateway); return { orders: [], total: 0 }; } } });
+  for (const gateway of ["momo", "vnpay", "payos", "simulator", "nonsense"]) await billing.listOrders({ gateway });
+  assert.deepEqual(asked, ["momo", "vnpay", "payos", "simulator", undefined]);
 });
 
 

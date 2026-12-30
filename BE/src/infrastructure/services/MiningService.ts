@@ -23,6 +23,8 @@ import {
   parseTagRefs,
   redactSecret,
   selectNewCommits,
+  headsOf,
+  lateCommits,
   selectPending,
   snapshotLabel,
   TAG_REF_FORMAT,
@@ -560,6 +562,7 @@ export class MiningService {
 
       await set({ stage: 'Reading commit history', progress: 8 });
       const commits = await this.listCommits(git);
+      await this.rememberFirstHeads(project, commits);
       await ProjectModel.updateOne({ _id: project._id }, { $set: { history: {
         totalCommits: commits.length,
         firstCommitDate: commits[0]?.date,
@@ -590,13 +593,19 @@ export class MiningService {
         : { mode: job.mode ?? 'remaining', since: job.rangeSince ?? undefined, until: job.rangeUntil ?? undefined, force: !!job.force, milestonesOnly: !!job.milestonesOnly };
       const index = await this.minedIndex(String(project._id));
       // Milestones mode mines the tagged commits first; already mined commits are never mined twice (selectPending).
-      // The automatic check mines only what is newer than the newest mined commit.
+      // The automatic check mines only what is newer than the newest mined commit, or arrived since the last check.
+      const seenHeads = (await ProjectModel.findOne({ _id: project._id }).select('+watchedHeads').lean<{ watchedHeads?: string[] }>())?.watchedHeads ?? [];
       const pending = watching
-        ? selectNewCommits(commits, index, await this.newestMinedDate(String(project._id)))
+        ? selectNewCommits(commits, index, await this.minedDate(String(project._id), -1), lateCommits(commits, seenHeads, await this.minedDate(String(project._id), 1)))
         : orderForMining(selectPending(commits, index, request), tags, request);
+      // Remembered once the run is over: after a failure the next check still sees what arrived. A run started by hand only
+      // sets the first tips; what arrived since the last check stays for the next one.
+      const rememberHeads = async () => {
+        if (watching || !seenHeads.length) await ProjectModel.updateOne({ _id: project._id }, { $set: { watchedHeads: headsOf(commits) } });
+      };
       if (watching) {
         // Nothing new: leave no trace, so a check every half hour does not fill the job lists.
-        if (!pending.length) { await MiningJobModel.deleteOne({ _id: jobId }); return; }
+        if (!pending.length) { await rememberHeads(); await MiningJobModel.deleteOne({ _id: jobId }); return; }
         await ProjectModel.updateOne({ _id: project._id }, { $set: { status: ProjectStatus.ANALYZING } });
       }
       const batches = chunk(pending, job.batchSize || batchSize());
@@ -656,8 +665,8 @@ export class MiningService {
           try {
             await this.checkout(git, commit.hash, version);
             const current = version !== 'v1';
-            const { nodes, edges, packageLinks } = detached(extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current }));
-            const extractor = extractorLabel(version, nodes, packageLinks);
+            const { nodes, edges, packageLinks, staticLinks } = detached(extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current, staticModules: current }));
+            const extractor = extractorLabel(version, nodes, packageLinks, staticLinks);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
@@ -713,6 +722,7 @@ export class MiningService {
 
       // Snapshots mined before (in a gap this run filled, or under the old rule) may now have a nearer base.
       if (processedHashes.size) await this.rebaseline(project, git, commits);
+      await rememberHeads();
       // The job's kind already says "Automatic check" wherever jobs are listed.
       const done = watching ? `${processed - failed} new commit${processed - failed === 1 ? '' : 's'} mined` : 'Completed';
       await this.finishJob(jobId, String(project._id), false, { status: JobStatus.COMPLETED, stage: failed ? `${done}, ${failed} unreadable` : done, progress: 100, processed, failedCommits: failed, finishedAt: new Date() });
@@ -935,6 +945,21 @@ export class MiningService {
     }
   }
 
+  /**
+   * For a workspace mined before its tips were remembered (watchedHeads): takes them from the commits recorded by the runs
+   * before this one, so what this fetch brings is seen as arrived late already at the first automatic check. Only when
+   * those records hold every commit the last run counted: with one missing, a commit left out on purpose could pass for a
+   * late one, and the check then goes by date alone. Called before this run writes its own counts and records.
+   */
+  private static async rememberFirstHeads(project: { _id: unknown; history?: { totalCommits?: number } | null }, commits: CommitRef[]): Promise<void> {
+    const projectId = String(project._id), counted = project.history?.totalCommits ?? 0;
+    if (!counted || !(await this.minedDate(projectId, 1))) return;
+    if ((await ProjectModel.findOne({ _id: project._id }).select('+watchedHeads').lean<{ watchedHeads?: string[] }>())?.watchedHeads?.length) return;
+    const recorded = new Set((await CommitChangeModel.find({ projectId }).select('hash -_id').lean()).map(r => r.hash));
+    const before = commits.filter(c => recorded.has(c.hash));
+    if (before.length === counted) await ProjectModel.updateOne({ _id: project._id }, { $set: { watchedHeads: headsOf(before) } });
+  }
+
   private static async minedIndex(projectId: string): Promise<MinedIndex> {
     const index: MinedIndex = { full: new Set(), short: new Set() };
     for await (const s of SnapshotModel.find({ projectId }).select('hash fullHash').lean().cursor()) {
@@ -944,13 +969,13 @@ export class MiningService {
     return index;
   }
 
-  /** The graph of a mined commit, by full hash; legacy snapshots stored only the 7-character hash. */
-  /** The date of the newest mined commit; null when nothing was mined. */
-  private static async newestMinedDate(projectId: string): Promise<Date | null> {
-    const newest = await SnapshotModel.findOne({ projectId }).sort({ date: -1 }).select('date').lean<{ date?: Date }>();
-    return newest?.date ? new Date(newest.date) : null;
+  /** The date of the newest (-1) or oldest (1) mined commit; null when nothing was mined. */
+  private static async minedDate(projectId: string, order: 1 | -1): Promise<Date | null> {
+    const found = await SnapshotModel.findOne({ projectId }).sort({ date: order }).select('date').lean<{ date?: Date }>();
+    return found?.date ? new Date(found.date) : null;
   }
 
+  /** The graph of a mined commit, by full hash; legacy snapshots stored only the 7-character hash. */
   private static async loadGraph(projectId: string, hash: string): Promise<MinedGraph | null> {
     const s = (await SnapshotModel.findOne({ projectId, fullHash: hash }).select('nodes edges extractor graphHash').lean())
       ?? (await SnapshotModel.findOne({ projectId, hash: hash.substring(0, 7) }).select('nodes edges extractor graphHash').lean());

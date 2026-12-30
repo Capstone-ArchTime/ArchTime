@@ -67,6 +67,13 @@ export async function apiStream(path: string, signal: AbortSignal): Promise<Resp
   return response;
 }
 
+/** The file name of a download: `filename*` holds the real one (Vietnamese included), `filename` an ASCII stand-in for it. */
+export function downloadName(disposition: string | null): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1];
+  if (encoded) { try { return decodeURIComponent(encoded.trim()); } catch { /* malformed: the plain name */ } }
+  return /filename="([^"]+)"/.exec(disposition ?? '')?.[1] ?? null;
+}
+
 /**
  * A file from the API (a PDF, say), with the name the server gave it. A link cannot be used for this: the browser would
  * not send the session's token.
@@ -82,13 +89,11 @@ export async function apiDownload(path: string, options: RequestInit = {}, timeo
       const message = typeof body?.error?.message === 'string' ? localizeServerMessage(body.error.message, code) : response.status === 403 ? translate('err.noPermissionDownload') : translate('err.downloadFailed', { status: response.status });
       throw new ApiError(message, response.status, typeof body?.error?.code === 'string' ? body.error.code : undefined);
     }
-    const disposition = response.headers.get('Content-Disposition') ?? '';
-    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
-    return { blob: await response.blob(), filename };
+    return { blob: await response.blob(), filename: downloadName(response.headers.get('Content-Disposition')) };
   } catch (error) {
     if (options.signal?.aborted) throw error;
     if (timeout.aborted) throw new Error(translate('err.downloadTimeout'));
-    if (error instanceof TypeError) throw new Error(translate('err.unreachable'));
+    if (error instanceof TypeError) throw new Error(translate('err.unreachable'), { cause: error });
     throw error;
   }
 }

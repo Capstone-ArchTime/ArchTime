@@ -1,17 +1,26 @@
+import AskMentorButton from '@/components/ask/AskMentorButton';
+import { mentorStore } from '@/features/mentor-store';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Collapse, Progress, Radio, Skeleton, Tag, Tooltip } from 'antd';
 import { MAP_KIND, canonicalSummary } from '@/features/canonical-map';
-import { ArrowLeft, CheckCircle2, Circle, MessageCircleQuestionMark } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, XCircle } from 'lucide-react';
 import FeaturePage from '@/components/FeaturePage';
+import { MaterialView } from '@/components/onboarding/MaterialStep';
+import { pathDocuments } from '@/features/reader-store';
+import { tasksOfStep } from '@/features/learning-materials';
+import { fetchTaskBoard } from '@/features/tasks';
+import type { Task } from '@/features/tasks';
+import { backTo } from '@/components/layout/back-link';
+import { projectHref } from '@/features/project-routes';
 import WhereToStart from '@/components/onboarding/WhereToStart';
 import { evidenceHref } from '@/features/chat-answer';
 import { answerStep, completeStep, getLearnerPath, getWorkspaceRefs, reopenStep } from '@/features/onboarding-api';
 import type { AnswerResult, LearnerPath, LearnerStep, Progress as PathProgress, Score, WorkspaceRefs } from '@/features/onboarding-api';
-import { componentContext, decisionContext, mentorHref, mentorQuestion } from '@/features/onboarding-context';
+import { componentContext, decisionContext, learningHref, mapHref, mentorQuestion } from '@/features/onboarding-context';
 import type { MentorSubject, Neighbour } from '@/features/onboarding-context';
-import { answerFeedback, assessmentNote, assessmentText, firstOpenStep, kindLabel, progressText, refGone, scoreText, versionLabel } from '@/features/onboarding-view';
+import { answerFeedback, assessmentNote, assessmentText, firstOpenStep, kindLabel, outcomeOf, outcomeTag, progressText, refGone, scoreText, versionLabel } from '@/features/onboarding-view';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
@@ -20,7 +29,7 @@ const MSG = defineMessages({
   myLearning: 'My learning', learningPath: 'Learning path', retry: 'Retry', openStep: 'Open step {n}', openMap: 'Open the architecture map',
   workspaceOf: 'Workspace: {workspace}', minedTag: 'Mined architecture', minedArch: 'The components in these steps come from the architecture mined from the repository at commit {commit}.',
   componentGone: 'This component is no longer in the diagram.', aComponent: 'A component of the architecture', noDescription: 'No description yet.',
-  dependsOn: 'Depends on', dependsNone: 'Nothing: it calls no other component.', usedBy: 'Used by', usedNone: 'No other component depends on it.',
+  dependsOn: 'Depends on', dependsNone: 'Nothing: it uses no other component.', usedBy: 'Used by', usedNone: 'No other component depends on it.',
   decisionsAbout: 'Accepted design decisions about it', noneYet: 'None recorded yet.', seeCommit: 'See what this commit changed',
   decisionGone: 'This decision is no longer in the workspace.', aDecision: 'A design decision', context: 'Context', decision: 'Decision', alternatives: 'Alternatives considered', consequences: 'Consequences',
   concerns: 'Components it concerns', restsOn: 'What it rests on', noSources: 'No commits or evidence attached yet.',
@@ -28,7 +37,8 @@ const MSG = defineMessages({
   tried: 'You have tried {count} times so far.', tried_one: 'You have tried 1 time so far.', why: 'Why', defaultDescription: 'A learning path from your mentors.',
   progressLabel: 'Your progress on this path', progress: 'Your progress', whichArch: 'Which architecture these steps refer to', draftDiagram: 'Draft component diagram',
   confirmed: 'The components in these steps are the reference architecture. {summary}', unconfirmed: 'The components in these steps come from a diagram no project manager has confirmed yet; ask your mentor if something looks off.',
-  finishedTitle: 'You finished this path', finishedBody: 'You can open any step again to review it.', stepDone: 'Done', notDone: 'Not done yet', sourceGone: 'Source gone', outdated: 'May be outdated',
+  notPassedTitle: 'You completed every step, but did not reach the pass mark', notPassedBody: 'Open the questions you got wrong and answer them again where tries are left, or talk to your mentor.', passedTitle: 'You completed this path and passed', seeTask: 'Task {key}', related: 'Pages that go with this step',
+  finishedTitle: 'You finished this path', finishedBody: 'You can open any step again to review it.', stepDone: 'Done', stepWrong: 'Finished, answered wrong', notDone: 'Not done yet', sourceGone: 'Source gone', outdated: 'May be outdated',
   askMentor: 'Ask the AI mentor about this', markNotDone: 'Mark as not done', askAgain: 'Answer it again',
   whereToStart: 'Where to start in this workspace: reading order and parts that change often',
   pausedTitle: 'Your mentor paused this path', pausedBody: 'You can read the steps, but nothing is recorded until your mentor resumes it.',
@@ -38,7 +48,7 @@ const MSG = defineMessages({
   myLearning: 'Việc học của tôi', learningPath: 'Lộ trình học', retry: 'Thử lại', openStep: 'Mở bước {n}', openMap: 'Mở bản đồ kiến trúc',
   workspaceOf: 'Workspace: {workspace}', minedTag: 'Kiến trúc đã mining', minedArch: 'Các thành phần trong lộ trình này lấy từ kiến trúc đã mining của repository ở commit {commit}.',
   componentGone: 'Thành phần này không còn trong sơ đồ.', aComponent: 'Một thành phần của kiến trúc', noDescription: 'Chưa có mô tả.',
-  dependsOn: 'Phụ thuộc vào', dependsNone: 'Không có: nó không gọi thành phần nào khác.', usedBy: 'Được dùng bởi', usedNone: 'Không thành phần nào khác phụ thuộc vào nó.',
+  dependsOn: 'Phụ thuộc vào', dependsNone: 'Không có: nó không dùng thành phần nào khác.', usedBy: 'Được dùng bởi', usedNone: 'Không thành phần nào khác phụ thuộc vào nó.',
   decisionsAbout: 'Các quyết định thiết kế đã chấp nhận về nó', noneYet: 'Chưa ghi nhận.', seeCommit: 'Xem commit này đã thay đổi gì',
   decisionGone: 'Quyết định này không còn trong không gian làm việc.', aDecision: 'Một quyết định thiết kế', context: 'Bối cảnh', decision: 'Quyết định', alternatives: 'Các phương án đã cân nhắc', consequences: 'Hệ quả',
   concerns: 'Các thành phần liên quan', restsOn: 'Căn cứ của nó', noSources: 'Chưa đính kèm commit hay bằng chứng nào.',
@@ -46,7 +56,8 @@ const MSG = defineMessages({
   tried: 'Bạn đã thử {count} lần.', why: 'Vì sao', defaultDescription: 'Một lộ trình học từ mentor của bạn.',
   progressLabel: 'Tiến độ của bạn trên lộ trình này', progress: 'Tiến độ của bạn', whichArch: 'Kiến trúc mà các bước này nói tới', draftDiagram: 'Sơ đồ thành phần nháp',
   confirmed: 'Các thành phần trong các bước này là kiến trúc tham chiếu. {summary}', unconfirmed: 'Các thành phần trong các bước này lấy từ sơ đồ chưa được quản lý dự án xác nhận; hãy hỏi mentor nếu thấy điều gì không đúng.',
-  finishedTitle: 'Bạn đã hoàn thành lộ trình này', finishedBody: 'Bạn có thể mở lại bất kỳ bước nào để ôn tập.', stepDone: 'Đã xong', notDone: 'Chưa xong', sourceGone: 'Nguồn đã mất', outdated: 'Có thể đã cũ',
+  notPassedTitle: 'Bạn đã làm xong mọi bước nhưng chưa đủ điểm đạt', notPassedBody: 'Hãy mở lại các câu trả lời sai và trả lời lại nếu còn lượt, hoặc trao đổi với mentor.', passedTitle: 'Bạn đã hoàn thành và đạt lộ trình này', seeTask: 'Task {key}', related: 'Các trang đi cùng bước này',
+  finishedTitle: 'Bạn đã hoàn thành lộ trình này', finishedBody: 'Bạn có thể mở lại bất kỳ bước nào để ôn tập.', stepDone: 'Đã xong', stepWrong: 'Đã xong, trả lời sai', notDone: 'Chưa xong', sourceGone: 'Nguồn đã mất', outdated: 'Có thể đã cũ',
   askMentor: 'Hỏi mentor AI về bước này', markNotDone: 'Đánh dấu chưa xong', askAgain: 'Trả lời lại',
   whereToStart: 'Bắt đầu từ đâu trong không gian làm việc này: thứ tự đọc và chỗ hay thay đổi',
   pausedTitle: 'Mentor đã tạm dừng lộ trình này', pausedBody: 'Bạn vẫn đọc được các bước, nhưng chưa ghi nhận được gì cho tới khi mentor cho tiếp tục.',
@@ -74,6 +85,8 @@ export default function LearningPath() {
   const m = useMessages(MSG);
   const [loaded, setLoaded] = useState<{ path: LearnerPath; progress: PathProgress; score?: Score } | null>(null);
   const [refs, setRefs] = useState<WorkspaceRefs | null>(null);
+  /** The Jira tasks of the workspace; undefined until they are known, null when they could not be read. */
+  const [tasks, setTasks] = useState<Task[] | null>();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [tour,startTour]=useState<number>();
@@ -105,6 +118,12 @@ export default function LearningPath() {
   }, [projectId, pathId, wantedStep, attempt]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    fetchTaskBoard(projectId, controller.signal).then(board => setTasks(board.tasks)).catch(() => { if (!controller.signal.aborted) setTasks(null); });
+    return () => controller.abort();
+  }, [projectId]);
+
+  useEffect(() => {
     const id = scrollTo.current;
     if (!id || !open.includes(id)) return;
     scrollTo.current = null;
@@ -124,7 +143,9 @@ export default function LearningPath() {
       const steps = prev.path.steps.map(step => (step.id === stepId ? change(step) : step));
       if (finished) {
         const next = firstOpenStep(steps);
-        setOpen(next >= 0 ? [steps[next].id] : []);
+        // An answered question stays open: its result and the reason are read before going on.
+        const answered = steps.some(step => step.id === stepId && step.kind === 'question') ? [stepId] : [];
+        setOpen(next >= 0 ? [...answered, steps[next].id] : answered);
       }
       return { progress, path: { ...prev.path, steps }, score: score ?? prev.score };
     });
@@ -195,7 +216,10 @@ export default function LearningPath() {
 
   const { path, progress, score } = loaded;
   const finished = progress.total > 0 && progress.done === progress.total;
+  const outcome = outcomeOf(progress, score), tag = outcomeTag(outcome);
   const paused = path.state === 'paused';
+  /** Pages opened from a step offer the way back to that step, so the learner picks up where they left. */
+  const returnTo = (step: LearnerStep) => backTo(learningHref(projectId, pathId, step.id), path.title);
   const hasQuestions = path.steps.some(s => s.kind === 'question');
   const stepNumber = (stepId: string) => path.steps.findIndex(s => s.id === stepId) + 1;
 
@@ -217,14 +241,14 @@ export default function LearningPath() {
   }
 
   function details(step: LearnerStep) {
+    if (step.kind === 'material') return <div className={reference}><MaterialView projectId={projectId} material={step.material} siblings={pathDocuments(path.steps)} pathId={pathId} /></div>;
     const hash = step.revision.commit ? step.revision.commit.slice(0, 7) : '';
     if (step.kind === 'component') {
       const context = refs ? componentContext(refs, step.componentId) : null;
-      const map = <Link to={`/architecture#project=${encodeURIComponent(projectId)}`} className={`text-xs ${link}`}>{m('openMap')}</Link>;
       if (!context) {
-        // When the server already flagged the component as removed, the alert above says so; only the map link is left here.
-        if (refGone(step.assessment)) return <div className={reference}>{map}</div>;
-        return <div className={reference}><p className="font-medium">{refs ? m('componentGone') : m('aComponent')}</p>{map}</div>;
+        // When the server already flagged the component as removed, the alert above says so.
+        if (refGone(step.assessment)) return null;
+        return <div className={reference}><p className="font-medium">{refs ? m('componentGone') : m('aComponent')}</p></div>;
       }
       const { component, incoming, outgoing, decisions } = context;
       return <div className={reference}>
@@ -240,13 +264,12 @@ export default function LearningPath() {
             ? <ul className="mt-1 space-y-0.5">{decisions.map(d => <li key={d.id}>{toStep(decisionStep(d.id), <><span className="font-mono">{d.label}</span> · {d.title}</>)}</li>)}</ul>
             : <p className="text-[var(--at-muted)]">{m('noneYet')}</p>}
         </div>
-        {map}
       </div>;
     }
     if (step.kind === 'commit') {
       return <div className={reference}>
         <p className="font-medium"><span className="font-mono text-[var(--at-link)]">{hash}</span>{step.commitTitle ? ` · ${step.commitTitle}` : ''}</p>
-        {hash && <Link to={evidenceHref(projectId, hash)} className={`text-xs ${link}`}>{m('seeCommit')}</Link>}
+        {hash && <Link to={evidenceHref(projectId, hash)} state={returnTo(step)} className={`text-xs ${link}`}>{m('seeCommit')}</Link>}
       </div>;
     }
     if (step.kind === 'adr' || (step.kind==='tour' && step.adrId)) {
@@ -270,7 +293,7 @@ export default function LearningPath() {
           <p className={heading}>{m('restsOn')}</p>
           {sources.length
             ? <ul className="mt-1 space-y-0.5">{sources.map((s, i) => <li key={`${s.kind}-${i}`}>
-              {s.href ? <Link to={s.href} className={`font-mono ${link}`}>{s.label}</Link> : <span className="text-[var(--at-muted)]">{s.label}</span>}
+              {s.href ? <Link to={s.href} state={returnTo(step)} className={`font-mono ${link}`}>{s.label}</Link> : <span className="text-[var(--at-muted)]">{s.label}</span>}
               {s.title && <span className="text-[var(--at-muted)]"> · {s.title}</span>}
               {s.date && <span className="text-[var(--at-muted)]"> · {formatDate(s.date)}</span>}
             </li>)}</ul>
@@ -279,6 +302,15 @@ export default function LearningPath() {
       </div>;
     }
     return null;
+  }
+
+  /** The pages of the workspace that go with a step; each offers the way back to it. */
+  function related(step: LearnerStep) {
+    const keys = tasks === undefined ? [] : tasksOfStep(tasks, [step.title, step.body], step.commitTitle, step.kind === 'commit' ? step.revision.commit ?? undefined : undefined);
+    return <nav aria-label={m('related')} className="flex flex-wrap gap-x-4 gap-y-1">
+      <Link to={mapHref(projectId, refs, step.kind === 'component' ? step.componentId : undefined)} state={returnTo(step)} className={`text-xs ${link}`}>{m('openMap')}</Link>
+      {keys.map(key => <Link key={key} to={projectHref(projectId, '/tasks', { task: key })} state={returnTo(step)} className={`text-xs ${link}`}>{m('seeTask', { key })}</Link>)}
+    </nav>;
   }
 
   /** What the AI mentor is asked about this step, from what the page knows of it. */
@@ -290,6 +322,7 @@ export default function LearningPath() {
       ...(component ? { componentName: component.name } : {}),
       ...(decision ? { decision: { label: decision.label, title: decision.decision.title } } : {}),
       ...(step.kind === 'commit' && step.revision.commit ? { commit: { hash: step.revision.commit, title: step.commitTitle } } : {}),
+      ...(step.material ? { documentName: step.material.name } : {}),
       ...(step.question ? { prompt: step.question.prompt } : {}),
     };
   }
@@ -306,7 +339,9 @@ export default function LearningPath() {
         : <Button type="primary" disabled={paused} loading={busy === step.id} onClick={() => void markDone(step)}>{m('markDone')}</Button>;
     }
     const question = step.question;
-    const result = results[step.id];
+    // After a reload the last answer is told again from the saved progress.
+    const result = results[step.id] ?? (done && step.progress.attempts > 0 && typeof step.progress.correct === 'boolean'
+      ? { correct: step.progress.correct, attempts: step.progress.attempts, attemptsLeft: step.progress.attemptsLeft } : undefined);
     return <div className="space-y-3">
       <p className="font-medium">{question.prompt}</p>
       <Radio.Group value={choices[step.id]} disabled={done || paused || busy === step.id} onChange={e => setChoices(prev => ({ ...prev, [step.id]: e.target.value as number }))} className="flex flex-col gap-2">
@@ -327,7 +362,7 @@ export default function LearningPath() {
     <div className="border border-[var(--at-line)] bg-[var(--at-panel)] p-5 space-y-2" aria-label={m('progressLabel')}>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-[var(--at-muted)]">{m('progress')}</p><p className="text-sm font-mono">{progressText(progress)}</p></div>
       <Progress percent={progress.percent} status={finished ? 'success' : 'active'} />
-      {scoreText(score) && <p className="text-sm">{scoreText(score)}</p>}
+      {(tag || scoreText(score)) && <p className="flex flex-wrap items-center gap-2 text-sm">{tag && <Tag color={tag.color} className="!m-0">{tag.label}</Tag>}{scoreText(score)}</p>}
       {hasQuestions && path.assessment && <p className="text-xs text-[var(--at-muted)]">{m('scoring', { text: assessmentText(path.assessment) })}</p>}
       {path.version != null && <p className="text-xs text-[var(--at-muted)]">{m('versionOf', { version: versionLabel(path.version) })}</p>}
     </div>
@@ -346,7 +381,7 @@ export default function LearningPath() {
         ? m('confirmed', { summary: canonicalSummary(refs.canonical) })
         : m('unconfirmed')}</span>
     </div>}
-    {finished && <Alert type="success" showIcon title={m('finishedTitle')} description={m('finishedBody')} />}
+    {finished && <Alert type={outcome === 'not_passed' ? 'warning' : 'success'} showIcon title={m(outcome === 'not_passed' ? 'notPassedTitle' : outcome === 'passed' ? 'passedTitle' : 'finishedTitle')} description={m(outcome === 'not_passed' ? 'notPassedBody' : 'finishedBody')} />}
     {/* Facts from the code beside the mentor's path; folded so the path stays the main thing on the page. */}
     {path.steps.some(s=>s.tour) && <Button type="primary" onClick={()=>startTour(Math.max(0,firstOpenStep(path.steps)))}>
       {m.language==='vi'?'Bắt đầu hướng dẫn C4':'Start guided C4 tour'}
@@ -357,13 +392,18 @@ export default function LearningPath() {
     <Collapse size="small" items={[{ key: 'start', label: m('whereToStart'), children: <WhereToStart projectId={projectId} /> }]} />
     <Collapse
       activeKey={open}
-      onChange={keys => setOpen(Array.isArray(keys) ? keys : [keys])}
+      onChange={keys => {
+        const active = Array.isArray(keys) ? keys : [keys];
+        const focus = mentorStore.get(projectId).focus;
+        if (focus?.value.kind === 'learning' && !active.includes(focus.value.id)) mentorStore.setFocus(projectId, focus.page, null);
+        setOpen(active);
+      }}
       items={path.steps.map((step, i) => {
         const note = assessmentNote(step.assessment);
         return {
           key: step.id,
           label: <span id={anchor(step.id)} className="flex flex-wrap items-center gap-2 scroll-mt-4">
-            {step.progress.completed ? <CheckCircle2 size={18} className="text-[var(--at-success)]" aria-label={m('stepDone')} /> : <Circle size={18} className="text-[var(--at-muted)]" aria-label={m('notDone')} />}
+            {step.progress.completed && step.progress.correct === false ? <XCircle size={18} className="text-[var(--at-warn)]" aria-label={m('stepWrong')} /> : step.progress.completed ? <CheckCircle2 size={18} className="text-[var(--at-success)]" aria-label={m('stepDone')} /> : <Circle size={18} className="text-[var(--at-muted)]" aria-label={m('notDone')} />}
             <span className="font-medium">{i + 1}. {step.title}</span>
             <Tag>{kindLabel(step.kind)}</Tag>
             {note && <Tag color={note.level === 'error' ? 'red' : 'orange'}>{note.level === 'error' ? m('sourceGone') : m('outdated')}</Tag>}
@@ -373,11 +413,10 @@ export default function LearningPath() {
             {step.tour && <Button onClick={()=>startTour(stepNumber(step.id)-1)}>{m.language==='vi'?'Mở hướng dẫn':'Open tour'} · {step.tour.label}</Button>}
             {step.body && <p className="text-sm whitespace-pre-wrap">{step.body}</p>}
             {details(step)}
+            {related(step)}
             <div className="flex flex-wrap items-start justify-between gap-3">
               {action(step)}
-              <Link to={mentorHref(projectId, mentorQuestion(subject(step)))}>
-                <Button icon={<MessageCircleQuestionMark size={14} aria-hidden="true" />}>{m('askMentor')}</Button>
-              </Link>
+              <AskMentorButton label={m('askMentor')} focus={{kind:'learning',id:step.id,name:step.title,pathId}} question={mentorQuestion(subject(step))} />
             </div>
           </div>,
         };

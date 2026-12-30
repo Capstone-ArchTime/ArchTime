@@ -34,7 +34,7 @@ export async function health(projectId:string,snapshotId:string,view:ComponentVi
     sample(projectId,step)
   ]);
   const current = check && workspace && confirmationOf(workspace.diagram).confirmedAt && check.fingerprint===conformanceFingerprint(workspace);
-  const rows = current ? await ConformanceFindingModel.find({...scope,outdated:{$ne:true},decision:null})
+  const rows = current ? await ConformanceFindingModel.find({...scope,outdated:{$ne:true},resolvedByHash:null,$or:[{decision:null},{"decision.kind":"fix"}]})
     .select("type ruleName severity source target sourceName targetName imports importCount files")
     .lean<(IConformanceFinding & {_id:unknown})[]>() : [];
   const mapped = projectHealth(view,workspace?.diagram?.components??[],rows.map(f=>({...f,id:String(f._id)})),history.changes);

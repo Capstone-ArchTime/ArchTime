@@ -18,3 +18,9 @@ test('billing: Team items say "seat", with an English singular for one', () => {
   assert.equal(text(viPart, 'itemAdd'), 'Thêm {count} seat gói Team');
   assert.equal(text(viPart, 'itemTeam'), 'Gói Team, {count} seat, {length}');
 });
+test('people beyond a lapsed plan are counted, never for a personal space or an unlimited plan', async () => {
+  const { membersOver } = await import('../src/features/billing-api.ts');
+  const org = { kind: 'organization', organizationId: 'o' };
+  const view = (members, limit, seats = null, space = org) => membersOver({ space, usage: { members, workspaces: 0 }, limits: { members: limit, workspaces: null }, seats });
+  assert.deepEqual([view(9, 5), view(5, 5), view(9, null), view(9, 5, null, { kind: 'personal' }), view(9, 5, { occupied: 9, purchased: 10 }), view(9, 5, { occupied: 9, purchased: 7 })], [4, 0, 0, 0, 0, 2]);
+});

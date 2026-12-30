@@ -2,21 +2,28 @@ import { createHash } from "node:crypto";
 import { checkConformance } from "../../../domain/architecture/conformance.js";
 import { COMMIT_SIDE, checkCommitConvention } from "../../../domain/architecture/commitConvention.js";
 import { fileDependencies } from "../../../domain/architecture/buildView.js";
-import { FINDING_DECISIONS } from "../../../domain/entities/ConformanceFinding.js";
+import { Lineage, lineageKey, removalExplained, sameLine } from "../../../domain/architecture/findingLineage.js";
+import { reachOf, waysCut } from "../../../domain/architecture/indirectReach.js";
+import type { ConformanceComponent } from "../../../domain/architecture/conformance.js";
+import type { LineageStep } from "../../../domain/architecture/findingLineage.js";
+import { FINDING_DECISIONS, resolutionStatusOf } from "../../../domain/entities/ConformanceFinding.js";
 import type { FindingDecision, FindingDecisionKind, IConformanceCheck, IConformanceFinding } from "../../../domain/entities/ConformanceFinding.js";
-import type { IConformanceRepository, IConformanceSnapshots, FindingQuery } from "../../../domain/interfaces/IConformanceRepository.js";
+import type { ConformanceGraph, IConformanceRepository, IConformanceSnapshots, FindingQuery, SnapshotRef } from "../../../domain/interfaces/IConformanceRepository.js";
 import type { IWorkspaceRepository } from "../../../domain/interfaces/IWorkspaceRepository.js";
 import type { IWorkspace } from "../../../domain/entities/Workspace.js";
 import { confirmationOf } from "../../../domain/architecture/canonical.js";
 import { LlmError } from "../../../domain/architecture/llm/types.js";
 import type { LlmClient, LlmUsage } from "../../../domain/architecture/llm/types.js";
-import { AppError, BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/AppError.js";
+import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
 
 // Conformance check (RF-08, UC-40, UC-41, SDD §3.15): compares every mined snapshot after the baseline of the confirmed
 // diagram with that diagram (domain/architecture/conformance.ts) and keeps what it finds, for project managers to decide on.
 
-/** conformance-2 adds the commit convention (T5): snapshots checked by conformance-1 are checked again once. */
-export const CONFORMANCE_VERSION = "conformance-2";
+/**
+ * conformance-2 adds the commit convention (T5); conformance-3 calls no problem resolved while the component still gets there
+ * another way (indirectReach.ts). Snapshots checked by an earlier version are checked again once.
+ */
+export const CONFORMANCE_VERSION = "conformance-3";
 /** Imports kept per finding; the count keeps the full number. */
 export const MAX_STORED_IMPORTS = 200;
 
@@ -39,8 +46,21 @@ export function conformanceFingerprint(workspace: Pick<IWorkspace, "diagram" | "
 export interface CheckSummary {
   baselineCommit: string | null;
   checked: { snapshotId: string; hash: string; findings: number }[];
-  /** Already checked against the same diagram and rules. */
+  /** Already checked against the same diagram and rules, at the same place in the history. */
   skipped: number;
+  /** Problems first met by this check, or back after a commit without them. One found again in a later commit is not new. */
+  newFindings: number;
+  /** Problems a checked commit fixed, one entry per problem. */
+  resolved: ResolvedProblem[];
+}
+
+export interface ResolvedProblem {
+  key: string;
+  /** Short hash of the commit without the problem. */
+  hash: string;
+  /** A project manager had asked for the fix, and of whom. */
+  requested: boolean;
+  assigneeId: string | null;
 }
 
 export class CheckConformanceUseCase {
@@ -72,15 +92,23 @@ export class CheckConformanceUseCase {
     const fingerprint = conformanceFingerprint(workspace);
     const components = workspace.diagram.components ?? [];
     const names = new Map(components.map(c => [c.id, c.name]));
-    const summary: CheckSummary = { baselineCommit: confirmation.baselineCommit, checked: [], skipped: 0 };
+    const summary: CheckSummary = { baselineCommit: confirmation.baselineCommit, checked: [], skipped: 0, newFindings: 0, resolved: [] };
 
-    const snapshots = await this.snapshots.after(projectId, after);
+    const steps = await this.snapshots.lineage?.(projectId) ?? null;
+    const history = new Lineage(steps ?? []);
+    // A commit that left the history (force push) fixed nothing in the history there is now.
+    if (steps) for (const id of await this.store.resolvers(projectId)) if (!history.step(id)) await this.store.unresolve(projectId, id);
+    // What a commit takes over comes from its base, so the base goes first.
+    const snapshots = history.ordered(await this.snapshots.after(projectId, after));
     let done = 0;
     const progressed = async () => { done++; await options.onProgress?.(done, snapshots.length); };
     await options.onProgress?.(0, snapshots.length);
     for (const snapshot of snapshots) {
       if (options.shouldStop?.()) break;
-      if (!options.force && (await this.store.checkOf(projectId, snapshot.id))?.fingerprint === fingerprint) { summary.skipped++; await progressed(); continue; }
+      const step = history.step(snapshot.id);
+      const place = steps ? lineageKey(step) : undefined;
+      const last = await this.store.checkOf(projectId, snapshot.id);
+      if (!options.force && last?.fingerprint === fingerprint && last.lineage === place && sameReading(last, snapshot)) { summary.skipped++; await progressed(); continue; }
       const graph = await this.snapshots.graph(snapshot.id);
       if (!graph) { await progressed(); continue; }
       const { files, edges } = fileDependencies(graph);
@@ -100,8 +128,37 @@ export class CheckConformanceUseCase {
         ...f, imports: f.imports.slice(0, MAX_STORED_IMPORTS),
         sourceName: nameOf(f.source), targetName: nameOf(f.target),
       }));
-      const carried = await this.store.carriedDecisions(projectId, findings.map(f => f.key), snapshot.date);
-      const inherited = new Map([...carried].map(([key, d]) => [key, { kind: d.kind, note: d.note, by: d.by, at: d.at, inheritedFrom: d.inheritedFrom ?? d.snapshotHash } satisfies FindingDecision]));
+      const keys = new Set(findings.map(f => f.key));
+      // The commit starts with the problems of its base. One that is still there goes on, with its decision; one that is
+      // not was fixed here, if what the commit changed explains it.
+      const base = step ? history.baseOf(step) : null;
+      const before = base ? await this.problemsAt(projectId, base, history, fingerprint, workspace) : new Map<string, IConformanceFinding>();
+      const inherited = new Map<string, FindingDecision>(), told = new Map<string, Date>(), continued = new Set<string>();
+      const fixed: IConformanceFinding[] = [], unverified: string[] = [];
+      for (const [key, f] of before) {
+        if (!keys.has(key)) continue;
+        continued.add(key);
+        if (f.notifiedAt) told.set(key, f.notifiedAt);
+        if (f.decision) inherited.set(key, carriedOn(f.decision, f.snapshotHash));
+      }
+      const gone = [...before.values()].filter(f => !keys.has(f.key) && f.type !== "convention");
+      if (gone.length && step && base) {
+        const changed = step.comparable && files.length ? (await this.snapshots.changedBetween?.(projectId, base.fullHash, step.fullHash)) ?? null : null;
+        const open = new Set((await this.store.checkOf(projectId, base.id))?.unverified ?? []);
+        for (const f of gone) {
+          const importsNow = result.dependencies.find(d => d.source === f.source && d.target === f.target)?.imports;
+          const isFixed = !last?.disputed?.includes(f.key) && (f.type === "missing-required-dependency"
+            ? removalExplained(f, changed, importsNow)
+            : await this.isGone(projectId, f, graph, components, changed, open.has(f.key) ? { base, step, history } : null));
+          if (isFixed) fixed.push(f);
+          else unverified.push(f.key);
+        }
+      }
+      const starting = findings.filter(f => !continued.has(f.key)).map(f => f.key);
+      const { recurred, recurredFiles } = step ? await this.recurrences(projectId, step, starting, history) : { recurred: new Map<string, string>(), recurredFiles: new Map<string, string[]>() };
+      // Met by an earlier check of this commit already; one whose carried decision is now withdrawn is news again.
+      const met = steps ? new Set((await this.store.ofSnapshot(projectId, snapshot.id)).filter(f => !f.decision?.inheritedFrom).map(f => f.key)) : new Set<string>();
+      summary.newFindings += starting.filter(key => !met.has(key)).length;
       const check: IConformanceCheck = {
         projectId, snapshotId: snapshot.id, snapshotHash: snapshot.hash, commitDate: snapshot.date, fingerprint, checkedAt: this.now(),
         counts: {
@@ -112,14 +169,131 @@ export class CheckConformanceUseCase {
           files: files.length,
         },
         unresolvedRules: result.unresolvedRules,
+        ...(place !== undefined ? { lineage: place, unverified } : {}),
+        ...(snapshot.read ? { read: snapshot.read } : {}),
       };
-      await this.store.recordCheck({ check, findings: findings.map((f, i) => ({ ...f, importCount: all[i].imports.length })), inherited });
+      await this.store.recordCheck({
+        check, findings: findings.map((f, i) => ({ ...f, importCount: all[i].imports.length })), inherited, told, recurred, recurredFiles, ...(steps ? { continued } : {}),
+      });
+      if (steps) {
+        // This commit has the problem, or does not prove it gone: it can not have fixed it, whatever an earlier check said.
+        await this.store.unresolve(projectId, snapshot.id, [...keys, ...unverified]);
+        if (step && fixed.length) summary.resolved.push(...await this.resolve(projectId, step, fixed, history));
+      }
       summary.checked.push({ snapshotId: snapshot.id, hash: snapshot.hash, findings: findings.length });
       await progressed();
     }
     return summary;
   }
+
+  /**
+   * The problems a commit has, by key, for the commits built on it: its findings, and those of commits before it that it
+   * did not prove gone. A commit checked against this diagram is read as stored; one from before the baseline keeps only
+   * the stored findings this diagram still gives.
+   */
+  private async problemsAt(projectId: string, step: LineageStep, history: Lineage, fingerprint: string, workspace: IWorkspace): Promise<Map<string, IConformanceFinding>> {
+    const [found, check] = await Promise.all([this.store.ofSnapshot(projectId, step.id), this.store.checkOf(projectId, step.id)]);
+    const out = new Map(found.map(f => [f.key, f]));
+    if (check?.fingerprint !== fingerprint) {
+      const graph = out.size ? await this.snapshots.graph(step.id) : null;
+      const { files, edges } = graph ? fileDependencies(graph) : { files: [], edges: [] };
+      const { components = [], dependencies = [] } = workspace.diagram;
+      const now = new Set(checkConformance({ files, imports: edges, components, dependencies, rules: workspace.rules ?? [] }).findings.map(f => f.key));
+      for (const key of [...out.keys()]) if (!now.has(key)) out.delete(key);
+      return out;
+    }
+    const missing = (check.unverified ?? []).filter(k => !out.has(k));
+    if (missing.length) {
+      const bySnapshot = grouped(await this.store.withKeys(projectId, missing));
+      for (const key of missing) {
+        for (const earlier of history.ancestors(step)) {
+          const f = bySnapshot.get(`${earlier.id} ${key}`);
+          if (f) { out.set(key, f); break; }
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether a dependency that is no longer found is really gone. It is not while the component still gets there through
+   * files no component owns, or by a path that cannot be followed (indirectReach.ts). `since`: the commit before did not
+   * have it either and could not prove it; then this commit is the fix when it closes the way that was left.
+   */
+  private async isGone(projectId: string, f: IConformanceFinding, graph: ConformanceGraph, components: ConformanceComponent[], changed: ReadonlySet<string> | null, since: { base: LineageStep; step: LineageStep; history: Lineage } | null): Promise<boolean> {
+    if (!changed?.size) return false;
+    const had = await this.snapshots.graph(f.snapshotId);
+    const seen = had ? reachOf(had, components, f.source, f.target).computed : new Map<string, number>();
+    const now = reachOf(graph, components, f.source, f.target, seen);
+    if (now.reaches || now.blind.size) return false;
+    if (removalExplained(f, changed)) return true;
+    if (!since) return false;
+    const between = await this.snapshots.graph(since.base.id);
+    if (!between || !waysCut(reachOf(between, components, f.source, f.target, seen), now, changed)) return false;
+    // The import itself went in an earlier commit: that one has to explain it.
+    const from = since.history.step(f.snapshotId);
+    if (!from) return false;
+    for (const step of since.history.ancestors(since.step)) {
+      if (step.id === from.id) return removalExplained(f, (await this.snapshots.changedBetween?.(projectId, from.fullHash, since.step.fullHash)) ?? null);
+      if (!step.comparable) return false;
+    }
+    return false;
+  }
+
+  /** The commit that had fixed a problem which is back in `step`, by key: the nearest one before it in its own history; and the files the problem was in just before that. */
+  private async recurrences(projectId: string, step: LineageStep, keys: string[], history: Lineage): Promise<{ recurred: Map<string, string>; recurredFiles: Map<string, string[]> }> {
+    const out = new Map<string, string>(), files = new Map<string, string[]>(), last = new Map<string, IConformanceFinding>();
+    const fixedBy = new Map<string, Map<string, string>>();
+    for (const f of keys.length ? await this.store.withKeys(projectId, keys) : []) {
+      if (!f.resolvedBySnapshotId || !f.resolvedByHash) continue;
+      fixedBy.set(f.key, (fixedBy.get(f.key) ?? new Map<string, string>()).set(f.resolvedBySnapshotId, f.resolvedByHash));
+      const at = `${f.resolvedBySnapshotId} ${f.key}`, seen = last.get(at);
+      if (!seen || f.commitDate > seen.commitDate) last.set(at, f);
+    }
+    if (!fixedBy.size) return { recurred: out, recurredFiles: files };
+    for (const earlier of history.ancestors(step)) {
+      for (const [key, commits] of fixedBy) {
+        const hash = commits.get(earlier.id);
+        if (!hash || out.has(key)) continue;
+        out.set(key, hash);
+        const before = last.get(`${earlier.id} ${key}`)?.files;
+        if (before?.length) files.set(key, before);
+      }
+      if (out.size === fixedBy.size) break;
+    }
+    return { recurred: out, recurredFiles: files };
+  }
+
+  /** Marks the problems `step` fixed in every commit before it that had them without a break, on the same line of history. */
+  private async resolve(projectId: string, step: LineageStep, fixed: IConformanceFinding[], history: Lineage): Promise<ResolvedProblem[]> {
+    const bySnapshot = grouped(await this.store.withKeys(projectId, fixed.map(f => f.key)));
+    const out: ResolvedProblem[] = [];
+    for (const last of fixed) {
+      const ids: string[] = [];
+      for (const earlier of history.ancestors(step)) {
+        if (!sameLine(earlier, step)) break;
+        const f = bySnapshot.get(`${earlier.id} ${last.key}`);
+        if (f) ids.push(f.id);
+        // A commit without the finding ends the problem, unless it only failed to prove that it was gone.
+        else if (!(await this.store.checkOf(projectId, earlier.id))?.unverified?.includes(last.key)) break;
+      }
+      const newly = await this.store.resolve(projectId, ids, { snapshotId: step.id, hash: step.hash, date: step.date });
+      const requested = last.decision?.kind === "fix";
+      if (newly.length) out.push({ key: last.key, hash: step.hash, requested, assigneeId: requested ? last.decision?.assigneeId ?? null : null });
+    }
+    return out;
+  }
 }
+
+/** A check from before `read` was kept stands, unless the commit has been mined since by a version that sees more. */
+const sameReading = (last: IConformanceCheck, snapshot: SnapshotRef) =>
+  (last.read ? last.read === snapshot.read : !/^(no-)?static-/.test(snapshot.read ?? ""));
+
+const grouped = (findings: IConformanceFinding[]) => new Map(findings.map(f => [`${f.snapshotId} ${f.key}`, f]));
+
+/** A decision as a later commit takes it over: it names the commit it was made for. */
+const carriedOn = (d: FindingDecision, from: string): FindingDecision =>
+  ({ kind: d.kind, note: d.note, by: d.by, at: d.at, inheritedFrom: d.inheritedFrom ?? from, ...(d.assigneeId ? { assigneeId: d.assigneeId } : {}) });
 
 /** The latest background check of a project (a job of kind "conformance"), as the page shows it. */
 export interface CheckJob { id: string; status: string; progress: number; stage: string; error: string | null; finishedAt: Date | null }
@@ -138,6 +312,8 @@ export class ListConformanceUseCase {
     const [checks, job] = await Promise.all([this.store.checksOf(projectId, 100), this.latestCheckJob?.(projectId) ?? Promise.resolve(null)]);
     const current = workspace && confirmation.confirmedAt ? conformanceFingerprint(workspace) : null;
     return {
+      /** Checked against the mined code; the rule evaluation of the drawn diagram says "diagram". */
+      basis: "code" as const,
       confirmed: !!confirmation.confirmedAt,
       baselineCommit: confirmation.baselineCommit,
       componentsWithoutPaths: (workspace?.diagram?.components ?? []).filter(c => !(c.pathPrefixes ?? []).length).map(c => c.name),
@@ -156,7 +332,7 @@ export class ListConformanceUseCase {
   }
 
   findings(projectId: string, query: FindingQuery): Promise<IConformanceFinding[]> {
-    if (query.status && query.status !== "open" && query.status !== "decided") throw new BadRequestError("status must be open or decided.");
+    if (query.status && !["open", "decided", "resolved"].includes(query.status)) throw new BadRequestError("status must be open, decided or resolved.");
     return this.store.findings(projectId, { ...query, limit: Math.min(Math.max(query.limit ?? 200, 1), 500) });
   }
 }
@@ -182,28 +358,102 @@ export class ReadCodeImportsUseCase {
   }
 }
 
-export class DecideFindingUseCase {
-  constructor(private readonly store: IConformanceRepository, private readonly now: () => Date = () => new Date()) {}
+/** Someone a fix can be given to: an active person of the project. */
+export interface ProjectPerson { userId: string; name: string }
 
-  /** `decision` null reopens the finding. Accept and dismiss need a note: the reason is what the next reader needs. */
-  async execute(input: { projectId: string; findingId: string; decision: unknown; note?: unknown; userId: string }): Promise<IConformanceFinding> {
-    const finding = await this.store.findById(input.projectId, input.findingId);
+export interface DecisionPorts {
+  /** The project's active people; without it nobody can be named for a fix. */
+  people?(projectId: string): Promise<ProjectPerson[]>;
+  /** Tells the person named for a fix. A failure is logged and never undoes the decision. */
+  fixRequested?(event: { projectId: string; finding: IConformanceFinding; assigneeId: string; note: string; by: string }): Promise<unknown>;
+}
+
+export class DecideFindingUseCase {
+  constructor(
+    private readonly store: IConformanceRepository,
+    private readonly snapshots: Pick<IConformanceSnapshots, "lineage">,
+    private readonly now: () => Date = () => new Date(),
+    private readonly ports: DecisionPorts = {},
+  ) {}
+
+  /**
+   * `decision` null reopens the finding. Accept and dismiss need a note: the reason is what the next reader needs. A fix
+   * may name who is to change the code (`assigneeId`); nobody is ever chosen for the project manager.
+   */
+  async execute(input: { projectId: string; findingId: string; decision: unknown; note?: unknown; assigneeId?: unknown; userId: string }): Promise<IConformanceFinding> {
+    const { projectId, findingId } = input;
+    const finding = await this.store.findById(projectId, findingId);
     if (!finding) throw new NotFoundError("Finding not found.");
-    if (input.decision === null || input.decision === "reopen") {
-      return (await this.store.setDecision(input.projectId, input.findingId, null))!;
-    }
+    if (input.decision === null || input.decision === "reopen") return this.reopen(finding);
     if (!FINDING_DECISIONS.includes(input.decision as FindingDecisionKind)) throw new BadRequestError(`decision must be one of ${FINDING_DECISIONS.join(", ")}, or reopen.`);
     const kind = input.decision as FindingDecisionKind;
     const note = typeof input.note === "string" ? input.note.trim() : "";
     if (note.length > 1000) throw new BadRequestError("The note can be at most 1000 characters.");
     if (kind !== "fix" && !note) throw new BadRequestError(`Say why when you ${kind} a finding: the note is shown with it to everyone who meets it later.`);
-    const decision = { kind, note, by: input.userId, at: this.now(), inheritedFrom: null };
-    const decided = await this.store.setDecision(input.projectId, input.findingId, decision);
+    const assigneeId = await this.assignee(projectId, kind, input.assigneeId);
+    if (resolutionStatusOf(finding) === "resolved") throw new ConflictError(`Commit ${finding.resolvedByHash} already fixed this problem. Reopen the finding first if it did not.`, "CONFLICT");
+    const decision: FindingDecision = { kind, note, by: input.userId, at: this.now(), inheritedFrom: null, ...(assigneeId ? { assigneeId } : {}) };
+    const decided = await this.store.setDecision(projectId, findingId, decision, null);
     if (!decided) throw new NotFoundError("Finding not found.");
-    // Accept and dismiss answer the question for later commits too: the same open finding there takes the decision
-    // (new findings get it when they are checked, see CheckConformanceUseCase). A decision already made there stays.
-    if (kind !== "fix") await this.store.carryForward(input.projectId, decided.key, decided.commitDate, { ...decision, inheritedFrom: decided.snapshotHash });
+    // The decision answers for the later commits that still have the problem too (commits checked later take it from their
+    // base, see CheckConformanceUseCase). A decision made on one of them stays, and so does what follows from it.
+    const later = await this.goingOn(decided);
+    await this.store.setDecisions(projectId, later.findings.map(f => f.id), carriedOn(decision, decided.snapshotHash));
+    const before = finding.decision?.kind === "fix" ? finding.decision : null;
+    if (assigneeId && assigneeId !== input.userId && (before?.assigneeId !== assigneeId || before.note !== note)) {
+      try { await this.ports.fixRequested?.({ projectId, finding: decided, assigneeId, note, by: input.userId }); }
+      catch (error) { console.error(`[conformance] could not tell the assignee of finding ${findingId}:`, error); }
+    }
     return decided;
+  }
+
+  private async assignee(projectId: string, kind: FindingDecisionKind, value: unknown): Promise<string | null> {
+    if (value === undefined || value === null || value === "") return null;
+    if (kind !== "fix") throw new BadRequestError("assigneeId goes with the decision fix only.");
+    if (typeof value !== "string") throw new BadRequestError("assigneeId must be the id of a person of this workspace.");
+    const people = await this.ports.people?.(projectId) ?? [];
+    if (!people.some(p => p.userId === value)) throw new BadRequestError("The assignee must be an active person of this workspace.");
+    return value;
+  }
+
+  /**
+   * Back to an open question, here and in the later commits that had taken the decision over. A finding that a commit
+   * was thought to have fixed: that commit is remembered as not fixing it, and what came after is looked at again.
+   */
+  private async reopen(finding: IConformanceFinding): Promise<IConformanceFinding> {
+    const { projectId, key } = finding;
+    const later = await this.goingOn(finding);
+    if (finding.resolvedBySnapshotId) {
+      const by = later.history.step(finding.resolvedBySnapshotId);
+      await this.store.dispute(projectId, finding.resolvedBySnapshotId, key, by ? later.history.descendants(by).map(s => s.id) : []);
+      await this.store.unresolve(projectId, finding.resolvedBySnapshotId, [key]);
+    }
+    const inherited = later.findings.filter(f => f.decision);
+    await this.store.setDecisions(projectId, inherited.map(f => f.id), null);
+    return (await this.store.setDecision(projectId, finding.id, null, this.now()))!;
+  }
+
+  /** The same problem in the commits built on this one, up to where it was gone or somebody decided on it again. */
+  private async goingOn(finding: IConformanceFinding): Promise<{ findings: IConformanceFinding[]; history: Lineage }> {
+    const history = new Lineage(await this.snapshots.lineage?.(finding.projectId) ?? []);
+    const start = history.step(finding.snapshotId);
+    const findings: IConformanceFinding[] = [];
+    if (!start) return { findings, history };
+    const bySnapshot = grouped(await this.store.withKeys(finding.projectId, [finding.key]));
+    const queue = [...history.children(start)];
+    const seen = new Set([start.id]);
+    while (queue.length) {
+      const step = queue.shift()!;
+      if (seen.has(step.id)) continue;
+      seen.add(step.id);
+      const f = bySnapshot.get(`${step.id} ${finding.key}`);
+      if (f) {
+        if (f.reopenedAt || (f.decision && !f.decision.inheritedFrom)) continue;
+        findings.push(f);
+      } else if (!(await this.store.checkOf(finding.projectId, step.id))?.unverified?.includes(finding.key)) continue;
+      queue.push(...history.children(step));
+    }
+    return { findings, history };
   }
 }
 
@@ -256,11 +506,13 @@ export class ExplainFindingUseCase {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** The stored explanation, or a new one from the model; `refresh` asks the model again. */
-  async execute(input: { projectId: string; findingId: string; userId: string; refresh?: boolean }): Promise<IConformanceFinding> {
+  /** The stored explanation, or a new one from the model; `refresh` asks the model again. A `viewer` only reads a stored one. */
+  async execute(input: { projectId: string; findingId: string; userId: string; refresh?: boolean; viewer?: boolean }): Promise<IConformanceFinding> {
     const finding = await this.store.findById(input.projectId, input.findingId);
     if (!finding) throw new NotFoundError("Finding not found.");
     if (finding.explanation && !input.refresh) return finding;
+    // A new explanation spends the project's AI credit, which is not a visitor's to spend.
+    if (input.viewer) throw new ForbiddenError("Only members of this workspace can ask the AI to explain a finding.");
     const workspace = await this.workspaces.findByProjectId(input.projectId);
     const model = await this.model(input.projectId, input.userId);
     const usages: LlmUsage[] = [];

@@ -2,7 +2,7 @@ import type { IConformanceFinding } from "../../../domain/entities/ConformanceFi
 import type { UserLanguage } from "../../../domain/entities/User.js";
 import type { IConformanceRepository } from "../../../domain/interfaces/IConformanceRepository.js";
 import { ConflictError } from "../../../shared/errors/AppError.js";
-import type { CheckConformanceUseCase } from "./ConformanceUseCases.js";
+import type { CheckConformanceUseCase, ResolvedProblem } from "./ConformanceUseCases.js";
 
 // After every fetch or mine the conformance check runs on its own, and the people who answer for the architecture hear
 // about what is new: one e-mail per project and run, to its project managers and the owner of its organization (RF-29,
@@ -172,9 +172,9 @@ export class FindingNotifier {
   }
 }
 
-/** How many findings a check stored (each checked commit counts its own). */
-export function newFindingsOf(summary: { checked?: { findings: number }[] } | void | null): number {
-  return (summary?.checked ?? []).reduce((n, c) => n + c.findings, 0);
+/** How many problems a check met for the first time; one found again in a later commit is not news. */
+export function newFindingsOf(summary: { newFindings?: number } | void | null): number {
+  return summary?.newFindings ?? 0;
 }
 
 /**
@@ -186,6 +186,7 @@ export function conformanceAfterMining(
   check: Pick<CheckConformanceUseCase, "execute">,
   notifier: Pick<FindingNotifier, "notify">,
   alert?: (projectId: string, newFindings: number) => Promise<unknown>,
+  alertFixed?: (projectId: string, resolved: ResolvedProblem[]) => Promise<unknown>,
 ) {
   return async (projectId: string): Promise<void> => {
     let summary: Awaited<ReturnType<CheckConformanceUseCase["execute"]>> | void;
@@ -198,6 +199,10 @@ export function conformanceAfterMining(
     if (alert) {
       try { await alert(projectId, newFindingsOf(summary)); }
       catch (error) { console.error(`[notifications] could not notify about findings of project ${projectId}:`, error); }
+    }
+    if (alertFixed) {
+      try { await alertFixed(projectId, summary?.resolved ?? []); }
+      catch (error) { console.error(`[notifications] could not notify about fixed findings of project ${projectId}:`, error); }
     }
     await notifier.notify(projectId);
   };

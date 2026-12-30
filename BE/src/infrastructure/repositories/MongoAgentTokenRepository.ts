@@ -10,6 +10,8 @@ const AgentTokenSchema = new Schema(
     tokenHash: { type: String, required: true, unique: true },
     prefix: { type: String, required: true },
     createdBy: { type: String, required: true },
+    personal: { type: Boolean, default: false },
+    taskKeys: { type: [String], default: [] },
     createdAt: { type: Date, required: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
@@ -73,15 +75,16 @@ export class MongoAgentTokenRepository implements IAgentTokenRepository {
     return doc ? toToken(doc) : null;
   }
 
-  async removeInactive(projectId: string, now: Date): Promise<number> {
-    return (await AgentTokenModel.deleteMany({ projectId, ...inactive(now) })).deletedCount ?? 0;
+  async removeInactive(projectId: string, now: Date, createdBy?: string): Promise<number> {
+    return (await AgentTokenModel.deleteMany({ projectId, ...(createdBy ? { createdBy } : {}), ...inactive(now) })).deletedCount ?? 0;
   }
 
   async touch(tokenId: string, at: Date): Promise<void> {
     await AgentTokenModel.updateOne({ _id: tokenId }, { $set: { lastUsedAt: at } });
   }
 
-  async countActive(projectId: string, now: Date): Promise<number> {
-    return AgentTokenModel.countDocuments({ projectId, revokedAt: null, expiresAt: { $gt: now } });
+  async countActive(projectId: string, now: Date, personalOf?: string): Promise<number> {
+    const whose = personalOf ? { createdBy: personalOf, personal: true } : { personal: { $ne: true } };
+    return AgentTokenModel.countDocuments({ projectId, ...whose, revokedAt: null, expiresAt: { $gt: now } });
   }
 }

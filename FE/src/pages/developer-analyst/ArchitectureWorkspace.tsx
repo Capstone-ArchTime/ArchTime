@@ -1,13 +1,15 @@
+import { useMentorPage } from '@/features/ask-ai-context';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { displayNames } from '@/features/architecture/display-names';
 import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow, ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, Workflow, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { readBack } from '@/components/layout/back-link';
 import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import SnapshotList from '@/components/architecture/SnapshotList';
@@ -50,11 +52,6 @@ import type { WorkspaceAccess } from '@/features/workspace-start';
 import { readStartLook, resolveStartLook } from '@/features/start-look';
 import { loadMapPilot, START_PILOT_DEFAULT } from '@/hybrid/load';
 import StartTab from '@/components/onboarding/StartTab';
-import AskAiDock from '@/components/ask/AskAiDock';
-import { AskAiContext } from '@/features/ask-ai-context';
-import type { AskAiApi } from '@/features/ask-ai-context';
-import { isDockShortcut } from '@/features/ask-ai';
-import type { AskFocus } from '@/features/ask-ai';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { JourneyRepository } from '@/components/c4/journey-scope';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -79,7 +76,7 @@ const MSG = defineMessages({
   howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model; the answer was verified, and every arrow still comes from file dependencies.',
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
-  backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
+  backLabel: 'Back to the previous page', backTo: 'Back to {label}', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
   viewModeFailed: 'Could not save how much to show. Try again.',
   readOnlyTip: 'Only project managers of this workspace can collect its repository data or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan the repository's history and collect its data", mine: 'Collect data',
   regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', manage: 'Manage', manageTip: 'Collect the repository data, group the files again or refine with AI', manageData: 'Repository data', manageGrouping: 'Components', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
@@ -112,7 +109,7 @@ const MSG = defineMessages({
   howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh; câu trả lời đã được kiểm chứng, và mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.',
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
-  backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
+  backLabel: 'Quay lại trang trước', backTo: 'Quay lại {label}', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
   viewModeFailed: 'Không lưu được mức chi tiết. Hãy thử lại.',
   readOnlyTip: 'Chỉ quản lý dự án mới thu thập dữ liệu hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét lịch sử repository và thu thập dữ liệu mã nguồn', mine: 'Thu thập dữ liệu',
   regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', manage: 'Quản lý', manageTip: 'Thu thập dữ liệu, nhóm lại các tệp hoặc tinh chỉnh bằng AI', manageData: 'Dữ liệu repository', manageGrouping: 'Thành phần', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
@@ -204,6 +201,11 @@ export default function ArchitectureWorkspace() {
   const { projectId: routeProject, sampleId } = useParams();
   const navigate = useNavigate();
   const w = useMessages(MSG);
+  // Where this workspace was opened from (a learning step, say). Moving between its views adds to the history and drops
+  // the location state, so it is kept here for as long as the same workspace is open.
+  const arrived = readBack(useLocation().state);
+  const [origin, setOrigin] = useState({ projectId: routeProject, back: arrived });
+  if (origin.projectId !== routeProject || (arrived && arrived.to !== origin.back?.to)) setOrigin({ projectId: routeProject, back: arrived });
   const [hash, commit] = useHash();
   const parsed = parseHash(hash, { views: SAMPLE_IDS });
   // The C4 demo (ArchTime's own repository, demo data) exists only where it is enabled; elsewhere its id is an unknown sample.
@@ -311,24 +313,6 @@ export default function ArchitectureWorkspace() {
   const fullScreen = useFocusMode();
   const focusMode = fullScreen.focus && !!view;
 
-  // The Ask-AI dock (design: newcomer review N2): beside the drawing in a real workspace, opened from the header, Ctrl+J,
-  // or an "Ask AI" button on an element; it asks about the snapshot shown.
-  const [dock, setDock] = useState<{ open: boolean; focus: AskFocus | null; draft: { text: string; key: number } }>({ open: false, focus: null, draft: { text: '', key: 0 } });
-  const askAi = useMemo<AskAiApi | null>(() => (projectId ? {
-    open: dock.open,
-    ask: (focus, question) => setDock(d => ({
-      open: true,
-      focus: focus ? { ...focus, snapshotId: focus.snapshotId ?? viewedSnapshot } : null,
-      draft: question === undefined ? d.draft : { text: question, key: d.draft.key + 1 },
-    })),
-    toggle: () => setDock(d => ({ ...d, open: !d.open })),
-  } : null), [projectId, dock.open, viewedSnapshot]);
-  useEffect(() => {
-    if (!askAi) return;
-    const onKey = (e: KeyboardEvent) => { if (isDockShortcut(e)) { e.preventDefault(); askAi.toggle(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [askAi]);
 
   // What the Issues list is built from, besides the view itself.
   // The issues are about the suggested components; the Folder view is the repository as it is.
@@ -362,7 +346,8 @@ export default function ArchitectureWorkspace() {
     saveViewMode(mode).then(() => updateUser({ viewMode: mode }), () => { setChosenMode(null); message.error(w('viewModeFailed')); });
   };
   const goBack = () => {
-    if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
+    if (origin.back) navigate(origin.back.to);
+    else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
     else navigate(projectId ? projectHref(projectId) : '/architecture');
   };
 
@@ -521,19 +506,20 @@ export default function ArchitectureWorkspace() {
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   // Nothing here can be read: said once, for the whole page, instead of each part saying it found nothing in the code.
+  useMentorPage({ projectId, name:title, view:levelTab, snapshotId:viewedSnapshot, snapshotLabel:payload?.snapshot?.id === viewedSnapshot ? payload?.snapshot?.hash?.slice(0,8) : undefined });
   if (known?.closed) return <main className="min-h-dvh bg-[var(--at-page)] p-8"><Suspense fallback={null}><AccessDenied workspace home="/projects" /></Suspense></main>;
 
   return (
     <ViewModeContext.Provider value={viewMode}>
     <ViewModeChooseContext.Provider value={chooseViewMode}>
-    <AskAiContext.Provider value={askAi}>
+    <>
     {/* The repository this workspace reads: Feature Journey's checked notes hold only for it. */}
     <JourneyRepository value={repoUrl || undefined}>
     <div className="flex h-dvh flex-col overflow-clip bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex min-h-12 shrink-0 items-center gap-2 max-md:flex-wrap max-md:py-1.5 md:h-12 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
-        <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
+        <button type="button" onClick={goBack} aria-label={origin.back ? w('backTo', { label: origin.back.label }) : w('backLabel')} title={origin.back ? w('backTo', { label: origin.back.label }) : w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-2.5 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
-          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden lg:inline">{w('back')}</span>
+          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden max-w-48 truncate lg:inline">{origin.back?.label ?? w('back')}</span>
         </button>
         <Link to={home} className="ml-1 shrink-0 font-bold tracking-tight text-[var(--at-link)] hover:text-[var(--at-text-strong)]" aria-label={w('homeLabel')}>Arch<span className="text-[var(--at-text-strong)]">Time</span></Link>
         <span className="text-[var(--at-muted)]" aria-hidden="true">/</span>
@@ -554,8 +540,6 @@ export default function ArchitectureWorkspace() {
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
           <ViewModeSwitch value={viewMode} onChange={chooseViewMode} />
-          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-label={w('askAi')} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
-            <span className="hidden lg:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)] max-md:hidden">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
               there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
@@ -634,14 +618,12 @@ export default function ArchitectureWorkspace() {
         </>}
         {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
-      {askAi && projectId && <AskAiDock projectId={projectId} projectName={title} view={levelTab} open={dock.open} focus={dock.focus} draft={dock.draft}
-        onClearFocus={() => setDock(d => ({ ...d, focus: null }))} onClose={() => setDock(d => ({ ...d, open: false }))} />}
       </div>
 
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
     </JourneyRepository>
-    </AskAiContext.Provider>
+    </>
     </ViewModeChooseContext.Provider>
     </ViewModeContext.Provider>
   );

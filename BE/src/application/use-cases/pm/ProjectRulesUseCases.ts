@@ -49,6 +49,8 @@ export interface RuleEvaluationResult {
 }
 
 export interface EvaluationSummary {
+  /** Checked against the drawn diagram, not the code: the conformance check answers for the code (its `basis` is "code"). */
+  basis: "diagram";
   totalRules: number;
   evaluatedRules: number;
   satisfiedCount: number;
@@ -355,6 +357,7 @@ export class EvaluateProjectRulesUseCase {
       evaluatedRules > 0 ? Math.round((satisfiedCount / evaluatedRules) * 100) : 100;
 
     return {
+      basis: "diagram",
       totalRules: rules.length,
       evaluatedRules,
       satisfiedCount,

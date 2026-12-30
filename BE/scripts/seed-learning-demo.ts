@@ -24,6 +24,7 @@ import { WorkspaceModel } from "../src/infrastructure/database/models/WorkspaceM
 import { OnboardingPathModel } from "../src/infrastructure/database/models/OnboardingPathModel.js";
 import { OnboardingAssignmentModel } from "../src/infrastructure/database/models/OnboardingAssignmentModel.js";
 import { AssessmentAttemptModel, PlanVersionModel } from "../src/infrastructure/database/models/PlanVersionModel.js";
+import { MongoMaterialStore } from "../src/infrastructure/repositories/MongoMaterialStore.js";
 import { UserRole, UserStatus } from "../src/domain/entities/User.js";
 import { MemberStatus, ProjectMemberRole } from "../src/domain/entities/ProjectMember.js";
 import { ProjectStatus, RepoVisibility } from "../src/domain/entities/Project.js";
@@ -56,6 +57,7 @@ async function cleanProject(projectId: string) {
     SnapshotModel.deleteMany({ projectId }), WorkspaceModel.deleteMany({ projectId }), ProjectMemberModel.deleteMany({ projectId }),
     OnboardingPathModel.deleteMany({ projectId }), OnboardingAssignmentModel.deleteMany({ projectId }),
     PlanVersionModel.deleteMany({ projectId }), AssessmentAttemptModel.deleteMany({ projectId }),
+    new MongoMaterialStore().removeByProject(projectId),
   ]);
 }
 

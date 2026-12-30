@@ -12,6 +12,7 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { ApprovalRequestModel } from "../database/models/ApprovalRequestModel.js";
 import { ProjectReportModel } from "../database/models/ProjectReportModel.js";
 import { ProjectInvitationModel } from "../database/models/ProjectInvitationModel.js";
+import { MongoMaterialStore } from "./MongoMaterialStore.js";
 import { seal, unseal } from "../llm/secrets.js";
 
 /** The stored form of a repository token: AES-256-GCM, without the last four characters seal() also returns. */
@@ -214,6 +215,7 @@ export class MongoProjectRepository implements IProjectRepository {
         ChatConversationModel.deleteMany({ projectId: id }),
         OnboardingPathModel.deleteMany({ projectId: id }),
         OnboardingAssignmentModel.deleteMany({ projectId: id }),
+        new MongoMaterialStore().removeByProject(id),
         WorkspaceModel.deleteMany({ projectId: id }),
         ArchitectureMappingModel.deleteMany({ projectId: id }),
         ArchitectureReferenceModel.deleteMany({ projectId: id }),

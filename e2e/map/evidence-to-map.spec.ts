@@ -98,3 +98,27 @@ test('parts read from other code are not joined to the journey, and can be asked
   await expect(page.locator('[data-steps]').first()).toBeVisible();
   await expect(trip(page)).toHaveAttribute('data-trip', '1');
 });
+
+test('the AI Mentor button lies on no button of the way, at any step, on a desktop and on a phone', async ({ page }) => {
+  await openJourney(page);
+  await journey(page).locator('[data-mark]').last().click();
+  await page.getByRole('button', { name: /See it in the architecture|See this way in the architecture/ }).click();
+  await expect(trip(page)).toBeVisible();
+  const covered = () => page.evaluate(() => {
+    const mentor = document.querySelector('[data-mentor-spot]')!.getBoundingClientRect();
+    return [...document.querySelectorAll('[data-trip] button')].filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.left < mentor.right && r.right > mentor.left && r.top < mentor.bottom && r.bottom > mentor.top;
+    }).map(b => b.getAttribute('aria-label') ?? b.textContent);
+  });
+  for (const [width, height] of [[1280, 720], [1366, 768], [390, 780]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('[data-mentor-spot] button')).toBeVisible();
+    const marks = trip(page).locator('[data-mark]');
+    for (let i = 0; i < await marks.count(); i++) {
+      await marks.nth(i).click();
+      await expect(trip(page)).toHaveAttribute('data-trip', String(i));
+      await expect.poll(covered, { message: `${width}px, step ${i + 1}` }).toEqual([]);
+    }
+  }
+});

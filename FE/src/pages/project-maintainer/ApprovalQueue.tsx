@@ -6,13 +6,15 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import type { ProjectSummary } from '@/features/project-data';
 import { ManagedWorkspaces } from './managed';
 import { describeAccessError, pickWorkspace } from './managed-access';
+import { personName } from '@/features/person-name';
 import {
   getProjectApprovals,
+  getProjectMembers,
   createApproval,
   approveRequest,
   rejectRequest,
 } from '@/features/pm-api';
-import type { Approval } from '@/features/pm-api';
+import type { Approval, ProjectMember } from '@/features/pm-api';
 
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -64,6 +66,8 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
   const { user } = useAuth();
   const [selectedProject, setSelectedProject] = useState(() => pickWorkspace(projects));
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  // Who asked: approvals carry ids only. Null until the people are known; without them the id is shown.
+  const [people, setPeople] = useState<ProjectMember[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<'all' | ApprovalStatus>('all');
@@ -93,6 +97,15 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
       });
     return () => controller.abort();
   }, [selectedProject, activeFilter, revision]);
+
+  useEffect(() => {
+    if (!selectedProject) return;
+    const controller = new AbortController();
+    setPeople(null);
+    getProjectMembers(selectedProject, controller.signal).then(res => setPeople(res.data.members)).catch(() => { if (!controller.signal.aborted) setPeople([]); });
+    return () => controller.abort();
+  }, [selectedProject]);
+  const nameOf = (id: string | undefined) => (people ? personName(id, people) : '…');
 
   function refresh() {
     setRevision(v => v + 1);
@@ -222,13 +235,11 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
                         </span>
                       </div>
                       <h3 className="text-[var(--at-text)] font-bold text-sm mb-2 [font-family:inherit] [letter-spacing:inherit]">{item.title}</h3>
-                      <div className="flex items-center gap-2 text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--at-muted)]" style={{ fontFamily: fontFamily.mono }}>
                         <GitCommit size={12} />
-                        <span>{item.project}</span>
-                        <span>&middot;</span>
-                        <span>{item.commit}</span>
-                        <span>&middot;</span>
-                        <span>{m('requestedBy', { name: item.requestedBy })}</span>
+                        {/* A change to the diagram names no commit. */}
+                        {[item.project, item.commit].filter(v => v && v !== '—').map(v => <span key={v}>{v} &middot;</span>)}
+                        <span className="break-all">{m('requestedBy', { name: nameOf(item.requestedBy) })}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -261,7 +272,7 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
                   </div>
                   {item.reviewedAt && (
                     <p className="text-xs text-[var(--at-muted)] pt-3 border-t border-[var(--at-line)]">
-                      {item.reviewedBy} · {formatDateTime(item.reviewedAt)}
+                      {nameOf(item.reviewedBy)} · {formatDateTime(item.reviewedAt)}
                       {item.reason && ` · ${item.reason}`}
                     </p>
                   )}
@@ -280,12 +291,12 @@ function ApprovalQueueView({ projects }: { projects: ProjectSummary[] }) {
           {viewing && (
             <div className="space-y-4">
               <Tag color={statusMeta[viewing.status].color}>{m(viewing.status)}</Tag>
-              <p>{m('commit', { project: viewing.project, commit: viewing.commit })}</p>
+              {viewing.commit && viewing.commit !== '—' && <p>{m('commit', { project: viewing.project, commit: viewing.commit })}</p>}
               <p className="whitespace-pre-wrap break-words">{viewing.description}</p>
-              <p>{m('requestedOn', { name: viewing.requestedBy, date: formatDateTime(viewing.requestedAt) })}</p>
+              <p>{m('requestedOn', { name: nameOf(viewing.requestedBy), date: formatDateTime(viewing.requestedAt) })}</p>
               {viewing.reviewedAt && (
                 <p className="text-sm text-[var(--at-muted)]">
-                  {m('reviewedOn', { name: viewing.reviewedBy ?? '', date: formatDateTime(viewing.reviewedAt) })}
+                  {m('reviewedOn', { name: nameOf(viewing.reviewedBy), date: formatDateTime(viewing.reviewedAt) })}
                   {viewing.reason && <><br />{m('reason', { reason: viewing.reason })}</>}
                 </p>
               )}

@@ -33,22 +33,16 @@ function memoryStore() {
     },
     async checksOf() { return [...checks.values()].sort((a, b) => b.commitDate - a.commitDate); },
     async checkOf(_p, snapshotId) { return checks.get(snapshotId) ?? null; },
-    async carriedDecisions(_p, keys, before) {
-      const out = new Map();
-      for (const f of [...rows].sort((a, b) => b.commitDate - a.commitDate)) {
-        if (keys.includes(f.key) && f.commitDate < before && ['accept', 'dismiss'].includes(f.decision?.kind) && !out.has(f.key)) out.set(f.key, { ...f.decision, snapshotHash: f.snapshotHash });
-      }
-      return out;
-    },
+    async withKeys(_p, keys) { return rows.filter(f => keys.includes(f.key) && !f.outdated); },
+    async ofSnapshot(_p, snapshotId) { return rows.filter(f => f.snapshotId === snapshotId && !f.outdated); },
+    async resolvers() { return []; },
+    async unresolve() {},
+    async resolve() { return []; },
     async findings(_p, q = {}) { return rows.filter(f => (!q.snapshotId || f.snapshotId === q.snapshotId) && (!q.status || (q.status === 'open') === !f.decision)); },
     async findById(_p, id) { return rows.find(f => f.id === id) ?? null; },
     async setDecision(_p, id, decision) { const f = rows.find(x => x.id === id); if (f) f.decision = decision; return f ?? null; },
     async setExplanation(_p, id, explanation) { const f = rows.find(x => x.id === id); if (f) f.explanation = explanation; return f ?? null; },
-    async carryForward(_p, key, after, decision) {
-      const later = rows.filter(f => f.key === key && f.commitDate > after && !f.decision);
-      later.forEach(f => { f.decision = decision; });
-      return later.length;
-    },
+    async setDecisions(_p, ids, decision) { rows.filter(f => ids.includes(f.id)).forEach(f => { f.decision = decision; }); return ids.length; },
   };
 }
 
@@ -69,6 +63,8 @@ function snapshots(list = [{ id: 's1', hash: 'aaaaaaa', date: day(1) }, { id: 's
     async dateOf(_p, hash) { return list.find(s => s.hash === hash.slice(0, 7))?.date ?? null; },
     async after(_p, after) { return list.filter(s => !after || s.date > after); },
     async graph(id) { reads.push(id); return graphs[id] ?? null; },
+    /** One line of history: each commit is built on the one before it. */
+    async lineage() { return list.map((s, i) => ({ ...s, fullHash: s.hash, base: list[i - 1]?.hash ?? null, comparable: true, onDefault: true, branches: ['main'] })); },
   };
 }
 const workspace = (overrides = {}) => ({
@@ -134,21 +130,21 @@ test('a re-check keeps decisions; what it no longer finds is removed, or marked 
   const store = memoryStore(), ws = workspace();
   const uc = new CheckConformanceUseCase(workspaces(ws), snapshots(), store);
   await uc.execute('p1');
-  await new DecideFindingUseCase(store).execute({ projectId: 'p1', findingId: store.rows[0].id, decision: 'fix', userId: 'u1' });
+  await new DecideFindingUseCase(store, snapshots()).execute({ projectId: 'p1', findingId: store.rows[0].id, decision: 'fix', userId: 'u1' });
   await uc.execute('p1', { force: true });
   assert.equal(store.rows[0].decision.kind, 'fix');
   ws.rules = [];
   ws.diagram.dependencies = [{ id: 'e1', source: 'web', target: 'domain', label: '' }, { id: 'e2', source: 'domain', target: 'db', label: '' }];
   await uc.execute('p1');
-  assert.deepEqual(store.rows.map(f => [f.snapshotHash, f.outdated]), [['bbbbbbb', true]]);
+  assert.deepEqual(store.rows.map(f => [f.snapshotHash, f.outdated]), [['bbbbbbb', true], ['ccccccc', true]]);
 });
 
-test('SM-11 accepted / dismissed carried to later snapshots: accept and dismiss carry over to the same finding in later snapshots; fix does not', async () => {
+test('SM-11 accepted / dismissed carried to later snapshots: the commits built on a decided one start with its decision', async () => {
   const store = memoryStore();
   const two = [{ id: 's1', hash: 'aaaaaaa', date: day(1) }, { id: 's2', hash: 'bbbbbbb', date: day(2) }];
   const ws = workspace();
   await new CheckConformanceUseCase(workspaces(ws), snapshots(two), store).execute('p1');
-  await new DecideFindingUseCase(store).execute({ projectId: 'p1', findingId: store.rows[0].id, decision: 'accept', note: 'Reporting reads the tables directly, agreed in review.', userId: 'u1' });
+  await new DecideFindingUseCase(store, snapshots()).execute({ projectId: 'p1', findingId: store.rows[0].id, decision: 'accept', note: 'Reporting reads the tables directly, agreed in review.', userId: 'u1' });
   await new CheckConformanceUseCase(workspaces(ws), snapshots(), store).execute('p1');
   const later = store.rows.find(f => f.snapshotHash === 'ccccccc');
   assert.equal(later.decision.kind, 'accept');
@@ -160,7 +156,7 @@ test('SM-11 accepted / dismissed carried to later snapshots: accept and dismiss 
 test('SM-11 open -> fixed / accepted / dismissed -> open: deciding: fix needs no note, accept and dismiss do, unknown decisions are refused, reopen clears it', async () => {
   const store = memoryStore();
   await new CheckConformanceUseCase(workspaces(workspace()), snapshots(), store).execute('p1');
-  const decide = new DecideFindingUseCase(store, () => day(9));
+  const decide = new DecideFindingUseCase(store, snapshots(), () => day(9));
   const id = store.rows[0].id;
   const fixed = await decide.execute({ projectId: 'p1', findingId: id, decision: 'fix', userId: 'u2' });
   assert.deepEqual(fixed.decision, { kind: 'fix', note: '', by: 'u2', at: day(9), inheritedFrom: null });
@@ -217,6 +213,19 @@ test('an explanation is asked once, stored with the model name, logged as an AI 
   assert.deepEqual(ai.runs.map(r => [r.status, r.usage.inputTokens]), [['accepted', 300], ['accepted', 300]]);
 });
 
+test('a visitor reads a stored explanation but never spends AI credit on a new one', async () => {
+  const store = memoryStore(), ws = workspace();
+  await new CheckConformanceUseCase(workspaces(ws), snapshots(), store).execute('p1');
+  const ai = fakeModel('Because.');
+  const explain = new ExplainFindingUseCase(store, workspaces(ws), ai.model, () => day(10));
+  const ask = { projectId: 'p1', findingId: store.rows[0].id, userId: 'visitor', viewer: true };
+  await assert.rejects(explain.execute(ask), e => e.statusCode === 403);
+  await explain.execute({ ...ask, viewer: false });
+  assert.equal((await explain.execute(ask)).explanation.text, 'Because.');
+  await assert.rejects(explain.execute({ ...ask, refresh: true }), e => e.statusCode === 403);
+  assert.equal(ai.calls.length, 1);
+});
+
 test('the model gets the rule, its rationale, linked decisions and file paths, never source code', async () => {
   const store = memoryStore(), ws = workspace();
   await new CheckConformanceUseCase(workspaces(ws), snapshots(), store).execute('p1');
@@ -234,14 +243,14 @@ test('a failing model is logged as a failed run and reported as a service error;
   assert.equal(store.rows[0].explanation, null);
 });
 
-test('accepting a finding also settles the same open finding in later commits already checked; fix and decided ones are left alone', async () => {
+test('a decision also reaches the same problem in later commits already checked, and a new one replaces it there; one made there stays', async () => {
   const store = memoryStore();
   await new CheckConformanceUseCase(workspaces(workspace()), snapshots(), store).execute('p1');
   const [older, later] = store.rows;
   assert.deepEqual([older.snapshotHash, later.snapshotHash], ['bbbbbbb', 'ccccccc']);
-  const decide = new DecideFindingUseCase(store, () => day(9));
+  const decide = new DecideFindingUseCase(store, snapshots(), () => day(9));
   await decide.execute({ projectId: 'p1', findingId: older.id, decision: 'fix', userId: 'u1' });
-  assert.equal(later.decision, null, 'fix is about this commit only');
+  assert.deepEqual([later.decision.kind, later.decision.inheritedFrom], ['fix', 'bbbbbbb'], 'the later commit has the same problem: the same fix is awaited');
   await decide.execute({ projectId: 'p1', findingId: older.id, decision: 'accept', note: 'Temporary callback until the event bus lands.', userId: 'u1' });
   assert.deepEqual([later.decision.kind, later.decision.inheritedFrom], ['accept', 'bbbbbbb']);
   await decide.execute({ projectId: 'p1', findingId: later.id, decision: 'fix', userId: 'u2' });
@@ -277,7 +286,7 @@ test('T5 a dismissed convention finding is never carried to another commit (its 
   const uc = new CheckConformanceUseCase(workspaces(workspace()), snaps, store);
   await uc.execute('p1');
   const first = store.rows.find(f => f.type === 'convention' && f.snapshotHash === 'bbbbbbb');
-  await new DecideFindingUseCase(store).execute({ projectId: 'p1', findingId: first.id, decision: 'dismiss', note: 'old habit', userId: 'u1' });
+  await new DecideFindingUseCase(store, snapshots()).execute({ projectId: 'p1', findingId: first.id, decision: 'dismiss', note: 'old habit', userId: 'u1' });
   await uc.execute('p1', { force: true });
   const later = store.rows.find(f => f.type === 'convention' && f.snapshotHash === 'ccccccc');
   assert.equal(later.decision, null);

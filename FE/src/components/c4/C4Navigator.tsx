@@ -21,7 +21,7 @@ export function C4Navigator({ layout, size, view, theme, current, label, onMove 
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
     onMove(Math.min(width, Math.max(0, p.x)), Math.min(height, Math.max(0, p.y)));
   };
-  return <svg className="absolute bottom-2 right-2 cursor-crosshair rounded-lg border border-[var(--at-line)] shadow-md"
+  return <svg data-keep-clear className="absolute bottom-2 right-2 cursor-crosshair rounded-lg border border-[var(--at-line)] shadow-md"
     style={{ background: theme.background, touchAction: 'none' }} width={Math.min(170, size.w / 4)} height={Math.min(110, size.h / 4)}
     viewBox={`0 0 ${width} ${height}`} aria-label={label}
     onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); navigate(event); }}

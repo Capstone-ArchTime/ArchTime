@@ -55,7 +55,7 @@ import { GetTeamMembersUseCase } from "./application/use-cases/members/GetTeamMe
 import { MemberController } from "./presentation/controllers/MemberController.js";
 import { createProjectRoleMiddleware } from "./presentation/middlewares/projectRole.js";
 import { ProjectAccessPolicy } from "./application/services/ProjectAccessPolicy.js";
-import { OrganizationAccessPolicy } from "./application/services/OrganizationAccessPolicy.js";
+import { OrganizationAccessPolicy, organizationActionsOf } from "./application/services/OrganizationAccessPolicy.js";
 import { GetMyContextUseCase } from "./application/use-cases/GetMyContextUseCase.js";
 import { MeController } from "./presentation/controllers/MeController.js";
 
@@ -77,7 +77,13 @@ import { OrganizationController } from "./presentation/controllers/OrganizationC
 
 // ── Onboarding paths ──
 import { MongoPathStore, MongoAssignmentStore } from "./infrastructure/repositories/MongoOnboardingStores.js";
+import { ApprovalStatus } from "./domain/entities/ApprovalRequest.js";
+import { ProjectMemberRole } from "./domain/entities/ProjectMember.js";
+import { MongoMaterialStore } from "./infrastructure/repositories/MongoMaterialStore.js";
 import { createOnboardingDeps } from "./infrastructure/services/OnboardingDeps.js";
+import type { OnboardingDeps } from "./application/use-cases/onboarding/OnboardingPorts.js";
+import { materialPreviews } from "./infrastructure/services/materialPreview.js";
+import { OnboardingMaterialUseCases } from "./application/use-cases/onboarding/OnboardingMaterialUseCases.js";
 import { OnboardingPathUseCases } from "./application/use-cases/onboarding/OnboardingPathUseCases.js";
 import { onboardingAnnouncer, outdatedStepsWatcher } from "./application/use-cases/onboarding/onboardingAnnouncer.js";
 import { OnboardingLearningUseCases } from "./application/use-cases/onboarding/OnboardingLearningUseCases.js";
@@ -115,7 +121,10 @@ const projectLookup = new MongoProjectLookup();
 const approvalRequests = new MongoApprovalRequestRepository();
 const projectReports = new MongoProjectReportRepository();
 const projectInvitations = new MongoProjectInvitationRepository();
-export const memberRepository = new MongoProjectMemberRepository();
+export const memberRepository = new MongoProjectMemberRepository(async member => {
+  // Project managers write the learning paths; only members are given them on joining.
+  if (member.role === ProjectMemberRole.MEMBER) await onboardingPathUseCases.memberJoined(member.projectId, member.userId!);
+}, member => approvalEvents.managerNamed(member.projectId, member.userId!));
 export const organizationRepository = new MongoOrganizationRepository();
 const organizationCredentialRepository = new MongoOrganizationCredentialRepository();
 /** One set of project permission rules (system overview §4) for every route that is not guarded by checkRole. */
@@ -159,24 +168,27 @@ const accountActivationUseCase: AccountActivationUseCase = new AccountActivation
   (userId): Promise<{ accepted: number; failed: number; workspaceIds: string[] }> => organizationUseCases.acceptPendingInvitations(userId));
 const organizationCredentialUseCases = new OrganizationCredentialUseCases(organizationUseCases, organizationCredentialRepository, projectRepository);
 export const organizationController = new OrganizationController(organizationUseCases, organizationCredentialUseCases, async organizationId => {
-  const projects = await ProjectModel.find({ organizationId }).select("name").sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>();
-  return onboardingPathUseCases.organizationProgress(projects.map(p => ({ id: String(p._id), name: p.name })));
+  const projects = await ProjectModel.find({ organizationId }).select("_id").lean<{ _id: unknown }[]>();
+  return onboardingPathUseCases.organizationProgress(projects.map(p => String(p._id)));
 });
 
 // ── Onboarding paths ──
 const onboardingPaths = new MongoPathStore();
 const onboardingAssignments = new MongoAssignmentStore();
-const onboardingDeps = createOnboardingDeps(memberRepository, organizationRepository);
+const materialStore = new MongoMaterialStore();
+const onboardingDeps: OnboardingDeps = {
+  ...createOnboardingDeps(memberRepository, organizationRepository),
+  materials: async (projectId, ids) => new Map([...(await materialStore.find(projectId, ids))].map(([id, { name, type, size }]) => [id, { name, type, size }])),
+};
+export const onboardingMaterials = new OnboardingMaterialUseCases(materialStore, undefined, materialPreviews);
 // The bell is built further down; these closures reach it when a notice is sent, not now.
 const notifyBell = (items: Parameters<NotificationUseCases["notify"]>[0]) => notificationUseCases.notify(items);
 const onboardingEvents = onboardingAnnouncer({ notify: notifyBell, directory: onboardingDeps });
 /** After the history, the map or the decisions changed: tells path writers about steps that newly need them. */
 const watchOutdatedSteps = outdatedStepsWatcher({ paths: onboardingPaths, onboarding: onboardingDeps, notify: notifyBell });
-const onboardingPathUseCases = new OnboardingPathUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents);
-export const onboardingController = new OnboardingController(
-  onboardingPathUseCases,
-  new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents),
-);
+const onboardingPathUseCases: OnboardingPathUseCases = new OnboardingPathUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents);
+const onboardingLearningUseCases = new OnboardingLearningUseCases(onboardingPaths, onboardingAssignments, onboardingDeps, onboardingEvents);
+export const onboardingController = new OnboardingController(onboardingPathUseCases, onboardingLearningUseCases);
 
 // ── C4 views (static analysis of the snapshot's source, cached in architecture_container_analyses) ──
 const containerAnalysis = new ContainerAnalysisService();
@@ -312,6 +324,7 @@ const inviteProjectMemberUseCase = new InviteProjectMemberUseCase(
   projectRepository,
   userRepository,
   organizationRepository,
+  input => inviteMemberTokenUseCase.execute(input),
 );
 const getProjectMembersUseCase = new GetProjectMembersUseCase(
   memberRepository,
@@ -482,13 +495,14 @@ export const llmController = new LlmController(new UserLlmUseCases(systemSetting
 import { ProjectChatUseCase } from "./application/use-cases/llm/ProjectChatUseCase.js";
 import { CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ReadCodeImportsUseCase, UnreadFindingsUseCase } from "./application/use-cases/conformance/ConformanceUseCases.js";
 import { FindingNotifier, conformanceAfterMining, newFindingsOf } from "./application/use-cases/conformance/FindingNotifier.js";
-import { NotificationUseCases, findingAlerts } from "./application/use-cases/notifications/NotificationUseCases.js";
+import { FindingPresenter } from "./application/use-cases/conformance/FindingView.js";
+import { NotificationUseCases, approvalAlerts, findingAlerts, fixRequestAlerts, fixedAlerts } from "./application/use-cases/notifications/NotificationUseCases.js";
 import { MongoNotificationRepository } from "./infrastructure/repositories/MongoNotificationRepository.js";
 import { NotificationHub } from "./infrastructure/services/NotificationHub.js";
 import { NotificationController } from "./presentation/controllers/NotificationController.js";
 import { RepositoryWatcher, watchIntervalMinutes } from "./infrastructure/services/RepositoryWatcher.js";
 import { loadWatchCandidates } from "./infrastructure/services/watchCandidates.js";
-import { mongoConformanceDirectory } from "./infrastructure/services/ConformanceDirectory.js";
+import { activePeople, hasProjectRole, mongoConformanceDirectory, namesOf } from "./infrastructure/services/ConformanceDirectory.js";
 import { MiningService } from "./infrastructure/services/MiningService.js";
 import { JobKind, MiningJobModel } from "./infrastructure/database/models/MiningJobModel.js";
 import { AgentContextUseCases, AgentTokenUseCases } from "./application/use-cases/agent/AgentUseCases.js";
@@ -515,8 +529,16 @@ import { ChatHistoryUseCases } from "./application/use-cases/llm/ChatHistoryUseC
 import { ProjectChatController } from "./presentation/controllers/ProjectChatController.js";
 import { MongoChatConversationRepository } from "./infrastructure/repositories/MongoChatConversationRepository.js";
 import { chatRunLog, chatSources, minedCommits, viewerQuestions } from "./infrastructure/services/projectChatSources.js";
+import { createWorkFocusSource } from "./infrastructure/services/workFocusSource.js";
 const chatHistory = new ChatHistoryUseCases(new MongoChatConversationRepository());
-export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory, chatRunLog, minedCommits, viewerQuestions, chatSources), chatHistory, c4UseCase);
+export const projectChatController = new ProjectChatController(new ProjectChatUseCase(chatHistory, chatRunLog, minedCommits, viewerQuestions, {
+  ...chatSources,
+  // A learning step is read as its learner sees it, a task and a finding from where their pages read them.
+  work: createWorkFocusSource({
+    materials: materialStore, previews: materialPreviews, learning: onboardingLearningUseCases, onboarding: onboardingDeps, workspaces: workspaceRepository,
+    tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture, findings: new MongoConformanceRepository(),
+  }),
+}), chatHistory, c4UseCase);
 
 // ── Conformance check (RF-08, UC-40, UC-41) ──
 const conformanceRepository = new MongoConformanceRepository();
@@ -549,12 +571,18 @@ const latestCheckJob = async (projectId: string) => {
 export const conformanceController = new ConformanceController(
   checkConformanceUseCase,
   new ListConformanceUseCase(workspaceRepository, conformanceRepository, latestCheckJob),
-  new DecideFindingUseCase(conformanceRepository),
+  new DecideFindingUseCase(conformanceRepository, mongoConformanceSnapshots, undefined, {
+    people: projectId => activePeople(projectId, projectAccessPolicy),
+    // The bell is built further down; it is reached when someone is told, not now.
+    fixRequested: event => fixRequestAlerts(mongoConformanceDirectory, async id => (await namesOf([id])).get(id) ?? null, notificationUseCases)(event),
+  }),
   new ExplainFindingUseCase(conformanceRepository, workspaceRepository, explainModel),
   new UnreadFindingsUseCase(projectAccessPolicy, conformanceRepository),
   findingNotifier,
   (projectId, userId, force) => MiningService.startConformanceJob(projectId, userId, force),
   new ReadCodeImportsUseCase(mongoConformanceSnapshots),
+  new FindingPresenter(namesOf),
+  projectId => activePeople(projectId, projectAccessPolicy),
 );
 // ── In-app notifications: the bell in the header, pushed as they happen ──
 export const notificationHub = new NotificationHub();
@@ -563,7 +591,21 @@ export const notificationController = new NotificationController(notificationUse
 /** New findings ring the bell of everyone who answers for the workspace (the same people the e-mail goes to). */
 const alertFindings = findingAlerts(mongoConformanceDirectory, notificationUseCases);
 
-const conformanceAfterHistory = conformanceAfterMining(checkConformanceUseCase, findingNotifier, alertFindings);
+/** Proposals ring for whoever may answer them, decisions for their author. */
+const approvalEvents = approvalAlerts({
+  ...mongoConformanceDirectory,
+  waiting: async projectId => (await approvalRequests.findPage({ projectId, status: ApprovalStatus.PENDING }, 0, 20)).items,
+  organizationManagers: async projectId => {
+    const organizationId = (await projectRepository.findById(projectId))?.organizationId;
+    if (!organizationId) return null;
+    const members = await organizationRepository.listMembers(organizationId);
+    return { organizationId, userIds: members.filter(m => organizationActionsOf(m.role).has("org:projects")).map(m => m.userId) };
+  },
+}, async id => (await namesOf([id])).get(id) ?? null, notificationUseCases);
+/** Requested fixes that reached the code ring it too. */
+const alertFixed = fixedAlerts(mongoConformanceDirectory, notificationUseCases);
+
+const conformanceAfterHistory = conformanceAfterMining(checkConformanceUseCase, findingNotifier, alertFindings, alertFixed);
 MiningService.onHistoryChanged = async projectId => {
   // Learning-path steps pinned to commits that a rewrite dropped: their writers hear about it whatever the check does.
   await watchOutdatedSteps(projectId).catch(error => console.error(`[notifications] could not check learning paths of project ${projectId}:`, error));
@@ -574,6 +616,7 @@ MiningService.conformanceRunner = async (projectId, options) => {
   const summary = await checkConformanceUseCase.execute(projectId, options);
   const findings = newFindingsOf(summary);
   await alertFindings(projectId, findings).catch(error => console.error(`[notifications] could not notify about findings of project ${projectId}:`, error));
+  await alertFixed(projectId, summary.resolved).catch(error => console.error(`[notifications] could not notify about fixed findings of project ${projectId}:`, error));
   return { checked: summary.checked.length, skipped: summary.skipped, findings };
 };
 
@@ -590,7 +633,8 @@ export const transferProjectUseCase = new TransferProjectUseCase(projectReposito
   entry => AuditService.log({ ...entry, targetType: "project" }));
 
 export const agentController = new AgentController(
-  new AgentTokenUseCases(new MongoAgentTokenRepository(), projectRepository, entry => AuditService.log({ ...entry, targetType: "project" })),
+  new AgentTokenUseCases(new MongoAgentTokenRepository(), projectRepository, entry => AuditService.log({ ...entry, targetType: "project" }), undefined,
+    { hasAccess: (projectId, userId) => hasProjectRole(projectId, userId, projectAccessPolicy), names: namesOf }),
   new AgentContextUseCases(workspaceRepository, projectRepository, env.publicApiUrl, organizationRepository,
     { tasks: new MongoTaskRepository(), commits: mongoCommitArchitecture }),
 );
@@ -662,6 +706,17 @@ import { MongoDecisionSourceVerifier } from "./infrastructure/services/MongoDeci
 
 const evaluateRulesUseCase = new EvaluateProjectRulesUseCase(workspaceRepository, projectRepository);
 const decisionSourceVerifier = new MongoDecisionSourceVerifier();
+/** The one way into a workspace by invitation: both invite routes send it, and the person accepts it. */
+const inviteMemberTokenUseCase = new InviteProjectMemberTokenUseCase(
+  projectInvitations,
+  projectRepository,
+  memberRepository,
+  userRepository,
+  emailService,
+  webUrl, // one address: CORS_ORIGIN may list several, which would break the link in the e-mail
+  organizationRepository,
+  list => notificationUseCases.notify(list),
+);
 
 export const projectMaintainerController = new ProjectMaintainerController({
   dashboardUseCase: new GetProjectDashboardUseCase(
@@ -688,20 +743,11 @@ export const projectMaintainerController = new ProjectMaintainerController({
   updateDecisionUseCase: new UpdateProjectDecisionUseCase(workspaceRepository, projectRepository, decisionSourceVerifier),
   deleteDecisionUseCase: new DeleteProjectDecisionUseCase(workspaceRepository, projectRepository),
   getApprovalsUseCase: new GetProjectApprovalsUseCase(projectRepository, approvalRequests),
-  createApprovalUseCase: new CreateApprovalRequestUseCase(projectRepository, approvalRequests),
+  createApprovalUseCase: new CreateApprovalRequestUseCase(projectRepository, approvalRequests, approvalEvents),
   getApprovalDetailUseCase: new GetApprovalDetailUseCase(approvalRequests),
-  approveRequestUseCase: new ApproveRequestUseCase(approvalRequests, workspaceRepository, latestMinedCommit),
-  rejectRequestUseCase: new RejectRequestUseCase(approvalRequests),
-  inviteMemberTokenUseCase: new InviteProjectMemberTokenUseCase(
-    projectInvitations,
-    projectRepository,
-    memberRepository,
-    userRepository,
-    emailService,
-    webUrl, // one address: CORS_ORIGIN may list several, which would break the link in the e-mail
-    organizationRepository,
-    list => notificationUseCases.notify(list),
-  ),
+  approveRequestUseCase: new ApproveRequestUseCase(approvalRequests, workspaceRepository, latestMinedCommit, approvalEvents),
+  rejectRequestUseCase: new RejectRequestUseCase(approvalRequests, approvalEvents),
+  inviteMemberTokenUseCase,
   getInvitationsUseCase: new GetProjectInvitationsUseCase(projectInvitations),
   cancelInvitationUseCase: new CancelProjectInvitationUseCase(projectInvitations),
   acceptInvitationUseCase: new AcceptProjectInvitationUseCase(projectInvitations, memberRepository, userRepository, projectRepository, organizationRepository),

@@ -1,5 +1,5 @@
 import { fileDependencies, type SnapshotGraph } from "../../domain/architecture/buildView.js";
-import { focusContext, focusFiles, FOCUS_LIMITS, type ChatFocus, type FocusCommit, type FocusComponent, type FocusContext } from "../../domain/mentor/focus.js";
+import { focusContext, focusFiles, FOCUS_LIMITS, type ElementFocus, type FocusCommit, type FocusComponent, type FocusContext } from "../../domain/mentor/focus.js";
 import type { FocusDescriber } from "../../application/use-cases/llm/ProjectChatUseCase.js";
 import { evidenceBasis } from "../../config/method.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
@@ -17,7 +17,7 @@ const MAX_FILES = 20_000;
  * Reads only; null when the workspace has no such snapshot.
  */
 export const chatFocusSource: FocusDescriber = {
-  async describe(projectId: string, focus: ChatFocus): Promise<FocusContext | null> {
+  async describe(projectId: string, focus: ElementFocus): Promise<FocusContext | null> {
     const snapshot = await chooseSnapshot<{ _id: unknown; hash: string; date: Date; nodes?: SnapshotGraph["nodes"]; edges?: SnapshotGraph["edges"] }>(
       projectId, focus.snapshotId, "hash date nodes edges");
     if (!snapshot || (snapshot.nodes?.length ?? 0) > MAX_FILES) return null;

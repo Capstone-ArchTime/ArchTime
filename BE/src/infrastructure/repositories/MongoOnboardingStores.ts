@@ -13,7 +13,7 @@ function toPath(doc: any): IOnboardingPath {
     steps: doc.steps ?? [], revision: doc.revision, createdBy: doc.createdBy, updatedBy: doc.updatedBy,
     createdAt: doc.createdAt, updatedAt: doc.updatedAt, alertedSteps: doc.alertedSteps ?? [],
     ...(doc.assessment ? { assessment: { passingScore: doc.assessment.passingScore ?? null, maxAttempts: doc.assessment.maxAttempts ?? null, revealAnswers: doc.assessment.revealAnswers ?? "after_correct" } } : {}),
-    publishedVersion: doc.publishedVersion ?? null,
+    publishedVersion: doc.publishedVersion ?? null, autoAssign: !!doc.autoAssign,
   };
 }
 
@@ -30,6 +30,7 @@ function toAssignment(doc: any): IOnboardingAssignment {
     assignedAt: doc.assignedAt, progress: doc.progress ?? {}, updatedAt: doc.updatedAt,
     ...(doc.version != null ? { version: doc.version } : {}),
     ...(doc.state ? { state: doc.state } : {}),
+    ...(doc.auto ? { auto: true } : {}),
   };
 }
 
@@ -73,6 +74,7 @@ export class MongoPathStore implements PathStore {
         $set: {
           title: content.title, description: content.description, status: content.status, steps: content.steps, updatedBy: content.updatedBy,
           ...(content.assessment ? { assessment: content.assessment } : {}),
+          ...(content.autoAssign !== undefined ? { autoAssign: content.autoAssign } : {}),
         },
         $inc: { revision: 1 },
       },
@@ -133,11 +135,11 @@ export class MongoAssignmentStore implements AssignmentStore {
     return doc ? toAssignment(doc) : null;
   }
 
-  async assign(projectId: string, pathId: string, userId: string, assignedBy: string, version?: number | null): Promise<void> {
+  async assign(projectId: string, pathId: string, userId: string, assignedBy: string, version?: number | null, auto = false): Promise<void> {
     try {
       await OnboardingAssignmentModel.updateOne(
         { pathId, userId },
-        { $setOnInsert: { projectId, assignedBy, assignedAt: new Date(), progress: {}, ...(version != null ? { version, state: "assigned" } : {}) } },
+        { $setOnInsert: { projectId, assignedBy, assignedAt: new Date(), progress: {}, ...(auto ? { auto: true } : {}), ...(version != null ? { version, state: "assigned" } : {}) } },
         { upsert: true },
       );
     } catch (error) {

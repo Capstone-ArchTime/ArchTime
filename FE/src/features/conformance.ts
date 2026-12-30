@@ -6,6 +6,13 @@ import { cx } from './conformance-messages.ts';
 
 export type FindingType = 'forbidden-dependency' | 'missing-required-dependency' | 'undeclared-dependency' | 'convention';
 export type DecisionKind = 'fix' | 'accept' | 'dismiss';
+/** Where a finding stands: `fix_requested` is still open work; `resolved` means a later commit no longer has it. */
+export type ResolutionStatus = 'open' | 'fix_requested' | 'resolved' | 'accepted' | 'dismissed';
+
+/** One import behind a finding. Newer servers say when it only takes types, and when it is not a plain import statement. */
+export interface FindingImport { from: string; to: string; typeOnly?: boolean; via?: readonly string[] }
+/** Where a problem that came back is, compared with the files it was fixed in. Files only: lines are never compared. */
+export type RecurrencePlace = 'same-files' | 'other-files' | 'some-files' | 'unknown';
 
 export interface Finding {
   id: string;
@@ -21,12 +28,24 @@ export interface Finding {
   target: string;
   sourceName: string;
   targetName: string;
-  imports: { from: string; to: string }[];
+  imports: FindingImport[];
   importCount: number;
   files: string[];
   decision: { kind: DecisionKind; note: string; by: string; at: string; inheritedFrom?: string | null } | null;
   explanation: { text: string; model: string; at: string } | null;
   outdated: boolean;
+  /** Older servers leave these out; read the status with `resolutionOf`. */
+  resolutionStatus?: ResolutionStatus;
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  resolvedByHash?: string | null;
+  resolvedAt?: string | null;
+  /** The problem had been fixed by this commit and is back. */
+  recurredAfter?: string | null;
+  /** Older servers leave it out. */
+  recurrence?: { after?: string; place?: RecurrencePlace | string } | null;
+  commitUrl?: string | null;
+  resolvedByUrl?: string | null;
 }
 
 export interface Check {
@@ -69,6 +88,95 @@ export const DECISIONS: Record<DecisionKind, { readonly label: string; readonly 
   dismiss: decisionOf('dismiss', 'default', true),
 };
 
+const STATUSES: Record<ResolutionStatus, { readonly label: string; color: string; readonly help: string }> = {
+  open: { color: 'orange', get label() { return cx('statusOpen'); }, get help() { return cx('statusOpenHelp'); } },
+  fix_requested: { color: 'red', get label() { return cx('statusFix'); }, get help() { return cx('statusFixHelp'); } },
+  resolved: { color: 'green', get label() { return cx('statusResolved'); }, get help() { return cx('statusResolvedHelp'); } },
+  accepted: { color: 'blue', get label() { return cx('accept'); }, get help() { return cx('acceptHelp'); } },
+  dismissed: { color: 'default', get label() { return cx('dismiss'); }, get help() { return cx('dismissHelp'); } },
+};
+export const RESOLUTIONS = STATUSES;
+
+/** The status the server sent, else (an older server) the one its decision implies. */
+export function resolutionOf(f: Pick<Finding, 'resolutionStatus' | 'decision'>): ResolutionStatus {
+  if (f.resolutionStatus && Object.hasOwn(STATUSES, f.resolutionStatus)) return f.resolutionStatus;
+  return f.decision ? ({ fix: 'fix_requested', accept: 'accepted', dismiss: 'dismissed' } as const)[f.decision.kind] : 'open';
+}
+
+/** Lists of the findings page. `mine` and `resolved` look at every checked commit; the others at the chosen one. */
+export type FindingView = 'open' | 'mine' | 'resolved' | 'decided' | 'all';
+export const isWorkspaceWide = (view: FindingView) => view === 'mine' || view === 'resolved';
+
+/** Whether a finding belongs in a list. A requested fix is open until the code changes. */
+export function inView(f: Finding, view: FindingView, userId?: string): boolean {
+  const status = resolutionOf(f);
+  if (view === 'all') return true;
+  if (view === 'resolved') return status === 'resolved';
+  if (view === 'decided') return status === 'accepted' || status === 'dismissed';
+  if (view === 'mine') return status === 'fix_requested' && !!userId && f.assigneeId === userId;
+  return status === 'open' || status === 'fix_requested';
+}
+
+/** The same problem is found again in each later commit: one row for each, at its newest commit. */
+export function latestPerProblem(findings: readonly Finding[]): Finding[] {
+  const newest = new Map<string, Finding>();
+  for (const f of findings) {
+    const key = `${f.key}|${f.resolvedByHash ?? ''}`, seen = newest.get(key);
+    if (!seen || Date.parse(f.commitDate) > Date.parse(seen.commitDate)) newest.set(key, f);
+  }
+  return [...newest.values()].sort((a, b) => Date.parse(b.commitDate) - Date.parse(a.commitDate));
+}
+
+/** What a project manager can still decide. A resolved finding can only be reopened ("this commit did not fix it"). */
+export function actionsFor(status: ResolutionStatus): (DecisionKind | 'reopen')[] {
+  if (status === 'open') return ['fix', 'accept', 'dismiss'];
+  if (status === 'fix_requested') return ['fix', 'accept', 'dismiss', 'reopen'];
+  return ['reopen'];
+}
+
+/** A link to a github.com repository page, or null: nothing else the server sends is opened. */
+export function githubUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'github.com' && !url.username && !url.password && !url.port ? url.href : null;
+  } catch { return null; }
+}
+
+/** The pull requests page of the repository a commit link points into. */
+export function pullRequestsUrl(commitUrl: unknown): string | null {
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?=\/)/.exec(githubUrl(commitUrl) ?? '')?.[0];
+  return repo ? `${repo}/pulls` : null;
+}
+
+/** Plain text about a finding, to paste into a pull request or a task. */
+export function fixBrief(f: Finding): string {
+  const lines = [findingTitle(f), cx('briefCommit', { hash: f.snapshotHash })];
+  if (f.decision?.note) lines.push(cx('briefNote', { note: f.decision.note }));
+  if (f.imports.length) lines.push('', ...f.imports.slice(0, 20).map(i => `- ${i.from} -> ${i.to}${importNote(i) && ` (${importNote(i)})`}`));
+  if (f.importCount > 20) lines.push(cx('briefMore', { n: f.importCount - 20 }));
+  return lines.join('\n');
+}
+
+const VIA = { reexport: 'viaReexport', require: 'viaRequire', dynamic: 'viaDynamic', 'import-type': 'viaImportType' } as const;
+/** How an import is written when it is not a plain one ("re-export, types only"); empty for a plain import. */
+export function importNote(i: FindingImport): string {
+  const via = (i.via ?? []).filter((v): v is keyof typeof VIA => Object.hasOwn(VIA, v));
+  // An import("…") inside a type takes types only by itself: once is enough.
+  return [...via.map(v => cx(VIA[v])), ...(i.typeOnly && !via.includes('import-type') ? [cx('importTypes')] : [])].join(', ');
+}
+
+const PLACE = { 'same-files': 'placeSame', 'other-files': 'placeOther', 'some-files': 'placeSome' } as const;
+/** What "back again" says and does not say: the same rule and components, a new record, and which files when known. */
+export function recurrenceText(f: Pick<Finding, 'recurredAfter' | 'recurrence' | 'ruleName'>): string {
+  if (!f.recurredAfter) return '';
+  const place = f.recurrence?.place ?? 'unknown';
+  return [
+    cx(f.ruleName ? 'recurredRule' : 'recurredKind', { hash: f.recurredAfter.slice(0, 7) }),
+    Object.hasOwn(PLACE, place) ? cx(PLACE[place as keyof typeof PLACE]) : '',
+  ].filter(Boolean).join(' ');
+}
+
 /** One line saying what the finding is, for lists and screen readers. */
 export function findingTitle(f: Pick<Finding, 'type' | 'sourceName' | 'targetName' | 'ruleName'>): string {
   // A convention finding (T5) carries its whole sentence.
@@ -92,12 +200,38 @@ export async function fetchOverview(projectId: string, signal?: AbortSignal): Pr
   return res.data;
 }
 
-export async function fetchFindings(projectId: string, query: { snapshotId?: string; status?: 'open' | 'decided' }, signal?: AbortSignal): Promise<Finding[]> {
+export type FindingsQuery = { snapshotId?: string; status?: 'open' | 'decided' | 'resolved'; limit?: number };
+
+export async function fetchFindings(projectId: string, query: FindingsQuery, signal?: AbortSignal): Promise<Finding[]> {
   const params = new URLSearchParams();
   if (query.snapshotId) params.set('snapshotId', query.snapshotId);
   if (query.status) params.set('status', query.status);
+  if (query.limit) params.set('limit', String(query.limit));
   const res = await apiRequest<{ data: { findings: Finding[] } }>(`${base(projectId)}/findings?${params}`, { signal });
   return res.data.findings;
+}
+
+/** The most findings one request returns (the server's limit). */
+export const FINDINGS_LIMIT = 500;
+
+/**
+ * One finding by its id, however old. The newest findings are read first; in a long history the finding of an old link is
+ * beyond them, so each status is read next, then the older checked commits one by one. Null when none of them has it.
+ */
+export async function locateFinding(id: string, read: (query: FindingsQuery) => Promise<Finding[]>, checks: () => Promise<readonly Check[]>): Promise<Finding | null> {
+  const among = (lists: readonly Finding[][]) => lists.flat().find(f => f.id === id) ?? null;
+  const newest = await read({ limit: FINDINGS_LIMIT });
+  const first = among([newest]);
+  if (first || newest.length < FINDINGS_LIMIT) return first;
+  const byStatus = among(await Promise.all((['open', 'resolved', 'decided'] as const).map(status => read({ status, limit: FINDINGS_LIMIT }))));
+  if (byStatus) return byStatus;
+  const reached = Math.min(...newest.map(f => Date.parse(f.commitDate)));
+  const older = (await checks()).filter(c => c.counts.findings > 0 && !(Date.parse(c.commitDate) > reached));
+  for (let i = 0; i < older.length; i += 5) {
+    const found = among(await Promise.all(older.slice(i, i + 5).map(c => read({ snapshotId: c.snapshotId, limit: FINDINGS_LIMIT }))));
+    if (found) return found;
+  }
+  return null;
 }
 
 /**
@@ -140,8 +274,15 @@ export function notifyMessage(r: NotifyResult): { kind: 'success' | 'info' | 'wa
   return { kind: 'success', text: cx('mailed', { findings, people }) };
 }
 
-export async function decideFinding(projectId: string, findingId: string, decision: DecisionKind | 'reopen', note = ''): Promise<Finding> {
-  const res = await apiRequest<{ data: { finding: Finding } }>(`${base(projectId)}/findings/${encodeURIComponent(findingId)}/decision`, { method: 'PUT', ...json({ decision, note }) });
+/** The people a fix can be given to, as the server accepts them. */
+export async function fetchAssignees(projectId: string, signal?: AbortSignal): Promise<{ userId: string; name: string }[]> {
+  return (await apiRequest<{ data: { assignees: { userId: string; name: string }[] } }>(`${base(projectId)}/assignees`, { signal })).data.assignees;
+}
+
+export async function decideFinding(projectId: string, findingId: string, decision: DecisionKind | 'reopen', note = '', assigneeId?: string | null): Promise<Finding> {
+  // Only a fix has an assignee; leaving it out assigns nobody.
+  const body = { decision, note, ...(decision === 'fix' && assigneeId ? { assigneeId } : {}) };
+  const res = await apiRequest<{ data: { finding: Finding } }>(`${base(projectId)}/findings/${encodeURIComponent(findingId)}/decision`, { method: 'PUT', ...json(body) });
   return res.data.finding;
 }
 

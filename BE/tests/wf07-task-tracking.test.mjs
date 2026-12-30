@@ -127,12 +127,13 @@ test("WF07-04 MSG22: an export with a task without a key is refused whole and ch
   assert.equal((await call("POST", "/shop/tasks/import", "mia", {})).status, 400);
 });
 
-test("WF07-05 permissions: only maintainers read, import or relink; members are refused; strangers and anonymous callers get nothing", async t => {
+test("WF07-05 permissions: members read, only maintainers import or relink; strangers and anonymous callers get nothing", async t => {
   const { call } = await start(t);
   const file = exportText(issue("ARCH-1"));
   assert.equal((await call("POST", "/shop/tasks/import", "owen", { file })).status, 200, "owner");
   assert.equal((await call("GET", "/shop/tasks", "mia")).status, 200, "project manager reads");
-  assert.equal((await call("GET", "/shop/tasks", "dev")).status, 403, "member does not see tasks");
+  assert.equal((await call("GET", "/shop/tasks", "dev")).status, 200, "member reads tasks");
+  assert.equal((await call("DELETE", "/shop/tasks", "dev")).status, 403, "member cannot delete them");
   assert.equal((await call("POST", "/shop/tasks/import", "dev", { file })).status, 403, "member cannot import");
   assert.equal((await call("POST", "/shop/tasks/link", "dev")).status, 403, "member cannot relink");
   assert.equal((await call("GET", "/shop/tasks", "out")).status, 404, "stranger: as if the workspace did not exist (N-05)");
@@ -209,7 +210,7 @@ test("WF07-E2E DS-07a: import, link mined commits, open T47: its commits, eviden
   assert.deepEqual(impact.json.data.totals.components, ["Billing", "Orders"]);
   assert.equal((await call("GET", "/shop/tasks/T22/impact", "mia")).json.data.totals.architecturalCommits, 0);
   assert.equal((await call("GET", "/shop/tasks/T99/impact", "mia")).status, 404);
-  assert.equal((await call("GET", "/shop/tasks/T47/impact", "dev")).status, 403);
+  assert.equal((await call("GET", "/shop/tasks/T47/impact", "dev")).status, 200, "a member reads the impact");
   assert.equal((await call("GET", "/shop/tasks/T47/impact", "out")).status, 404);
   assert.equal((await call("GET", "/shop/tasks/T47/impact")).status, 401);
 });

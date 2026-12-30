@@ -44,7 +44,7 @@ export class OnboardingPathUseCases {
   /** A path as the mentors see it, with the answer keys and whether each step still holds. */
   private async detail(path: IOnboardingPath) {
     const assessments = await this.deps.assess(path.projectId, path.steps);
-    return { ...path, assessment: assessmentOf(path), steps: path.steps.map((step, i) => ({ ...step, assessment: assessments[i] })) };
+    return { ...path, autoAssign: !!path.autoAssign, assessment: assessmentOf(path), steps: path.steps.map((step, i) => ({ ...step, assessment: assessments[i] })) };
   }
 
   /**
@@ -73,6 +73,8 @@ export class OnboardingPathUseCases {
     const taken = new Set(existing.map(step => step.id));
     const problems: Record<string, string> = {};
     const steps: IOnboardingStep[] = [];
+    const fileIds = [...new Set(inputs.flatMap(input => input.material?.fileId ?? []))];
+    const files = fileIds.length && this.deps.materials ? await this.deps.materials(projectId, fileIds) : new Map();
 
     for (const [i, input] of inputs.entries()) {
       const before = input.id ? prior.get(input.id) : undefined;
@@ -86,6 +88,12 @@ export class OnboardingPathUseCases {
       }
       if ((input.kind === "adr" || (input.kind === "tour" && input.adrId)) && !workspace.adrIds.has(input.adrId ?? "")) {
         problems[`steps[${i}].adrId`] = "This workspace has no such design decision.";
+        continue;
+      }
+
+      const file = input.material?.fileId ? files.get(input.material.fileId) : undefined;
+      if (input.material?.source === "upload" && !file) {
+        problems[`steps[${i}].material.fileId`] = "This workspace has no such file. Upload it again.";
         continue;
       }
 
@@ -129,6 +137,7 @@ export class OnboardingPathUseCases {
         ...(input.adrId ? { adrId: input.adrId } : {}),
         ...(input.kind === "commit" && commitTitle ? { commitTitle } : {}),
         ...(input.kind === "question" && input.question ? { question: input.question } : {}),
+        ...(input.material ? { material: { ...input.material, ...file } } : {}),
         revision,
       });
     }
@@ -145,7 +154,7 @@ export class OnboardingPathUseCases {
     const steps = await this.buildSteps(projectId, input.steps, []);
     const created = await this.paths.create({
       projectId, title: input.title, description: input.description, status: input.status ?? "draft", steps,
-      assessment: input.assessment ?? assessmentOf({}), revision: 1, createdBy: userId, updatedBy: userId,
+      assessment: input.assessment ?? assessmentOf({}), autoAssign: input.autoAssign ?? false, revision: 1, createdBy: userId, updatedBy: userId,
     });
     return this.detail(await this.publish(created, userId));
   }
@@ -160,7 +169,7 @@ export class OnboardingPathUseCases {
     const steps = await this.buildSteps(projectId, input.steps, current.steps);
     const saved = await this.paths.replace(projectId, pathId, input.expectedRevision!, {
       title: input.title, description: input.description, status, steps, updatedBy: userId,
-      assessment: input.assessment ?? assessmentOf(current),
+      assessment: input.assessment ?? assessmentOf(current), autoAssign: input.autoAssign ?? !!current.autoAssign,
     });
     if (!saved) {
       const now = await this.paths.find(projectId, pathId);
@@ -196,7 +205,7 @@ export class OnboardingPathUseCases {
       return {
         id: path.id, title: path.title, description: path.description, status: path.status, revision: path.revision,
         stepCount: path.steps.length, updatedAt: path.updatedAt, publishedVersion: path.publishedVersion ?? null,
-        assigned: given.length,
+        autoAssign: !!path.autoAssign, assigned: given.length,
         // F1: people still learning an older version than the latest published one.
         onOlderVersion: path.publishedVersion ? given.filter(a => (a.version ?? 0) < path.publishedVersion!).length : 0,
         finished: given.filter(a => { const { done, total } = summarizeProgress(plan(path, a), a.progress); return total > 0 && done === total; }).length,
@@ -216,19 +225,34 @@ export class OnboardingPathUseCases {
     if (outsiders.length) {
       throw new ValidationError("Some of these people are not members of this workspace.", { userIds: `Not members: ${outsiders.join(", ")}` });
     }
+    await this.give(path, ids, assignedBy, false);
+    return { assigned: ids };
+  }
+
+  /**
+   * Gives someone who has just joined the project as a member its published paths marked `autoAssign`. One they already
+   * have is left as it is. Turning the mark on gives the path to nobody who was there before; a mentor does that by hand.
+   */
+  async memberJoined(projectId: string, userId: string): Promise<void> {
+    const paths = (await this.paths.list(projectId, MAX_PATHS_PER_PROJECT)).filter(p => p.autoAssign && p.status === "published");
+    if (!paths.length || !(await this.deps.isMember(projectId, userId))) return;
+    for (const path of paths) await this.give(path, [userId], path.updatedBy, true);
+  }
+
+  private async give(path: IOnboardingPath, ids: string[], assignedBy: string, auto: boolean): Promise<void> {
+    const { projectId, id: pathId } = path;
     // F1: a path published before plan versions existed gets its first version now, so the people given it from here on are pinned.
     const versioned = path.publishedVersion ? path : await this.publish(path, assignedBy);
     const fresh: string[] = [];
     for (const id of ids) {
       if (!(await this.assignments.find(pathId, id))) fresh.push(id);
-      await this.assignments.assign(projectId, pathId, id, assignedBy, versioned.publishedVersion ?? null);
+      await this.assignments.assign(projectId, pathId, id, assignedBy, versioned.publishedVersion ?? null, auto);
     }
     // Only the people who did not have it hear about it; a notice that fails is logged, the path is still given.
     if (fresh.length && this.events) {
       try { await this.events.assigned({ path, userIds: fresh, assignedBy }); }
       catch (error) { console.warn("[onboarding] assigned-path notice not sent:", error instanceof Error ? error.message : error); }
     }
-    return { assigned: ids };
   }
 
   async unassign(projectId: string, pathId: string, userId: string): Promise<void> {
@@ -254,6 +278,7 @@ export class OnboardingPathUseCases {
           name: people.get(a.userId)?.name ?? null,
           email: people.get(a.userId)?.email ?? null,
           assignedAt: a.assignedAt,
+          assignedBy: a.auto ? "auto" as const : "manual" as const,
           lastActivityAt: a.updatedAt,
           version: learned.version,
           state: stateOf(learned, a),
@@ -336,42 +361,34 @@ export class OnboardingPathUseCases {
   }
 
   /**
-   * UC-34: onboarding progress across all workspaces of an organization, for its owners. Per path: how many people have it,
-   * how many finished it and their average progress; and one row per person and path.
+   * UC-34: onboarding across the workspaces of an organization, for its owners and admins: totals only. Which path, which
+   * workspace and who learns what is content, which governing an organization does not open (BR-ACC-12).
+   * `passed` and `notPassed` count the paths given that have a pass mark and whose every question is finished.
    */
-  async organizationProgress(projects: { id: string; name: string }[]) {
-    type Row = { userId: string; projectId: string; projectName: string; pathId: string; pathTitle: string; assignedAt: Date; lastActivityAt: Date; done: number; total: number; percent: number };
-    const workspaces: { projectId: string; projectName: string; paths: { pathId: string; title: string; status: string; steps: number; learners: number; completed: number; averagePercent: number }[] }[] = [];
-    const rows: Row[] = [];
-    for (const project of projects) {
-      const paths = await this.paths.list(project.id, MAX_PATHS_PER_PROJECT);
+  async organizationProgress(projectIds: string[]) {
+    const people = new Set<string>();
+    const totals = { workspaces: 0, paths: 0, people: 0, assignments: 0, completed: 0, averagePercent: 0, passed: 0, notPassed: 0 };
+    let percent = 0;
+    for (const projectId of projectIds) {
+      const paths = await this.paths.list(projectId, MAX_PATHS_PER_PROJECT);
       if (!paths.length) continue;
-      const assignments = await this.assignments.listByPaths(project.id, paths.map(p => p.id));
-      const plan = await plansOf(this.paths, new Map(paths.map(p => [p.id, p])), assignments);
-      const summary = paths.map(path => {
-        const mine = assignments.filter(a => a.pathId === path.id).map(a => ({ a, s: summarizeProgress(plan(path, a), a.progress) }));
-        for (const { a, s } of mine) {
-          rows.push({ userId: a.userId, projectId: project.id, projectName: project.name, pathId: path.id, pathTitle: path.title, assignedAt: a.assignedAt, lastActivityAt: a.updatedAt, ...s });
-        }
-        return {
-          pathId: path.id, title: path.title, status: path.status, steps: path.steps.length, learners: mine.length,
-          completed: mine.filter(({ s }) => s.total > 0 && s.done === s.total).length,
-          averagePercent: mine.length ? Math.round(mine.reduce((sum, { s }) => sum + s.percent, 0) / mine.length) : 0,
-        };
-      });
-      workspaces.push({ projectId: project.id, projectName: project.name, paths: summary });
+      totals.workspaces++;
+      totals.paths += paths.length;
+      const byId = new Map(paths.map(p => [p.id, p]));
+      const assignments = await this.assignments.listByPaths(projectId, [...byId.keys()]);
+      const plan = await plansOf(this.paths, byId, assignments);
+      for (const a of assignments) {
+        const learned = plan(byId.get(a.pathId)!, a);
+        const progress = summarizeProgress(learned, a.progress);
+        const { passed } = scoreOf(learned.steps, a.progress, learned.assessment);
+        people.add(a.userId);
+        totals.assignments++;
+        percent += progress.percent;
+        if (progress.total > 0 && progress.done === progress.total) totals.completed++;
+        if (passed === true) totals.passed++;
+        if (passed === false) totals.notPassed++;
+      }
     }
-    const people = await this.deps.people([...new Set(rows.map(r => r.userId))]);
-    const learners = rows
-      .map(r => ({ ...r, name: people.get(r.userId)?.name ?? null, email: people.get(r.userId)?.email ?? null }))
-      .sort((a, b) => a.percent - b.percent || String(a.name ?? "").localeCompare(String(b.name ?? "")));
-    return {
-      workspaces, learners,
-      totals: {
-        workspaces: workspaces.length, paths: workspaces.reduce((n, w) => n + w.paths.length, 0), people: people.size || new Set(rows.map(r => r.userId)).size,
-        assignments: rows.length, completed: rows.filter(r => r.total > 0 && r.done === r.total).length,
-        averagePercent: rows.length ? Math.round(rows.reduce((s, r) => s + r.percent, 0) / rows.length) : 0,
-      },
-    };
+    return { totals: { ...totals, people: people.size, averagePercent: totals.assignments ? Math.round(percent / totals.assignments) : 0 } };
   }
 }

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Button, Empty, Progress, Skeleton } from 'antd';
+import { Alert, Button, Empty, Progress, Skeleton, Tag } from 'antd';
 import { featurePanel } from '@/components/FeaturePage';
 import { getMyPaths } from '@/features/onboarding-api';
 import type { MyPath } from '@/features/onboarding-api';
 import { learningHref, pathToContinue } from '@/features/onboarding-context';
-import { progressText } from '@/features/onboarding-view';
+import { outcomeOf, outcomeTag, progressText } from '@/features/onboarding-view';
 import ContinueLearning from './ContinueLearning';
 import { defineMessages, useMessages } from '@/i18n/define';
 
@@ -45,7 +45,7 @@ export default function MyPaths() {
   return <div className="space-y-4">
     {current && <ContinueLearning path={current.path} others={0} />}
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {paths.map(path => (
+      {paths.map(path => { const tag = outcomeTag(outcomeOf(path, path.score)); return (
         <article key={path.pathId} className={`${featurePanel} flex flex-col gap-3`} aria-label={path.title}>
           <div>
             <p className="text-xs uppercase tracking-wider text-[var(--at-muted)]">{path.projectName ?? m('workspace')}</p>
@@ -53,13 +53,13 @@ export default function MyPaths() {
             {path.description && <p className="mt-1 text-sm text-[var(--at-muted)] line-clamp-2">{path.description}</p>}
           </div>
           <div className="mt-auto space-y-1">
-            <div className="flex items-center justify-between text-xs text-[var(--at-muted)]"><span>{progressText(path)}</span><span>{path.percent}%</span></div>
+            <div className="flex items-center justify-between text-xs text-[var(--at-muted)]"><span className="flex flex-wrap items-center gap-2">{progressText(path)}{tag && <Tag color={tag.color} className="!m-0">{tag.label}</Tag>}</span><span>{path.percent}%</span></div>
             <Progress percent={path.percent} showInfo={false} status={path.done >= path.total && path.total > 0 ? 'success' : 'active'} />
           </div>
           {path.nextStep && <p className="text-xs text-[var(--at-muted)] truncate">{m('next', { title: path.nextStep.title })}</p>}
           <Link to={learningHref(path.projectId, path.pathId, path.nextStep?.id)}><Button type={path.done === 0 ? 'primary' : 'default'} block>{m(verb(path))}</Button></Link>
         </article>
-      ))}
+      ); })}
     </div>
   </div>;
 }

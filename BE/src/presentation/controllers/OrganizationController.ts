@@ -18,7 +18,7 @@ export class OrganizationController {
     private readonly onboardingProgress?: (organizationId: string) => Promise<unknown>,
   ) {}
 
-  /** UC-34: how far every learner has got on every path in the organization's workspaces (owners and admins, org:reports). */
+  /** UC-34: totals of onboarding over the organization's workspaces, without naming any (owners and admins, org:reports). */
   onboarding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       await this.organizations.requireAction(req.params.orgId, req.user!.userId, "org:reports");

@@ -93,6 +93,7 @@ export type MentorSubject = {
   decision?: { label: string; title: string };
   commit?: { hash: string; title?: string };
   prompt?: string;
+  documentName?: string;
 };
 
 /** A first question for the AI mentor about one step; the learner edits it before sending. */
@@ -111,10 +112,21 @@ export function mentorQuestion(subject: MentorSubject): string {
       if (!hash) return hx('askCommitTitle', { title: subject.title });
       return hx('askCommit', { hash, title: subject.commit?.title ? ` ("${subject.commit.title}")` : '' });
     }
+    if (subject.kind === 'material') return hx('askMaterial', { name: subject.documentName?.trim() || subject.title });
     // A check question: ask for help thinking it through, not for the answer.
     return hx('askQuestion', { prompt: subject.prompt ?? subject.title });
   })();
   return text.slice(0, MENTOR_QUESTION_MAX);
+}
+
+/**
+ * The architecture map for a step. A component mined from the repository is on the map of its snapshot, and is focused
+ * there. One drawn by a project manager has no place on the computed map, so the map opens as a whole. (The containers view needs a package manifest.)
+ */
+export function mapHref(projectId: string, refs: WorkspaceRefs | null, componentId?: string): string {
+  const base = `/workspace/${encodeURIComponent(projectId)}`, mined = refs?.architecture?.source === 'mined' ? refs.architecture.snapshot : null;
+  if (mined && componentId && refs?.components.some(c => c.id === componentId)) return `${base}?tab=map#${new URLSearchParams({ project: projectId, snapshot: mined.id, focus: componentId })}`;
+  return `${base}?tab=map`;
 }
 
 /** The AI Insights page for a workspace, with the question filled in but not sent. */
