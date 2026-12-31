@@ -1,5 +1,5 @@
 import mongoose, { type Model, Schema } from "mongoose";
-import { ONBOARDING_PATH_STATUSES, ONBOARDING_STEP_KINDS, REVEAL_ANSWERS, type IOnboardingPath } from "../../../domain/entities/OnboardingPath.js";
+import { MATERIAL_TYPES, ONBOARDING_PATH_STATUSES, ONBOARDING_STEP_KINDS, REVEAL_ANSWERS, type IOnboardingPath } from "../../../domain/entities/OnboardingPath.js";
 
 export type IOnboardingPathDocument = Omit<IOnboardingPath, "id">;
 
@@ -38,6 +38,9 @@ export const StepSchema = new Schema(
     adrId: { type: String },
     commitTitle: { type: String },
     question: { type: QuestionSchema, default: undefined },
+    material: { type: new Schema({
+      source: String, url: String, fileId: String, name: String, type: { type: String, enum: MATERIAL_TYPES }, size: Number,
+    }, { _id: false }), default: undefined },
     revision: { type: RevisionSchema, required: true },
   },
   { _id: false },
@@ -61,6 +64,7 @@ const OnboardingPathSchema = new Schema<IOnboardingPathDocument>(
     status: { type: String, enum: ONBOARDING_PATH_STATUSES, default: "draft" },
     steps: { type: [StepSchema], default: [] },
     assessment: { type: AssessmentSchema, default: undefined },
+    autoAssign: { type: Boolean, default: false },
     // F1: the latest plan version; null until first published.
     publishedVersion: { type: Number, default: null },
     revision: { type: Number, default: 1 },

@@ -4,6 +4,7 @@ import type { SealedSecret } from "../../llm/secrets.js";
 
 export interface IProjectDocument extends Omit<IProject, "id">, Document {
   tokenSecret?: Omit<SealedSecret, "last4">;
+  watchedHeads?: string[];
 }
 
 const ProjectSchema = new Schema<IProjectDocument>(
@@ -41,6 +42,8 @@ const ProjectSchema = new Schema<IProjectDocument>(
         { _id: false },
       ),
     },
+    /** The tips of the history at the last automatic check, to tell commits that arrived late (domain/mining/miningPlan.ts). */
+    watchedHeads: { type: [String], default: undefined, select: false },
     /** CF-04: what ArchTime can show for this repository, read at scan time (domain/mining/suitability.ts). */
     suitability: { type: Schema.Types.Mixed },
     /** The repository at a glance, read at scan time (domain/mining/repositoryOverview.ts). */

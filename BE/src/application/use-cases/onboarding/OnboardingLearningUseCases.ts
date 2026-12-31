@@ -81,7 +81,10 @@ export class OnboardingLearningUseCases {
         pathId: path.id, projectId: assignment.projectId, projectName: names.get(assignment.projectId) ?? null,
         title: learned.title, description: learned.description, assignedAt: assignment.assignedAt, lastActivityAt: assignment.updatedAt,
         version: learned.version, state: stateOf(learned, assignment),
+        assignedBy: assignment.auto ? "auto" as const : "manual" as const,
         ...summarizeProgress(learned, assignment.progress),
+        // Every step done is not the same as passed: `score.passed` is null without a pass mark or until every question is finished.
+        score: scoreOf(learned.steps, assignment.progress, learned.assessment),
         nextStep: nextStep(learned, assignment.progress),
       }];
     });

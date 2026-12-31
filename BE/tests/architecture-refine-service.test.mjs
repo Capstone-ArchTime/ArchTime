@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SnapshotModel } from '../src/infrastructure/database/models/SnapshotModel.ts';
 import { ArchitectureMappingModel } from '../src/infrastructure/database/models/ArchitectureMappingModel.ts';
+import { ArchitectureRefinementModel } from '../src/infrastructure/database/models/ArchitectureRefinementModel.ts';
 import { ProjectModel } from '../src/infrastructure/database/models/ProjectModel.ts';
 import { MiningJobModel } from '../src/infrastructure/database/models/MiningJobModel.ts';
 import { ArchitectureService } from '../src/infrastructure/services/ArchitectureService.ts';
@@ -34,9 +35,14 @@ ArchitectureMappingModel.findOne = filter => q(mappings.find(m => m.projectId ==
 ArchitectureMappingModel.findOneAndUpdate = (filter, update) => {
   let row = mappings.find(m => m.projectId === filter.projectId && m.snapshotId === filter.snapshotId);
   if (!row) { row = { ...filter, createdAt: new Date() }; mappings.push(row); }
-  Object.assign(row, update.$set, { updatedAt: new Date() });
+  else if (!update.$set) return q(row);
+  Object.assign(row, update.$setOnInsert, update.$set, { updatedAt: new Date() });
   return q(row);
 };
+// Applying and discarding are checked on a real database (architecture-proposal.test.mjs).
+const refinements = [];
+ArchitectureRefinementModel.create = async data => { const row = { _id: `ref${refinements.length + 1}`, ...data }; refinements.push(row); return row; };
+ArchitectureRefinementModel.updateMany = async () => ({});
 // who may act is checked on the route (projectRole); findById(...).select(...).lean() (snapshotPolicy.projectTimeline) is chained
 const projectQuery = value => Object.assign(Promise.resolve(value), { select() { return this; }, lean: () => Promise.resolve(value) });
 ProjectModel.findOne = filter => projectQuery(String(filter._id) === PROJECT ? { _id: PROJECT } : null);
@@ -71,18 +77,21 @@ test('without a configured model the capability says so and refining is refused'
   assert.equal(jobs.length, 0);
 });
 
-test('refining stores the verified answer with its receipt and reports what the server can do', async () => {
+test('refining keeps the verified answer as a proposal with its receipt, and shows the grouping by dependencies until it is applied', async () => {
   const client = fakeClient(() => JSON.stringify(answerFor(FILES)));
   enable(client);
   const progress = [];
   const payload = await ArchitectureService.refine(PROJECT, undefined, { onProgress: (stage, p) => { progress.push([stage, p]); } }, { minComponents: 2, maxComponents: 10 });
   assert.equal(payload.status, 'ready');
-  assert.equal(payload.view.generator, 'cluster+llm');
-  assert.deepEqual(payload.view.components.map(c => c.name), AREAS);
+  assert.equal(payload.view.generator, 'cluster-only');
+  const proposal = refinements.at(-1);
+  assert.equal(proposal.status, 'pending');
+  assert.deepEqual(proposal.components.map(c => c.name), AREAS);
   assert.deepEqual(payload.validation.issues.filter(i => i.severity === 'error'), []);
-  assert.equal(payload.mapping.receipt.accepted, true);
+  assert.equal(payload.receipt.accepted, true);
+  assert.equal(payload.mapping.receipt, null, 'the components shown are not of the AI');
   assert.equal(payload.llm.model, 'test-model');
-  assert.equal(mappings[0].generator, 'cluster+llm');
+  assert.equal(mappings[0].generator, 'cluster-only');
   assert.ok(progress.length >= 2 && progress.every(([, p]) => p >= 0 && p <= 100));
   const again = await ArchitectureService.get(PROJECT);
   assert.deepEqual(again.view, payload.view, 'the stored mapping rebuilds the same view');
@@ -108,9 +117,11 @@ test('the background job runs through the queue, reports progress and finishes',
   assert.equal(job.kind, 'abstract');
   assert.equal(job.status, 'completed', job.error);
   assert.equal(job.progress, 100);
-  assert.match(job.stage, /Refined by test-model/);
+  assert.match(job.stage, /^Proposal ready to review: test-model/);
   assert.equal(mappings.length, 1);
-  assert.equal(mappings[0].generator, 'cluster+llm');
+  assert.equal(mappings[0].generator, 'cluster-only');
+  assert.equal(refinements.at(-1).status, 'pending');
+  assert.equal(refinements.at(-1).jobId, jobId);
 });
 
 test('a job whose model fails still completes and says it did so without AI', async () => {
@@ -141,7 +152,7 @@ test('every refinement is recorded with its tokens, latency and quality, and the
   };
   enable(client);
   const payload = await ArchitectureService.refine(PROJECT, undefined, {}, { minComponents: 2, maxComponents: 10 }, { userId: OWNER, jobId: 'job-x' });
-  const receipt = payload.mapping.receipt;
+  const receipt = payload.receipt;
   assert.equal(receipt.accepted, true);
   assert.deepEqual(receipt.usage, { inputTokens: 2000, outputTokens: 500, cacheReadTokens: 0, reasoningTokens: 0, totalTokens: 2500, estimated: false });
   assert.equal(receipt.attempts.length, 2);

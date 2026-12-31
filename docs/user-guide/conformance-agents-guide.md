@@ -6,7 +6,7 @@ Phần hướng dẫn cho Report 6 (User Guide), BM04 §7. Áp dụng cho bản 
 |---|---|---|
 | Gán đường dẫn (path prefix) cho component | Maintainer | [1](#1-gán-đường-dẫn-cho-component) |
 | Kiểm tra tuân thủ kiến trúc (Conformance Findings) | Maintainer; thành viên xem được | [2](#2-kiểm-tra-tuân-thủ-kiến-trúc) |
-| Thông báo finding mới (e-mail, trong ứng dụng) | Maintainer, chủ tổ chức | [3](#3-thông-báo-finding-mới) |
+| Thông báo finding mới (e-mail, trong ứng dụng) | Quản lý dự án; chủ workspace cá nhân | [3](#3-thông-báo-finding-mới) |
 | Cho coding agent ngữ cảnh kiến trúc (AGENTS.md, project token) | Maintainer; người dùng coding agent | [4](#4-cho-coding-agent-ngữ-cảnh-kiến-trúc) |
 | Chuyển workspace cá nhân vào tổ chức | Chủ workspace | [5](#5-chuyển-workspace-cá-nhân-vào-tổ-chức) |
 | Liên kết và gỡ GitHub | Mọi người dùng | [6](#6-liên-kết-và-gỡ-github) |
@@ -70,6 +70,14 @@ Dòng thông tin dưới ô Commit cho biết số file đã kiểm tra, số fi
 
 ![Accept kèm lý do](img/05-decide.png)
 
+Quyết định đi theo vấn đề qua **mọi cha của merge commit**: Dismiss trên nhánh phụ vẫn còn sau khi merge, kể cả khi nhánh đã kéo
+main về trước (cha bị đảo). Nếu vấn đề đã được sửa ở nhánh mặc định rồi một merge mang nó trở lại, đó là **tái phạm** và được hỏi lại.
+Squash hay cherry-pick tạo commit không nối với nhánh cũ, nên cần quyết định lại ở commit đó. Yêu cầu sửa giao trên một nhánh đã
+squash rồi xóa sẽ đóng khi nhánh mặc định sạch, và ghi rõ commit cũ không còn trong kho, không ghi là ai đã sửa.
+
+Khi quy tắc hoặc sơ đồ được đổi và xác nhận lại ngay tại commit mới nhất, commit đó thành mốc và không được kiểm lại. Finding ở đó
+giữ nguyên trong lịch sử với nhãn **Theo quy tắc cũ**: không phải kết quả theo quy tắc hiện tại, và không được gửi hay đếm.
+
 Finding đã quyết định hiện nhãn, người quyết, thời điểm và lý do; finding được áp dụng từ commit trước ghi *carried over from
 commit …*:
 
@@ -83,9 +91,19 @@ lưu: lần sau bấm không tốn thêm chi phí AI. Maintainer có thể bấm
 
 ## 3. Thông báo finding mới
 
-- **E-mail:** sau mỗi lần fetch hoặc mine, nếu có finding mới, **chủ workspace, các maintainer và chủ tổ chức** nhận **một
-  e-mail cho mỗi workspace**, liệt kê mỗi vấn đề một lần (tối đa 10 dòng) kèm link tới trang findings. Mỗi finding chỉ được
-  gửi e-mail **một lần**. Finding đã được Accept/Dismiss từ trước không được gửi lại.
+- **E-mail:** sau mỗi lần fetch hoặc mine, nếu có vấn đề mới, mỗi người nhận có **một e-mail cho mỗi workspace**, liệt kê mỗi
+  vấn đề một lần (tối đa 10 dòng), mỗi dòng có link mở đúng finding đó.
+- **Ai nhận:** workspace của tổ chức chỉ gửi cho người được đặt làm **quản lý dự án** (Project Maintainer); chủ tổ chức không nhận
+  nếu không có vai trò đó. Workspace cá nhân gửi cho **chủ workspace** và các quản lý dự án. Tài khoản phải đang hoạt động và đã
+  xác minh e-mail.
+- **Khi nào báo:** một phụ thuộc sai chỉ được báo khi nó **còn ở commit mới nhất đã kiểm trên nhánh mặc định**. Lỗi chỉ có ở
+  nhánh phụ, hoặc đã hết trước khi merge, vẫn nằm trong lịch sử nhưng không gửi e-mail, không rung chuông, không tính vào số đỏ.
+  Lỗi quy ước commit gắn với chính commit đó nên được báo ở mọi nhánh.
+- **Khi nào chờ:** commit mới nhất chưa được kiểm, hoặc sơ đồ, quy tắc vừa đổi. Lúc đó nút gửi mail bị khóa và ghi lý do; kiểm xong
+  thì gửi được. Kết quả của lần kiểm cũ không được gửi thay.
+- **Không gửi lặp:** mỗi người nhận một vấn đề một lần, kể cả khi các commit sau vẫn còn nó hoặc luật được tắt rồi bật lại. Nếu
+  có người không gửi tới được, lần sau chỉ gửi lại cho người đó. Vấn đề đã hết rồi tái phạm thì được báo lại. Finding đã
+  Accept/Dismiss không được gửi lại.
 - **Trong ứng dụng (MSG26):** trang *Maintainer overview* báo số finding mới chưa xem, theo từng workspace; mục *Conformance
   Findings* trên menu có số đỏ tương ứng (hiện cả trên nhóm *Maintain* khi đang thu gọn). Mở trang Conformance Findings của
   workspace là đánh dấu đã xem, **chỉ với người đó**.

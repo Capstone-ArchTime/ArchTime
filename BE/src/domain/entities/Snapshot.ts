@@ -1,3 +1,6 @@
+import type { ReferenceNote } from "../architecture/moduleReference.js";
+import type { ExtractorLabel } from "../mining/extractorLabel.js";
+
 export interface ISnapshot {
   id: string;
   projectId: string;
@@ -45,7 +48,7 @@ export interface ISnapshot {
    */
   baseGraphHash?: string | null;
   /** Extractor version of the baseline when the counts were measured: the same graph read by another version is re-checked. */
-  baseExtractor?: "v1" | "current" | "java-types" | "package-links" | "no-package-links" | null;
+  baseExtractor?: ExtractorLabel | null;
   /**
    * What the counts cover (domain/mining/baseline.ts evidenceScope): this commit's own change ('commit'), a merge against its
    * first parent ('merge'), or a cumulative change over `rangeCommits` commits that were not all mined ('range'). Null with no
@@ -54,9 +57,10 @@ export interface ISnapshot {
   scope?: "commit" | "merge" | "range" | null;
   rangeCommits?: number | null;
   /** Extractor version that read this commit (config/method.ts extractorLabel, decision Q-28). Absent on snapshots mined before: v1. */
-  extractor?: "v1" | "current" | "java-types" | "package-links" | "no-package-links";
-  nodes: { id: string; name: string; type: string }[];
-  edges: { source: string; target: string; type: string }[];
+  extractor?: ExtractorLabel;
+  /** `computed`: how many module paths of the file are worked out while running, so not read. */
+  nodes: { id: string; name: string; type: string; computed?: number }[];
+  edges: ({ source: string; target: string; type: string } & ReferenceNote)[];
   /** Set when a scan found the commit no longer reachable from the remote's branches and tags (force-push, deleted branch). */
   missingSince?: Date | null;
   /**

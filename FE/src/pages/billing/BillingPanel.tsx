@@ -4,7 +4,7 @@ import type { Dayjs } from 'dayjs';
 import { Check, Copy, Info } from 'lucide-react';
 import { featurePanel } from '@/components/FeaturePage';
 import {
-  createOrder, formatCredits, formatVnd, getBillingOverview, listSpaceOrders, quoteOrder, setNextSeats,
+  createOrder, formatCredits, formatVnd, getBillingOverview, listSpaceOrders, membersOver, quoteOrder, setNextSeats,
   type BillingOverview, type Gateway, type Order, type OrderRequest, type Period, type Quote, type Space, type SpaceOrderPage,
 } from '@/features/billing-api';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -101,6 +101,7 @@ function Overview({ view }: { view: BillingOverview }) {
           </p>
         </Stat>
       </div>
+      {membersOver(view) > 0 && <Alert type="warning" showIcon title={m('overTitle', { count: membersOver(view) })} description={m('overBody')} />}
       {left <= 0 && <Alert type="warning" showIcon title={m('exhausted')} />}
     </section>
   );

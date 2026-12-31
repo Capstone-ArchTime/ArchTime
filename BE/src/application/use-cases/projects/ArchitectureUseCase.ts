@@ -23,6 +23,11 @@ function modelIdOf(value: unknown): string | undefined {
   return value;
 }
 
+function refinementIdOf(value: unknown): string {
+  if (typeof value !== "string" || !mongoose.isValidObjectId(value)) throw new BadRequestError("Invalid refinement ID");
+  return value;
+}
+
 /** The services behind the architecture pages, as ports (see infrastructure/services/architecturePorts.ts). */
 export interface ArchitectureDependencies {
   projects: IProjectLookup;
@@ -57,6 +62,12 @@ export class ArchitectureUseCase {
     });
   }
 
+  /** What refine() would do and send with this model, before anything is started or charged. */
+  public async refinePreview(projectId: string, userId: string, query: { snapshotId?: unknown; modelId?: unknown }) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.refinePreview(projectId, snapshotIdOf(query.snapshotId), modelIdOf(query.modelId));
+  }
+
   /** Starts a background job that groups and then refines with the chosen (else the default) AI model. Returns the job id. */
   public async refine(projectId: string, userId: string, body: unknown): Promise<string> {
     await loadProject(this.deps.projects, projectId);
@@ -70,6 +81,27 @@ export class ArchitectureUseCase {
     // Fails here, before queueing, when the model is unknown, turned off, hidden from users or nothing is configured.
     await this.deps.models.resolveForProject(projectId, modelId, { forUser: true });
     return this.deps.mining.startAbstract(projectId, userId, snapshotId, modelId);
+  }
+
+  /** The AI refinements of a snapshot, newest first. */
+  public async refinements(projectId: string, query: { snapshotId?: unknown; limit?: unknown }) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.refinements(projectId, snapshotIdOf(query.snapshotId), query.limit);
+  }
+
+  /** One refinement; a proposal with what it would change. */
+  public async refinement(projectId: string, refinementId: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.refinement(projectId, refinementIdOf(refinementId));
+  }
+
+  /** Applies a proposal, or closes it and keeps the components (write access, checked by the route). */
+  public async decideRefinement(projectId: string, userId: string, refinementId: unknown, decision: "apply" | "discard", body?: unknown) {
+    await loadProject(this.deps.projects, projectId);
+    const id = refinementIdOf(refinementId);
+    if (decision === "discard") return this.deps.views.discardRefinement(projectId, id, userId);
+    const { snapshotId, acknowledge } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return this.deps.views.applyRefinement(projectId, id, { snapshotId, acknowledge }, userId);
   }
 
   /** The stored AI reading of a snapshot's architectural pattern, or null (read access). */

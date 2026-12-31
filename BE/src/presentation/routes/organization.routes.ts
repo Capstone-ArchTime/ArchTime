@@ -167,6 +167,21 @@ export function createOrganizationRouter(controller: OrganizationController, jwt
    *         $ref: '#/components/responses/Forbidden'
    */
   router.get("/:orgId/ai-cost", controller.aiCost);
+  /**
+   * @swagger
+   * /api/organizations/{orgId}/onboarding-progress:
+   *   get:
+   *     tags: [Organizations]
+   *     summary: Tổng tiến độ onboarding của cả tổ chức (Organization Owner/Admin)
+   *     description: Chỉ có con số tổng. Tên dự án, lộ trình và người học không được trả về, vì quản lý tổ chức không mở nội dung dự án.
+   *     security: [{ BearerAuth: [] }]
+   *     parameters: [{ in: path, name: orgId, required: true, schema: { type: string } }]
+   *     responses:
+   *       200:
+   *         description: "{ totals: { workspaces, paths, people, assignments, completed, averagePercent, passed, notPassed } }"
+   *       403:
+   *         $ref: '#/components/responses/Forbidden'
+   */
   router.get("/:orgId/onboarding-progress", controller.onboarding);
   router.get("/:orgId/members", controller.listMembers);
   router.post("/:orgId/members", controller.addMember);

@@ -52,6 +52,7 @@ export function createOnboardingRouter(
    *               title: { type: string, maxLength: 120 }
    *               description: { type: string, maxLength: 2000 }
    *               status: { type: string, enum: [draft, published], default: draft }
+   *               autoAssign: { type: boolean, default: false, description: "Tự giao cho người mới vào dự án với vai trò thành viên, khi lộ trình đã công bố" }
    *               steps:
    *                 type: array
    *                 maxItems: 50
@@ -59,7 +60,17 @@ export function createOnboardingRouter(
    *                   type: object
    *                   required: [kind, title]
    *                   properties:
-   *                     kind: { type: string, enum: [component, commit, adr, question, tour] }
+   *                     kind: { type: string, enum: [component, commit, adr, question, tour, material] }
+   *                     material:
+   *                       type: object
+   *                       description: Liên kết https (source là link, có url) hoặc tệp đã tải lên qua /onboarding-materials (source là upload, có fileId)
+   *                       required: [source]
+   *                       properties:
+   *                         source: { type: string, enum: [link, upload] }
+   *                         url: { type: string }
+   *                         fileId: { type: string }
+   *                         name: { type: string }
+   *                         type: { type: string, enum: [pdf, docx, pptx, link] }
    *                     tour:
    *                       type: object
    *                       required: [level, type, snapshotId, label, signature]
@@ -507,7 +518,7 @@ export function createLearningRouter(controller: OnboardingController, jwtTokenS
    *     security: [{ BearerAuth: [] }]
    *     responses:
    *       200:
-   *         description: "{ paths: [{ pathId, projectId, projectName, title, description, assignedAt, lastActivityAt, done, total, percent, nextStep: { id, title, kind, index } | null }] }; nextStep là bước đầu tiên chưa xong, null khi đã học xong"
+   *         description: "{ paths: [{ pathId, projectId, projectName, title, description, assignedAt, assignedBy: 'auto' | 'manual', lastActivityAt, done, total, percent, score, nextStep: { id, title, kind, index } | null }] }; percent là phần đã học, score.passed là có đạt điểm hay không; nextStep là bước đầu tiên chưa xong, null khi đã học xong"
    */
   router.get("/me", createAuthenticateMiddleware(jwtTokenService), controller.myPaths);
   return router;

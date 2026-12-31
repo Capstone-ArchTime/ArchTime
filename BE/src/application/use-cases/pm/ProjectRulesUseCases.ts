@@ -49,6 +49,8 @@ export interface RuleEvaluationResult {
 }
 
 export interface EvaluationSummary {
+  /** Checked against the drawn diagram, not the code: the conformance check answers for the code (its `basis` is "code"). */
+  basis: "diagram";
   totalRules: number;
   evaluatedRules: number;
   satisfiedCount: number;
@@ -236,10 +238,7 @@ export class DeleteProjectRuleUseCase {
 }
 
 export class ToggleProjectRuleUseCase {
-  constructor(
-    private readonly workspaceRepository: IWorkspaceRepository,
-    private readonly projectRepository: IProjectRepository,
-  ) {}
+  constructor(private readonly workspaceRepository: IWorkspaceRepository) {}
 
   async execute(projectId: string, ruleId: string, userId?: string): Promise<IWorkspaceRule> {
     const ws = await this.workspaceRepository.findByProjectId(projectId);
@@ -355,6 +354,7 @@ export class EvaluateProjectRulesUseCase {
       evaluatedRules > 0 ? Math.round((satisfiedCount / evaluatedRules) * 100) : 100;
 
     return {
+      basis: "diagram",
       totalRules: rules.length,
       evaluatedRules,
       satisfiedCount,

@@ -1,4 +1,5 @@
 import type { LlmClient, LlmUsage, RefineOptions } from "./types.js";
+import type { RefinePlan } from "./refine.js";
 import type { Pricing } from "./metrics.js";
 
 /** What a model may be shown of a repository: file names and imports only, or also source code. */
@@ -28,6 +29,27 @@ export interface ResolvedModel {
   pricing: Pricing | null;
   /** What the model may be shown of a repository. */
   access: LlmDataAccess;
+}
+
+/** What a refinement would do and send, before it is started. A forecast: the provider may still refuse the request's size. */
+export interface RefinePreview {
+  mode: RefinePlan["mode"];
+  reason: "file-count" | "too-few-files" | "few-clusters" | "request-limit" | null;
+  /** The least number of files, and of groups the dependencies separate, that can be regrouped. */
+  minFiles: number;
+  minComponents: number;
+  /** Files of the snapshot that can be grouped, and the most that are ever regrouped. */
+  files: number;
+  maxRefineFiles: number;
+  filesSent: number;
+  clusters: number;
+  tokens: RefinePlan["tokens"];
+  /** Everything that leaves for the model; never source code. */
+  sends: ("file-paths" | "imports")[];
+  sourceCode: false;
+  model: { id: string | null; name: string; provider: string; host: string; external: boolean } | null;
+  /** Why it would not run at all. */
+  blocked: { code: "AI_CREDIT_EXHAUSTED" | "MODEL_NOT_ALLOWED" | "NO_MODEL" | "NO_FILES"; message: string } | null;
 }
 
 /** One request to a model that answers a question (the mentor, or an AI reading of a snapshot), as it is accounted. */

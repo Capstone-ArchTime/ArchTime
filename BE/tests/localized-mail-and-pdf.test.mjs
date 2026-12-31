@@ -68,7 +68,7 @@ test("findings e-mail: English keeps its wording; Vietnamese translates the fram
 test("findings notifier: each recipient gets the e-mail in their own language", async () => {
   const sent = [];
   const notifier = new FindingNotifier(
-    { claimUnnotified: async () => [finding()], releaseClaim: async () => {} },
+    { claimUnnotified: async () => [finding()], settleClaim: async () => {}, head: async () => null },
     { projectName: async () => "Shop", recipients: async () => [{ email: "en@x.io", name: "E" }, { email: "vi@x.io", name: "V", language: "vi" }] },
     async (to, mail) => { sent.push({ to, subject: mail.subject }); },
     "https://app.test",

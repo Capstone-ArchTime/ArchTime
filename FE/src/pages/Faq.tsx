@@ -31,7 +31,7 @@ const GROUPS: Record<Language, readonly Group[]> = {
     { id: 'team', title: 'Teams and newcomers', items: [
       { id: 'invite', q: 'How do I invite my team?', a: 'A project manager invites people from the Team page of a workspace; an organization administrator can invite people to the organization and to several of its workspaces in one invitation. The invitation is sent by e-mail.' },
       { id: 'newcomer', q: 'I am new to a project. Where do I start?', a: 'Open the workspace: the Start here tab shows where to begin, who to ask and the learning paths assigned to you. Learning paths walk through the architecture step by step, with short questions along the way.' },
-      { id: 'agents', q: 'Can a coding agent use ArchTime?', a: 'Yes. A project manager can create a token on the Agent Access page of a workspace and connect a coding agent over MCP, so the agent can read the architecture and its rules.' },
+      { id: 'agents', q: 'Can a coding agent use ArchTime?', a: 'Yes. Anyone in a workspace can create their own token on its Agent Access page and connect a coding agent over MCP, so the agent can read the architecture and its rules. Project managers see every token and can revoke any of them.' },
     ] },
     { id: 'account', title: 'Account and plans', items: [
       { id: 'password', q: 'I forgot my password.', a: 'Choose “Forgot password?” on the sign-in page and follow the link sent to your e-mail. If you signed up with GitHub, sign in with GitHub instead.' },
@@ -62,7 +62,7 @@ const GROUPS: Record<Language, readonly Group[]> = {
     { id: 'team', title: 'Nhóm và người mới', items: [
       { id: 'invite', q: 'Làm sao mời nhóm của tôi?', a: 'Quản lý dự án mời thành viên từ trang Nhóm của không gian làm việc; quản trị tổ chức có thể mời người vào tổ chức và vào nhiều không gian làm việc của tổ chức trong một lời mời. Lời mời được gửi qua e-mail.' },
       { id: 'newcomer', q: 'Tôi mới vào dự án. Nên bắt đầu từ đâu?', a: 'Mở không gian làm việc: tab Bắt đầu cho biết nên xem gì trước, nên hỏi ai và các lộ trình học được giao cho bạn. Lộ trình học dẫn bạn qua kiến trúc từng bước, kèm vài câu hỏi ngắn trên đường đi.' },
-      { id: 'agents', q: 'Coding agent có dùng được ArchTime không?', a: 'Có. Quản lý dự án tạo token ở trang Quyền truy cập của agent của không gian làm việc và kết nối coding agent qua MCP, để agent đọc được kiến trúc và các quy tắc của nó.' },
+      { id: 'agents', q: 'Coding agent có dùng được ArchTime không?', a: 'Có. Mỗi thành viên của không gian làm việc tự tạo token của mình ở trang Quyền truy cập của agent và kết nối coding agent qua MCP, để agent đọc được kiến trúc và các quy tắc của nó. Quản lý dự án thấy mọi token và có thể thu hồi bất kỳ token nào.' },
     ] },
     { id: 'account', title: 'Tài khoản và gói dịch vụ', items: [
       { id: 'password', q: 'Tôi quên mật khẩu.', a: 'Chọn “Quên mật khẩu?” ở trang đăng nhập và làm theo đường dẫn gửi tới e-mail của bạn. Nếu bạn đăng ký bằng GitHub, hãy đăng nhập bằng GitHub.' },

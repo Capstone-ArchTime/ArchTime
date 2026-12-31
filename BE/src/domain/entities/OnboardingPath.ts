@@ -1,6 +1,6 @@
 import type { StepRevision } from "../onboarding/stepRevision.js";
 
-export const ONBOARDING_STEP_KINDS = ["component", "commit", "adr", "question", "tour"] as const;
+export const ONBOARDING_STEP_KINDS = ["component", "commit", "adr", "question", "tour", "material"] as const;
 export type OnboardingStepKind = (typeof ONBOARDING_STEP_KINDS)[number];
 
 export const ONBOARDING_PATH_STATUSES = ["draft", "published"] as const;
@@ -24,8 +24,24 @@ export interface TourTarget {
   signature: string;
 }
 
+export const MATERIAL_TYPES = ["pdf", "docx", "pptx", "link"] as const;
+export type MaterialType = (typeof MATERIAL_TYPES)[number];
+
+/** A document to read: a file uploaded to the project, or an https address outside ArchTime (never fetched by the server). */
+export interface OnboardingMaterial {
+  source: "link" | "upload";
+  url?: string;
+  fileId?: string;
+  name: string;
+  type: MaterialType;
+  /** Bytes, for an uploaded file. */
+  size?: number;
+}
+
 export interface IOnboardingStep {
   tour?: TourTarget;
+  /** kind "material". */
+  material?: OnboardingMaterial;
   id: string;
   kind: OnboardingStepKind;
   title: string;
@@ -73,6 +89,8 @@ export interface IOnboardingPath {
   steps: IOnboardingStep[];
   /** F2: scoring of the path's questions; absent on paths saved before it existed (DEFAULT_ASSESSMENT then). */
   assessment?: IAssessmentSettings;
+  /** Whether people who join the project as members are given the path on their own, while it is published. */
+  autoAssign?: boolean;
   /** F1: the number of the latest plan version (published copy); absent until the path is first published. */
   publishedVersion?: number | null;
   /** Counts saves, so two mentors editing at the same time cannot overwrite each other. */
@@ -145,7 +163,10 @@ export interface IOnboardingAssignment {
   projectId: string;
   pathId: string;
   userId: string;
+  /** Who gave the path, and hears when it is done; for one given on joining, who last edited the path. */
   assignedBy: string;
+  /** Given on joining the project (`autoAssign`), not by hand. */
+  auto?: boolean;
   assignedAt: Date;
   /** Progress by step id. */
   progress: Record<string, IStepProgress>;

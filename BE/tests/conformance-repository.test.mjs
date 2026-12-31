@@ -62,16 +62,21 @@ test('SM-11 open -> removed, decided -> outdated: what a re-check no longer find
   assert.equal((await repo.checkOf('p1', 's2')).counts.findings, 0);
 });
 
-test('accept and dismiss decisions are carried from the latest earlier snapshot; new findings start with them', async t => {
+test('new findings start with the decision given; open lists requested fixes too, decided and resolved their own', async t => {
   if (!connected) return t.skip(unavailable);
-  const carried = await repo.carriedDecisions('p1', ['decided', 'k1', 'other'], day(10));
-  assert.deepEqual([...carried.keys()], ['decided'], 'fix (k1) is not carried');
-  assert.equal(carried.get('decided').snapshotHash, 'bbbbbbb');
-  assert.equal((await repo.carriedDecisions('p1', ['decided'], day(4))).size, 0, 'only from snapshots committed before');
-  await repo.recordCheck({ check: check('s3', 'ccccccc', day(10), 1), findings: [finding('decided')], inherited: new Map([['decided', { ...carried.get('decided'), inheritedFrom: 'bbbbbbb' }]]) });
+  const dismissed = { kind: 'dismiss', note: 'generated code', by: 'u1', at: day(5), inheritedFrom: 'bbbbbbb' };
+  await repo.recordCheck({ check: check('s3', 'ccccccc', day(10), 1), findings: [finding('decided')], inherited: new Map([['decided', dismissed]]) });
   const [later] = await repo.findings('p1', { snapshotId: 's3' });
   assert.deepEqual([later.decision.kind, later.decision.inheritedFrom], ['dismiss', 'bbbbbbb']);
-  assert.deepEqual((await repo.findings('p1', { status: 'open' })).map(f => f.key), []);
+  const keys = async status => (await repo.findings('p1', { status })).map(f => `${f.key}@${f.snapshotId}`);
+  assert.deepEqual(await keys('open'), ['k1@s1'], 'the fix asked for in s1 is still to be done');
+  assert.deepEqual(await keys('decided'), ['decided@s3', 'decided@s2']);
+  const [asked] = await repo.findings('p1', { status: 'open' });
+  assert.equal((await repo.resolve('p1', [asked.id], { snapshotId: 's3', hash: 'ccccccc', date: day(10) })).length, 1);
+  assert.equal((await repo.resolve('p1', [asked.id], { snapshotId: 's3', hash: 'ccccccc', date: day(10) })).length, 0, 'told once');
+  assert.deepEqual([await keys('open'), await keys('resolved')], [[], ['k1@s1']]);
+  await repo.unresolve('p1', 's3');
+  assert.deepEqual(await keys('open'), ['k1@s1']);
 });
 
 test('unknown or malformed finding ids are not found, and another project cannot reach a finding', async t => {
@@ -98,31 +103,18 @@ test('the snapshots the check reads: still in the history, after the baseline, o
   assert.deepEqual((await mongoConformanceSnapshots.graph(later[0].id)).nodes.map(n => n.id), ['a.ts']);
 });
 
-test('carryForward settles only open findings with the key in later commits', async t => {
-  if (!connected) return t.skip(unavailable);
-  await repo.recordCheck({ check: check('s4', 'ddddddd', day(12), 1), findings: [finding('fwd')], inherited: new Map() });
-  await repo.recordCheck({ check: check('s5', 'eeeeeee', day(13), 1), findings: [finding('fwd')], inherited: new Map() });
-  await repo.recordCheck({ check: check('s6', 'fffffff', day(14), 1), findings: [finding('fwd')], inherited: new Map() });
-  const [s6] = await repo.findings('p1', { snapshotId: 's6' });
-  await repo.setDecision('p1', s6.id, { kind: 'fix', note: '', by: 'u2', at: day(14), inheritedFrom: null });
-  const changed = await repo.carryForward('p1', 'fwd', day(12), { kind: 'dismiss', note: 'n', by: 'u1', at: day(15), inheritedFrom: 'ddddddd' });
-  assert.equal(changed, 1);
-  const kinds = Object.fromEntries((await repo.findings('p1')).filter(f => f.key === 'fwd').map(f => [f.snapshotHash, f.decision?.kind ?? null]));
-  assert.deepEqual(kinds, { ddddddd: null, eeeeeee: 'dismiss', fffffff: 'fix' });
-});
-
 test('claimUnnotified takes only open, undecided, current findings, and two claims at once never share one', async t => {
   if (!connected) return t.skip(unavailable);
   await repo.recordCheck({ check: { ...check('n1', '1010101', day(20), 3), projectId: 'pn' }, findings: [finding('a'), finding('b'), finding('c')], inherited: new Map() });
   const [, b] = await repo.findings('pn');
   await repo.setDecision('pn', b.id, { kind: 'fix', note: '', by: 'u', at: day(20), inheritedFrom: null });
-  const [first, second] = await Promise.all([repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1))), repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 2)))]);
+  const [first, second] = await Promise.all([repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1)), 'one'), repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1)), 'two')]);
   const keys = [...first, ...second].map(f => f.key).sort();
   assert.deepEqual(keys, ['a', 'c'], 'each open finding taken once, the decided one not at all');
-  assert.equal((await repo.claimUnnotified('pn', day(22))).length, 0);
-  const claimedAt = first.length ? first[0].notifiedAt : second[0].notifiedAt;
-  await repo.releaseClaim('pn', claimedAt);
-  assert.ok((await repo.claimUnnotified('pn', day(23))).length >= 1, 'released findings can be taken again');
+  assert.equal((await repo.claimUnnotified('pn', day(22), 'three')).length, 0);
+  const claimed = first.length ? 'one' : 'two';
+  await repo.settleClaim('pn', claimed, [], false);
+  assert.ok((await repo.claimUnnotified('pn', day(23), 'four')).length >= 1, 'released findings can be taken again');
 });
 
 test('unread counts distinct open problems found since the person last looked', async t => {
@@ -130,10 +122,10 @@ test('unread counts distinct open problems found since the person last looked', 
   const p = 'pu';
   await repo.recordCheck({ check: { ...check('u1', '2020202', day(1), 2), projectId: p }, findings: [finding('x'), finding('y')], inherited: new Map() });
   await repo.recordCheck({ check: { ...check('u2', '3030303', day(2), 1), projectId: p }, findings: [finding('x')], inherited: new Map() });
-  assert.equal((await repo.unreadCounts('me', [p])).get(p), 2, 'x in two commits is one problem');
+  assert.equal((await repo.unreadCounts('me', [p])).get(p), 1, 'y is gone from the newest commit, and x in two commits is one problem');
   await repo.markSeen(p, 'me', new Date(Date.now() + 1000));
   assert.equal((await repo.unreadCounts('me', [p])).has(p), false);
-  assert.equal((await repo.unreadCounts('someone-else', [p])).get(p), 2, 'seen is per person');
+  assert.equal((await repo.unreadCounts('someone-else', [p])).get(p), 1, 'seen is per person');
   await repo.markSeen(p, 'me', day(1));
   assert.equal((await repo.unreadCounts('me', [p])).has(p), false, 'an older seen time never moves it back');
 });

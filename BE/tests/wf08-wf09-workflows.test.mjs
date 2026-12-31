@@ -16,11 +16,16 @@ let h, unavailable = null, ownerToken, newcomerToken, projectId;
 const day = (n) => new Date(Date.UTC(2026, 10, n));
 const FILES = ["src/orders/cart.ts", "src/orders/order.ts", "src/billing/invoice.ts", "src/db/client.ts"];
 // As MiningService stores a commit: the short hash, the full hash, the commit date and the file graph.
-const mined = (hash, n, title, imports) => SnapshotModel.create({
-  projectId, hash, fullHash: hash.padEnd(40, "0"), title, author: "Dev", date: day(n),
-  nodes: FILES.map((id) => ({ id, name: id, type: "file" })),
-  edges: imports.map(([source, target]) => ({ source, target, type: "import" })),
-});
+let tip = ""; // the commit mined before: each is built on it, all on the default branch
+const mined = (hash, n, title, imports) => {
+  const [fullHash, baseHash] = [hash.padEnd(40, "0"), tip];
+  tip = fullHash;
+  return SnapshotModel.create({
+    projectId, hash, fullHash, baseHash, timelineIndex: n, title, author: "Dev", date: day(n),
+    nodes: FILES.map((id) => ({ id, name: id, type: "file" })),
+    edges: imports.map(([source, target]) => ({ source, target, type: "import" })),
+  });
+};
 const P = () => `/projects/${projectId}`;
 const findings = async (token = ownerToken) => (await h.call(token, "GET", `${P()}/conformance/findings`)).body.data.findings;
 const unread = async (token) => (await h.call(token, "GET", "/conformance/unread")).body.data.total;
@@ -136,8 +141,12 @@ test("DS-08b: new findings count as unread (MSG26) for the maintainer only, and 
 
 test("WF-09 end to end (DS-09a): the maintainer creates a token (and can see it again), the agent reads the context of a file and of the workspace, never source code, and stops when the token is revoked", async (t) => {
   if (unavailable) return t.skip(unavailable);
-  // A member cannot hand out tokens (BR-30).
-  assert.equal((await h.call(newcomerToken, "POST", `${P()}/agent-tokens`, { name: "mine" })).status, 403);
+  // What a member makes is a token of their own, never one of the workspace (BR-30).
+  const mine = await h.call(newcomerToken, "POST", `${P()}/agent-tokens`, { name: "mine", personal: false });
+  assert.equal(mine.status, 200, mine.text);
+  assert.equal(mine.body.data.record.personal, true);
+  assert.equal((await h.call(newcomerToken, "DELETE", `${P()}/agent-tokens/${mine.body.data.record.id}`)).status, 200);
+  assert.equal((await h.call(newcomerToken, "DELETE", `${P()}/agent-tokens/${mine.body.data.record.id}/record`)).status, 200);
 
   const created = await h.call(ownerToken, "POST", `${P()}/agent-tokens`, { name: "Claude Code on Duc's laptop", expiresInDays: 30 });
   assert.equal(created.status, 200, created.text);
@@ -152,7 +161,7 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (and can see it 
   const revealed = await h.call(ownerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`);
   assert.equal(revealed.status, 200, revealed.text);
   assert.equal(revealed.body.data.token, token);
-  assert.equal((await h.call(newcomerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`)).status, 403);
+  assert.equal((await h.call(newcomerToken, "POST", `${P()}/agent-tokens/${record.id}/reveal`)).status, 404);
 
   // Before changing a file the agent asks which component it is in and what it may use (UC-42, BR-31).
   const ctx = await h.call(token, "GET", "/agent/context?file=src/orders/cart.ts");
@@ -193,7 +202,7 @@ test("WF-09 end to end (DS-09a): the maintainer creates a token (and can see it 
   // Then the maintainer clears it from the list (UC-44 delete); a token that still works must be revoked first.
   const spare = (await h.call(ownerToken, "POST", `${P()}/agent-tokens`, { name: "spare" })).body.data.record;
   assert.equal((await h.call(ownerToken, "DELETE", `${P()}/agent-tokens/${spare.id}/record`)).status, 409);
-  assert.equal((await h.call(newcomerToken, "DELETE", `${P()}/agent-tokens/${record.id}/record`)).status, 403);
+  assert.equal((await h.call(newcomerToken, "DELETE", `${P()}/agent-tokens/${record.id}/record`)).status, 404);
   assert.equal((await h.call(ownerToken, "DELETE", `${P()}/agent-tokens`)).status, 400, "the bulk delete says which tokens");
   const removed = await h.call(ownerToken, "DELETE", `${P()}/agent-tokens/${record.id}/record`);
   assert.equal(removed.status, 200, removed.text);

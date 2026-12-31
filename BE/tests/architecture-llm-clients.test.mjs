@@ -130,13 +130,27 @@ test('self-hosted client speaks the chat-completions protocol', async () => {
     assert.equal(req.headers.authorization, 'Bearer secret');
     assert.equal(req.body.model, 'qwen');
     assert.equal(req.body.temperature, 0);
-    assert.deepEqual(req.body.response_format, { type: 'json_object' });
+    assert.deepEqual(req.body.response_format, { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: { type: 'object' } } });
     assert.equal(req.body.messages.length, 4);
     assert.ok(!('schema' in req.body));
     const plain = new OpenAiCompatibleClient({ baseUrl: srv.url, model: 'm', timeoutMs: 5000, jsonMode: false });
     await plain.complete(MESSAGES);
     assert.ok(!('response_format' in srv.requests[1].body));
     assert.equal(srv.requests[1].headers.authorization, undefined);
+  } finally { await srv.close(); }
+});
+
+test('a Qwen 3 vision model is given its thinking as done, for a picture only', async () => {
+  const srv = await server((req, res) => json(res, 200, { choices: [{ message: { content: 'aloud\n</think>\n\nok' }, finish_reason: 'stop' }] }));
+  try {
+    const ask = [{ role: 'system', content: 's' }, { role: 'user', content: 'q' }], picture = [ask[0], { ...ask[1], documentImages: ['aGk='] }];
+    const client = model => new OpenAiCompatibleClient({ baseUrl: srv.url, model, timeoutMs: 5000, jsonMode: false });
+    assert.equal(await client('qwen3-vl:2b').complete(picture), 'ok', 'what it still thought aloud is left out'); await client('qwen3-vl:2b').complete(ask); await client('llava:7b').complete(picture);
+    const [seen, words, other] = srv.requests.map(r => r.body.messages);
+    assert.deepEqual(seen.map(m => m.role), ['system', 'user', 'assistant']);
+    assert.match(seen[2].content, /^<think>\s*<\/think>\s*$/);
+    assert.equal(words.length, 2); assert.equal(other.length, 2);
+    assert.deepEqual(srv.requests.map(r => r.body.reasoning_effort), ['none', undefined, undefined]);
   } finally { await srv.close(); }
 });
 
@@ -187,6 +201,36 @@ test('JSON mode that the server rejects is switched off once, then stays off', a
   } finally { await srv.close(); }
 });
 
+test('a server that refuses the schema is asked with less, step by step, and keeps what it takes', async () => {
+  const schema = { type: 'object', properties: { maxLength: { type: 'string', maxLength: 5 }, items: { type: 'array', minItems: 1, items: { enum: ['c0', 'c1'] } } }, required: ['items'] };
+  const loose = { type: 'object', properties: { maxLength: { type: 'string' }, items: { type: 'array', items: { enum: ['c0', 'c1'] } } }, required: ['items'] };
+  const formatOf = body => (!body.response_format ? 'none' : body.response_format.type === 'json_object' ? 'json-object' : JSON.stringify(body.response_format.json_schema.schema) === JSON.stringify(schema) ? 'schema' : 'schema-without-limits');
+  const ladder = ['schema', 'schema-without-limits', 'json-object', 'none'];
+  for (const [i, takes] of ladder.entries()) for (const status of [400, 422]) {
+    const srv = await server((req, res) => (ladder.indexOf(formatOf(req.body)) < i ? json(res, status, { error: { message: 'unsupported response_format' } }) : json(res, 200, { choices: [{ message: { content: '{}' }, finish_reason: 'stop' }] })));
+    try {
+      const client = new OpenAiCompatibleClient({ baseUrl: srv.url, model: 'm', timeoutMs: 5000, jsonMode: true });
+      await client.complete(MESSAGES, { schema });
+      assert.deepEqual(srv.requests.map(r => formatOf(r.body)), ladder.slice(0, i + 1), takes);
+      if (i) assert.deepEqual((srv.requests[1].body.response_format?.json_schema ?? {}).schema, loose, 'a field called like a limit stays');
+      assert.equal(client.notes().length, i);
+      await client.complete(MESSAGES, { schema });
+      assert.equal(formatOf(srv.requests.at(-1).body), takes); assert.equal(srv.requests.length, i + 2);
+    } finally { await srv.close(); }
+  }
+});
+
+test('only a refused option is cured by another format: any other failure is told at once', async () => {
+  for (const [status, message, kind] of [[401, 'no', 'auth'], [404, 'no such model', 'request'], [429, 'slow down', 'rate_limit'], [413, 'too big', 'too_large'], [400, 'maximum context length is 4096', 'too_large'], [500, 'oops', 'other']]) {
+    const srv = await server((req, res) => json(res, status, { error: { message } }));
+    try {
+      const client = new OpenAiCompatibleClient({ baseUrl: srv.url, model: 'm', timeoutMs: 5000, jsonMode: true });
+      await assert.rejects(client.complete(MESSAGES, { schema: { type: 'object' } }), e => e.kind === kind, `${status}`);
+      assert.equal(srv.requests.length, 1, `${status}`); assert.deepEqual(client.notes(), []);
+    } finally { await srv.close(); }
+  }
+});
+
 test('Gemini goes through the OpenAI-compatible endpoint with its key, no temperature and room to think', async () => {
   const srv = await server((req, res) => json(res, 200, { choices: [{ message: { content: '{"components":[]}' }, finish_reason: 'stop' }] }));
   try {
@@ -200,7 +244,7 @@ test('Gemini goes through the OpenAI-compatible endpoint with its key, no temper
     assert.equal(req.body.model, 'gemini-3.6-flash');
     assert.ok(!('temperature' in req.body), 'Gemini 3 is meant to run at its default temperature');
     assert.ok(req.body.max_tokens >= 16000);
-    assert.deepEqual(req.body.response_format, { type: 'json_object' });
+    assert.deepEqual(req.body.response_format, { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: { type: 'object' } } });
   } finally { await srv.close(); }
 });
 

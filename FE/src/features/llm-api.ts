@@ -16,6 +16,8 @@ export interface UserModelOption {
   pricing: Pricing; health: HealthStatus; isDefault: boolean; recommended: boolean;
   score: { value: number; confident: boolean; runs: number; successRate: number; quality: number } | null;
   estimate: { tokens: number; cost: number; basedOnRuns: number } | null;
+  /** What a refinement with this model may do here, and why not more (features/architecture/refine-mode.ts reads both). */
+  mode?: unknown; modeReason?: unknown;
 }
 export interface UserModels {
   models: UserModelOption[];
@@ -26,6 +28,9 @@ export interface UserModels {
   organizationChoice?: boolean;
   mode: 'refine' | 'name-only' | null;
   files: number | null;
+  modeReason?: unknown;
+  /** The AI credit of the space the project belongs to: the organization's own, or the person's. */
+  credit?: unknown;
   serverDefault: { enabled: boolean; model: string | null; host: string | null; external: boolean } | null;
 }
 

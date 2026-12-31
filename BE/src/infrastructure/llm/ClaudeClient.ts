@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { withoutLimits } from './answerSchema.js';
 import { estimateTokens, LlmError } from '../../domain/architecture/llm/types.js';
 import type { CompleteOptions, LlmClient, LlmInfo, LlmMessage, LlmUsage } from '../../domain/architecture/llm/types.js';
 
@@ -56,7 +57,7 @@ export class ClaudeClient implements LlmClient {
       // Thinking tokens count towards max_tokens. Kept under the size at which the SDK insists on streaming.
       max_tokens: options.maxTokens ?? 20000,
       ...(this.useFallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-      output_config: { effort: this.config.effort ?? 'medium', ...(this.useSchema && options.schema ? { format: { type: 'json_schema' as const, schema: options.schema } } : {}) },
+      output_config: { effort: this.config.effort ?? 'medium', ...(this.useSchema && options.schema ? { format: { type: 'json_schema' as const, schema: withoutLimits(options.schema) } } : {}) },
       ...(system ? { system } : {}),
       messages: turns,
     }, { signal: options.signal });

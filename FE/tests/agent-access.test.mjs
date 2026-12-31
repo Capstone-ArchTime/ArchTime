@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_CLIENTS, EXPIRY_CHOICES, MCP_SERVER_NAME, TOKEN_PLACEHOLDER, isInactive, mcpSetup, mcpUrl, sortTokens } from '../src/features/agent-access.ts';
+import { AGENT_CLIENTS, EXPIRY_CHOICES, MCP_SERVER_NAME, TOKEN_PLACEHOLDER, isInactive, mayReveal, mcpSetup, mcpUrl, sortTokens } from '../src/features/agent-access.ts';
 
 const url = 'https://archtime.example/api/agent/mcp';
 
@@ -55,6 +55,10 @@ test('expiry choices never pass the 90-day limit', () => {
 
 test('only tokens that no longer work can be deleted', () => {
   assert.deepEqual(['active', 'expired', 'revoked'].map(status => isInactive({ status })), [false, true, true]);
+});
+
+test('a personal token is shown again to its owner only, a workspace token to any manager', () => {
+  assert.deepEqual([{ personal: true, mine: true }, { personal: true, mine: false }, { personal: false, mine: false }, {}].map(mayReveal), [true, false, true, true]);
 });
 
 test('active tokens come first, then the newest', () => {

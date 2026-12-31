@@ -39,6 +39,8 @@ export function parseUnread(data: unknown): Unread {
 let current: Unread = NO_UNREAD;
 const listeners = new Set<() => void>();
 let inFlight: Promise<void> | null = null;
+let again = false;
+const seenListeners = new Set<(projectId: string) => void>();
 
 function publish(next: Unread) {
   if (next.total === current.total && JSON.stringify(next) === JSON.stringify(current)) return;
@@ -46,18 +48,32 @@ function publish(next: Unread) {
   listeners.forEach(listener => listener());
 }
 
-/** Asks the server again; a failure keeps what is shown (a badge is not worth an error message). */
+/**
+ * Asks the server again; a failure keeps what is shown (a badge is not worth an error message). Asked while a request is
+ * on its way, it asks once more after it: that answer may have been read before what just changed.
+ */
 export function refreshUnread(): Promise<void> {
-  inFlight ??= apiRequest<{ data?: unknown }>('/conformance/unread')
-    .then(res => publish(parseUnread(res.data)))
-    .catch(() => undefined)
-    .finally(() => { inFlight = null; });
+  if (inFlight) { again = true; return inFlight; }
+  inFlight = (async () => {
+    do {
+      again = false;
+      const res = await apiRequest<{ data?: unknown }>('/conformance/unread').catch(() => null);
+      if (res && !again) publish(parseUnread(res.data));
+    } while (again);
+  })().finally(() => { inFlight = null; });
   return inFlight;
+}
+
+/** Calls `listener` when the person has looked at a workspace's findings, so the bell can say so too. */
+export function onFindingsSeen(listener: (projectId: string) => void): () => void {
+  seenListeners.add(listener);
+  return () => { seenListeners.delete(listener); };
 }
 
 /** The person has looked at this workspace's findings: they are no longer unread. */
 export async function markFindingsSeen(projectId: string): Promise<void> {
-  await apiRequest(`/projects/${encodeURIComponent(projectId)}/conformance/seen`, { method: 'POST' }).catch(() => undefined);
+  const saved = await apiRequest(`/projects/${encodeURIComponent(projectId)}/conformance/seen`, { method: 'POST' }).then(() => true, () => false);
+  if (saved) seenListeners.forEach(listener => listener(projectId));
   await refreshUnread();
 }
 

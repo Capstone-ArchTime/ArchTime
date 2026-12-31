@@ -1,33 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { exchangeGitHubTicket } from '@/auth/requests';
+import { AuthRequestError, exchangeGitHubTicket } from '@/auth/requests';
 import { loginDestination } from '@/auth/permissions';
-import { defineMessages, message, useMessages } from '@/i18n/define';
+import { canRetryGitHub, githubFailure, githubFailureText, startGitHubSignIn, takeKeptSignIn, type GitHubFailure } from '@/features/github-sign-in';
+import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
-  cancelled: 'GitHub sign-in was cancelled. Please try again.',
-  invalid_state: 'This sign-in request expired or belongs to another browser. Please try again.',
-  unavailable: 'GitHub sign-in is not configured or is temporarily unavailable.',
-  email_exists: 'An account already uses your GitHub email. Sign in with your email and password.',
-  failed: 'Unable to sign in with GitHub. Check that your GitHub account has a verified email and try again.',
-  title: 'GitHub sign-in', completing: 'Completing your sign-in…', back: 'Back to sign in',
+  title: 'GitHub sign-in', titleFailed: 'You are not signed in yet', completing: 'Completing your sign-in…',
+  password: 'Sign in with email and password', again: 'Try GitHub again', forgot: 'Forgot password',
 }, {
-  cancelled: 'Đăng nhập bằng GitHub đã bị huỷ. Hãy thử lại.',
-  invalid_state: 'Yêu cầu đăng nhập này đã hết hạn hoặc thuộc về trình duyệt khác. Hãy thử lại.',
-  unavailable: 'Đăng nhập bằng GitHub chưa được cấu hình hoặc tạm thời không dùng được.',
-  email_exists: 'Đã có tài khoản dùng email GitHub của bạn. Hãy đăng nhập bằng email và mật khẩu.',
-  failed: 'Không đăng nhập được bằng GitHub. Hãy kiểm tra tài khoản GitHub có email đã xác minh rồi thử lại.',
-  title: 'Đăng nhập bằng GitHub', completing: 'Đang hoàn tất đăng nhập…', back: 'Quay lại đăng nhập',
+  title: 'Đăng nhập bằng GitHub', titleFailed: 'Bạn chưa đăng nhập được', completing: 'Đang hoàn tất đăng nhập…',
+  password: 'Đăng nhập bằng email và mật khẩu', again: 'Thử lại với GitHub', forgot: 'Quên mật khẩu',
 });
-type Failure = 'cancelled' | 'invalid_state' | 'unavailable' | 'email_exists' | 'failed';
-const failureText = (failure: string) => message(MSG, (['cancelled', 'invalid_state', 'unavailable', 'email_exists'].includes(failure) ? failure : 'failed') as Failure);
+
+/** A failure with a known reason; anything else keeps its own message. */
+class GitHubSignInError extends Error {
+  reason: GitHubFailure;
+  constructor(reason: GitHubFailure) { super(githubFailureText(reason).text); this.reason = reason; }
+}
+type Problem = { text: string; next: string | null; retry: boolean };
+const problemOf = (cause: unknown): Problem => {
+  const reason = cause instanceof GitHubSignInError ? cause.reason : cause instanceof AuthRequestError && cause.code === 'COOKIE_MISSING' ? 'cookie' : null;
+  if (reason) return { ...githubFailureText(reason), retry: canRetryGitHub(reason) };
+  return { text: cause instanceof Error ? cause.message : githubFailureText('failed').text, next: null, retry: true };
+};
 
 export default function GitHubCallback() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const task = useRef<Promise<string> | null>(null);
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState<Problem | null>(null);
+  // Kept for another try: where the person was going, and whether to stay signed in.
+  const kept = useRef<{ rememberMe: boolean; from?: string }>({ rememberMe: false });
   const m = useMessages(MSG);
   useEffect(() => {
     let active = true;
@@ -36,24 +41,32 @@ export default function GitHubCallback() {
       window.history.replaceState(null, '', window.location.pathname);
       task.current = (async () => {
         const failure = params.get('error');
-        if (failure) throw new Error(failureText(failure));
+        const { secret, ...preferences } = takeKeptSignIn();
+        kept.current = preferences;
+        if (failure) throw new GitHubSignInError(githubFailure(failure));
         const code = params.get('code');
-        if (!code) throw new Error(failureText('invalid_state'));
-        const preferences = JSON.parse(sessionStorage.getItem('github-login') ?? '{}');
-        sessionStorage.removeItem('github-login');
-        const tokens = await exchangeGitHubTicket(code);
-        const user = await signIn(tokens, preferences?.rememberMe === true);
-        return loginDestination(user.role, typeof preferences?.from === 'string' ? preferences.from : undefined);
+        if (!code) throw new GitHubSignInError('invalid_state');
+        const tokens = await exchangeGitHubTicket(code, secret);
+        const user = await signIn(tokens, preferences.rememberMe);
+        return loginDestination(user.role, preferences.from);
       })();
     }
     task.current.then(path => { if (active) navigate(path, { replace: true }); }, cause => {
-      if (active) setError(cause instanceof Error ? cause.message : failureText('failed'));
+      if (active) setProblem(problemOf(cause));
     });
     return () => { active = false; };
   }, [navigate, signIn]);
+  const retry = () => { startGitHubSignIn(kept.current).catch(() => setProblem({ ...githubFailureText('failed'), retry: false })); };
   return <main className="min-h-screen bg-[var(--at-page)] text-[var(--at-text-strong)] flex flex-col items-center justify-center gap-6 p-8">
-    <h1 className="text-2xl font-semibold">{m('title')}</h1>
-    <p role={error ? 'alert' : 'status'} className="max-w-lg text-center text-[var(--at-muted)]">{error || m('completing')}</p>
-    {error && <Link to="/login" className="text-[var(--at-link)] underline">{m('back')}</Link>}
+    <h1 className="text-2xl font-semibold">{problem ? m('titleFailed') : m('title')}</h1>
+    <div role={problem ? 'alert' : 'status'} className="max-w-lg space-y-3 text-center text-[var(--at-muted)]">
+      <p>{problem?.text ?? m('completing')}</p>
+      {problem?.next && <p className="text-sm">{problem.next}</p>}
+    </div>
+    {problem && <div className="flex flex-wrap items-center justify-center gap-4">
+      <Link to="/login" state={{ from: kept.current.from }} className="bg-[var(--at-fill)] px-5 py-3 text-sm font-bold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">{m('password')}</Link>
+      {problem.retry && <button type="button" onClick={retry} className="border border-[var(--at-line)] px-5 py-3 text-sm text-[var(--at-text-strong)] hover:border-[var(--at-accent)]">{m('again')}</button>}
+      <Link to="/forgot-password" className="text-sm text-[var(--at-link)] underline">{m('forgot')}</Link>
+    </div>}
   </main>;
 }

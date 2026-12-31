@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App, Popover } from 'antd';
-import { BadgeCheck, Bell, BellRing, CheckCheck, GraduationCap, ShieldAlert, TriangleAlert, UserPlus } from 'lucide-react';
+import { BadgeCheck, Bell, BellRing, CheckCheck, GitPullRequest, GraduationCap, ShieldAlert, TriangleAlert, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, notificationLook, notificationTarget, timeAgo,
   type AppNotification,
 } from '@/features/notifications';
-import { refreshUnread } from '@/features/unread-findings';
+import { onFindingsSeen, refreshUnread } from '@/features/unread-findings';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   title: 'Notifications', open: 'Notifications', openUnread: 'Notifications, {count} unread', markAll: 'Mark all read',
-  empty: "You're all caught up.", emptyHint: 'New conformance findings of the workspaces you manage show here as they happen.',
+  empty: "You're all caught up.", emptyHint: 'New findings, fixes asked of you, invitations and learning paths show here as they happen.',
   failed: 'Notifications could not be loaded.', retry: 'Try again', view: 'Open',
 }, {
   title: 'Thông báo', open: 'Thông báo', openUnread: 'Thông báo, {count} chưa đọc', markAll: 'Đánh dấu đã đọc hết',
-  empty: 'Bạn đã xem hết.', emptyHint: 'Phát hiện tuân thủ mới của các không gian làm việc bạn quản lý sẽ hiện ở đây ngay khi có.',
+  empty: 'Bạn đã xem hết.', emptyHint: 'Phát hiện mới, yêu cầu sửa giao cho bạn, lời mời và lộ trình học sẽ hiện ở đây ngay khi có.',
   failed: 'Không tải được thông báo.', retry: 'Thử lại', view: 'Mở',
 });
 
@@ -26,7 +26,7 @@ const MSG = defineMessages({
 /** The picture beside a notification; `toned` colours it for the pop-up toast (in the list, read state sets the colour). */
 function NotificationIcon({ kind, size, toned = false }: { kind: string; size: number; toned?: boolean }) {
   const look = notificationLook(kind);
-  const Icon = { findings: ShieldAlert, invitation: UserPlus, learning: GraduationCap, attention: TriangleAlert, done: BadgeCheck }[look];
+  const Icon = { findings: ShieldAlert, invitation: UserPlus, learning: GraduationCap, attention: TriangleAlert, done: BadgeCheck, review: GitPullRequest }[look];
   const tone = look === 'findings' || look === 'attention' ? 'text-[var(--at-warn)]' : 'text-[var(--at-link)]';
   return <Icon size={size} aria-hidden="true" className={toned ? tone : undefined} />;
 }
@@ -75,7 +75,7 @@ export default function NotificationBell({ userId }: { userId: string }) {
       setItems(list => [n, ...list.filter(x => x.id !== n.id)].slice(0, 20));
       setUnread(c => c + 1);
       setRinging(true);
-      if (n.kind === 'conformance.findings') void refreshUnread();
+      if (n.kind.startsWith('conformance.')) void refreshUnread();
       const { title, body } = describeNotification(n);
       notification.open({
         key: n.id, title, description: body, placement: 'bottomRight', duration: 8,
@@ -91,6 +91,18 @@ export default function NotificationBell({ userId }: { userId: string }) {
     const timer = setTimeout(() => setRinging(false), 1600);
     return () => clearTimeout(timer);
   }, [ringing]);
+
+  // Opening a workspace's findings is reading what the bell said about them, as it is for the badge in the menu.
+  useEffect(() => onFindingsSeen(projectId => {
+    void fetchNotifications(20)
+      .then(async ({ items: list }) => {
+        const read = list.filter(n => !n.readAt && n.kind === 'conformance.findings' && n.params.projectId === projectId);
+        if (!read.length) return;
+        await Promise.all(read.map(n => markNotificationRead(n.id)));
+        load();
+      })
+      .catch(() => { /* they stay unread in the bell; opening one still marks it */ });
+  }), [load]);
 
   const readAll = () => {
     setItems(list => list.map(x => (x.readAt ? x : { ...x, readAt: new Date().toISOString() })));

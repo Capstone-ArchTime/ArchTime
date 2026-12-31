@@ -1,5 +1,6 @@
 import { estimateTokens, LlmError } from '../../domain/architecture/llm/types.js';
 import type { CompleteOptions, LlmClient, LlmInfo, LlmMessage, LlmUsage } from '../../domain/architecture/llm/types.js';
+import { withoutLimits } from './answerSchema.js';
 import { isPrivateHost } from './ClaudeClient.js';
 
 export interface OpenAiCompatibleConfig {
@@ -17,16 +18,34 @@ export interface OpenAiCompatibleConfig {
 }
 
 /**
+ * How the answer is held to JSON, strictest first: the caller's schema, the same without limits on size, any JSON object, or
+ * words alone. A server that refuses one is asked with the next, which it keeps for this client; the answer is verified either way.
+ */
+const FORMATS = ['schema', 'schema-without-limits', 'json-object', 'none'] as const;
+type Format = typeof FORMATS[number];
+const REFUSED: Record<Format, string> = {
+  schema: 'the answer schema with limits', 'schema-without-limits': 'an answer schema', 'json-object': 'JSON mode', none: '',
+};
+
+/**
+ * A small Qwen 3 vision model thinks aloud about a picture until its room is used up, and answers nothing; asking Ollama for
+ * no thinking (`reasoning_effort: none`) alone does not stop it. It is also given its thinking as already done, and answers at once.
+ * Only for pictures, which only go to a model on this machine.
+ */
+const THINKS = /qwen-?3.*vl/i, NO_THINKING = { role: 'assistant', content: '<think>\n\n</think>\n\n' };
+
+/**
  * For models you host yourself (Ollama, vLLM, LM Studio and similar servers that speak the chat-completions protocol),
  * so a repository never has to leave your network. Plain HTTP to a server you configure; it does not call Claude.
  */
 export class OpenAiCompatibleClient implements LlmClient {
   readonly info: LlmInfo;
-  private jsonMode: boolean;
+  /** The strictest format this server has not refused. */
+  private strictest: number;
   private readonly dropped: string[] = [];
 
   constructor(private readonly config: OpenAiCompatibleConfig) {
-    this.jsonMode = config.jsonMode;
+    this.strictest = FORMATS.indexOf(config.jsonMode ? 'schema' : 'none');
     const host = new URL(config.baseUrl).host;
     this.info = { provider: config.providerName ?? 'openai-compatible', model: config.model, host, external: !isPrivateHost(host) };
   }
@@ -35,33 +54,51 @@ export class OpenAiCompatibleClient implements LlmClient {
     return [...this.dropped];
   }
 
-  /** If the server refuses `response_format`, ask again without it once; the answer is verified either way. */
   async complete(messages: LlmMessage[], options: CompleteOptions = {}): Promise<string> {
-    try {
-      return await this.send(messages, options);
-    } catch (error) {
-      if (!(error instanceof LlmError) || error.kind !== 'request' || !this.jsonMode || options.plain) throw error;
-      this.jsonMode = false;
-      this.dropped.push(`The server rejected JSON mode (${error.message.replace(/^The server rejected the request/, '').replace(/^ \(|\)\.$/g, '') || 'no reason given'}); it was switched off.`);
-      return this.send(messages, options);
+    for (;;) {
+      const format = this.formatFor(options);
+      try {
+        return await this.send(messages, options, format);
+      } catch (error) {
+        // 400 and 422 are how servers refuse an option. A missing model (404) or a full request is not cured by asking in another format.
+        const refused = error instanceof LlmError && error.kind === 'request' && (error.status === 400 || error.status === 422);
+        if (!refused || format === 'none') throw error;
+        this.strictest = Math.max(this.strictest, FORMATS.indexOf(format) + 1);
+        this.dropped.push(`The server rejected ${REFUSED[format]} (${error.message.replace(/^The server rejected the request/, '').replace(/^ \(|\)\.$/g, '') || 'no reason given'}); it was switched off.`);
+      }
     }
   }
 
-  private async send(messages: LlmMessage[], options: CompleteOptions): Promise<string> {
+  private formatFor(options: CompleteOptions): Format {
+    if (options.plain) return 'none';
+    const at = Math.max(this.strictest, FORMATS.indexOf(options.schema ? 'schema' : 'json-object'));
+    // Nothing to leave out: the second try would be the first one again.
+    return FORMATS[at] === 'schema-without-limits' && !hasLimits(options.schema!) ? 'json-object' : FORMATS[at];
+  }
+
+  private async send(messages: LlmMessage[], options: CompleteOptions, format: Format): Promise<string> {
     const timeout = AbortSignal.timeout(this.config.timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const silent = messages.some(m => m.documentImages?.length) && THINKS.test(this.config.model);
     let response: Response;
     const started = performance.now();
     try {
       response = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
+        method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}) },
         body: JSON.stringify({
           model: this.config.model,
-          messages,
-          ...(this.config.temperature === null ? {} : { temperature: this.config.temperature ?? 0 }),
+          messages: [...messages.map(({role,content,documentImages}) => {
+            if (!documentImages?.length) return {role,content};
+            if (this.info.external || role!=="user") throw Error("Document image destination not permitted");
+            return {role,content:[
+              ...documentImages.map(jpeg=>({type:"image_url",image_url:{url:"data:image/jpeg;base64,"+jpeg}})),
+              {type:"text",text:content}
+            ]};
+          }), ...(silent ? [NO_THINKING] : [])], ...(silent ? { reasoning_effort: 'none' } : {}),
+          ...(this.config.temperature === null ? {} : { temperature: Math.max(this.config.temperature ?? 0, options.temperature ?? 0) }),
           max_tokens: options.maxTokens ?? this.config.maxTokens ?? 8000,
-          ...(this.jsonMode && !options.plain ? { response_format: { type: 'json_object' } } : {}),
+          ...responseFormat(format, options.schema),
         }),
         signal,
       });
@@ -77,8 +114,16 @@ export class OpenAiCompatibleClient implements LlmClient {
     options.onUsage?.(usageOf(body?.usage, messages, content), Math.round(performance.now() - started));
     if (choice?.finish_reason === 'length') throw new LlmError('truncated', 'The answer was cut off before it finished.');
     if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) throw new LlmError('other', 'The server returned no text.');
-    return choice.message.content;
+    return silent ? choice.message.content.replace(/^[\s\S]*<\/think>\s*(?=\S)/, '') : choice.message.content;
   }
+}
+
+const hasLimits = (schema: Record<string, unknown>) => JSON.stringify(withoutLimits(schema)) !== JSON.stringify(schema);
+
+function responseFormat(format: Format, schema: Record<string, unknown> | undefined) {
+  if (format === 'none') return {};
+  if (format === 'json-object' || !schema) return { response_format: { type: 'json_object' } };
+  return { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: format === 'schema' ? schema : withoutLimits(schema) } } };
 }
 
 /** Chat-completions `usage`; servers that leave it out (some local ones) get an estimate. */
@@ -117,6 +162,12 @@ export function retryAfter(response: { headers: { get(name: string): string | nu
 }
 
 async function failure(response: Response): Promise<LlmError> {
+  const error = await classified(response);
+  error.status = response.status;
+  return error;
+}
+
+async function classified(response: Response): Promise<LlmError> {
   const reason = await reasonFrom(response);
   const detail = reason ? ` (${reason})` : '';
   // Google reports a bad key as 400 "API key not valid", not 401.

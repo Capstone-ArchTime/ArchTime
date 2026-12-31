@@ -58,3 +58,15 @@ test('an expired refresh token rejects the request and tells the app the session
   await assert.rejects(apiRequest('/projects'), error => error instanceof InvalidSessionError && /sign in again/.test(error.message));
   assert.equal(ended, 1);
 });
+test('a busy server says how long to wait, in the header or in the body', async t => {
+  mockGlobal(t, 'sessionStorage', storage());
+  mockGlobal(t, 'localStorage', storage());
+  const wait = async (body, headers) => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status: 503, headers }));
+    return apiRequest('/projects').then(() => assert.fail('it must fail'), error => error.retryAfter);
+  };
+  assert.equal(await wait({ error: { message: 'busy' } }, { 'Retry-After': '12' }), 12);
+  assert.equal(await wait({ error: { message: 'busy', retryAfterSeconds: 7.2 } }), 8, 'a header another origin may not read');
+  for (const header of ['Wed, 21 Oct 2026 07:28:00 GMT', '-3', '0']) assert.equal(await wait({ error: { message: 'busy' } }, { 'Retry-After': header }), undefined);
+  assert.equal(await wait({ error: { message: 'busy' } }), undefined);
+});

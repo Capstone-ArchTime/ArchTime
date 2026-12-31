@@ -17,6 +17,14 @@ export interface AgentToken {
   status: 'active' | 'expired' | 'revoked';
   /** Whether it can be shown again: tokens made before ArchTime kept a copy cannot. */
   revealable?: boolean;
+  /** Who made it. Members see and manage only their own; older servers leave these out. */
+  ownerId?: string | null;
+  /** Only its owner can see a personal token again; any project manager can see a workspace token again. */
+  personal?: boolean;
+  ownerName?: string | null;
+  mine?: boolean;
+  /** Why an active token is refused all the same: its creator left the workspace, say. */
+  blockedReason?: string | null;
 }
 
 export const EXPIRY_CHOICES = [7, 30, 60, 90] as const;
@@ -91,15 +99,18 @@ export function sortTokens(tokens: AgentToken[]): AgentToken[] {
   return [...tokens].sort((a, b) => rank[a.status] - rank[b.status] || Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
+/** Whether this account may see the token again: somebody else's personal token stays theirs. */
+export const mayReveal = (t: Pick<AgentToken, 'personal' | 'mine'>) => !(t.personal && t.mine === false);
+
 const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
 
 export async function listTokens(projectId: string, signal?: AbortSignal): Promise<AgentToken[]> {
   return (await apiRequest<{ data: { tokens: AgentToken[] } }>(`${base(projectId)}/agent-tokens`, { signal })).data.tokens;
 }
 
-export async function createToken(projectId: string, name: string, expiresInDays: number): Promise<{ token: string; record: AgentToken }> {
+export async function createToken(projectId: string, name: string, expiresInDays: number, personal = false): Promise<{ token: string; record: AgentToken }> {
   return (await apiRequest<{ data: { token: string; record: AgentToken } }>(`${base(projectId)}/agent-tokens`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, expiresInDays }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, expiresInDays, ...(personal ? { personal } : {}) }),
   })).data;
 }
 

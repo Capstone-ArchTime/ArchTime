@@ -24,10 +24,10 @@ export class MiningWorkflowUseCase {
     return this.mining.overview(await loadProject(this.projects, projectId));
   }
 
-  public async estimate(projectId: string, userId: string, query: { since?: unknown; until?: unknown; force?: unknown }) {
+  public async estimate(projectId: string, userId: string, query: { mode?: unknown; since?: unknown; until?: unknown; force?: unknown; milestonesOnly?: unknown }) {
     const project = await loadProject(this.projects, projectId);
     try {
-      return await this.mining.estimate(project, parseMineRequest({ mode: "range", ...query, force: query.force === "true" }));
+      return await this.mining.estimate(project, parseMineRequest({ mode: "range", ...query, force: query.force === "true", milestonesOnly: query.milestonesOnly === "true" }));
     } catch (error: any) {
       if (error?.statusCode) throw error;
       throw new BadRequestError(error.message);

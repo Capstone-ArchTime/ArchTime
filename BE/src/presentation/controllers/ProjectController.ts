@@ -404,6 +404,29 @@ export class ProjectController {
     }
   };
 
+  public getRefinePreview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      sendSuccess(res, await this.architectureUseCase.refinePreview(req.params.id, userId, req.query));
+    } catch (error) { next(error); }
+  };
+
+  public getRefinements = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try { sendSuccess(res, { refinements: await this.architectureUseCase.refinements(req.params.id, req.query) }); } catch (error) { next(error); }
+  };
+
+  public getRefinement = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try { sendSuccess(res, await this.architectureUseCase.refinement(req.params.id, req.params.refinementId)); } catch (error) { next(error); }
+  };
+
+  public applyRefinement = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try { sendSuccess(res, await this.architectureUseCase.decideRefinement(req.params.id, (req as any).user!.userId, req.params.refinementId, "apply", req.body)); } catch (error) { next(error); }
+  };
+
+  public discardRefinement = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try { sendSuccess(res, await this.architectureUseCase.decideRefinement(req.params.id, (req as any).user!.userId, req.params.refinementId, "discard")); } catch (error) { next(error); }
+  };
+
   public getArchitectureAiReading = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user!.userId as string;

@@ -17,9 +17,11 @@ test("the check reports progress per commit and stops between two commits when a
   };
   const snaps = [1, 2, 3].map(n => ({ id: `s${n}`, hash: `${n}${n}${n}${n}${n}${n}${n}`, date: day(n + 1) }));
   const recorded = [];
+  let counted = 0;
   const store = {
-    checkOf: async () => null, carriedDecisions: async () => new Map(),
+    checkOf: async () => null,
     recordCheck: async ({ check }) => { recorded.push(check.snapshotId); },
+    countNew: async () => { counted++; return 0; },
   };
   const uc = new CheckConformanceUseCase({ findByProjectId: async () => workspace }, {
     dateOf: async () => null, after: async () => snaps, graph: async () => ({ nodes: [{ id: "src/a/x.ts" }], edges: [] }),
@@ -33,6 +35,7 @@ test("the check reports progress per commit and stops between two commits when a
   const summary = await uc.execute("p", { shouldStop: () => calls++ >= 1 });
   assert.deepEqual(recorded, ["s1"], "stopped after the first commit; what was checked is kept");
   assert.equal(summary.checked.length, 1);
+  assert.equal(counted, 1, "only the finished check counts what is new; a stopped one leaves it to the next");
 });
 
 // ── Through the real application and job queue, on a real MongoDB (skipped when none is reachable) ──

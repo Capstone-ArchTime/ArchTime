@@ -49,6 +49,7 @@ export const HELPER_TEXT = defineMessages({
   askComponent: 'What does the {name} component do in this workspace? What does it depend on, what depends on it, and how has it changed over the commit history?',
   theDecision: 'the design decision "{title}"', askDecision: 'Why was {what} decided? Which commits and components does it concern, and what are its consequences?',
   askCommitTitle: 'What changed in the architecture in the commit "{title}", and why?', askCommit: 'What changed in the architecture in commit {hash}{title}, and why?',
+  askMaterial: 'I am about to read the document "{name}". Which components, design decisions and recent changes of this workspace should I know first?',
   askQuestion: 'Help me understand what this question is about, without telling me the answer: {prompt}',
   stepUnavailable: 'The workspace of that learning step is not available to you here, so its question was not filled in.', workspaceUnavailable: 'That workspace is not available to you here.',
   // managed-access
@@ -84,6 +85,7 @@ export const HELPER_TEXT = defineMessages({
   askComponent: 'Thành phần {name} làm gì trong không gian làm việc này? Nó phụ thuộc vào gì, cái gì phụ thuộc vào nó, và nó đã thay đổi thế nào qua lịch sử commit?',
   theDecision: 'quyết định thiết kế "{title}"', askDecision: 'Vì sao {what} được đưa ra? Nó liên quan tới những commit và thành phần nào, và hệ quả của nó là gì?',
   askCommitTitle: 'Commit "{title}" đã thay đổi gì trong kiến trúc, và vì sao?', askCommit: 'Commit {hash}{title} đã thay đổi gì trong kiến trúc, và vì sao?',
+  askMaterial: 'Tôi sắp đọc tài liệu "{name}". Tôi nên biết trước những thành phần, quyết định thiết kế và thay đổi gần đây nào của không gian làm việc này?',
   askQuestion: 'Giúp tôi hiểu câu hỏi này nói về điều gì, nhưng đừng cho tôi biết đáp án: {prompt}',
   stepUnavailable: 'Bạn không truy cập được không gian làm việc của bước học đó ở đây, nên câu hỏi chưa được điền sẵn.', workspaceUnavailable: 'Bạn không truy cập được không gian làm việc đó ở đây.',
   notMaintainer: 'Bạn không (còn) quản lý không gian làm việc này. Hãy tải lại trang để thấy các không gian làm việc bạn đang quản lý.',

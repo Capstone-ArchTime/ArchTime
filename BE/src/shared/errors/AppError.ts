@@ -58,6 +58,20 @@ export class AppError extends Error {
   }
 }
 
+/** The AI provider gave no answer. `reason` says why (LlmErrorKind), so the page can tell a full quota from a slow network. */
+export class AiProviderError extends AppError {
+  constructor(statusCode: number, code: ErrorCode, message: string, public readonly reason: string, public readonly retryAfterSeconds?: number) {
+    super(statusCode, code, message);
+  }
+}
+
+/** A decision that does not fit what is stored now. `reason` says how, `requires` what the person has to agree to first. */
+export class DecisionConflictError extends AppError {
+  constructor(message: string, public readonly reason: string, public readonly requires?: string[]) {
+    super(409, "CONFLICT", message);
+  }
+}
+
 // ── 400 ───────────────────────────────────────────────────────────────────────
 export class BadRequestError extends AppError {
   constructor(message = "Bad request", code: ErrorCode = "BAD_REQUEST") {
@@ -114,10 +128,27 @@ export class UnprocessableEntityError extends AppError {
 /** A rate limit was hit. The error handler sends it as 429 with a Retry-After header and `retryAfterSeconds` in the body. */
 export class TooManyRequestsError extends AppError {
   public readonly retryAfterSeconds: number;
-  constructor(retryAfterSeconds: number) {
+  constructor(retryAfterSeconds: number, message?: string) {
     const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
-    super(429, "RATE_LIMITED", `Too many requests. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`);
+    super(429, "RATE_LIMITED", message ?? `Too many requests. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`);
     this.retryAfterSeconds = seconds;
+  }
+}
+
+// ── 503 ───────────────────────────────────────────────────────────────────────
+/** The server has as much of this work as it can take now. Sent as 503 with a Retry-After header and `retryAfterSeconds` in the body. */
+export class BusyError extends AppError {
+  public readonly retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds: number) {
+    super(503, "SERVICE_UNAVAILABLE", message);
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
+/** The person stopped waiting (closed the page, pressed Stop). Nobody is there to read an answer, so nothing is saved or charged. */
+export class CancelledError extends AppError {
+  constructor() {
+    super(499, "BAD_REQUEST", "The request was cancelled.");
   }
 }
 

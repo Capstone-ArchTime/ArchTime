@@ -16,6 +16,48 @@ export interface VerifyResult<T> { ok: boolean; issues: RefineIssue[]; value?: T
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const sample = (xs: number[], n = 6) => `${xs.slice(0, n).join(', ')}${xs.length > n ? `, … (${xs.length} in total)` : ''}`;
 
+type FieldType = 'text' | 'number' | 'numbers';
+const NAMED = { cluster: 'text', name: 'text', role: 'text', description: 'text' } as const satisfies Record<string, FieldType>;
+const COMPONENT = { name: 'text', role: 'text', description: 'text', files: 'numbers' } as const satisfies Record<string, FieldType>;
+const MOVE = { file: 'number', to: 'text' } as const satisfies Record<string, FieldType>;
+const IS: Record<FieldType, (v: unknown) => boolean> = {
+  text: v => typeof v === 'string', number: v => typeof v === 'number', numbers: v => Array.isArray(v) && v.every(f => typeof f === 'number'),
+};
+const quoted = (keys: string[]) => keys.map(k => JSON.stringify(k.slice(0, 40))).join(', ');
+
+/** What is wrong with the shape of one entry, by field; null when it can be read. A wrong key is named, never guessed at. */
+function shapeProblem(entry: unknown, fields: Record<string, FieldType>): string | null {
+  const needed = quoted(Object.keys(fields));
+  if (Array.isArray(entry)) return `a list, but an object with the keys ${needed} is needed.`;
+  if (!isRec(entry)) return `not an object with the keys ${needed}.`;
+  const missing = Object.keys(fields).filter(k => entry[k] === undefined || entry[k] === null);
+  const wrong = Object.keys(fields).filter(k => !missing.includes(k) && !IS[fields[k]](entry[k]));
+  if (!missing.length && !wrong.length) return null;
+  const extra = Object.keys(entry).filter(k => !(k in fields));
+  return [
+    missing.length ? `${quoted(missing)} ${missing.length > 1 ? 'are' : 'is'} missing` : '',
+    ...wrong.map(k => `${JSON.stringify(k)} must be ${fields[k] === 'text' ? 'text' : fields[k] === 'number' ? 'a number' : 'a list of numbers'}`),
+    extra.length ? `unexpected ${quoted(extra.slice(0, 6))}` : '',
+  ].filter(Boolean).join('; ') + '.';
+}
+
+const ranges = (at: number[]) => {
+  const out: string[] = [];
+  for (let i = 0; i < at.length;) { let j = i; while (at[j + 1] === at[j] + 1) j++; out.push(j > i ? `[${at[i]}]-[${at[j]}]` : `[${at[i]}]`); i = j + 1; }
+  return out.length > 6 ? `${out.slice(0, 6).join(', ')}, …` : out.join(', ');
+};
+/** The entries of a list that can be read. The others are reported once per kind of problem, with how many have it. */
+function readable(list: unknown[], where: string, fields: Record<string, FieldType>, issues: RefineIssue[]): Record<string, unknown>[] {
+  const problems = new Map<string, number[]>(), kept: Record<string, unknown>[] = [];
+  list.forEach((entry, i) => {
+    const problem = shapeProblem(entry, fields);
+    if (problem) problems.set(problem, [...(problems.get(problem) ?? []), i]);
+    else kept.push(entry as Record<string, unknown>);
+  });
+  for (const [problem, at] of problems) issues.push({ code: 'M001', message: `${where}${ranges(at)}${at.length > 1 ? ` (${at.length} entries)` : ''}: ${problem}`, ...(at.length > 1 ? { count: at.length } : {}) });
+  return kept;
+}
+
 function checkText(items: { name: string; role: string; description: string }[], issues: RefineIssue[]) {
   const seen = new Map<string, number>();
   const badRoles = new Set<string>();
@@ -37,14 +79,7 @@ export function verifyRefine(raw: unknown, ctx: { fileCount: number; initialClus
   const issues: RefineIssue[] = [];
   const list = isRec(raw) ? raw.components : undefined;
   if (!Array.isArray(list)) return { ok: false, issues: [{ code: 'M001', message: 'The answer must be an object with a "components" array.' }] };
-  const parsed: VerifiedComponent[] = [];
-  list.forEach((c, i) => {
-    if (!isRec(c) || typeof c.name !== 'string' || typeof c.role !== 'string' || typeof c.description !== 'string' || !Array.isArray(c.files) || !c.files.every(f => typeof f === 'number')) {
-      issues.push({ code: 'M001', message: `components[${i}] needs a string name, role and description and a "files" array of numbers.` });
-      return;
-    }
-    parsed.push({ name: c.name, role: c.role as ComponentRole, description: c.description, files: c.files as number[] });
-  });
+  const parsed = readable(list, 'components', COMPONENT, issues) as unknown as VerifiedComponent[];
   if (issues.length) return { ok: false, issues };
 
   const count = new Array<number>(ctx.fileCount).fill(0);
@@ -86,14 +121,7 @@ export function verifyNaming(raw: unknown, ctx: { clusterIds: string[] }): Verif
   const issues: RefineIssue[] = [];
   const list = isRec(raw) ? raw.components : undefined;
   if (!Array.isArray(list)) return { ok: false, issues: [{ code: 'M001', message: 'The answer must be an object with a "components" array.' }] };
-  const parsed: NamedCluster[] = [];
-  list.forEach((c, i) => {
-    if (!isRec(c) || typeof c.cluster !== 'string' || typeof c.name !== 'string' || typeof c.role !== 'string' || typeof c.description !== 'string') {
-      issues.push({ code: 'M001', message: `components[${i}] needs a string cluster, name, role and description.` });
-      return;
-    }
-    parsed.push({ cluster: c.cluster, name: c.name, role: c.role as ComponentRole, description: c.description });
-  });
+  const parsed = readable(list, 'components', NAMED, issues) as unknown as NamedCluster[];
   if (issues.length) return { ok: false, issues };
   const wanted = new Set(ctx.clusterIds);
   const got = new Map<string, number>();
@@ -122,11 +150,7 @@ export function expandDelta(raw: unknown, ctx: { fileCount: number; clusters: { 
   const created = Array.isArray(raw.newClusters) ? raw.newClusters : [];
   const known = new Set(ctx.clusters.map(c => c.id));
   const names = new Map<string, { name: string; role: string; description: string }>();
-  const take = (list: unknown[], where: string, isNew: boolean) => list.forEach((c, i) => {
-    if (!isRec(c) || typeof c.cluster !== 'string' || typeof c.name !== 'string' || typeof c.role !== 'string' || typeof c.description !== 'string') {
-      issues.push({ code: 'M001', message: `${where}[${i}] needs a string cluster, name, role and description.` });
-      return;
-    }
+  const take = (list: unknown[], where: string, isNew: boolean) => (readable(list, where, NAMED, issues) as unknown as NamedCluster[]).forEach(c => {
     if (isNew ? known.has(c.cluster) : !known.has(c.cluster)) issues.push({ code: 'M002', message: isNew ? `New cluster id "${c.cluster}" is already used by an existing cluster; use "n1", "n2", ….` : `Unknown cluster id "${c.cluster}".` });
     else if (names.has(c.cluster)) issues.push({ code: 'M005', message: `Cluster "${c.cluster}" is named more than once.` });
     else names.set(c.cluster, { name: c.name, role: c.role, description: c.description });
@@ -137,14 +161,17 @@ export function expandDelta(raw: unknown, ctx: { fileCount: number; clusters: { 
   ctx.clusters.forEach(c => c.files.forEach(f => { home[f] = c.id; }));
   const moved = new Set<number>();
   const targets = new Set([...known, ...names.keys()]);
-  moves.forEach((m, i) => {
-    if (!isRec(m) || typeof m.file !== 'number' || typeof m.to !== 'string') { issues.push({ code: 'M001', message: `moves[${i}] needs a number "file" and a string "to".` }); return; }
-    if (!Number.isInteger(m.file) || m.file < 0 || m.file >= ctx.fileCount) { issues.push({ code: 'M002', message: `moves[${i}]: unknown file number ${m.file}. Valid numbers are 0 to ${ctx.fileCount - 1}.` }); return; }
-    if (!targets.has(m.to)) { issues.push({ code: 'M002', message: `moves[${i}]: unknown cluster "${m.to}". Declare new clusters in "newClusters".` }); return; }
-    if (moved.has(m.file)) { issues.push({ code: 'M002', message: `File ${m.file} is moved more than once.` }); return; }
-    moved.add(m.file);
-    home[m.file] = m.to;
-  });
+  const unknownFiles: number[] = [], unknownTargets: string[] = [], movedTwice: number[] = [];
+  for (const m of readable(moves, 'moves', MOVE, issues) as unknown as { file: number; to: string }[]) {
+    if (!Number.isInteger(m.file) || m.file < 0 || m.file >= ctx.fileCount) unknownFiles.push(m.file);
+    else if (!targets.has(m.to)) unknownTargets.push(m.to);
+    else if (moved.has(m.file)) movedTwice.push(m.file);
+    else { moved.add(m.file); home[m.file] = m.to; }
+  }
+  const many = (n: number) => (n > 1 ? { count: n } : {});
+  if (unknownFiles.length) issues.push({ code: 'M002', message: `"moves" names unknown file numbers: ${sample(unknownFiles)}. Valid numbers are 0 to ${ctx.fileCount - 1}.`, ...many(unknownFiles.length) });
+  if (unknownTargets.length) issues.push({ code: 'M002', message: `"moves" names unknown clusters: ${quoted([...new Set(unknownTargets)].slice(0, 6))}. Declare new clusters in "newClusters".`, ...many(unknownTargets.length) });
+  if (movedTwice.length) issues.push({ code: 'M002', message: `"moves" moves a file more than once: ${sample(movedTwice)}.`, ...many(movedTwice.length) });
   if (issues.length) return { ok: false, issues };
   const groups = new Map<string, number[]>();
   home.forEach((c, f) => { if (c !== undefined) { if (!groups.has(c)) groups.set(c, []); groups.get(c)!.push(f); } });
@@ -158,8 +185,8 @@ export function expandDelta(raw: unknown, ctx: { fileCount: number; clusters: { 
 // form. They cannot tell whether a file now sits in the right component, or whether a name describes its files: a model
 // may swap two names, or move a file to an unrelated component, and still pass every rule. The audit below adds the one
 // semantic signal that can be computed deterministically from the mined data: whether each moved file has any import
-// relation with the component it was moved to. It is ADVISORY: refine() does not call it, so the frozen method and every
-// stored result are unchanged; it is meant for the evaluation report and for human review of uncertain cases.
+// relation with the component it was moved to. It is ADVISORY: no answer is refused for it, so the frozen method and every
+// stored result are unchanged. A person sees it before a result replaces the components (changes.ts), and decides.
 
 export interface MoveAudit {
   file: number;
@@ -172,6 +199,8 @@ export interface MoveAudit {
 
 export interface RefinementAudit {
   moved: number;
+  /** Every moved file, in file order. */
+  moves: MoveAudit[];
   /** Moved files with no import relation to their new component (the move rests on the model's word alone). */
   unsupportedMoves: MoveAudit[];
   /** Moved files with more import relations to their initial cluster than to their new component. */
@@ -213,6 +242,7 @@ export function auditRefinement(input: { initialCluster: number[]; components: {
   moves.sort((a, b) => a.file - b.file);
   return {
     moved: moves.length,
+    moves,
     unsupportedMoves: moves.filter(m => m.edgesToTarget === 0),
     weakerMoves: moves.filter(m => m.edgesToTarget > 0 && m.edgesToOrigin > m.edgesToTarget),
   };

@@ -134,7 +134,7 @@ Chạy `BE/scripts/seed-test-accounts.ts`. Mật khẩu chung nằm ở hằng `
 | 0:00–0:15 | (nói) | | "Em trình bày ba phần: kiểm tra commit mới, ngữ cảnh cho AI agent, và onboarding người mới." |
 | **WF-08** | | | |
 | 0:15–0:45 | Bob: fetch commit mới (đã chuẩn bị) | Check tuân thủ tự chạy sau khi mine | "Không ai phải nhớ chạy kiểm tra." |
-| 0:45–1:30 | Badge chưa đọc (MSG26) → **Conformance Findings** | Finding forbidden dependency, có file; badge về 0 | "Owner và maintainer còn nhận e-mail, mỗi vấn đề một dòng." |
+| 0:45–1:30 | Badge chưa đọc (MSG26) → **Conformance Findings** | Finding forbidden dependency, có file; badge về 0 | "Quản lý dự án còn nhận e-mail, mỗi vấn đề một dòng." |
 | 1:30–2:15 | **Accept** (bắt buộc nhập lý do); chuyển sang Carl thử quyết định | Quyết định được lưu; Carl bị 403 | "Chỉ maintainer được quyết định." |
 | **WF-09 + UC-43** | | | |
 | 2:15–2:40 | Bob: **Agent Access** → tạo token → sao chép → đóng | Token chỉ hiện một lần | |

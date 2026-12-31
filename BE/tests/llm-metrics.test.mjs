@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modelStats, modularity, normalizeWeights, QUALITY_WEIGHTS, runCost, runQuality, scoreModels, SCORE_PRESETS, stability, modeFor } from '../src/domain/architecture/llm/metrics.ts';
+import { modelStats, modularity, normalizeWeights, QUALITY_WEIGHTS, runCost, runQuality, scoreModels, SCORE_PRESETS, stability } from '../src/domain/architecture/llm/metrics.ts';
 import { sumUsage } from '../src/domain/architecture/llm/types.ts';
 import { buildRun, ratedQuality, statusOf } from '../src/infrastructure/services/LlmRunService.ts';
 import { seal, unseal } from '../src/infrastructure/llm/secrets.ts';
@@ -142,8 +142,6 @@ test('weights are normalised and invalid ones fall back to the preset', () => {
   close(w.quality, 0.5);
   close(normalizeWeights({ quality: -1, stability: 'x' }).stability, SCORE_PRESETS.balanced.stability);
   assert.deepEqual(normalizeWeights({ quality: 0, stability: 0, latency: 0, cost: 0, tokens: 0 }), SCORE_PRESETS.balanced);
-  assert.equal(modeFor(400, 400), 'refine');
-  assert.equal(modeFor(401, 400), 'name-only');
 });
 
 test('a recorded run carries usage, cost, quality and why it ended', () => {

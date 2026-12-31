@@ -10,6 +10,8 @@ export function stepContent(step: IOnboardingStep): string {
     step.kind, step.title, step.body, step.componentId ?? null, step.adrId ?? null,
     step.kind === "commit" ? step.revision?.commit ?? null : null,
     q ? [q.prompt, q.options, q.correctIndex, q.explanation] : null,
+    step.tour ? [step.tour.snapshotId, step.tour.signature] : null,
+    step.material ? [step.material.source, step.material.url ?? null, step.material.fileId ?? null, step.material.name] : null,
   ]);
 }
 

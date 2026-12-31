@@ -27,9 +27,19 @@ FE ArchitectureMap ──POST /projects/:id/architecture/refine {snapshotId}
   → runArchitectureJob → ArchitectureService.refine
       → proposeMapping (Louvain clustering, xác định)
       → refineMapping(client)  ×≤3 attempt: complete() → parseJson → verifyRefine/verifyNaming
-      → ArchitectureMappingModel.findOneAndUpdate(upsert theo projectId+snapshotId)  {components, receipt}
-FE poll GET /projects/:id/mining (activeJob) → reload GET /architecture → hiển thị receipt
+      → ArchitectureRefinementModel.create {status, components, receipt, basedOn}   (đạt: pending; không đạt: rejected | failed | cancelled)
+      → chưa có mapping thì lưu nhóm theo phụ thuộc; đã có thì KHÔNG đổi
+FE poll GET /projects/:id/mining (activeJob) → reload GET /architecture → GET …/refinements/:id → người dùng so sánh → POST …/apply | …/discard
 ```
+
+Kết quả AI không tự thay sơ đồ đang lưu. `apply` cần đúng snapshot, đồ thị chưa đổi, sơ đồ chưa đổi từ lúc tạo đề xuất
+(`updatedAt = basedOn`), và người dùng đồng ý từng mục trong `requires`: thay sơ đồ đặt tay, sơ đồ AI, sơ đồ đã xác nhận, và các
+tệp chuyển mà không có import ủng hộ. M001–M008 xét dạng câu trả lời; chúng không xét tệp có đúng thành phần hay không.
+
+Chế độ do một hàm quyết định (`whyNamesOnly` trong `refine.ts`), dùng chung cho dự báo, xem trước và lúc chạy. `name-only` khi:
+quá 400 tệp; ít hơn `minComponents × minSize` tệp (mặc định 16); ít nhóm hơn `minComponents` (mặc định 8); hoặc yêu cầu vượt
+giới hạn token của model. Server tương thích OpenAI được hỏi theo thứ tự: schema đầy đủ, schema bỏ giới hạn cỡ, JSON object, văn
+bản thường. Chỉ lùi một bậc khi server trả 400/422, và ghi lại trong `receipt.notes`.
 
 ### 1.3 Các thiếu hụt so với yêu cầu
 | # | Thiếu hụt | Vị trí |
@@ -130,7 +140,7 @@ Preset trọng số (Admin chọn hoặc tự chỉnh, tổng = 1):
 
 **Điều kiện loại khỏi đề xuất (hard gates):** model đang tắt, health = `down`, `successRate < 0.5`, hoặc `n < 3`.
 
-**Đề xuất (recommended)** = `argmax ModelScore` trong số model qua gate, tính theo mode dự kiến của snapshot (`files ≤ maxRefineFiles ? refine : name-only`).
+**Đề xuất (recommended)** = `argmax ModelScore` trong số model qua gate, tính theo mode dự kiến của snapshot (hàm `planRefinement`, xem 1.2).
 
 ### 2.4 Benchmark (so sánh công bằng)
 Dữ liệu sinh ra từ sử dụng thực tế bị lệch vì mỗi model chạy trên repo khác nhau. Benchmark giải quyết điều này: Admin chọn 1 snapshot và K model, mỗi model chạy một lần trên **cùng input**. Kết quả được lưu thành run với `purpose:'benchmark'` và **không ghi đè mapping của user**. Leaderboard cho phép lọc `purpose`.
@@ -283,7 +293,11 @@ Mỗi câu hỏi gửi tới mentor (Project Chat, trang AI Insights) cũng là 
 |---|---|---|
 | GET | `/api/llm/models?projectId&snapshotId` | Danh sách model user được chọn, kèm `host/external/pricing/health/score` và cờ `recommended` theo mode của snapshot |
 | POST | `/api/projects/:id/architecture/refine` | body thêm `modelId?` |
-| GET | `/api/projects/:id/architecture` | `mapping.receipt` có thêm `usage, latencyMs, cost, runId` |
+| GET | `/api/projects/:id/architecture/refinements?snapshotId&limit` | Lịch sử đề xuất của snapshot, mới trước |
+| GET | `/api/projects/:id/architecture/refinements/:refinementId` | Chi tiết: `audit`, `comparison`, `requires`, `blocked` |
+| POST | `…/refinements/:refinementId/apply` | `{snapshotId, acknowledge[]}`; 409 kèm `reason` khi thiếu đồng ý hoặc dữ liệu đã đổi |
+| POST | `…/refinements/:refinementId/discard` | Bỏ đề xuất, sơ đồ giữ nguyên |
+| GET | `/api/projects/:id/architecture` | thêm `refinement` (lượt mới nhất); `mapping.receipt` có thêm `usage, latencyMs, cost, runId` |
 | GET | `/api/projects/:id/architecture/runs` | Lịch sử các lần dùng AI của project: vẽ kiến trúc và câu hỏi ở AI Insights. Chủ project và maintainer thấy của mọi người, thành viên chỉ thấy của mình (§3.2.1) |
 | GET | `/api/llm/runs/me?projectId&page&limit` | Lịch sử của tôi: model, token in/out/total, cost, latency, trạng thái, kèm tổng cộng; gồm cả câu hỏi ở AI Insights (§3.2.1) |
 | POST | `/api/llm/runs/:runId/feedback` | 👍/👎 (tuỳ chọn); run `chat` không chấm được (404) |

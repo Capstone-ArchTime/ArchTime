@@ -40,7 +40,7 @@ const MSG = defineMessages({
   namingTerm: 'Name inferred from the word "{term}" in {n} of {total} file paths.', namingFolder: 'Name inferred from the folder and most imported files: {basis}', namingSaved: 'Name from the saved grouping.',
   namingNote: 'An inference from paths and file names, not a confirmed business responsibility.',
   ifaceCut: 'Showing {n} of {total}.', declaredAt: 'declared in {file}, line {line}', calledFrom: 'called from {file}, line {line}', openFlow: 'Open its Feature Flow',
-  responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only',
+  responsibility: 'Responsibility', members: 'Member files ({n})', lines: '{n} lines', importsOut: 'Imports ({n})', importsIn: 'Imported by ({n})', typeOnly: 'types only', importNotCall: 'Read from import statements. An import does not prove that a function is called; "types only" is gone once the code is compiled.',
   member: 'Member of this component', otherComponent: 'File of the component {name}', line: 'line {n}',
   view: 'This view', provenance: 'Provenance', source: 'Source', demoSource: 'Demo data (hand-made)', analysisSource: 'ArchTime analysis', limitations: 'Limitations',
   generated: 'Prepared on', selectHint: 'Select a box or a line to see what it rests on.', sourceLimits: 'Source and limitations',
@@ -97,7 +97,7 @@ const MSG = defineMessages({
   namingTerm: 'Tên suy luận từ từ khóa "{term}" có trong {n}/{total} đường dẫn tệp.', namingFolder: 'Tên suy luận từ thư mục và các tệp được import nhiều nhất: {basis}', namingSaved: 'Tên lấy từ cách nhóm đã lưu.',
   namingNote: 'Đây là suy luận từ đường dẫn và tên tệp, không phải trách nhiệm nghiệp vụ đã được xác nhận.',
   ifaceCut: 'Hiển thị {n} / {total}.', declaredAt: 'khai báo ở {file}, dòng {line}', calledFrom: 'gọi từ {file}, dòng {line}', openFlow: 'Mở luồng chức năng',
-  responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu',
+  responsibility: 'Trách nhiệm', members: 'Tệp thành viên ({n})', lines: '{n} dòng', importsOut: 'Import ({n})', importsIn: 'Được import bởi ({n})', typeOnly: 'chỉ kiểu', importNotCall: 'Đọc từ các câu import. Import không chứng minh có lời gọi hàm; loại "chỉ kiểu" sẽ mất khi biên dịch.',
   member: 'Thuộc thành phần này', otherComponent: 'Tệp của thành phần {name}', line: 'dòng {n}',
   view: 'Góc nhìn này', provenance: 'Nguồn gốc', source: 'Nguồn', demoSource: 'Dữ liệu demo (dựng tay)', analysisSource: 'Phân tích của ArchTime', limitations: 'Giới hạn',
   generated: 'Chuẩn bị ngày', selectHint: 'Chọn một ô hoặc một đường để xem nó dựa trên cơ sở nào.', sourceLimits: 'Nguồn gốc và giới hạn',
@@ -632,5 +632,6 @@ export default function C4Inspector({ target, sourceLink, onSelectEdge, onSelect
     </div>
     <section><h3 className={heading}>{m('importsOut', { n: target.imports.length })}</h3>{edgeList(target.imports, 'to')}</section>
     <section><h3 className={heading}>{m('importsIn', { n: target.importedBy.length })}</h3>{edgeList(target.importedBy, 'from')}</section>
+    <p className="leading-snug text-[var(--at-muted)]">{m('importNotCall')}</p>
   </div>;
 }

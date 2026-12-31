@@ -1,3 +1,4 @@
+import type { ExtractorLabel } from "../domain/mining/extractorLabel.js";
 import { ALGORITHM_VERSION } from "../domain/architecture/buildView.js";
 import type { ClusterAlgorithm } from "../domain/architecture/cluster.js";
 
@@ -15,7 +16,9 @@ import type { ClusterAlgorithm } from "../domain/architecture/cluster.js";
 //     snapshots already mined as "current" hold the old Java reading: see extractorLabel;
 //   - Kotlin files, read like Java ones (v1 does not read them);
 //   - JavaScript/TypeScript imports that name a file of the repository through a tsconfig alias or the name of a workspace
-//     package (v1 follows relative imports, and `@/x` and `~/x` under src). See extractorLabel for snapshots mined before.
+//     package (v1 follows relative imports, and `@/x` and `~/x` under src). See extractorLabel for snapshots mined before;
+//   - re-exports, `require`, `import()` with a written path and .mjs/.cjs/.mts/.cts files (v1 reads top-level `import ... from`
+//     in .ts/.tsx/.js/.jsx). Imports of types only are marked; they still count as dependencies. See extractorLabel.
 //
 // ARCHTIME_EXTRACTOR=v1 runs the frozen extractor; without it ARCHTIME_METHOD=v1 does the same. Any other value, or none,
 // runs "current". A project mined with one version should be mined again, not continued, with the other. For research results
@@ -38,14 +41,19 @@ export function extractorVersion(env: NodeJS.ProcessEnv = process.env): Extracto
  * graph labelled "current" that has Java files was mined before that and holds the old package-wide Java edges, and its
  * Kotlin files were not read. A graph with JavaScript/TypeScript files says whether an import was linked through an alias or a
  * workspace package: "package-links" when one was, so it does not compare with a snapshot mined before that; and
- * "no-package-links" when none was, so it reads the same as before and does. Both read Java and Kotlin by type. Graphs
+ * "no-package-links" when none was, so it reads the same as before and does. Both read Java and Kotlin by type. Snapshots
+ * mined since re-exports, `require` and `import()` are read say so instead: "static-links" when one was found (or a file or a
+ * path the versions before did not see), so it does not compare with those; "no-static-links" and "no-static-package-links"
+ * when none was, the second when an import was linked through an alias or a workspace package. Graphs
  * without any of these languages are read as they always were, keep "current" and stay comparable with those mined earlier.
  */
-export type ExtractorLabel = ExtractorVersion | "java-types" | "package-links" | "no-package-links";
+export type { ExtractorLabel };
 
-export function extractorLabel(version: ExtractorVersion, nodes: readonly { id: string }[], packageLinks = 0): ExtractorLabel {
+export function extractorLabel(version: ExtractorVersion, nodes: readonly { id: string }[], packageLinks = 0, staticLinks?: number): ExtractorLabel {
   if (version === "v1") return version;
-  if (nodes.some(n => /\.[jt]sx?$/.test(n.id))) return packageLinks > 0 ? "package-links" : "no-package-links";
+  const javascript = nodes.some(n => /\.([jt]sx?|[cm][jt]s)$/.test(n.id));
+  if (javascript && staticLinks !== undefined) return staticLinks > 0 ? "static-links" : packageLinks > 0 ? "no-static-package-links" : "no-static-links";
+  if (javascript) return packageLinks > 0 ? "package-links" : "no-package-links";
   return nodes.some(n => /\.(java|kt)$/.test(n.id)) ? "java-types" : version;
 }
 

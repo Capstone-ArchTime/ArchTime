@@ -11,7 +11,12 @@ export interface IAgentToken {
   tokenHash: string;
   /** The first characters of the token, so people can tell tokens apart without seeing them. */
   prefix: string;
+  /** The token works only while this person has access to the project. */
   createdBy: string;
+  /** A person's own token: only they see its value again. Otherwise it belongs to the workspace's project managers. */
+  personal?: boolean;
+  /** The only tasks it may ask about, by key; such a token reads nothing else. Empty or absent: the whole architecture context. */
+  taskKeys?: string[];
   createdAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
@@ -30,5 +35,14 @@ export type AgentTokenView = Omit<IAgentToken, "tokenHash"> & { status: "active"
 export function viewOf(token: IAgentToken, now: Date): AgentTokenView {
   const { tokenHash: _hash, ...rest } = token;
   const status = token.revokedAt ? "revoked" : token.expiresAt <= now ? "expired" : "active";
-  return { ...rest, status };
+  return { ...rest, personal: !!token.personal, taskKeys: token.taskKeys ?? [], status };
+}
+
+/** A token in the list of tokens: whose it is, and whether it still opens anything. */
+export interface AgentTokenRow extends AgentTokenView {
+  ownerId: string;
+  ownerName: string | null;
+  mine: boolean;
+  /** An active token that is refused all the same: its creator left the workspace or lost their account. */
+  blockedReason: "creator-lost-access" | null;
 }

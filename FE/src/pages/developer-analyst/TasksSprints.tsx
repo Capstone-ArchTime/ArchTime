@@ -1,3 +1,4 @@
+import AskMentorButton from '@/components/ask/AskMentorButton';
 import { useEffect, useRef, useState } from 'react';
 import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
@@ -7,7 +8,9 @@ import { Alert, App, Button, Empty, Input, Popconfirm, Progress as Bar, Segmente
 import type { ColumnsType } from 'antd/es/table';
 import { ChevronRight, FileSearch, GitCommitHorizontal, Link2, Trash2, Upload } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { getManagedProjects, type ProjectSummary } from '@/features/project-data';
+import { backTo } from '@/components/layout/back-link';
+import { useKeepBack } from '@/components/layout/use-keep-back';
+import { getManagedProjects, getReadableProjects, type ProjectSummary } from '@/features/project-data';
 import {
   STATUS_COLORS, clearTasks, edgeLabel, fetchTaskBoard, fetchTaskImpact, filterTasks, impactSummary, importJiraExport, importSummary, progressLabel, relinkCommits,
 } from '@/features/tasks';
@@ -32,7 +35,7 @@ const MSG = defineMessages({
   emptyMaintainer: "Connect Jira, or import a Jira JSON export, to see this workspace's tasks and sprints.", emptyReader: 'No tasks yet. A project manager of this workspace imports them from Jira.', sprints: 'Sprints',
   allTasks: 'All tasks', pickSprint: 'Pick a sprint above', searchPlaceholder: 'Key, summary or assignee', searchLabel: 'Search tasks', showRemoved: 'Show removed tasks', noMatch: 'No task matches.',
   workspacesFailed: 'Could not load workspaces.', title: 'Tasks & Sprints', intro: 'Jira tasks, the commits that name them, and sprint progress.',
-  workspace: 'Workspace', noWorkspace: 'Tasks and sprints are for project managers, workspace owners and organization owners. You manage no workspace.',
+  workspace: 'Workspace', noWorkspace: 'You are not in any workspace yet.', readOnly: 'You can read the tasks and what their commits changed. A project manager imports and syncs them.',
   deleteImport: 'Delete imported tasks', deleteTitle: 'Delete all imported tasks?',
   deleteBody: 'Deletes {count} tasks with their sprints and commit links. Mined commits stay.',
   deleteConfirm: 'Delete', cancel: 'Cancel', deleted: 'Deleted {tasks} tasks and {sprints} sprints.', deleteFailed: 'Could not delete the tasks.',
@@ -49,7 +52,7 @@ const MSG = defineMessages({
   emptyMaintainer: 'Hãy kết nối Jira, hoặc nhập bản xuất JSON của Jira, để xem task và sprint của không gian làm việc này.', emptyReader: 'Chưa có task nào. Quản lý dự án của không gian làm việc này sẽ nhập chúng từ Jira.', sprints: 'Sprint',
   allTasks: 'Mọi task', pickSprint: 'Chọn một sprint ở trên', searchPlaceholder: 'Mã, tóm tắt hoặc người nhận', searchLabel: 'Tìm task', showRemoved: 'Hiện task đã xoá', noMatch: 'Không có task nào khớp.',
   workspacesFailed: 'Không tải được các không gian làm việc.', title: 'Công việc & Sprint', intro: 'Task Jira, các commit nhắc tới chúng, và tiến độ sprint.',
-  workspace: 'Không gian làm việc', noWorkspace: 'Task và sprint chỉ dành cho quản lý dự án, chủ không gian làm việc và chủ tổ chức. Bạn chưa quản lý không gian làm việc nào.',
+  workspace: 'Không gian làm việc', noWorkspace: 'Bạn chưa tham gia không gian làm việc nào.', readOnly: 'Bạn xem được các task và những gì commit của chúng đã thay đổi. Quản lý dự án là người nhập và đồng bộ task.',
   deleteImport: 'Xoá dữ liệu đã nhập', deleteTitle: 'Xoá mọi task đã nhập?',
   deleteBody: 'Xoá {count} task cùng sprint và liên kết commit. Commit đã mining vẫn giữ nguyên.',
   deleteConfirm: 'Xoá', cancel: 'Huỷ', deleted: 'Đã xoá {tasks} task và {sprints} sprint.', deleteFailed: 'Không xoá được các task.',
@@ -95,6 +98,7 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
   // One line per commit: what matters is which commit, when, what it changed between components, and its evidence.
   // The author and the full message are in the tooltip; the summary line only adds something for several commits.
   const several = task.commits.length > 1;
+  const evidenceState = useKeepBack() ?? backTo(projectHref(project, '/tasks', { task: task.key }), task.key);
   return <div className="space-y-1.5">
     {impact && several && <p className="text-xs text-[var(--at-muted)]">{impactSummary(impact)}</p>}
     {error && <p className="text-xs text-[var(--at-warn)]">{error}</p>}
@@ -112,7 +116,7 @@ function TaskCommits({ project, task }: { project: string; task: Task }) {
           {i?.edges.length
             ? i.edges.map(e => <Tag key={`${e.source}>${e.target}`} color="purple" className="!m-0">{edgeLabel(e)}</Tag>)
             : change && <Tag color="gold" className="!m-0">{tx('depsChange', { change })}</Tag>}
-          {i?.evidenceId && <Link to={projectHref(project, '/evidence', { commit: c.hash })}
+          {i?.evidenceId && <Link to={projectHref(project, '/evidence', { commit: c.hash })} state={evidenceState}
             aria-label={tx('openEvidence', { hash: c.hash })}
             className="inline-flex items-center gap-1 rounded-md border border-[var(--at-link)] px-2 py-0.5 text-xs font-semibold text-[var(--at-link)] hover:bg-[var(--at-link)] hover:text-[var(--at-page)] transition-colors">
             <FileSearch size={12} /> {tx('viewEvidence')}
@@ -191,7 +195,7 @@ function Board({ project, maintains, task }: { project: string; maintains: boole
 
   const rows = filterTasks(board.tasks, filter);
   const columns: ColumnsType<Task> = [
-    { title: m('key'), dataIndex: 'key', width: 110, render: (key: string, t) => <span className={t.removed ? 'line-through text-[var(--at-muted)]' : 'font-mono'}>{key}</span> },
+    { title: m('key'), dataIndex: 'key', width: 145, render: (key: string, t) => <span className={t.removed ? 'line-through text-[var(--at-muted)]' : 'font-mono'}>{key} <AskMentorButton iconOnly label={'AI Mentor · '+key} focus={{kind:'jira',id:key,name:t.summary || key}} /></span> },
     { title: m('summary'), dataIndex: 'summary', render: (s: string, t) => <span className={t.removed ? 'text-[var(--at-muted)]' : ''}>{s || <em>{m('noSummary')}</em>}{t.removed && <Tooltip title={m('notInExport', { date: day(t.removedAt) })}><Tag className="!ml-2">{m('removed')}</Tag></Tooltip>}</span> },
     { title: m('status'), dataIndex: 'status', width: 140, render: (s: string | null, t) => <Tag color={STATUS_COLORS[t.statusCategory]}>{s ?? m('noStatus')}</Tag> },
     { title: m('assignee'), dataIndex: 'assignee', width: 150, render: (a: string | null) => a ?? <span className="text-[var(--at-muted)]">{m('unassigned')}</span> },
@@ -245,7 +249,7 @@ function Board({ project, maintains, task }: { project: string; maintains: boole
           <label className="flex items-center gap-2 text-sm"><Switch size="small" checked={filter.showRemoved} onChange={v => setFilter(f => ({ ...f, showRemoved: v }))} /> {m('showRemoved')}</label>
         </div>
 
-        <Table<Task> rowKey="key" size="small" columns={columns} dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }}
+        <Table<Task> rowKey="key" size="small" columns={columns} dataSource={rows} scroll={{ x: 720 }} pagination={{ pageSize: 25, hideOnSinglePage: true }}
           expandable={{
             rowExpandable: t => t.commits.length > 0,
             expandRowByClick: true,
@@ -270,16 +274,17 @@ export default function TasksSprints() {
   const routeProject = useProjectParam();
   const openProject = useOpenProject('/tasks');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [managed, setManaged] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const project = projects?.find(p => p.id === routeProject)?.id ?? projects?.[0]?.id ?? null;
+  const project = projects?.find(p => p.id === routeProject)?.id ?? projects?.find(p => managed.has(p.id))?.id ?? projects?.[0]?.id ?? null;
   useSettledProject('/tasks', project, projects !== null);
   const m = useMessages(MSG);
 
   useEffect(() => {
     const controller = new AbortController();
-    // Only the workspaces this account manages: the server refuses tasks to project members.
-    getManagedProjects(controller.signal)
-      .then(setProjects)
+    // Every member reads the tasks; importing and Jira settings are for those who manage the workspace (the server checks).
+    Promise.all([getReadableProjects(controller.signal), getManagedProjects(controller.signal)])
+      .then(([readable, manages]) => { setManaged(new Set(manages.map(p => p.id))); setProjects(readable); })
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : tx('workspacesFailed')); });
     return () => controller.abort();
   }, []);
@@ -297,10 +302,11 @@ export default function TasksSprints() {
           <Select id="tasks-workspace" className="w-full" value={project ?? undefined} onChange={openProject} options={projects.map(p => ({ value: p.id, label: p.name }))} />
         </div>}
       </header>
+      {project && !managed.has(project) && <p className="text-sm text-[var(--at-muted)]">{m('readOnly')}</p>}
       {error && <Alert type="error" showIcon title={error} />}
       {!projects && !error && <div className="py-20 flex justify-center"><Spin /></div>}
       {projects && !projects.length && <div className={panel}><Empty description={m('noWorkspace')} /></div>}
-      {project && projects?.length ? <Board key={JSON.stringify([project, params.get('task')])} task={params.get('task') ?? ''} project={project} maintains /> : null}
+      {project && projects?.length ? <Board key={JSON.stringify([project, params.get('task')])} task={params.get('task') ?? ''} project={project} maintains={managed.has(project)} /> : null}
     </div>
   </DashboardLayout>;
 }

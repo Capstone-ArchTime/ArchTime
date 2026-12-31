@@ -1,7 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
 import type {
-  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ReadCodeImportsUseCase, UnreadFindingsUseCase,
+  CheckConformanceUseCase, DecideFindingUseCase, ExplainFindingUseCase, ListConformanceUseCase, ProjectPerson, ReadCodeImportsUseCase, UnreadFindingsUseCase,
 } from "../../application/use-cases/conformance/ConformanceUseCases.js";
+import { FindingPresenter, type FindingView } from "../../application/use-cases/conformance/FindingView.js";
+import type { IConformanceFinding } from "../../domain/entities/ConformanceFinding.js";
 import type { FindingNotifier } from "../../application/use-cases/conformance/FindingNotifier.js";
 import { ForbiddenError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { sendSuccess } from "../../shared/utils/apiResponse.js";
@@ -19,7 +21,19 @@ export class ConformanceController {
     /** Queues the check as a background job (MiningService); without it the check runs in the request. */
     private readonly startCheckJob?: (projectId: string, userId: string, force: boolean) => Promise<string>,
     private readonly codeImports?: ReadCodeImportsUseCase,
+    private readonly presenter: FindingPresenter = new FindingPresenter(async () => new Map()),
+    /** Whom a fix can be given to. */
+    private readonly people: (projectId: string) => Promise<ProjectPerson[]> = async () => [],
   ) {}
+
+  private async view(req: Request, findings: IConformanceFinding[]): Promise<FindingView[]> {
+    return this.presenter.present(findings, { repoUrl: req.project?.repoUrl, people: req.projectAccess?.role !== "viewer" });
+  }
+
+  /** GET /api/projects/:id/conformance/assignees — the active people of the project, for the project manager to choose from. */
+  assignees = async (req: Request, res: Response, next: NextFunction) => {
+    try { sendSuccess(res, { assignees: await this.people(req.params.id) }); } catch (error) { next(error); }
+  };
 
   /**
    * POST /api/projects/:id/conformance/notify — e-mail the new findings now, instead of waiting for the next fetch or
@@ -71,10 +85,10 @@ export class ConformanceController {
       const status = text(req.query.status);
       const findings = await this.list.findings(req.params.id, {
         snapshotId: text(req.query.snapshotId), type: text(req.query.type),
-        status: status as "open" | "decided" | undefined,
+        status: status as "open" | "decided" | "resolved" | undefined,
         limit: req.query.limit ? Number(req.query.limit) || undefined : undefined,
       });
-      sendSuccess(res, { findings });
+      sendSuccess(res, { findings: await this.view(req, findings) });
     } catch (error) { next(error); }
   };
 
@@ -100,9 +114,9 @@ export class ConformanceController {
   decision = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const finding = await this.decide.execute({
-        projectId: req.params.id, findingId: req.params.findingId, decision: req.body?.decision, note: req.body?.note, userId: this.user(req),
+        projectId: req.params.id, findingId: req.params.findingId, decision: req.body?.decision, note: req.body?.note, assigneeId: req.body?.assigneeId, userId: this.user(req),
       });
-      sendSuccess(res, { finding });
+      sendSuccess(res, { finding: (await this.view(req, [finding]))[0] });
     } catch (error) { next(error); }
   };
 
@@ -111,8 +125,8 @@ export class ConformanceController {
       const refresh = req.body?.refresh === true;
       // Asking the model again costs money: only people who can change the project may do it. The first answer is shared.
       if (refresh && !req.projectAccess?.actions.has("write")) throw new ForbiddenError("Only project managers can ask for a new explanation.");
-      const finding = await this.explain.execute({ projectId: req.params.id, findingId: req.params.findingId, userId: this.user(req), refresh });
-      sendSuccess(res, { finding });
+      const finding = await this.explain.execute({ projectId: req.params.id, findingId: req.params.findingId, userId: this.user(req), refresh, viewer: !req.projectAccess?.actions.has("propose") });
+      sendSuccess(res, { finding: (await this.view(req, [finding]))[0] });
     } catch (error) { next(error); }
   };
 }

@@ -4,8 +4,8 @@ import type { ColumnsType } from 'antd/es/table';
 import { assignPath, getAssignableMembers, getAttempts, getMigrationPreview, getPathProgress, migrateLearner, setLearnerState, unassignPath } from '@/features/onboarding-api';
 import type { AssessmentAttempt, LearnerProgress, PathProgress, PathSummary, ProjectMember } from '@/features/onboarding-api';
 import {
-  assessmentText, assignmentStateColor, assignmentStateLabel, behindVersion, canPause, canResume, learnerState, learnerStateLabel, migrationLines,
-  progressText, scoreText, struggled, versionLabel,
+  assessmentText, outcomeOf, outcomeTag, assignmentStateColor, assignmentStateLabel, behindVersion, canPause, canResume, learnerState, learnerStateLabel, migrationLines,
+  progressText, questionMarkText, scoreText, stepMark, struggled, triesText, versionLabel,
 } from '@/features/onboarding-view';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
@@ -17,7 +17,7 @@ const MSG = defineMessages({
   state: 'State', lastActivity: 'Last activity', takeTitle: 'Take this path back from {name}?', thisPerson: 'this person', takeBody: 'Their progress on it is lost.', takeBack: 'Take back',
   title: 'People on "{title}"', close: 'Close', retry: 'Retry', publishFirst: 'Publish this path to give it to people.', choose: 'Choose people to give this path to',
   everyone: 'Everyone in the workspace already has it', peopleLabel: 'People to give the path to', give: 'Give path', nobody: 'Nobody has this path yet.',
-  version: 'Version', latest: 'Latest published: {version} · {scoring}', moveTo: 'Move to {version}', moveTitle: 'Move {name} to {version}?',
+  auto: 'given on joining', version: 'Version', latest: 'Latest published: {version} · {scoring}', moveTo: 'Move to {version}', moveTitle: 'Move {name} to {version}?',
   moveBody: 'They learn {from} now. Nothing changes until you confirm.', move: 'Move', moved: '{name} now learns {version}.', moveFailed: 'Could not move this person. Please retry.',
   pause: 'Pause', resume: 'Resume', paused: 'Path paused: nothing can be recorded until you resume it.', resumed: 'Path resumed.', stateFailed: 'Could not change the state. Please retry.',
   attempts: 'Answers given', noAttempts: 'No answers given yet.', attemptRow: '{when} · {step}: answer {choice}, {result} (try {n})', right: 'right', wrong: 'wrong',
@@ -29,7 +29,7 @@ const MSG = defineMessages({
   state: 'Trạng thái', lastActivity: 'Hoạt động gần nhất', takeTitle: 'Thu hồi lộ trình này từ {name}?', thisPerson: 'người này', takeBody: 'Tiến độ của họ trên lộ trình sẽ mất.', takeBack: 'Thu hồi',
   title: 'Người học "{title}"', close: 'Đóng', retry: 'Thử lại', publishFirst: 'Hãy xuất bản lộ trình này để giao cho mọi người.', choose: 'Chọn người để giao lộ trình',
   everyone: 'Mọi người trong không gian làm việc đều đã có lộ trình này', peopleLabel: 'Người được giao lộ trình', give: 'Giao lộ trình', nobody: 'Chưa ai có lộ trình này.',
-  version: 'Phiên bản', latest: 'Bản xuất bản mới nhất: {version} · {scoring}', moveTo: 'Chuyển sang {version}', moveTitle: 'Chuyển {name} sang {version}?',
+  auto: 'giao khi tham gia', version: 'Phiên bản', latest: 'Bản xuất bản mới nhất: {version} · {scoring}', moveTo: 'Chuyển sang {version}', moveTitle: 'Chuyển {name} sang {version}?',
   moveBody: 'Hiện họ đang học {from}. Chưa có gì thay đổi cho tới khi bạn xác nhận.', move: 'Chuyển', moved: '{name} giờ học {version}.', moveFailed: 'Không chuyển được người này. Vui lòng thử lại.',
   pause: 'Tạm dừng', resume: 'Tiếp tục', paused: 'Đã tạm dừng: người học không ghi nhận được gì cho tới khi bạn cho tiếp tục.', resumed: 'Đã cho tiếp tục.', stateFailed: 'Không đổi được trạng thái. Vui lòng thử lại.',
   attempts: 'Các lần trả lời', noAttempts: 'Chưa có lần trả lời nào.', attemptRow: '{when} · {step}: đáp án {choice}, {result} (lần {n})', right: 'đúng', wrong: 'sai',
@@ -142,16 +142,19 @@ export default function PathPeopleModal({ projectId, path, onClose, onChanged }:
   const steps = data?.progress.path.steps ?? [];
   const latest = data?.progress.path.publishedVersion ?? null;
   const stepTitle = (id: string) => steps.find(s => s.id === id)?.title ?? m('step');
+  const kindOf = (id: string) => steps.find(s => s.id === id)?.kind;
+  const triesOf = (l: LearnerProgress) => triesText(l.steps.filter(s => kindOf(s.stepId) === 'question').map(s => s.attempts));
   const taken = new Set(data?.progress.learners.map(l => l.userId));
   const candidates = (data?.members ?? []).filter(member => !taken.has(member.userId));
 
   const columns: ColumnsType<LearnerProgress> = [
-    { title: m('person'), render: (_, l) => <span>{l.name ?? m('unknown')}<span className="block at-caption text-[var(--at-muted)]">{l.email}</span></span> },
+    { title: m('person'), render: (_, l) => <span>{l.name ?? m('unknown')}<span className="block at-caption text-[var(--at-muted)]">{l.email}{l.assignedBy === 'auto' ? ` · ${m('auto')}` : ''}</span></span> },
     {
       title: m('progress'), render: (_, l) => <div className="min-w-32">
         <Progress percent={l.percent} size="small" showInfo={false} />
         <span className="text-xs text-[var(--at-muted)]">{progressText(l)}</span>
         {scoreText(l.score) && <span className="block at-caption text-[var(--at-muted)]">{scoreText(l.score)}</span>}
+        {triesOf(l) && <span className="block at-caption text-[var(--at-muted)]">{triesOf(l)}</span>}
       </div>,
     },
     {
@@ -161,16 +164,19 @@ export default function PathPeopleModal({ projectId, path, onClose, onChanged }:
       </div>,
     },
     {
-      title: m('steps'), render: (_, l) => <div className="flex flex-wrap gap-1" role="list" aria-label={m('stepStates')}>
+      title: m('steps'), render: (_, l) => <div className="flex min-w-20 flex-wrap gap-1" role="list" aria-label={m('stepStates')}>
         {l.steps.map((s, i) => {
           const hard = struggled(s.attempts, s.completed);
-          const label = `${i + 1}. ${steps[i]?.title ?? m('step')}: ${s.completed ? m('done') : s.attempts ? m('notDone', { count: s.attempts }) : m('notStarted')}`;
-          return <Tooltip key={s.stepId} title={label}><span role="listitem" aria-label={label} className={`h-3 w-3 rounded-sm ${s.completed ? 'bg-[var(--at-success)]' : hard ? 'bg-[var(--at-danger)]' : s.attempts ? 'bg-[var(--at-warn)]' : 'bg-[var(--at-line)]'}`} /></Tooltip>;
+          const mark = stepMark(s, kindOf(s.stepId), l.score);
+          const label = `${i + 1}. ${stepTitle(s.stepId)}: ${s.completed ? questionMarkText(mark, s.attempts) || m('done') : s.attempts ? m('notDone', { count: s.attempts }) : m('notStarted')}`;
+          return <Tooltip key={s.stepId} title={label}><span role="listitem" aria-label={label} className={`h-3 w-3 rounded-sm ${mark === 'wrong' ? 'bg-[var(--at-danger)]' : mark === 'answered' ? 'bg-[var(--at-link)]' : s.completed ? 'bg-[var(--at-success)]' : hard ? 'bg-[var(--at-danger)]' : s.attempts ? 'bg-[var(--at-warn)]' : 'bg-[var(--at-line)]'}`} /></Tooltip>;
         })}
       </div>,
     },
     {
       title: m('state'), render: (_, l) => {
+        const tag = l.state === 'paused' ? null : outcomeTag(outcomeOf(l, l.score));
+        if (tag) return <Tag color={tag.color}>{tag.label}</Tag>;
         if (l.state) return <Tag color={assignmentStateColor(l.state)}>{assignmentStateLabel(l.state)}</Tag>;
         const state = learnerState(l);
         return <Tag color={STATE_COLOR[state]}>{learnerStateLabel(state)}</Tag>;

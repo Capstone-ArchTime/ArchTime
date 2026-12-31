@@ -1,13 +1,15 @@
+import { useMentorPage } from '@/features/ask-ai-context';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { displayNames } from '@/features/architecture/display-names';
 import { projectHref } from '@/features/project-routes';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Popover, Progress, Select, Spin, Tag, Tooltip } from 'antd';
 import { MAP_KIND, computedMapKind } from '@/features/canonical-map';
-import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, MessageCircleQuestionMark, Workflow, ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Pickaxe, RefreshCw, Settings2, Combine, Workflow, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { roleHome } from '@/auth/permissions';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { readBack } from '@/components/layout/back-link';
 import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import SnapshotList from '@/components/architecture/SnapshotList';
@@ -19,6 +21,9 @@ import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/featu
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
+import ProposalReview from '@/components/architecture/ProposalReview';
+import RefineOutlook from '@/components/architecture/RefineOutlook';
+import { outlookText } from '@/features/architecture/refine-words';
 import MapView from '@/components/c4/MapView';
 import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
 import { C4_DEMO_ID, c4DemoEnabled, c4SourceFor } from '@/features/c4/source';
@@ -50,11 +55,6 @@ import type { WorkspaceAccess } from '@/features/workspace-start';
 import { readStartLook, resolveStartLook } from '@/features/start-look';
 import { loadMapPilot, START_PILOT_DEFAULT } from '@/hybrid/load';
 import StartTab from '@/components/onboarding/StartTab';
-import AskAiDock from '@/components/ask/AskAiDock';
-import { AskAiContext } from '@/features/ask-ai-context';
-import type { AskAiApi } from '@/features/ask-ai-context';
-import { isDockShortcut } from '@/features/ask-ai';
-import type { AskFocus } from '@/features/ask-ai';
 import { sourceUrl } from '@/features/architecture/navigation';
 import { JourneyRepository } from '@/components/c4/journey-scope';
 import { formatDate, formatDateTime } from '@/i18n/format';
@@ -62,7 +62,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
-  noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
+  noAnswer: 'No answer passed the checks. What was wrong, per attempt:', lastRun: 'Last AI refinement (not used)', proposalWaits: 'An AI proposal waits for your decision. The map has not changed.', review: 'Review', loadProposalFailed: 'The proposal could not be loaded.', repeated: '(the same answer as before)', stopRefine: 'Stop',
   evolution: 'Changes since the previous snapshot', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   tlTip: 'Branch {branch}', tlTipHelp: 'The newest commit on the first-parent line of {branch}, the default branch. Other snapshots open from the list.',
   tlBehind: '{branch}: {head} not mined', tlBehindHelp: 'The tip {head} of {branch} is not mined yet, so its newest mined commit is shown. Mine new commits to see the tip.',
@@ -76,10 +76,10 @@ const MSG = defineMessages({
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
   architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.',
-  howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model; the answer was verified, and every arrow still comes from file dependencies.',
+  howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model. The answer passed checks of its structure, not of whether the grouping is right. Every arrow still comes from file dependencies.', madeManual: 'A person set these components.',
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
-  backLabel: 'Back to the previous page', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
+  backLabel: 'Back to the previous page', backTo: 'Back to {label}', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
   viewModeFailed: 'Could not save how much to show. Try again.',
   readOnlyTip: 'Only project managers of this workspace can collect its repository data or define its architecture with AI.', readOnly: 'Read only', mineTip: "Scan the repository's history and collect its data", mine: 'Collect data',
   regenerateTip: 'Group the files again by their dependencies (no AI)', regenerate: 'Regenerate', manage: 'Manage', manageTip: 'Collect the repository data, group the files again or refine with AI', manageData: 'Repository data', manageGrouping: 'Components', details: 'Workspace details', compare: 'Compare revisions', usage: 'AI usage',
@@ -95,7 +95,7 @@ const MSG = defineMessages({
   c4Demo: 'ArchTime · C4 demo', c4DemoSwitch: 'Demo · ArchTime C2/C3 (demo data)',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
-  noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
+  noAnswer: 'Không có câu trả lời nào qua bước kiểm tra. Lỗi của từng lần thử:', lastRun: 'Lần tinh chỉnh AI gần nhất (không dùng)', proposalWaits: 'Có đề xuất của AI đang chờ bạn quyết định. Sơ đồ chưa thay đổi.', review: 'Xem đề xuất', loadProposalFailed: 'Không tải được đề xuất.', repeated: '(trùng câu trả lời trước)', stopRefine: 'Dừng',
   evolution: 'Thay đổi từ phiên bản trước', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Phiên bản đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Phiên bản cũ nhất trong {n} phiên bản gần nhất có thành phần: các phiên bản cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   tlTip: 'Nhánh {branch}', tlTipHelp: 'Commit mới nhất trên dòng first-parent của {branch}, nhánh mặc định. Các phiên bản khác mở từ danh sách.',
   tlBehind: '{branch}: {head} chưa mine', tlBehindHelp: 'Commit đầu nhánh {head} của {branch} chưa được mine nên đang hiển thị commit mới nhất đã mine của nhánh này. Mine commit mới để xem commit đầu nhánh.',
@@ -109,10 +109,10 @@ const MSG = defineMessages({
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
   architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.',
-  howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh; câu trả lời đã được kiểm chứng, và mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.',
+  howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh. Câu trả lời đã qua bước kiểm tra cấu trúc, không phải kiểm tra cách nhóm có đúng hay không. Mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.', madeManual: 'Một người đã đặt các thành phần này.',
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
-  backLabel: 'Quay lại trang trước', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
+  backLabel: 'Quay lại trang trước', backTo: 'Quay lại {label}', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
   viewModeFailed: 'Không lưu được mức chi tiết. Hãy thử lại.',
   readOnlyTip: 'Chỉ quản lý dự án mới thu thập dữ liệu hoặc định nghĩa kiến trúc bằng AI được.', readOnly: 'Chỉ xem', mineTip: 'Quét lịch sử repository và thu thập dữ liệu mã nguồn', mine: 'Thu thập dữ liệu',
   regenerateTip: 'Nhóm lại các tệp theo phụ thuộc (không dùng AI)', regenerate: 'Tạo lại', manage: 'Quản lý', manageTip: 'Thu thập dữ liệu, nhóm lại các tệp hoặc tinh chỉnh bằng AI', manageData: 'Dữ liệu repository', manageGrouping: 'Thành phần', details: 'Chi tiết không gian làm việc', compare: 'So sánh phiên bản', usage: 'Mức dùng AI',
@@ -142,17 +142,17 @@ function Folded({ title, children }: { title: string; children: ReactNode }) {
   </details>;
 }
 
-function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
+function ReceiptSummary({ receipt, title }: { receipt: RefineReceipt; title?: string }) {
   const failed = receipt.attempts.filter(a => !a.ok).length;
   const m = useMessages(MSG);
-  return <Folded title={m('aiRefinement')}>
+  return <Folded title={title ?? m('aiRefinement')}>
     <RunUsage key={receipt.runId ?? receipt.model} receipt={receipt} />
     {receipt.accepted
       ? <p className="text-[var(--at-muted)]">{m('accepted', { count: failed + 1 })}{receipt.mode === 'name-only' ? (receipt.narrowed ? m('namesOnlyNarrowed', { narrowed: receipt.narrowed }) : m('namesOnly')) : receipt.movedRatio !== undefined ? m('moved', { pct: Math.round(receipt.movedRatio * 100) }) : ''}.</p>
       // The Issues list explains the fallback; the attempts' verifier codes stay here for whoever digs deeper.
       : <div className="text-[var(--at-muted)]">
         <p>{m('noAnswer')}</p>
-        <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n}>{a.issues.slice(0, 2).map(i => i.code).join(', ') || 'ok'}</li>)}</ol>
+        <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n} className="break-words">{a.issues.slice(0, 3).map(i => `${i.code}: ${i.message}${i.count && i.count > 1 ? ` (×${i.count})` : ''}`).join(' ') || 'ok'}{a.repeated ? ` ${m('repeated')}` : ''}</li>)}</ol>
       </div>}
   </Folded>;
 }
@@ -204,6 +204,11 @@ export default function ArchitectureWorkspace() {
   const { projectId: routeProject, sampleId } = useParams();
   const navigate = useNavigate();
   const w = useMessages(MSG);
+  // Where this workspace was opened from (a learning step, say). Moving between its views adds to the history and drops
+  // the location state, so it is kept here for as long as the same workspace is open.
+  const arrived = readBack(useLocation().state);
+  const [origin, setOrigin] = useState({ projectId: routeProject, back: arrived });
+  if (origin.projectId !== routeProject || (arrived && arrived.to !== origin.back?.to)) setOrigin({ projectId: routeProject, back: arrived });
   const [hash, commit] = useHash();
   const parsed = parseHash(hash, { views: SAMPLE_IDS });
   // The C4 demo (ArchTime's own repository, demo data) exists only where it is enabled; elsewhere its id is an unknown sample.
@@ -216,12 +221,12 @@ export default function ArchitectureWorkspace() {
   useEffect(() => { latestParam.current = snapshotParam; });
   const onHold = useCallback((on: boolean) => setHeld(h => (on ? h ?? { snapshot: latestParam.current } : null)), []);
   const pageSnapshot = held ? held.snapshot : snapshotParam;
-  const arch = useProjectArchitecture(projectId, pageSnapshot);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are project manager work; the server refuses them to members who only read. Hidden until known.
   const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string; role: string; failed?: boolean; /** The server does not show it to this account. */ closed?: boolean } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
+  const arch = useProjectArchitecture(projectId, pageSnapshot, canMaintain);
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
@@ -311,30 +316,15 @@ export default function ArchitectureWorkspace() {
   const fullScreen = useFocusMode();
   const focusMode = fullScreen.focus && !!view;
 
-  // The Ask-AI dock (design: newcomer review N2): beside the drawing in a real workspace, opened from the header, Ctrl+J,
-  // or an "Ask AI" button on an element; it asks about the snapshot shown.
-  const [dock, setDock] = useState<{ open: boolean; focus: AskFocus | null; draft: { text: string; key: number } }>({ open: false, focus: null, draft: { text: '', key: 0 } });
-  const askAi = useMemo<AskAiApi | null>(() => (projectId ? {
-    open: dock.open,
-    ask: (focus, question) => setDock(d => ({
-      open: true,
-      focus: focus ? { ...focus, snapshotId: focus.snapshotId ?? viewedSnapshot } : null,
-      draft: question === undefined ? d.draft : { text: question, key: d.draft.key + 1 },
-    })),
-    toggle: () => setDock(d => ({ ...d, open: !d.open })),
-  } : null), [projectId, dock.open, viewedSnapshot]);
-  useEffect(() => {
-    if (!askAi) return;
-    const onKey = (e: KeyboardEvent) => { if (isDockShortcut(e)) { e.preventDefault(); askAi.toggle(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [askAi]);
 
   // What the Issues list is built from, besides the view itself.
   // The issues are about the suggested components; the Folder view is the repository as it is.
+  const run = payload?.refinement ?? null, waiting = canMaintain && run?.status === 'pending';
+  // A run that gave nothing to decide on: the map shown is not its work.
+  const unused = useMemo(() => (run && (run.status === 'rejected' || run.status === 'failed') ? { accepted: false, fallback: run.fallback, fallbackReason: run.fallbackReason ?? undefined } : null), [run]);
   const issueContext = useMemo(() => (showFolder
     ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
-    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, staleReasons: payload?.mapping?.staleReasons, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, staleReasons: payload?.mapping?.staleReasons, receipt: unused ?? payload?.mapping?.receipt ?? null, kept: !!unused, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain, unused]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
     if (action === 'regenerate') { if (!busy) arch.generate(); } else openReference.current?.();
@@ -362,7 +352,8 @@ export default function ArchitectureWorkspace() {
     saveViewMode(mode).then(() => updateUser({ viewMode: mode }), () => { setChosenMode(null); message.error(w('viewModeFailed')); });
   };
   const goBack = () => {
-    if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
+    if (origin.back) navigate(origin.back.to);
+    else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
     else navigate(projectId ? projectHref(projectId) : '/architecture');
   };
 
@@ -464,14 +455,14 @@ export default function ArchitectureWorkspace() {
   /** `inMenu`: inside the Manage menu, where there is room for the model and the label at every width. */
   const aiControls = (inMenu = false) => {
     const llm = payload?.llm;
-    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
+    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy || arch.outlook.blocked} loading={!!arch.refining} onClick={arch.refine}>
       <span className={inMenu ? '' : 'hidden xl:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
     if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
     const t = arch.target();
     return <>
       <span className={inMenu ? 'inline-flex' : 'hidden lg:inline-flex'}><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} /></span>
-      <Tooltip title={t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}>{button}</Tooltip>
+      <Tooltip title={arch.outlook.blocked ? <RefineOutlook outlook={arch.outlook} /> : [t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' }), outlookText(arch.outlook)].filter(Boolean).join(' ')}><span>{button}</span></Tooltip>
     </>;
   };
 
@@ -486,6 +477,7 @@ export default function ArchitectureWorkspace() {
       <h3 className={sectionTitle}>{w('manageGrouping')}</h3>
       <div className="flex flex-wrap items-center gap-2">{aiControls(true)}</div>
       {payload?.llm?.enabled && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
+      {payload?.llm?.enabled && <RefineOutlook outlook={arch.outlook} />}
       <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('regenerate')}</Button>
       <p className="text-[var(--at-muted)]">{w('regenerateTip')}</p>
     </section>
@@ -510,30 +502,32 @@ export default function ArchitectureWorkspace() {
         <summary className="cursor-pointer select-none text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('howMade')}</summary>
         <p className="mt-1.5 leading-relaxed">{payload.mapping?.generator === 'cluster+llm'
           ? w('madeAi')
-          : w('madeCluster')}</p>
+          : w(payload.mapping?.generator === 'manual' ? 'madeManual' : 'madeCluster')}</p>
       </details>
     </section>
     {payload.quality && <Folded title={w('quality')}>
       <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
+    {unused && arch.refinement?.receipt && <ReceiptSummary receipt={arch.refinement.receipt} title={w('lastRun')} />}
   </Folded> : sample ? <details className="text-xs text-[var(--at-muted)]">
     <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
 
   // Nothing here can be read: said once, for the whole page, instead of each part saying it found nothing in the code.
+  useMentorPage({ projectId, name:title, view:levelTab, snapshotId:viewedSnapshot, snapshotLabel:payload?.snapshot?.id === viewedSnapshot ? payload?.snapshot?.hash?.slice(0,8) : undefined });
   if (known?.closed) return <main className="min-h-dvh bg-[var(--at-page)] p-8"><Suspense fallback={null}><AccessDenied workspace home="/projects" /></Suspense></main>;
 
   return (
     <ViewModeContext.Provider value={viewMode}>
     <ViewModeChooseContext.Provider value={chooseViewMode}>
-    <AskAiContext.Provider value={askAi}>
+    <>
     {/* The repository this workspace reads: Feature Journey's checked notes hold only for it. */}
     <JourneyRepository value={repoUrl || undefined}>
     <div className="flex h-dvh flex-col overflow-clip bg-[var(--at-page)] text-[var(--at-text)]">
       {!focusMode && !c4Present && <header className="flex min-h-12 shrink-0 items-center gap-2 max-md:flex-wrap max-md:py-1.5 md:h-12 border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-3">
-        <button type="button" onClick={goBack} aria-label={w('backLabel')} title={w('back')}
+        <button type="button" onClick={goBack} aria-label={origin.back ? w('backTo', { label: origin.back.label }) : w('backLabel')} title={origin.back ? w('backTo', { label: origin.back.label }) : w('back')}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--at-line)] px-2.5 text-sm text-[var(--at-text)] hover:bg-[var(--at-hover)]">
-          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden lg:inline">{w('back')}</span>
+          <ArrowLeft size={15} aria-hidden="true" /><span className="hidden max-w-48 truncate lg:inline">{origin.back?.label ?? w('back')}</span>
         </button>
         <Link to={home} className="ml-1 shrink-0 font-bold tracking-tight text-[var(--at-link)] hover:text-[var(--at-text-strong)]" aria-label={w('homeLabel')}>Arch<span className="text-[var(--at-text-strong)]">Time</span></Link>
         <span className="text-[var(--at-muted)]" aria-hidden="true">/</span>
@@ -550,12 +544,11 @@ export default function ArchitectureWorkspace() {
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
           <span className="flex items-center gap-2"><Combine size={13} className="text-[var(--at-link)]" /> {arch.refining.stage}<Progress percent={arch.refining.progress} size="small" showInfo={false} className="!m-0 w-24" status="active" /></span>
+          {canMaintain && arch.refining.jobId && <Button size="small" onClick={() => void arch.stopRefine()}>{w('stopRefine')}</Button>}
         </div>}
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
           <ViewModeSwitch value={viewMode} onChange={chooseViewMode} />
-          {askAi && <Tooltip title={w('askAiTip')}><Button size="small" type={dock.open ? 'primary' : 'default'} icon={<MessageCircleQuestionMark size={13} />} aria-label={w('askAi')} aria-pressed={dock.open} aria-keyshortcuts="Control+J" onClick={askAi.toggle}>
-            <span className="hidden lg:inline">{w('askAi')}</span></Button></Tooltip>}
           {projectId && !canMaintain && maintains?.projectId === projectId && <Tooltip title={w('readOnlyTip')}><span className="rounded border border-[var(--at-line)] px-2 py-0.5 text-xs text-[var(--at-muted)] max-md:hidden">{w('readOnly')}</span></Tooltip>}
           {/* With a drawing ready, the project manager's tools wait in one menu so reading comes first (UX-05, Q-22); while
               there is nothing to read yet, or the grouping is out of date, the step to take stays in the bar. */}
@@ -587,6 +580,11 @@ export default function ArchitectureWorkspace() {
       {tab === 'map' && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => arch.generate(), busy: arch.generating || busy } : undefined} />}
       {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
+
+      {waiting && !focusMode && !c4Present && <div role="status" className="flex flex-wrap items-center gap-3 border-b border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm">
+        <span className="min-w-0">{w('proposalWaits')} {arch.refinementFailed && w('loadProposalFailed')}</span>
+        {arch.refinementFailed ? <Button size="small" onClick={arch.reload}>{w('retry')}</Button> : <Button size="small" type="primary" loading={!arch.refinement} onClick={() => arch.setReviewing(true)}>{w('review')}</Button>}
+      </div>}
 
       <div className="flex min-h-0 flex-1">
       <main className="relative min-h-0 min-w-0 flex-1">
@@ -628,19 +626,21 @@ export default function ArchitectureWorkspace() {
             </p>}
             <p className="mt-3 text-sm text-[var(--at-muted)]">{canMaintain ? w('groupHint') : w('notGrouped')}</p>
             {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('groupFiles')}</Button>}
+            {canMaintain && payload.llm?.enabled && <div className="mt-4 text-xs"><RefineOutlook outlook={arch.outlook} /></div>}
           </section>
         </div>}
         </>}
         {sampleId && !sample && !c4Demo && <div className="p-10"><Alert type="error" showIcon title={w('unknownSample')} action={<Link to="/architecture"><Button>{w('allArch')}</Button></Link>} /></div>}
       </main>
-      {askAi && projectId && <AskAiDock projectId={projectId} projectName={title} view={levelTab} open={dock.open} focus={dock.focus} draft={dock.draft}
-        onClearFocus={() => setDock(d => ({ ...d, focus: null }))} onClose={() => setDock(d => ({ ...d, open: false }))} />}
       </div>
 
+      {waiting && arch.refinement?.status === 'pending' && <ProposalReview key={`${arch.refinement.id}:${arch.refinement.requires.join()}`} detail={arch.refinement}
+        current={(payload?.view?.components ?? []).map(c => ({ name: c.name, files: c.memberIds.length }))} open={arch.reviewing} busy={arch.deciding}
+        onApply={agreed => void arch.decide(true, agreed)} onDiscard={() => void arch.decide(false)} onClose={() => arch.setReviewing(false)} />}
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
     </JourneyRepository>
-    </AskAiContext.Provider>
+    </>
     </ViewModeChooseContext.Provider>
     </ViewModeContext.Provider>
   );

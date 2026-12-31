@@ -1,6 +1,7 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
 import { JobStatus, JobKind, type IMiningJob } from "../../../domain/entities/MiningJob.js";
+import { JOB_ERROR_CODES } from "../../../domain/mining/jobFailure.js";
 
 export { JobStatus, JobKind };
 export type { IMiningJob };
@@ -19,6 +20,10 @@ const MiningJobSchema = new Schema<IMiningJobDocument>(
     stage: { type: String, default: "Waiting for worker" },
     progress: { type: Number, default: 0 },
     error: { type: String },
+    errorCode: { type: String, enum: [...JOB_ERROR_CODES] },
+    retryable: { type: Boolean },
+    lastProgressAt: { type: Date },
+    analysisStartedAt: { type: Date },
     kind: { type: String, enum: Object.values(JobKind), default: JobKind.MINE },
     target: { type: String },
     modelId: { type: String, ref: "LlmModel" },

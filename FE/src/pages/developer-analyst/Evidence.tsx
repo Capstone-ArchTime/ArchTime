@@ -5,6 +5,8 @@ import { getWorkspaces, mayHaveSnapshots, type Workspace } from '@/features/work
 import { Link as RouterLink } from 'react-router-dom';
 import React, { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { readBack } from '@/components/layout/back-link';
+import { translate } from '@/i18n';
 import { useLocation } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Details } from '@/components/PageHeader';
@@ -220,7 +222,7 @@ function ChangedDependencies({ state }: { state: ImpactState }) {
 
 const Evidence: React.FC = () => {
   const m = useMessages(MSG);
-  const location = useLocation();
+  const location = useLocation(), back = readBack(location.state);
   // N10: the workspace comes from /p/:projectId (or an old ?projectId=); choosing another opens its own page.
   const routeProject = useProjectParam();
   const openProject = useOpenProject('/evidence');
@@ -529,6 +531,10 @@ const Evidence: React.FC = () => {
                       <X size={18} />
                     </button>
                   </div>
+                  {/* The drawer covers the header, and with it the way back to the learning step or task this was opened from. */}
+                  {back && <RouterLink to={back.to} aria-label={translate('layout.backTo', { label: back.label })} className="mt-3 inline-flex max-w-full items-center gap-1.5 text-sm text-[var(--at-link)] hover:underline">
+                    <ArrowRight size={14} aria-hidden="true" className="shrink-0 rotate-180" /><span className="truncate">{back.label}</span>
+                  </RouterLink>}
                   <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
                     {(() => {
                       // ARCH-02: file dependencies (resolved) first when mining kept them; raw import counts apart. Older records have raw only.

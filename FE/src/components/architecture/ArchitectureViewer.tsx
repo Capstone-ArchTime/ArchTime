@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, App, Button, Dropdown, Modal } from 'antd';
-import { ArrowLeft, ChevronDown, ChevronUp, Eye, Flame, MessageCircleQuestionMark, Minimize, Minus, PanelRight, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Eye, Flame, Minimize, Minus, PanelRight, Plus } from 'lucide-react';
 import ArchitectureDiagram from './ArchitectureDiagram';
 import type { Viewport } from './ArchitectureDiagram';
 import FloatingToolbar from './FloatingToolbar';
@@ -40,7 +40,6 @@ import type { HeatData } from './DiagramSvg';
 import SourcePath from './SourcePath';
 import { AskAiContext, useAskAi } from '@/features/ask-ai-context';
 import type { AskAiApi } from '@/features/ask-ai-context';
-import { componentFocus } from '@/features/ask-ai';
 import { useSimple } from '@/features/view-mode';
 import { EVOLUTION_MARK } from '@/features/architecture/evolution';
 import type { EvolutionMark, HistoryEntry } from '@/features/architecture/evolution';
@@ -385,7 +384,6 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
   const rightButton = focusMode || (overlay && !right);
   const drawer = overlay ? `absolute z-20 shadow-[0_0_40px_rgba(0,0,0,0.6)] ${focusMode ? 'top-12 bottom-0' : 'inset-y-0'}` : '';
   const rightWidth = overlay || panelLayout === 'roomy' ? 'w-72' : 'w-64';
-  const askFocus = askHere && state.focus ? componentFocus(view, state.focus) : null;
 
   return <AskAiContext.Provider value={askHere}><div ref={root} className="relative flex h-full min-h-0">
 
@@ -461,7 +459,6 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
 
         {rightButton && <div data-overlay className="absolute right-3 top-3 z-30 flex items-start gap-2">
           {/* With the details in a drawer, the selected component can still be asked about without opening it. */}
-          {!focusMode && askHere && askFocus && <Button size="small" icon={<MessageCircleQuestionMark size={14} aria-hidden="true" />} onClick={() => askHere.ask(askFocus)}>{t('askAi')}</Button>}
           {!focusMode && <Button size="small" icon={<PanelRight size={14} />} onClick={() => setRight(true)}>{hasSelection ? t('details') : summary.count && !simple ? t('issuesCount', { n: summary.count }) : t('overview')}</Button>}
           {focusMode && <Button size="small" type="primary" icon={<Minimize size={14} />} onClick={exitFocus}>{t('exitFullScreen')}</Button>}
         </div>}
@@ -505,7 +502,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         </Modal>
       </>} />
 
-    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-y-auto overflow-x-hidden border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
+    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-y-auto overflow-x-hidden pb-28 border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
       {overlay && <div className="sticky top-0 z-10 flex justify-end border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-2 py-1">
         <Button size="small" type="text" onClick={() => setRight(false)}>{t('close')}</Button>
       </div>}

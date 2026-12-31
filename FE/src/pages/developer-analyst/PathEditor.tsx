@@ -5,6 +5,8 @@ import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Map as MapIcon, Network, Pe
 import { apiC4Source } from '@/features/c4/source';
 import { autoTour } from '@/features/c4/autotour';
 import TourEditor from '@/components/onboarding/TourEditor';
+import { MaterialEditor } from '@/components/onboarding/MaterialStep';
+import { blankMaterial } from '@/features/learning-materials';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { ApiError } from '@/api/client';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
@@ -50,6 +52,7 @@ const MSG = defineMessages({
   tourMade: '{n} tour steps added at the start, from commit {commit}. Each opens the diagram on its target; add your own explanation where it helps.', tourNone: 'The diagrams of this workspace are not ready yet: analyze the repository first.', tourFull: 'Only {n} of the tour steps fit under the limit of {max}.',
   noSteps: 'No steps yet. Add a component, a commit, a design decision or a question to start.', notSaved: 'Not saved yet.', revision: 'Revision {n}', unsaved: ' · unsaved changes', savedTag: ' · saved',
   discard: 'Discard changes', create: 'Create path', save: 'Save',
+  autoAssign: 'Give it to everyone who joins', autoAssignHint: 'People who join this workspace get this path by themselves. Those already here do not: give it to them under People.', autoAssignDraft: 'It starts once the path is published.',
   scoring: 'Check questions', passMark: 'Pass mark (%)', noPassMark: 'No pass mark', maxTries: 'Answers allowed per question', anyTries: 'No limit',
   reveal: 'Show the right answer', revealAfterCorrect: 'Once answered right', revealAfterFinal: 'Once finished (right, or out of answers)', revealNever: 'Never, to learners',
   scoringTip: 'A limit on answers stops learners from trying every option until one is right.',
@@ -89,6 +92,7 @@ const MSG = defineMessages({
   tourMade: 'Đã thêm {n} bước tour ở đầu lộ trình, từ commit {commit}. Mỗi bước mở sơ đồ đúng chỗ; hãy thêm giải thích của bạn nếu cần.', tourNone: 'Sơ đồ của workspace này chưa sẵn sàng: hãy phân tích repository trước.', tourFull: 'Chỉ {n} bước tour vừa giới hạn {max} bước.',
   noSteps: 'Chưa có bước nào. Hãy thêm một thành phần, commit, quyết định thiết kế hoặc câu hỏi để bắt đầu.', notSaved: 'Chưa lưu.', revision: 'Phiên bản {n}', unsaved: ' · có thay đổi chưa lưu', savedTag: ' · đã lưu',
   discard: 'Bỏ thay đổi', create: 'Tạo lộ trình', save: 'Lưu',
+  autoAssign: 'Giao cho mọi người mới tham gia', autoAssignHint: 'Người tham gia không gian làm việc này tự động nhận lộ trình. Người đã ở đây thì không: hãy giao cho họ trong mục Người học.', autoAssignDraft: 'Có hiệu lực khi lộ trình được xuất bản.',
   scoring: 'Câu hỏi kiểm tra', passMark: 'Điểm đạt (%)', noPassMark: 'Không có điểm đạt', maxTries: 'Số lần trả lời mỗi câu', anyTries: 'Không giới hạn',
   reveal: 'Hiện đáp án đúng', revealAfterCorrect: 'Khi đã trả lời đúng', revealAfterFinal: 'Khi câu hỏi đã xong (đúng, hoặc hết lượt)', revealNever: 'Không bao giờ, với người học',
   scoringTip: 'Giới hạn số lần trả lời để người học không thử lần lượt từng đáp án tới khi đúng.',
@@ -112,13 +116,14 @@ const NONE: FieldProblems = { path: {}, steps: {} };
 const fieldError = (problem: string | undefined) => (problem ? <p role="alert" className="mt-1 text-xs text-[var(--at-danger)]">{problem}</p> : null);
 
 type StepEditorProps = {
+  projectId: string;
   index: number; count: number; step: DraftStep; problems: Record<string, string>; assessment?: StepAssessment;
   refs: WorkspaceRefs | null; commits: CommitChoice[];
   onChange: (change: Partial<DraftStep>) => void; onMove: (to: number) => void; onRemove: () => void;
 };
 
 /** One step of the path: what it points at, what the mentor says about it, and (for questions) the answers. */
-function StepEditor({ index, count, step, problems, assessment, refs, commits, onChange, onMove, onRemove }: StepEditorProps) {
+function StepEditor({ projectId, index, count, step, problems, assessment, refs, commits, onChange, onMove, onRemove }: StepEditorProps) {
   const n = index + 1;
   const note = assessmentNote(assessment);
   const q = step.question;
@@ -145,7 +150,7 @@ function StepEditor({ index, count, step, problems, assessment, refs, commits, o
         <span className="font-mono text-sm text-[var(--at-muted)]">{n}.</span>
         {step.id
           ? <Tag>{kindLabel(step.kind)}</Tag>
-          : <Select size="small" aria-label={tx('kindOf', { n })} value={step.kind} onChange={kind => onChange({ kind })} options={STEP_KINDS.map(k => ({ value: k.kind, label: k.label }))} className="w-40" />}
+          : <Select size="small" aria-label={tx('kindOf', { n })} value={step.kind} onChange={kind => onChange({ kind, ...(kind === 'material' && !step.material ? { material: blankMaterial() } : {}) })} options={STEP_KINDS.map(k => ({ value: k.kind, label: k.label }))} className="w-40" />}
         {!step.id && <Tag color="blue">{tx('new')}</Tag>}
         {guessCount(step.body) > 0 && <Tag color={LABEL_COLOR.INFERENCE}>{tx('inferences', { count: guessCount(step.body) })}</Tag>}
       </div>
@@ -190,6 +195,9 @@ function StepEditor({ index, count, step, problems, assessment, refs, commits, o
         value={step.commit || undefined} onChange={commit => onChange({ commit })} options={commitOptions} status={problems.commit ? 'error' : undefined} />
       {fieldError(problems.commit)}
     </div>}
+
+    {step.kind === 'material' && <MaterialEditor projectId={projectId} value={step.material ?? blankMaterial()} onChange={material => onChange({ material })}
+      error={Object.entries(problems).find(([key]) => key.startsWith('material'))?.[1]} />}
 
     {step.kind === 'question' && <div className="space-y-3">
       <div>
@@ -400,8 +408,13 @@ export default function PathEditor() {
       </div>
       <div>
         <p className="mb-1 text-xs text-[var(--at-muted)]">{m('whoSees')}</p>
-        <Segmented value={draft.status} onChange={v => change({ status: v as PathDraft['status'] })} options={[{ value: 'draft', label: m('draftOnly') }, { value: 'published', label: m('publishedGiven') }]} />
+        <div className="max-w-full overflow-x-auto"><Segmented value={draft.status} onChange={v => change({ status: v as PathDraft['status'] })} options={[{ value: 'draft', label: m('draftOnly') }, { value: 'published', label: m('publishedGiven') }]} /></div>
         {fieldError(problems.path.status)}
+      </div>
+      <div>
+        <Checkbox checked={!!draft.autoAssign} onChange={e => change({ autoAssign: e.target.checked })}>{m('autoAssign')}</Checkbox>
+        <p className="mt-1 text-xs text-[var(--at-muted)]">{m('autoAssignHint')}{draft.autoAssign && draft.status === 'draft' ? ` ${m('autoAssignDraft')}` : ''}</p>
+        {fieldError(problems.path.autoAssign)}
       </div>
       <fieldset className="space-y-2" aria-label={m('scoring')}>
         <legend className="mb-1 text-xs text-[var(--at-muted)]">{m('scoring')}</legend>
@@ -466,7 +479,7 @@ export default function PathEditor() {
     {!draft.steps.length && <div className={`${featurePanel} text-sm text-[var(--at-muted)]`}>{m('noSteps')}</div>}
     {draft.steps.map((step, i) => (
       <div key={step.key}>
-        <StepEditor index={i} count={draft.steps.length} step={step} problems={problems.steps[i] ?? {}} assessment={serverPath?.steps.find(s => s.id === step.id)?.assessment}
+        <StepEditor projectId={projectId} index={i} count={draft.steps.length} step={step} problems={problems.steps[i] ?? {}} assessment={serverPath?.steps.find(s => s.id === step.id)?.assessment}
           refs={refs} commits={commits} onChange={patch => changeStep(i, patch)} onMove={to => setDraft(d => d && { ...d, steps: moveStep(d.steps, i, to) })}
           onRemove={() => setDraft(d => d && { ...d, steps: d.steps.filter((_, j) => j !== i) })} />
         {step.kind==='tour' && <TourEditor project={projectId} refs={refs} step={step} vi={m.language==='vi'} error={problems.steps[i]?.tour} change={patch=>changeStep(i,patch)}/>}

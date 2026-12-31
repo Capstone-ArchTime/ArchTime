@@ -29,8 +29,10 @@ ArchTime combines deterministic source-history analysis with AI-assisted reasoni
    a weak folder signal, post-processed towards 8–15 components; the same graph always gives the same grouping.
 3. **LLM refinement under verification** (`BE/src/domain/architecture/llm/`) — a pluggable LLM (Anthropic, Google, any
    OpenAI-compatible or self-hosted endpoint) names the clusters and, up to 400 files, may move files. Every answer is
-   checked by the **structural** rules M001–M008 (`verify.ts`); after three failed attempts the clustering is kept.
-   Above 400 files only names, roles and descriptions are requested. The rules check the form of an answer, not whether
+   checked by the **structural** rules M001–M008 (`verify.ts`). One that passes is a **proposal**: the stored components
+   change only when a person who has seen the differences applies it. One that fails, is cancelled or never comes changes
+   nothing. Only names, roles and descriptions are requested above 400 files, below 16 files, when clustering finds fewer
+   than 8 groups, or when the request would not fit the model. The rules check the form of an answer, not whether
    a file is in the architecturally right component (see `docs/research-audit-report.md`).
 4. **Component matching and evolution events** (`matching.ts`, `anchored.ts`) — components of consecutive snapshots are
    linked through shared (or moved) files and classified as kept, renamed, split, merged, restructured, added or removed,
@@ -98,10 +100,11 @@ rejected; use that account's email/password login instead of automatic linking.
 The frontend verifies the resulting application session and restores an allowed
 destination, honoring Remember me. GitHub tokens are not stored in the browser.
 
-Pending OAuth requests and single-use handoff codes are held in backend memory
-(10 minutes and 60 seconds respectively). Run one backend instance for this
-setup; restarting it requires restarting sign-in. Use a shared expiring store
-before deploying multiple backend instances. HTTPS is required outside local
+The steps of a pending sign-in are kept in MongoDB, encrypted (10 minutes, then
+60 seconds for the handoff code), and each is taken once: a restart or another
+instance in between loses nothing. Mining jobs still need a single backend
+instance. To put the site and the API behind one address, see
+[docs/deployment-same-origin.md](docs/deployment-same-origin.md). HTTPS is required outside local
 development. Protocol reference: [GitHub OAuth web application flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps).
 
 React frontend for ArchTime.
@@ -188,6 +191,22 @@ npm run dev
 
 You must have MongoDB running (either locally or via Atlas) and a `.env` file configured. The server will start on port `4000`.
 
+### Previews of Word and PowerPoint documents (LibreOffice)
+
+Learning documents in `.docx` and `.pptx` are shown in the browser as a PDF that LibreOffice makes on the server. Nothing is
+sent to another service. Without LibreOffice everything else works: PDF files are shown, Office files can be downloaded and
+the mentor still answers from them, but they have no preview and an answer names no page in them.
+
+| System | Install |
+| --- | --- |
+| Windows | Install LibreOffice from [libreoffice.org](https://www.libreoffice.org/download/), or unpack a copy to `%LOCALAPPDATA%\ArchTime\libreoffice-<version>` (then no administrator rights are needed) |
+| Debian, Ubuntu | `sudo apt-get install --no-install-recommends libreoffice-writer libreoffice-impress` |
+| macOS | `brew install --cask libreoffice` |
+
+Restart the back end afterwards. These places are found by themselves; for another one set `ARCHTIME_SOFFICE` in `BE/.env` to
+the full path of `soffice` (`soffice.com` on Windows). `ARCHTIME_PREVIEW_DIR` and `ARCHTIME_PREVIEW_WARM` are described in
+`BE/.env.example`. To check: upload a `.docx` as a learning document and open it; its pages appear after some seconds.
+
 ### Scripts
 
 | Command | Description |
@@ -195,7 +214,8 @@ You must have MongoDB running (either locally or via Atlas) and a `.env` file co
 | `npm run dev` | Start the backend development server using `tsx watch` |
 | `npm run build` | Compile TypeScript into the `dist/` directory |
 | `npm start` | Run the compiled production server |
-| `npm run lint` | Run ESLint |
+| `npm run lint` | Run Oxlint (errors fail, warnings are reported; also run by CI) |
+| `npm run typecheck` | Type-check the server and its scripts (also run by CI) |
 | `npm run db:init` | Create every collection and index of the data model (safe to re-run; keeps existing data) |
 | `npm run seed:demo` | `db:init`, then the demo accounts, organizations and workspaces (password `Test@12345`; see `docs/manual-test-guide.md`) |
 | `npm run seed:test -- --remove` | Delete the demo accounts and everything inside their workspaces |
@@ -240,7 +260,7 @@ Each snapshot is compared with the closest earlier *mined* snapshot, so after mi
 
 ### AI-assisted architecture components
 
-The Architecture Map groups a snapshot's files into 8-15 components with deterministic clustering. An AI model can then name and refine the grouping, but only after the server is configured for it: set `ANTHROPIC_API_KEY` in `BE/.env` (Claude, default model `claude-opus-5-5`), or `GEMINI_API_KEY` (Google Gemini, default model `gemini-3.6-flash`), or point `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL` and `LLM_MODEL` at a model you host (for example Ollama). Only file paths and import relations are sent, never source code; for an external provider the UI asks before sending. Every answer is verified and the clustering result is kept when it fails. Details and all variables: `FE/src/features/architecture/README.md`.
+The Architecture Map groups a snapshot's files into 8-15 components with deterministic clustering. An AI model can then name and refine the grouping, but only after the server is configured for it: set `ANTHROPIC_API_KEY` in `BE/.env` (Claude, default model `claude-opus-5-5`), or `GEMINI_API_KEY` (Google Gemini, default model `gemini-3.6-flash`), or point `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL` and `LLM_MODEL` at a model you host (for example Ollama). Only file paths and import relations are sent, never source code; for an external provider the UI asks before sending. Every answer is verified, and one that passes waits as a proposal: the page shows what it changes, which moved files no import supports, and what it would replace, and nothing is replaced until you apply it. When a run fails or is cancelled the components stay as they are. Details and all variables: `FE/src/features/architecture/README.md`.
 
 Administrators can register more models at run time (**System Administrator → AI Models**), set their price, check their health and pick the default; users then choose a model next to *Refine with AI* and see the tokens (input/output/total), time and cost of every run under **AI Usage**. API keys entered there are stored encrypted with `LLM_SECRET_KEY` (falls back to `JWT_SECRET`; changing it means re-entering the keys). On first start the model configured in `.env` is registered as the default. **AI Usage & Metrics** compares models with a 0-100 score built from answer quality, stability, latency, cost and tokens, and can benchmark several models on the same snapshot. Formulas: `docs/ai-model-metrics-design.md`.
 

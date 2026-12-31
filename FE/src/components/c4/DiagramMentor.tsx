@@ -1,6 +1,8 @@
+import { createPortal } from 'react-dom';
+import { useMentorPanel } from '@/features/ask-ai-context';
 import { useEffect, useRef, useState } from 'react';
 import { projectHref } from '@/features/project-routes';
-import { Alert, Button, Checkbox, Drawer, Input, Spin, Tag } from 'antd';
+import { Alert, Button, Checkbox, Input, Spin, Tag } from 'antd';
 import { MessageCircleQuestionMark, ArrowUpRight, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiC4Source } from '@/features/c4/source';
@@ -14,7 +16,11 @@ interface Props {
   focus:(hit:NonNullable<C4Selection>)=>void; light:(lit:Lit|null)=>void; lit:boolean;
 }
 export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:Props) {
-  const [open,setOpen] = useState(false);
+  const panel = useMentorPanel();
+  const register = panel?.addEvidence;
+  useEffect(() => register?.(), [register]);
+  const slot = panel?.slot;
+
   const [question,setQuestion] = useState('');
   const [ai,setAI] = useState(false);
   const [reply,setReply] = useState<Answer>();
@@ -33,7 +39,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
     try {
       const result = await apiC4Source.askDiagram(project,{
         level, snapshotId, container, component, entry, baseId, vi, selection, intent,
-        ai: intent==='question' && ai, question: intent==='question' ? question.trim() : undefined,
+        ai: panel?.access==='yes' && intent==='question' && ai, question: intent==='question' ? question.trim() : undefined,
       },controller.signal);
       if (controller.signal.aborted) return;
       if (result.status !== 'ready') throw new Error(result.status==='error'?result.message:result.status);
@@ -50,9 +56,9 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
     level==='flows' ? (vi?'Giải thích luồng':'Explain flow') :
     selection ? (vi?'Giải thích mục này':'Explain selection') : (vi?'Tổng quan sơ đồ':'Explain diagram');
   return <>
-    <Button size="small" icon={<MessageCircleQuestionMark size={14}/>} onClick={()=>setOpen(true)}>{vi?'Hỏi mentor về sơ đồ':'Ask the diagram mentor'}</Button>
+    <Button size="small" icon={<MessageCircleQuestionMark size={14}/>} onClick={()=>panel?.showEvidence()}>{vi?'Bằng chứng sơ đồ':'Diagram evidence'}</Button>
     {lit && <Button size="small" onClick={()=>light(null)}>{vi?'Bỏ tô sáng':'Clear highlight'}</Button>}
-    <Drawer title="C4 · Mentor" open={open} onClose={()=>setOpen(false)} width={416}>
+    {slot && createPortal(
       <div className="space-y-4 text-sm">
         <p className="break-words font-semibold">{level} · {target || (vi?'Toàn sơ đồ':'Whole diagram')}</p>
         {unsupported && <Alert type="info" message={vi?'Chỉ phân tích phần server từ endpoint.':'Only the server trace from the endpoint is available.'}/>}
@@ -68,7 +74,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
         </div>
         <Input value={question} maxLength={1024} onChange={e=>setQuestion(e.target.value)}
           placeholder={vi?'Hỏi về tệp, route, thành phần…':'Ask about a file, route, component…'}/>
-        <Checkbox checked={ai} onChange={e=>setAI(e.target.checked)}>{vi?'Dùng AI chọn bằng chứng':'Use AI to select evidence'}</Checkbox>
+        <Checkbox disabled={panel?.access!=='yes'} checked={ai} onChange={e=>setAI(e.target.checked)}>{vi?'Dùng AI chọn bằng chứng':'Use AI to select evidence'}</Checkbox>
         <p className="text-xs text-[var(--at-muted)]">{ai
           ? (vi?'Gửi câu hỏi và mô tả sơ đồ tới mô hình đã cấu hình, có thể ở bên ngoài và tính phí.':'Sends the question and diagram descriptions to the configured model, which may be external and incur charges.')
           : (vi?'Tìm từ khóa và đọc bằng chứng, không gọi AI.':'Keyword search and evidence lookup, no AI call.')}</p>
@@ -78,7 +84,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
         {reply && <>
           <div className="whitespace-pre-wrap break-words rounded-lg bg-[var(--at-panel)] p-3 leading-6">{reply.answer}</div>
           {reply.model && <Tag>{reply.model}</Tag>}
-          {marked && <Button onClick={()=>{ light(marked); setOpen(false); }}>{vi?'Tô sáng trên sơ đồ':'Highlight in diagram'}</Button>}
+          {marked && <Button onClick={()=>{ light(marked); panel?.stepAside(); }}>{vi?'Tô sáng trên sơ đồ':'Highlight in diagram'}</Button>}
           {reply.limitations.map(note=><p className="text-xs text-[var(--at-muted)]" key={note}>{note}</p>)}
           {reply.citations.map((r,i)=>{
             const hit = localSelection(scope,layout,r);
@@ -88,7 +94,7 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
               <strong>[{i+1}] {r.hash.slice(0,10)} · {r.basis}</strong>
               {r.file && <p>{r.file}{r.line?' · L'+r.line:''}</p>}
               <div className="flex flex-wrap items-center gap-2 text-[var(--at-link)]">
-                {hit ? <Button size="small" onClick={()=>{ focus(hit); setOpen(false); }}>{vi?'Xem trên sơ đồ':'Locate'}</Button>
+                {hit ? <Button size="small" onClick={()=>{ focus(hit); panel?.stepAside(); }}>{vi?'Xem trên sơ đồ':'Locate'}</Button>
                   : <span>{vi?'Ngoài vùng đang hiển thị':'Outside current view'}</span>}
                 {file && <a href={file} target="_blank" rel="noreferrer">{vi?'Mã nguồn':'Source'}<ExternalLink size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></a>}
                 {drill && <Link to={drill}>{r.component?(vi?'Tệp':'Files'):'C3'}<ArrowUpRight size={11} aria-hidden="true" className="ml-0.5 inline align-[-1px]" /></Link>}
@@ -98,6 +104,6 @@ export function DiagramMentor({scope,vi,level,selected,layout,focus,light,lit}:P
           })}
         </>}
       </div>
-    </Drawer>
+    ,slot)}
   </>;
 }

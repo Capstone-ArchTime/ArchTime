@@ -1,4 +1,5 @@
-﻿import { createElement, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import MentorHost from '@/components/ask/MentorHost';
+import { createElement, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ConfigProvider, theme as antd } from 'antd';
 import { useLanguage } from '@/i18n';
 import { antdLocaleFor } from '@/i18n/antd-locale';
@@ -131,7 +132,7 @@ function RootLayout() {
     if (location.pathname === '/') document.title = 'ArchTime · Architecture Observatory';
   }, [location.pathname]);
   // The outer boundary is for the shell itself: one that cannot be fetched is said there, as a page that cannot.
-  return <AuthProvider><RoleTheme /><PageErrorBoundary><Shell><PageErrorBoundary inApp key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></Shell></PageErrorBoundary></AuthProvider>;
+  return <AuthProvider><RoleTheme /><PageErrorBoundary><Shell><MentorHost><PageErrorBoundary inApp key={location.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageErrorBoundary></MentorHost></Shell></PageErrorBoundary></AuthProvider>;
 }
 
 const router = createBrowserRouter(createRoutesFromElements(

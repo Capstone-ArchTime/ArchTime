@@ -102,13 +102,24 @@ test('the link flow: ticket for a signed-in account -> GitHub -> linked and back
   try {
     assert.equal((await request('/link', { method: 'POST' })).status, 401, 'a ticket needs a signed-in account');
     const first = await linkOnce(mia);
-    assert.equal(first.done.headers.get('location'), 'http://localhost:5173/profile#github=linked');
+    const codeOf = done => { const [page, hash] = done.headers.get('location').split('#'); assert.equal(page, 'http://localhost:5173/profile'); return new URLSearchParams(hash).get('github_confirm'); };
+    const confirm = (user, code, origin = 'http://localhost:5173') => request('/link/confirm', { method: 'POST', headers: { ...(user ? bearer(user) : {}), origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+    const code = codeOf(first.done);
+    assert.equal((await UserModel.findById(mia._id).lean()).githubId, undefined, 'nothing is linked before the account confirms');
+    assert.equal((await confirm(null, code)).status, 401);
+    assert.equal((await confirm(mia, code, 'https://evil.example')).status, 403);
+    assert.equal((await confirm(gina, code)).status, 401, 'someone else signed in at that browser cannot take it');
+    const done = await confirm(mia, code);
+    assert.deepEqual((await done.json()).data.signInMethods, { password: true, github: true });
+    assert.equal((await confirm(mia, code)).status, 401, 'a confirmation works once');
     assert.equal((await UserModel.findById(mia._id).lean()).githubId, '4242');
     assert.match((await request(`/?link=${first.ticket}`)).headers.get('location'), /\/profile#github_error=expired$/, 'a ticket works once');
 
     github = { id: '777', email: 'x', name: 'gina-gh' };
     const other = await UserModel.create({ name: 'Olga', email: 'olga@x.test', passwordHash: withPassword, isVerified: true, role: 'developer-analyst', status: 'active' });
-    assert.match((await linkOnce(other)).done.headers.get('location'), /\/profile#github_error=in_use$/);
+    const taken = await confirm(other, codeOf((await linkOnce(other)).done));
+    assert.equal(taken.status, 409);
+    assert.equal((await taken.json()).error.reason, 'in_use');
 
     const refused = await request('/link', { method: 'DELETE', headers: bearer(gina) });
     assert.equal(refused.status, 409);

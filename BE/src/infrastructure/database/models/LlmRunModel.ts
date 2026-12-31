@@ -30,7 +30,7 @@ export interface ILlmRun {
   status: RunStatus;
   errorKind?: string;
   fallbackReason?: string;
-  attempts: { n: number; ok: boolean; issueCodes: string[]; inputTokens: number; outputTokens: number; latencyMs: number; errorKind?: string }[];
+  attempts: { n: number; ok: boolean; issueCodes: string[]; /** Problems found in the answer; absent on runs recorded before it was kept. */ issues?: number; inputTokens: number; outputTokens: number; latencyMs: number; errorKind?: string }[];
   usage: UsageTotals;
   latencyMs: number;
   wallMs: number;

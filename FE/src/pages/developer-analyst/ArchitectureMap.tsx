@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Empty, Input, Spin, Tag } from 'antd';
 import { Boxes, FolderGit2, Search } from 'lucide-react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { FIXTURES } from '@/features/architecture/fixtures';
 import { parseHash } from '@/features/architecture/url-state';
@@ -68,7 +68,7 @@ function cardTarget(w: Workspace): { to: string; subtitle: string; ready: boolea
  * to an empty architecture. Older links (#project=... or #view=...) go straight to the workspace with their view state.
  */
 export default function ArchitectureMap() {
-  const hash = window.location.hash;
+  const hash = window.location.hash, { state } = useLocation();
   const parsed = parseHash(hash, { views: SAMPLE_IDS });
   const [projects, setProjects] = useState<Workspace[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export default function ArchitectureMap() {
     return () => controller.abort();
   }, []);
 
-  if (parsed.project) return <Navigate replace to={`/workspace/${encodeURIComponent(parsed.project)}${hash}`} />;
+  if (parsed.project) return <Navigate replace state={state} to={`/workspace/${encodeURIComponent(parsed.project)}${hash}`} />;
   if (parsed.view && SAMPLE_IDS.has(parsed.view)) return <Navigate replace to={`/workspace/sample/${encodeURIComponent(parsed.view)}`} />;
 
   const q = query.trim().toLowerCase();

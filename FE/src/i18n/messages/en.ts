@@ -120,6 +120,9 @@ export const en = {
   'profile.github.cancelled': 'Linking GitHub was cancelled.',
   'profile.github.expired': 'The link request expired. Try again.',
   'profile.github.unavailable': 'GitHub sign-in is not configured or is temporarily unavailable.',
+  'profile.github.network': 'GitHub did not answer. Try again in a moment.',
+  'profile.github.no_email': 'Your GitHub account has no verified email. Verify one on GitHub first.',
+  'profile.github.busy': 'Too many GitHub requests came from this network. Wait a few minutes, then try again.',
   'profile.github.failed': 'GitHub could not be linked. Check that your GitHub account has a verified email and try again.',
   'profile.github.linked': 'GitHub is linked: you can now also sign in with GitHub.',
 
@@ -382,6 +385,8 @@ export const en = {
   'auth.activate': 'Have a verification code? Activate your account',
   'auth.or': 'or',
   'auth.github': 'Continue with GitHub',
+  'auth.githubOff': 'GitHub sign-in is not set up on this server. Use your email and password.',
+  'auth.emailOff': 'This server cannot send email now, so the code may not arrive. Ask an administrator, or use an account you already have.',
   'auth.haveAccount': 'Already have an account?',
   'auth.toSignIn': 'Sign in →',
   'auth.noAccount': "Don't have an account?",

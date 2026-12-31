@@ -30,6 +30,7 @@ function collection(withDefaults = (d) => d) {
     const q = {
       select: () => q, populate: () => q, lean: () => q,
       sort: (s) => { const [[k, dir]] = Object.entries(s); result = [...result].sort((a, b) => (a[k] > b[k] ? 1 : -1) * dir); return q; },
+      limit: (n) => { result = result.slice(0, n); return q; },
       cursor: () => (async function* () { yield* result; })(),
       then: (res, rej) => Promise.resolve(Array.isArray(result) ? result : result).then(res, rej),
     };
@@ -77,7 +78,7 @@ const { MiningService } = await import(src('infrastructure/services/MiningServic
 const fakes = { project: collection(), job: collection(), snap: collection(), evid: collection(), changes: collection() };
 const patch = (model, fake) => Object.assign(model, fake);
 patch(ProjectModel, { findById: fakes.project.findById, findOne: fakes.project.findOne, updateOne: fakes.project.updateOne });
-patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
+patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find, countDocuments: fakes.job.countDocuments });
 patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments ,
   // Where each snapshot sits on the default branch's line (Q-30), set by id.
   bulkWrite: async (ops) => { for (const { updateOne } of ops) await fakes.snap.updateOne(updateOne.filter, updateOne.update); },
@@ -216,7 +217,11 @@ test('milestones: tagged commits are mined first, the rest follows, nothing is m
   git('tag', 'v0.1.0', hashes[1]); // lightweight
   git('tag', '-a', 'v0.2.0', '-m', 'release', hashes[4]); // annotated: points at a tag object, peeled to the commit
   try {
+    const forecastOf = async (milestonesOnly) => { const e = await MiningService.estimate(project, { mode: 'milestones', force: false, milestonesOnly }); return [e.inRange, e.alreadyMined, e.toMine]; };
+    await settled(await MiningService.startScanJob(project._id, 'u1')); // brings the new tags
+    assert.deepEqual([await forecastOf(true), await forecastOf(false)], [[6, 0, 2], [6, 0, 6]], 'the estimate counts what that choice will mine');
     const only = await settled(await MiningService.startMiningJob(project._id, 'u1', { mode: 'milestones', force: false, milestonesOnly: true }));
+    assert.deepEqual([await forecastOf(true), await forecastOf(false)], [[6, 2, 0], [6, 2, 4]]);
     assert.equal(only.status, 'completed', only.error);
     assert.equal(only.total, 2, 'only the two releases');
     assert.deepEqual(fakes.snap.rows.map((s) => s.fullHash).sort(), [hashes[1], hashes[4]].sort());

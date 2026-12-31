@@ -18,9 +18,11 @@ export function WorkspacePage(props: {
   title: string;
   description: string;
   details?: ReactNode;
-  children: (project: string, onDirtyChange: (dirty: boolean) => void) => ReactNode;
+  /** `readable` opens the page for every member; the page then shows managers' actions only when `manages` is true. */
+  scope?: 'managed' | 'readable';
+  children: (project: string, onDirtyChange: (dirty: boolean) => void, manages: boolean) => ReactNode;
 }) {
-  return <ManagedWorkspaces title={props.title}>{projects => <WorkspaceView {...props} projects={projects} />}</ManagedWorkspaces>;
+  return <ManagedWorkspaces title={props.title} scope={props.scope}>{(projects, managed) => <WorkspaceView {...props} projects={projects} managed={managed} />}</ManagedWorkspaces>;
 }
 
 function WorkspaceView({
@@ -29,17 +31,21 @@ function WorkspaceView({
   details,
   children,
   projects,
+  managed,
+  scope = 'managed',
 }: {
   title: string;
   description: string;
   details?: ReactNode;
-  children: (project: string, onDirtyChange: (dirty: boolean) => void) => ReactNode;
+  scope?: 'managed' | 'readable';
+  children: (project: string, onDirtyChange: (dirty: boolean) => void, manages: boolean) => ReactNode;
   projects: ProjectSummary[];
+  managed: ReadonlySet<string>;
 }) {
   // N10: the workspace comes from /p/:projectId/manage/... (or an old link). Choosing another opens that workspace's
   // page, which starts afresh; unsaved work here is confirmed first.
   const requested = useProjectParam();
-  const project = pickWorkspace(projects, requested);
+  const project = pickWorkspace(projects, requested, managed);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   useSettledProject(navPathOf(pathname) as ProjectPage, project, true);
@@ -88,9 +94,9 @@ function WorkspaceView({
           </div>
         } />
         {notMaintained && (project !== requested || !!missing) && (
-          <Alert type="warning" showIcon title={m('notMaintained')} />
+          <Alert type="warning" showIcon title={m(scope === 'readable' ? 'notReadable' : 'notMaintained')} />
         )}
-        <div key={project}>{children(project, setDirty)}</div>
+        <div key={project}>{children(project, setDirty, managed.has(project))}</div>
       </div>
     </DashboardLayout>
   );

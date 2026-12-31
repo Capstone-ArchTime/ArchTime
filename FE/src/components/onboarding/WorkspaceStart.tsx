@@ -12,7 +12,7 @@ import { sectionFeature } from '@/features/c4/journey-notes';
 import { useJourneyNotes } from '@/components/c4/journey-scope';
 import { getAssignableMembers, getMyPaths, getWorkspaceRefs } from '@/features/onboarding-api';
 import type { MyPath, ProjectMember, WorkspaceDecision } from '@/features/onboarding-api';
-import { learningHref, mentorHref } from '@/features/onboarding-context';
+import { learningHref } from '@/features/onboarding-context';
 import { progressText } from '@/features/onboarding-view';
 import { keyDecisions, pathOfWorkspace, peopleToAsk } from '@/features/workspace-start';
 import { shownStyles } from '@/features/architecture/overview';
@@ -233,17 +233,14 @@ export default function WorkspaceStart({ projectId, projectName, role, mined, on
         </Section>
       </div>
 
-      <section aria-labelledby="start-ai" className={`${card} flex flex-col gap-3 sm:flex-row sm:items-center`}>
+      {askAi && <section aria-labelledby="start-ai" className={ `${card} flex flex-col gap-3 sm:flex-row sm:items-center`}>
         <MessageCircleQuestionMark size={22} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h3 id="start-ai" className="font-semibold text-[var(--at-text)]">{m('askAi')}</h3>
           <p className="text-sm text-[var(--at-muted)]">{m('askAiBody')}</p>
         </div>
-        {/* In a workspace the question opens in the dock beside the page, ready to send; elsewhere on AI Insights. */}
-        {askAi
-          ? <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</button>
-          : <Link to={mentorHref(projectId, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</Link>}
-      </section>
+          <button type="button" onClick={() => askAi.ask(null, m('question', { name }))} className={askClass}><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('askAi')}</button>
+      </section>}
       </>}
     </div>
   </div>;

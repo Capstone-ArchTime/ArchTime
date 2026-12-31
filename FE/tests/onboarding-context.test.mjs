@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  mapHref,
   MENTOR_QUESTION_MAX, adrLabel, componentContext, decisionContext, learningHref, mentorHref, mentorQuestion, openingWorkspace, pathToContinue, readMentorParams, sourceItems,
 } from '../src/features/onboarding-context.ts';
 
@@ -123,4 +124,20 @@ test('the path to continue is the most recently touched one not finished, and fi
 test('a learning link can open one step', () => {
   assert.equal(learningHref('p 1', 'path/2'), '/learning/p%201/path%2F2');
   assert.equal(learningHref('p', 'q', 'step-abc'), '/learning/p/q?step=step-abc');
+});
+
+test('a document step asks the mentor what to know first, not for help with a question', () => {
+  const asked = mentorQuestion({ kind: 'material', title: 'Read the guide', documentName: 'Billing guide.pdf' });
+  assert.match(asked, /about to read the document "Billing guide\.pdf"/);
+  assert.doesNotMatch(asked, /this question/);
+  assert.match(mentorQuestion({ kind: 'material', title: 'Read the guide', documentName: ' ' }), /"Read the guide"/);
+});
+
+test('the map link opens the map itself, on the component when it was mined there', () => {
+  const refs = (source, snapshot) => ({ components: [{ id: 'c1', name: 'Billing', kind: 'Component', description: '' }], dependencies: [], decisions: [], architecture: { source, workspace: { id: 'p', name: 'P' }, snapshot } });
+  const mined = refs('mined', { id: 's9', hash: 'abc', version: '', date: '' });
+  assert.equal(mapHref('p 1', null), '/workspace/p%201?tab=map');
+  assert.equal(mapHref('p', mined, 'c1'), '/workspace/p?tab=map#project=p&snapshot=s9&focus=c1');
+  assert.equal(mapHref('p', mined, 'gone'), '/workspace/p?tab=map');
+  assert.equal(mapHref('p', refs('diagram', null), 'c1'), '/workspace/p?tab=map', 'a drawn component has no place on the computed map');
 });

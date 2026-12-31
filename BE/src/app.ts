@@ -27,6 +27,7 @@ import {
   organizationController,
   orgUnitController,
   onboardingController,
+  onboardingMaterials,
   c4Controller,
   rateLimiter,
   taskUseCases,
@@ -37,6 +38,7 @@ import { createTaskRouter } from "./presentation/routes/task.routes.js";
 import { createOrganizationRouter } from "./presentation/routes/organization.routes.js";
 import { createRevisionRouter } from "./presentation/routes/revision.routes.js";
 import { createLearningRouter, createOnboardingRouter } from "./presentation/routes/onboarding.routes.js";
+import { createMaterialRouter } from "./presentation/routes/material.routes.js";
 import { createC4Router } from "./presentation/routes/c4.routes.js";
 import { createLlmRouter } from "./presentation/routes/llm.routes.js";
 import { createProjectChatRouter } from "./presentation/routes/projectChat.routes.js";
@@ -45,8 +47,10 @@ import { createNotificationRouter } from "./presentation/routes/notification.rou
 import { createMeRouter } from "./presentation/routes/me.routes.js";
 import { createAgentRouter, createAgentTokenRouter } from "./presentation/routes/agent.routes.js";
 import { createProjectTransferRouter } from "./presentation/routes/projectTransfer.routes.js";
-import { createGitHubRouter } from './presentation/routes/github.routes.js';
+import { githubStartAllowed } from './presentation/middlewares/authRateLimits.js';
+import { createGitHubRouter, signInOptions } from './presentation/routes/github.routes.js';
 import { GitHubIdentityService } from './infrastructure/services/GitHubIdentityService.js';
+import { MongoOAuthFlowStore } from './infrastructure/repositories/MongoOAuthFlowStore.js';
 import { GitHubLoginUseCase } from './application/use-cases/GitHubLoginUseCase.js';
 import { GitHubLinkUseCase } from './application/use-cases/GitHubLinkUseCase.js';
 import { AuditService } from './infrastructure/services/AuditService.js';
@@ -59,8 +63,8 @@ export const app = express();
 app.set("trust proxy", env.trustProxy);
 
 // ── Core Middleware ──
-// Content-Disposition carries the name of downloaded files (report PDFs), which the page reads.
-app.use(cors({ origin: env.corsOrigin, credentials: true, exposedHeaders: ["Content-Disposition"] }));
+// Content-Disposition carries the name of downloaded files (report PDFs), Retry-After how long a busy service needs: the page reads both.
+app.use(cors({ origin: env.corsOrigin, credentials: true, exposedHeaders: ["Content-Disposition", "Retry-After"] }));
 // A Jira export of a large project is several MB (F-13): only its import route reads bodies up to 25 MB (a 20 MB file,
 // plus the escaping of its text inside the JSON body). A body read here is not read again by the parser below.
 app.use("/api/projects/:id/tasks/import", express.json({ limit: "25mb" }));
@@ -72,8 +76,9 @@ setupSwagger(app);
 
 // ── Routes ──
 app.use("/api/health", healthRouter);
-app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl), new GitHubLoginUseCase(new MongoUserRepository()), new MongoUserRepository(), jwtTokenService,
-  new GitHubLinkUseCase(new MongoUserRepository(), entry => AuditService.log({ ...entry, targetType: 'user', targetId: entry.userId }))));
+app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl, fetch, { web: env.githubWebUrl, api: env.githubApiUrl }), new GitHubLoginUseCase(new MongoUserRepository()), new MongoUserRepository(), jwtTokenService,
+  new GitHubLinkUseCase(new MongoUserRepository(), entry => AuditService.log({ ...entry, targetType: 'user', targetId: entry.userId })), new MongoOAuthFlowStore(), githubStartAllowed(rateLimiter)));
+app.get("/api/auth/options", signInOptions(env));
 app.use("/api/auth", createAuthRouter(authController, jwtTokenService, rateLimiter));
 app.use("/api/projects", createProjectChatRouter(projectChatController, jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createConformanceRouter(conformanceController, jwtTokenService, projectRoleMiddleware));
@@ -86,6 +91,7 @@ app.use("/api/projects", createTaskRouter(taskUseCases, jwtTokenService, project
 app.use("/api/projects", createProjectTransferRouter(transferProjectUseCase, jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createRevisionRouter(jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createOnboardingRouter(onboardingController, jwtTokenService, projectRoleMiddleware));
+app.use("/api/projects", createMaterialRouter(onboardingMaterials, jwtTokenService, projectRoleMiddleware));
 app.use("/api/onboarding", createLearningRouter(onboardingController, jwtTokenService));
 app.use("/api/projects", createC4Router(c4Controller, jwtTokenService, projectRoleMiddleware));
 app.use(

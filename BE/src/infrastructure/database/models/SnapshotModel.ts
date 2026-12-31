@@ -1,6 +1,8 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
+import { REFERENCE_KINDS } from "../../../domain/architecture/moduleReference.js";
 import { type ISnapshot } from "../../../domain/entities/Snapshot.js";
+import { EXTRACTOR_LABELS } from "../../../domain/mining/extractorLabel.js";
 
 export type { ISnapshot };
 
@@ -27,10 +29,10 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
     baseHash: { type: String },
     baselineStatus: { type: String, enum: ["compared", "none", "incompatible"] },
     incompatibleBase: { type: String, default: undefined },
-    extractor: { type: String, enum: ["v1", "current", "java-types", "package-links", "no-package-links"] },
+    extractor: { type: String, enum: EXTRACTOR_LABELS },
     graphHash: { type: String },
     baseGraphHash: { type: String, default: undefined },
-    baseExtractor: { type: String, enum: ["v1", "current", "java-types", "package-links", "no-package-links", null], default: undefined },
+    baseExtractor: { type: String, enum: [...EXTRACTOR_LABELS, null], default: undefined },
     scope: { type: String, enum: ["commit", "merge", "range", null], default: undefined },
     rangeCommits: { type: Number, default: undefined },
     missingSince: { type: Date, default: null },
@@ -40,6 +42,7 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
         id: { type: String },
         name: { type: String },
         type: { type: String },
+        computed: { type: Number, default: undefined },
       },
     ],
     edges: [
@@ -47,6 +50,8 @@ const SnapshotSchema = new Schema<ISnapshotDocument>(
         source: { type: String },
         target: { type: String },
         type: { type: String },
+        typeOnly: { type: Boolean, default: undefined },
+        via: { type: [{ type: String, enum: REFERENCE_KINDS }], default: undefined },
       },
     ],
   },

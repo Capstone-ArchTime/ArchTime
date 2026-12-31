@@ -1,6 +1,7 @@
 import { cycles } from './queries.ts';
 import { ROLE_LABEL } from './scene.ts';
 import type { RefineReceipt, ViewQuality } from './api.ts';
+import { retryHelps } from './refine-proposal.ts';
 import type { ArchitectureView, Evidence, ValidationIssue } from './types.ts';
 import { message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
@@ -53,7 +54,9 @@ export interface IssueInput {
   /** The components may no longer fit: the snapshot changed after they were made, or ArchTime groups with another algorithm now (staleReasons says which). */
   stale?: boolean;
   staleReasons?: StaleReason[];
-  receipt?: Pick<RefineReceipt, 'accepted' | 'fallbackReason' | 'notes'> | null;
+  receipt?: Pick<RefineReceipt, 'accepted' | 'fallbackReason' | 'fallback' | 'notes'> | null;
+  /** The receipt is of a run that left the map as it was, not of the map shown. */
+  kept?: boolean;
   /** The person may regenerate the components and edit the reference architecture. */
   canEdit?: boolean;
   /** The components were grouped by ArchTime (not the folder view), so a loop may come from the grouping. */
@@ -87,6 +90,9 @@ export function nameList(names: string[], max = 3): string {
   const rest = names.length - max;
   return t('andMore', { first: names.slice(0, max).join(', '), rest });
 }
+const FALLBACK_CODES = ['auth', 'billing', 'rate_limit', 'timeout', 'network', 'too_large', 'truncated', 'refusal', 'verification', 'cancelled'] as const;
+/** What went wrong with the AI, in the reader's language; null for a code this page does not know. */
+const fallbackText = (code: string | undefined) => { const known = FALLBACK_CODES.find(c => c === code); return known ? t(`ai_${known}`) : null; };
 const edgeId = (view: IssueInput['view'], source: string, target: string) => view.edges.find(e => e.source === source && e.target === target)?.id;
 
 interface Draft { issue: Issue; magnitude: number }
@@ -236,8 +242,8 @@ export function issuesFor(input: IssueInput): Issue[] {
     add({
       id: 'ai-fallback', type: 'ai-fallback', severity: 'low',
       title: t('fallbackTitle'),
-      explanation: t('fallbackExplanation', { reason: receipt.fallbackReason ?? t('fallbackNoAnswer') }),
-      suggestion: maintainer(t('fallbackSuggestionEdit'), t('fallbackSuggestionView')),
+      explanation: t(input.kept ? 'keptExplanation' : 'fallbackExplanation', { reason: fallbackText(receipt.fallback?.code) ?? receipt.fallbackReason ?? t('fallbackNoAnswer') }),
+      suggestion: maintainer(t(retryHelps(receipt) ? 'fallbackSuggestionRetry' : 'fallbackSuggestionEdit'), t('fallbackSuggestionView')),
     });
   } else if (receipt?.notes?.length) {
     add({

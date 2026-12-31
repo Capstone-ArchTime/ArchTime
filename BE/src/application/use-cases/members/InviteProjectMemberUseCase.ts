@@ -6,6 +6,7 @@ import {
   ProjectMemberRole,
   type IProjectMember,
 } from "../../../domain/entities/ProjectMember.js";
+import type { IProjectInvitation } from "../../../domain/entities/ProjectInvitation.js";
 import {
   BadRequestError,
   ConflictError,
@@ -28,6 +29,11 @@ export class InviteProjectMemberUseCase {
     private readonly projectRepository: IProjectRepository,
     private readonly userRepository: IUserRepository,
     private readonly organizations?: OrganizationMembershipLookup,
+    /**
+     * Sends the invitation the person has to accept, the same one POST /members/invite sends. With it nobody is added
+     * without agreeing, and no membership row is stored for an address that has not answered.
+     */
+    private readonly sendInvitation?: (input: { projectId: string; email: string; role: ProjectMemberRole; invitedBy: string }) => Promise<IProjectInvitation>,
   ) {}
 
   async execute(req: InviteProjectMemberRequest): Promise<IProjectMember> {
@@ -58,7 +64,8 @@ export class InviteProjectMemberUseCase {
       req.projectId,
       email,
     );
-    if (existingMember) {
+    // A row left "invited" by an older version can never be accepted, so it does not stand in the way of a real invitation.
+    if (existingMember && !(this.sendInvitation && existingMember.status === MemberStatus.INVITED)) {
       throw new ConflictError(
         "A member with this email already exists in this workspace.",
         "ALREADY_EXISTS",
@@ -74,6 +81,13 @@ export class InviteProjectMemberUseCase {
     await requireOrganizationMember(project, existingUser?.id, this.organizations);
 
     const role = req.role ?? ProjectMemberRole.MEMBER;
+    if (this.sendInvitation && req.invitedBy) {
+      const sent = await this.sendInvitation({ projectId: req.projectId, email, role, invitedBy: req.invitedBy });
+      return {
+        id: sent.id, projectId: sent.projectId, email, name, role: sent.role, status: MemberStatus.INVITED,
+        invitedBy: req.invitedBy, createdAt: sent.createdAt, updatedAt: sent.createdAt,
+      };
+    }
     const status = existingUser ? MemberStatus.ACTIVE : MemberStatus.INVITED;
 
     return await this.memberRepository.addMember({

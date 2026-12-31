@@ -353,7 +353,9 @@ export default function C4Canvas({ tourFocus, offline, layout: original, level, 
             jump(hit.type==='node' ? hit.id : layout.edges.find(e=>e.id===hit.id)?.source);
           }} />}
         <Select size="small" className="min-w-32 max-w-64 flex-1" aria-label={m('find')} placeholder={m('find')} showSearch
-          popupMatchSelectWidth={320} value={undefined} options={options} filterOption={(q, item) => !!item?.search.includes(q.trim().toLowerCase())}
+          popupMatchSelectWidth={420} value={undefined} options={options}
+          optionRender={option => { const text = String(option.label), cut = text.lastIndexOf('/'); return cut < 0 ? text : <span title={text}><b className="block truncate font-medium">{text.slice(cut + 1)}</b><span className="block truncate text-xs opacity-70">{text.slice(0, cut)}</span></span>; }}
+          filterOption={(q, item) => !!item?.search.includes(q.trim().toLowerCase())}
           onChange={(id: string) => { onSelect({ type: 'node', id }); jump(id); }} />
         <Dropdown trigger={['click']} menu={{
           selectedKeys: ['dir-' + direction, 'detail-' + density],

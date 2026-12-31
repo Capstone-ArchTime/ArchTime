@@ -17,9 +17,6 @@ export const analyzeNavItems: readonly NavItem[] = [
   { path: '/propose-change', label: 'Propose a change', icon: GitPullRequest },
 ];
 
-/** Analyze pages only project managers, workspace owners and organization owners open (the server refuses members). */
-const MANAGER_ONLY: ReadonlySet<string> = new Set(['/tasks']);
-
 /** Pages for the workspaces this account maintains; the server decides which those are. Reports live under Reports. */
 export const maintainNavItems: readonly NavItem[] = [
   { path: '/project-maintainer', label: 'Project manager overview', tab: 'Overview', icon: ShieldCheck },
@@ -43,6 +40,9 @@ const adminNavItems: readonly NavItem[] = [
   { path: '/system-administrator/ai-metrics', label: 'AI Usage & Metrics', icon: Gauge },
   { path: '/system-administrator/billing', label: 'Plans & Payments', icon: CreditCard },
 ];
+
+/** Pages of the Maintain group a member who maintains nothing may open too, for what is theirs or read-only. */
+const MEMBER_PAGES: ReadonlySet<string> = new Set(['/project-maintainer/conformance', '/project-maintainer/agent-access']);
 
 /** Personal pages, reached from the account menu in the header instead of the sidebar. */
 export const accountMenuItems: Record<Role, readonly NavItem[]> = {
@@ -79,8 +79,8 @@ export function navGroupsFor(role: Role, { maintains, pathname = '' }: { maintai
   if (role !== 'developer-analyst') return [{ items: adminNavItems }];
   const groups: NavGroup[] = [
     { items: [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }, { path: '/projects', label: 'Workspaces', icon: FolderKanban }, { path: '/organizations', label: 'Organizations', icon: Building2 }] },
-    // Tasks & Sprints is project manager work: gone once the server says this account manages no workspace.
-    { label: 'Analyze', icon: ChartNetwork, items: maintains === false ? analyzeNavItems.filter(item => !MANAGER_ONLY.has(item.path)) : analyzeNavItems },
+    // Members read tasks and findings too; without the Maintain group the findings page sits here.
+    { label: 'Analyze', icon: ChartNetwork, items: maintains === false ? [...analyzeNavItems, ...maintainNavItems.filter(item => MEMBER_PAGES.has(item.path))] : analyzeNavItems },
     { items: [{ path: '/learning', label: 'Learning', icon: GraduationCap }, { path: '/reports', label: 'Reports', icon: FileBarChart }] },
   ];
   if (maintains ?? isMaintainPath(pathname)) groups.push({ label: 'Maintain', icon: ShieldCheck, items: maintainNavItems });

@@ -1,7 +1,13 @@
+import { aiPrivacyText } from '@/features/ai-privacy';
+import { mentorStore } from '@/features/mentor-store';
+import { useMentorSession, useMentorPanel } from '@/features/ask-ai-context';
+import MentorChips from '@/components/ask/MentorChips';
+import RetryQuestion from '@/components/ask/RetryQuestion';
+import { focusLabel } from '@/features/ask-ai';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
 import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { App, Select } from 'antd';
 import {
@@ -17,28 +23,13 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { apiRequest } from '@/api/client';
 import AssistantMessage from '@/components/chat/AssistantMessage';
-import type { ChatEvidence } from '@/features/chat-answer';
 import {
-  describeWhen, fromStored, labelCheckNote, lastModel, readLabelCheck,
-  type ChatMessage, type ChatModelNote, type ConversationSummary,
+  describeWhen, labelCheckNote,
+  type ConversationSummary,
 } from '@/features/chat-history';
 import { openingWorkspace, readMentorParams } from '@/features/onboarding-context';
 import { getWorkspace } from '@/features/workspace-summary';
-import { defineMessages, message as translate, useMessages } from '@/i18n/define';
-
-interface ChatResponse {
-  data: {
-    answer: string;
-    evidence: ChatEvidence | null;
-    model: ChatModelNote;
-    usage: { inputTokens: number; outputTokens: number } | null;
-    /** What the server's FACT / citation check changed; older servers leave it out. */
-    labelCheck?: unknown;
-    /** Where the exchange was saved; null when saving failed. */
-    conversation: { id: string; title: string } | null;
-  };
-}
-
+import { defineMessages, useMessages } from '@/i18n/define';
 async function fetchConversations(projectId: string, signal: AbortSignal): Promise<ConversationSummary[]> {
   const res = await apiRequest<{ data?: { conversations?: ConversationSummary[] } }>(`/projects/${projectId}/chat/conversations`, { signal });
   return res.data?.conversations ?? [];
@@ -47,7 +38,6 @@ async function fetchConversations(projectId: string, signal: AbortSignal): Promi
 /** `userRole` and `isMaintainer` as the workspace list gives them; a workspace fetched alone may lack them. */
 interface ProjectOption { id: string; name: string; userRole?: string; isMaintainer?: boolean }
 
-const CHAT_TIMEOUT_MS = 120_000;
 
 const MSG = defineMessages({
   welcome: 'Hello! I\'m ArchTime AI, your evidence-grounded architecture assistant. Pick a workspace, then ask about its architectural changes, coupling patterns, or why specific decisions were made. I only answer from the snapshots and change evidence stored for that workspace, and I label each claim FACT, INFERENCE or UNKNOWN.',
@@ -61,9 +51,8 @@ const MSG = defineMessages({
   messages: '{count} messages', messages_one: '1 message', deleteSaved: 'Delete saved chat: {title}', onlyYou: 'Only you can see your saved chats.',
   noProjects: 'You have no workspaces yet. {link} and let it finish mining before asking questions.', addWorkspace: 'Add a workspace', loadingWorkspaces: 'Loading workspaces',
   whatKnow: 'What do you want to know about {name}?', thisWorkspace: 'this workspace', answersFrom: 'Answers come only from its mined snapshots and evidence; each claim is labelled FACT, INFERENCE or UNKNOWN.',
-  unsaved: 'This answer could not be saved to your history.', reading: 'Reading the evidence…', askLabel: "Ask about this workspace's architecture", askPlaceholder: 'Ask about changes, coupling or decisions…',
-  chooseStart: 'Choose a workspace to start', send: 'Send', uses: "Uses this workspace's snapshots and evidence.", modelExternal: ' Model: {name} — workspace data is sent to {host}.', modelHosted: ' Model: {name} (hosted on {host}).',
-  providerNote: ' Workspace data is sent to the configured AI provider.',
+  unsaved: 'This answer could not be saved to your history.', reading: 'Reading the evidence…', stop: 'Stop', askLabel: "Ask about this workspace's architecture", askPlaceholder: 'Ask about changes, coupling or decisions…',
+  chooseStart: 'Choose a workspace to start', send: 'Send', uses: "Uses this workspace's snapshots and evidence.",
 }, {
   welcome: 'Xin chào! Tôi là ArchTime AI, trợ lý kiến trúc dựa trên bằng chứng. Hãy chọn một không gian làm việc, rồi hỏi về các thay đổi kiến trúc, kiểu gắn kết, hoặc lý do của các quyết định. Tôi chỉ trả lời từ các ảnh chụp và bằng chứng thay đổi đã lưu cho không gian làm việc đó, và gắn nhãn mỗi khẳng định là FACT, INFERENCE hoặc UNKNOWN.',
   q1: 'Những thay đổi kiến trúc quan trọng nhất là gì?', q2: 'Commit nào thay đổi nhiều tệp nhất?', q3: 'Các phụ thuộc đã thay đổi thế nào theo thời gian?', q4: 'Module nào có vẻ gắn kết chặt nhất?',
@@ -76,9 +65,8 @@ const MSG = defineMessages({
   messages: '{count} tin nhắn', deleteSaved: 'Xoá cuộc trò chuyện đã lưu: {title}', onlyYou: 'Chỉ bạn mới thấy các cuộc trò chuyện đã lưu của mình.',
   noProjects: 'Bạn chưa có không gian làm việc nào. {link} và đợi mining xong rồi hãy đặt câu hỏi.', addWorkspace: 'Thêm không gian làm việc', loadingWorkspaces: 'Đang tải không gian làm việc',
   whatKnow: 'Bạn muốn biết gì về {name}?', thisWorkspace: 'không gian làm việc này', answersFrom: 'Câu trả lời chỉ lấy từ các ảnh chụp và bằng chứng đã mining; mỗi khẳng định được gắn nhãn FACT, INFERENCE hoặc UNKNOWN.',
-  unsaved: 'Không lưu được câu trả lời này vào lịch sử.', reading: 'Đang đọc bằng chứng…', askLabel: 'Hỏi về kiến trúc của không gian làm việc này', askPlaceholder: 'Hỏi về thay đổi, gắn kết hoặc quyết định…',
-  chooseStart: 'Chọn một không gian làm việc để bắt đầu', send: 'Gửi', uses: 'Dùng các ảnh chụp và bằng chứng của không gian làm việc này.', modelExternal: ' Mô hình: {name} — dữ liệu không gian làm việc được gửi tới {host}.', modelHosted: ' Mô hình: {name} (chạy trên {host}).',
-  providerNote: ' Dữ liệu không gian làm việc được gửi tới nhà cung cấp AI đã cấu hình.',
+  unsaved: 'Không lưu được câu trả lời này vào lịch sử.', reading: 'Đang đọc bằng chứng…', stop: 'Dừng', askLabel: 'Hỏi về kiến trúc của không gian làm việc này', askPlaceholder: 'Hỏi về thay đổi, gắn kết hoặc quyết định…',
+  chooseStart: 'Chọn một không gian làm việc để bắt đầu', send: 'Gửi', uses: 'Dùng các ảnh chụp và bằng chứng của không gian làm việc này.',
 });
 /** P2: someone who manages the workspace asks about its evolution; a member or viewer first needs to find their way in. */
 const SUGGESTED_QUESTIONS = { manage: ['q1', 'q2', 'q3', 'q4'], learn: ['n1', 'n2', 'n3', 'n4'] } as const;
@@ -91,32 +79,24 @@ const Insights: React.FC = () => {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 'welcome', role: 'assistant', content: translate(MSG, 'welcome'), timestamp: new Date() }
-  ]);
+  const panel = useMentorPanel();
+  const session = useMentorSession(selectedProjectId);
+  const { messages, busy:isTyping, opening, input:inputValue, model:modelNote, conversationId } = session;
+  const setInputValue = (v:string) => mentorStore.setInput(selectedProjectId,v);
   const location = useLocation();
   // A learning step opens /p/:projectId/insights?q=: that workspace is chosen and the question filled in, not sent.
   const routeProject = useProjectParam();
   const openProject = useOpenProject('/insights');
   const [opened] = useState(() => readMentorParams(location.search, routeProject));
-  const [inputValue, setInputValue] = useState(opened.question);
   const [openNote, setOpenNote] = useState('');
   useSettledProject('/insights', selectedProjectId, !projectsLoading);
-  const [isTyping, setIsTyping] = useState(false);
-  const [modelNote, setModelNote] = useState<ChatModelNote | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [historyNotice, setHistoryNotice] = useState('');
-  const [opening, setOpening] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const activeRequest = useRef<AbortController | null>(null);
   const historyRequest = useRef<AbortController | null>(null);
-  const counter = useRef(0);
-
-  const nextId = (prefix: string) => `${prefix}-${++counter.current}`;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -142,9 +122,9 @@ const Insights: React.FC = () => {
         const start = openingWorkspace(list, opened);
         setSelectedProjectId(start.projectId);
         setOpenNote(start.note);
-        if (start.question !== opened.question) {
-          setInputValue(start.question);
-          focusQuestion.current = false;
+        if (start.question && start.projectId) {
+          mentorStore.setInput(start.projectId,start.question);
+          focusQuestion.current = true;
         }
       } catch {
         if (!controller.signal.aborted) setProjects([]);
@@ -155,7 +135,6 @@ const Insights: React.FC = () => {
     return () => { controller.abort(); };
   }, [opened]);
 
-  useEffect(() => () => { activeRequest.current?.abort(); }, []);
 
   useEffect(() => {
     if (!selectedProjectId || !focusQuestion.current) return;
@@ -179,49 +158,45 @@ const Insights: React.FC = () => {
   useEffect(() => {
     if (selectedProjectId) loadHistory(selectedProjectId);
     return () => { historyRequest.current?.abort(); };
-  }, [selectedProjectId, loadHistory]);
+  }, [selectedProjectId, loadHistory, session.saves]);
 
-  const resetConversation = (text: string) => {
-    activeRequest.current?.abort();
-    setIsTyping(false);
-    setOpening(false);
-    setModelNote(null);
-    setConversationId(null);
+  const navigate = useNavigate();
+  const [initialChat] = useState(() => new URLSearchParams(location.search).get('conversation'));
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!selectedProjectId || selectedProjectId !== routeProject || !initialChat || resumed.current || panel?.access !== 'yes') return;
+    resumed.current = true;
+    if (mentorStore.get(selectedProjectId).conversationId !== initialChat)
+      void mentorStore.open(selectedProjectId,initialChat).then(ok => { if (!ok) setHistoryNotice(m('openFailed')); });
+  },[initialChat,selectedProjectId,routeProject,panel?.access,m]);
+
+  useEffect(() => {
+    if (selectedProjectId !== routeProject || !selectedProjectId || opening || (initialChat && !resumed.current)) return;
+    const params = new URLSearchParams(location.search);
+    if (mentorStore.get(selectedProjectId).opening || params.get('conversation') === conversationId) return;
+    if (conversationId) params.set('conversation',conversationId);
+    else params.delete('conversation');
+    navigate({search:params.toString()}, {replace:true, state:location.state});
+  }, [selectedProjectId,routeProject,conversationId,opening,initialChat,location.search,location.state,navigate]);
+  const resetConversation = (text:string) => {
+    mentorStore.reset(selectedProjectId);
     setHistoryNotice('');
-    setMessages([{ id: 'welcome', role: 'assistant', content: text, timestamp: new Date() }]);
+    setOpenNote(text);
   };
-
-  // N10: another workspace is another page (/p/:id/insights), which starts with nothing of this one.
-  const handleProjectChange = (projectId: string) => {
-    activeRequest.current?.abort();
-    openProject(projectId);
+  const handleProjectChange = (projectId:string) => openProject(projectId);
+  const openConversation = async (summary:ConversationSummary) => {
+    if (isTyping || opening || !selectedProjectId) return;
+    setHistoryNotice('');
+    if (await mentorStore.open(selectedProjectId,summary.id)) setHistoryOpen(false);
+    else setHistoryNotice(m('openFailed'));
+  };
+  const handleSend = async (query:string) => {
+    if (!canChat) return;
+    await mentorStore.send(selectedProjectId,query);
+    inputRef.current?.focus();
   };
 
   /** Puts a saved chat back on screen; asking again continues it. */
-  const openConversation = async (summary: ConversationSummary) => {
-    if (isTyping || opening || !selectedProjectId) return;
-    activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setOpening(true);
-    setHistoryNotice('');
-    try {
-      const res = await apiRequest<{ data: { conversation: { messages: unknown[] } } }>(
-        `/projects/${selectedProjectId}/chat/conversations/${summary.id}`, { signal: controller.signal });
-      if (controller.signal.aborted) return;
-      const stored = res.data.conversation.messages;
-      setMessages(fromStored(stored, nextId));
-      setModelNote(lastModel(stored));
-      setConversationId(summary.id);
-    } catch (error) {
-      if (!controller.signal.aborted) setHistoryNotice(error instanceof Error ? error.message : m('openFailed'));
-    } finally {
-      if (activeRequest.current === controller) {
-        activeRequest.current = null;
-        setOpening(false);
-      }
-    }
-  };
 
   // The same confirmation dialog as the rest of the app (the browser's own confirm box looked and behaved differently).
   const removeConversation = (summary: ConversationSummary) => {
@@ -245,74 +220,20 @@ const Insights: React.FC = () => {
     });
   };
 
-  const handleSend = async (query: string) => {
-    const text = query.trim();
-    if (!text || isTyping || opening || !selectedProjectId) return;
-
-    const userMessage: ChatMessage = { id: nextId('user'), role: 'user', content: text, timestamp: new Date() };
-    const history = [...messages, userMessage]
-      .filter(m => m.id !== 'welcome' && !m.isError)
-      .map(m => ({ role: m.role, content: m.content }));
-
-    setMessages(prev => [...prev, userMessage]);
-    setInputValue('');
-    setIsTyping(true);
-
-    const controller = new AbortController();
-    activeRequest.current = controller;
-
-    try {
-      const res = await apiRequest<ChatResponse>(`/projects/${selectedProjectId}/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history, ...(conversationId ? { conversationId } : {}) }),
-        signal: controller.signal
-      }, CHAT_TIMEOUT_MS);
-      if (controller.signal.aborted) return;
-      setModelNote(res.data.model);
-      const saved = res.data.conversation;
-      if (saved) {
-        setConversationId(saved.id);
-        const now = new Date().toISOString();
-        setConversations(prev => {
-          const existing = prev.find(c => c.id === saved.id);
-          return [
-            { id: saved.id, title: saved.title, messageCount: (existing?.messageCount ?? 0) + 2, createdAt: existing?.createdAt ?? now, updatedAt: now },
-            ...prev.filter(c => c.id !== saved.id)
-          ];
-        });
-      }
-      setMessages(prev => [...prev, {
-        id: nextId('assistant'), role: 'assistant', content: res.data.answer, timestamp: new Date(), evidence: res.data.evidence, unsaved: !saved,
-        labelCheck: readLabelCheck(res.data.labelCheck)
-      }]);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setMessages(prev => [...prev, {
-        id: nextId('error'), role: 'assistant', isError: true, timestamp: new Date(),
-        content: error instanceof Error ? error.message : m('wentWrong')
-      }]);
-    } finally {
-      if (activeRequest.current === controller) {
-        activeRequest.current = null;
-        setIsTyping(false);
-        inputRef.current?.focus();
-      }
-    }
-  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Enter that ends a word being composed (Vietnamese, Japanese input) is not a send.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void handleSend(inputValue);
     }
   };
 
   const noProjects = !projectsLoading && projects.length === 0;
-  const canChat = Boolean(selectedProjectId) && !noProjects;
+  const canChat = !!selectedProjectId && !noProjects && panel?.projectId === selectedProjectId && panel?.access === 'yes';
   const workspaceName = projects.find(p => p.id === selectedProjectId)?.name;
   // A chat holding only the greeting shows a start screen (what to ask) instead of a long greeting bubble.
-  const fresh = messages.length === 1 && messages[0].id === 'welcome' && !isTyping;
+  const fresh = !messages.length && !isTyping;
   const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const pill = 'flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors disabled:cursor-not-allowed';
 
@@ -400,14 +321,15 @@ const Insights: React.FC = () => {
           )}
 
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
-            {/* Messages */}
+            <div className="flex flex-wrap gap-2 px-4"><MentorChips projectId={selectedProjectId} /></div>
             <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 min-h-0" aria-live="polite">
               {noProjects && (
                 <div className="mx-auto max-w-xl rounded-xl border border-[var(--at-warn)]/30 bg-[var(--at-warn)]/10 p-4 text-sm text-[var(--at-warn)]">
                   {m.rich('noProjects', { link: <Link key="l" to="/projects" className="underline">{m('addWorkspace')}</Link> })}
                 </div>
               )}
-              {fresh && !canChat && !noProjects && <div className="flex h-full items-center justify-center"><Loader2 size={20} className="animate-spin text-[var(--at-link)]" aria-label={m('loadingWorkspaces')} /></div>}
+              {!canChat && (panel?.access==='no' || panel?.access==='error') && <p role="status" className="p-4">{panel.access==='no' ? (m.language==='vi'?'Bạn không có quyền hỏi AI Mentor trong dự án này.':'You do not have permission to ask AI Mentor in this workspace.') : <button onClick={panel.retryAccess}>{m('tryAgain')}</button>}</p>}
+              {fresh && !canChat && !noProjects && panel?.access==='loading' && <div className="flex h-full items-center justify-center"><Loader2 size={20} className="animate-spin text-[var(--at-link)]" aria-label={m('loadingWorkspaces')} /></div>}
 
               {fresh && canChat ? (
                 <div className="flex min-h-full flex-col items-center justify-center text-center">
@@ -416,7 +338,7 @@ const Insights: React.FC = () => {
                   <p className="mt-2 max-w-md text-sm text-[var(--at-muted)]">{m('answersFrom')}</p>
                   <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
                     {suggestionsFor(projects.find(p => p.id === selectedProjectId)).map(question => (
-                      <button key={question} type="button" onClick={() => void handleSend(m(question))} disabled={isTyping || opening}
+                      <button key={question} type="button" onClick={() => void handleSend(m(question))} disabled={isTyping || opening || !canChat}
                         className="rounded-xl border border-[var(--at-line)] px-4 py-3 text-left text-sm text-[var(--at-text)] transition-colors hover:border-[var(--at-link)]/40 hover:bg-[var(--at-panel-2)]">
                         {m(question)}
                       </button>
@@ -426,7 +348,7 @@ const Insights: React.FC = () => {
               ) : !fresh && (
                 <div className="mx-auto max-w-3xl space-y-6">
                   <AnimatePresence>
-                    {messages.map(message => {
+                    {messages.map((message, index) => {
                       const user = message.role === 'user';
                       return (
                         <motion.div key={message.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
@@ -441,12 +363,13 @@ const Insights: React.FC = () => {
                               ? 'rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)]'
                               : message.isError ? 'border border-[var(--at-danger)]/30 bg-[var(--at-danger)]/10' : 'rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)]'}`}>
                               {!user && !message.isError
-                                ? <AssistantMessage content={message.content} evidence={message.evidence} projectId={selectedProjectId} />
-                                : <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${message.isError ? 'text-[var(--at-danger-text)]' : 'text-[var(--at-text)]'}`}>{message.content}</p>}
+                                ? <AssistantMessage content={message.content} evidence={message.evidence} sources={message.documentSources} projectId={selectedProjectId} />
+                                : <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${message.isError ? 'text-[var(--at-danger-text)]' : 'text-[var(--at-text)]'}`}>{message.focus && <span className="block text-xs opacity-80">{focusLabel(message.focus)}</span>}{message.shown ?? message.content}</p>}
                             </div>
                             <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">
                               {time(message.timestamp)}{labelCheckNote(message.labelCheck) ? ` · ${labelCheckNote(message.labelCheck)}` : ''}
                             </p>
+                            {message.isError && message.retryAt !== undefined && !isTyping && index === messages.length - 1 && <RetryQuestion projectId={selectedProjectId} at={message.retryAt} />}
                             {message.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
                           </div>
                         </motion.div>
@@ -459,6 +382,7 @@ const Insights: React.FC = () => {
                       <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--at-panel-2)]"><Bot size={13} className="text-[var(--at-link)]" /></span>
                       <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-4 py-3 text-sm text-[var(--at-muted)]">
                         <Loader2 size={14} className="animate-spin text-[var(--at-link)]" /> {m('reading')}
+                        <button type="button" onClick={() => { mentorStore.cancel(selectedProjectId); requestAnimationFrame(() => inputRef.current?.focus()); }} className="text-xs text-[var(--at-link)] underline">{m('stop')}</button>
                       </div>
                     </motion.div>
                   )}
@@ -491,9 +415,7 @@ const Insights: React.FC = () => {
                 </div>
                 <p className="mt-2 text-center at-caption text-[var(--at-muted)]">
                   {m('uses')}
-                  {modelNote
-                    ? m(modelNote.external ? 'modelExternal' : 'modelHosted', { name: modelNote.name, host: modelNote.host })
-                    : m('providerNote')}
+                  {' '}{aiPrivacyText(modelNote)}
                 </p>
               </div>
             </div>

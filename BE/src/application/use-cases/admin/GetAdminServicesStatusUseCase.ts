@@ -1,4 +1,5 @@
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import mongoose from "mongoose";
 import { env } from "../../../config/env.js";
 import type { IAiModelCatalog } from "../../../domain/interfaces/IAiModelCatalog.js";
@@ -8,7 +9,13 @@ export interface ServiceStatusItem {
   status: "healthy" | "degraded" | "unhealthy";
   details?: Record<string, unknown>;
   latencyMs?: number;
+  /** False: never set up here, which is a choice and not a failure. */
+  configured?: boolean;
+  /** What is wrong, as a code. The error itself goes to the server log: it can name hosts, accounts and paths. */
+  errorCode?: "not_connected" | "ping_failed" | "not_found" | "not_configured" | "default_model_down" | "model_down" | "unreadable";
 }
+const run = promisify(execFile);
+const logged = (what: string, error: unknown) => console.warn(`[admin] ${what}:`, error instanceof Error ? error.message : error);
 
 export class GetAdminServicesStatusUseCase {
   constructor(private readonly models: Pick<IAiModelCatalog, "enabledWithHealth" | "environmentModel">) {}
@@ -27,41 +34,32 @@ export class GetAdminServicesStatusUseCase {
           name: "MongoDB",
           status: "healthy",
           latencyMs,
-          details: {
-            host: mongoose.connection.host,
-            name: mongoose.connection.name,
-            readyState: mongoose.connection.readyState,
-          },
+          details: { readyState: mongoose.connection.readyState },
         };
       } else {
         services.database = {
           name: "MongoDB",
           status: "unhealthy",
+          errorCode: "not_connected",
           details: { readyState: mongoose.connection.readyState },
         };
       }
-    } catch (err: any) {
-      services.database = {
-        name: "MongoDB",
-        status: "unhealthy",
-        details: { error: err.message },
-      };
+    } catch (error) {
+      logged("the database did not answer", error);
+      services.database = { name: "MongoDB", status: "unhealthy", errorCode: "ping_failed" };
     }
 
     // 2. Git CLI
     try {
-      const gitVersion = execSync("git --version", { timeout: 3000, encoding: "utf8" }).trim();
+      const gitVersion = (await run("git", ["--version"], { timeout: 3000, encoding: "utf8" })).stdout.trim();
       services.git = {
         name: "Git CLI",
         status: "healthy",
         details: { version: gitVersion },
       };
-    } catch (err: any) {
-      services.git = {
-        name: "Git CLI",
-        status: "degraded",
-        details: { error: "Git CLI not detected or timed out", message: err.message },
-      };
+    } catch (error) {
+      logged("git could not be run", error);
+      services.git = { name: "Git CLI", status: "degraded", errorCode: "not_found" };
     }
 
     // 3. Email (SMTP)
@@ -69,11 +67,9 @@ export class GetAdminServicesStatusUseCase {
     services.email = {
       name: "SMTP Mailer",
       status: hasSmtp ? "healthy" : "degraded",
-      details: {
-        configured: hasSmtp,
-        host: env.smtpHost,
-        port: env.smtpPort,
-      },
+      configured: hasSmtp,
+      ...(hasSmtp ? {} : { errorCode: "not_configured" as const }),
+      details: { configured: hasSmtp },
     };
 
     // 4. AI models: the registry's last health checks (see /api/admin/llm-models/:id/test), else the server's configured model.
@@ -87,6 +83,8 @@ export class GetAdminServicesStatusUseCase {
       services.aiProviders = {
         name: "AI Models",
         status: !available ? "degraded" : defaultModel?.health?.status === "down" ? "unhealthy" : down.length || degraded.length ? "degraded" : "healthy",
+        configured: available,
+        ...(!available ? { errorCode: "not_configured" as const } : defaultModel?.health?.status === "down" ? { errorCode: "default_model_down" as const } : down.length || degraded.length ? { errorCode: "model_down" as const } : {}),
         ...(defaultModel?.health?.latencyMs !== undefined ? { latencyMs: defaultModel.health.latencyMs } : {}),
         details: {
           available,
@@ -98,8 +96,9 @@ export class GetAdminServicesStatusUseCase {
           unchecked: models.filter(m => !m.health || m.health.status === "unknown").length,
         },
       };
-    } catch (err: any) {
-      services.aiProviders = { name: "AI Models", status: "degraded", details: { error: err.message } };
+    } catch (error) {
+      logged("the AI models could not be read", error);
+      services.aiProviders = { name: "AI Models", status: "degraded", errorCode: "unreadable" };
     }
 
     // Overall status

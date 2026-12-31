@@ -67,6 +67,10 @@ test("FE-08-TC02 (F-07): a forbidden dependency in the diagram is reported by th
   assert.equal(evaluation.violationCount, 1);
   assert.equal(evaluation.results[0].status, "violation");
   assert.match(evaluation.results[0].message, /Forbidden dependency detected from "web" to "db"/);
+  // The drawing is what was checked; the check of the code says so of itself, and found nothing: no commit is mined.
+  assert.equal(evaluation.basis, "diagram");
+  const code = (await h.call(leadToken, "GET", `${P()}/conformance`)).body.data;
+  assert.deepEqual([code.basis, code.checks], ["code", []]);
 });
 
 test("FE-08-TC03 (F-07): deciding an approval that is already decided is refused with 400 (MSG12)", async (t) => {

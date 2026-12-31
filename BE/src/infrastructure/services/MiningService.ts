@@ -9,6 +9,7 @@ import { ProjectModel } from '../database/models/ProjectModel.js';
 import { MiningJobModel, JobStatus, JobKind } from '../database/models/MiningJobModel.js';
 import { SnapshotModel } from '../database/models/SnapshotModel.js';
 import { EvidenceModel } from '../database/models/EvidenceModel.js';
+import { BaseReadingModel } from '../database/models/BaseReadingModel.js';
 import { CommitChangeModel } from '../database/models/CommitChangeModel.js';
 import { ProjectStatus } from '../../domain/entities/Project.js';
 import {
@@ -23,6 +24,8 @@ import {
   parseTagRefs,
   redactSecret,
   selectNewCommits,
+  headsOf,
+  lateCommits,
   selectPending,
   snapshotLabel,
   TAG_REF_FORMAT,
@@ -31,6 +34,10 @@ import {
   type MinedIndex,
   type TagIndex,
 } from '../../domain/mining/miningPlan.js';
+import { gitErrorCode, isRetryable, JobFailure, REMOTE_FAILURE, stallLimitMs, type JobErrorCode } from '../../domain/mining/jobFailure.js';
+import { forecast, paceOf, type MachineRoom, type MiningPace } from '../../domain/mining/miningForecast.js';
+import { diskSpace, freeMemoryBytes, toMb } from '../mining/machine.js';
+import { callRemote, remoteLimits, slowTransferConfig } from '../mining/remoteGit.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
@@ -57,7 +64,12 @@ const SMALL_MACHINE_BYTES = 1024 ** 3;
 const OUT_OF_MEMORY_MESSAGE = 'This repository needs more memory than mining may use here. The commits mined so far are kept: mine again to go on from there.';
 // Trying again would end the same way.
 const NO_PROGRESS_MESSAGE = 'This repository needs more memory than mining may use here, and nothing new could be mined. The commits mined before are kept. Ask an administrator to give mining more memory.';
+const STALLED_MESSAGE = 'Mining made no progress for a long time and was stopped. The commits mined so far are kept: mine again to go on from there.';
 const ENDED_EARLY_MESSAGE = 'Mining stopped unexpectedly. The commits mined so far are kept: mine again to go on from there.';
+/** How long a stuck process may still take to stop by itself, and so leave its clone in order. */
+const STOP_GRACE_MS = 15_000;
+/** How many finished runs of a workspace its pace is taken from. */
+const RUNS_FOR_PACE = 5;
 const batchSize = () => Math.max(1, Math.floor(Number(process.env.MINING_BATCH_SIZE)) || DEFAULT_BATCH_SIZE);
 /** Graphs of recently mined commits kept in memory, so a parent mined a moment ago is not read back from the database. */
 const RECENT_GRAPHS = 64;
@@ -124,6 +136,12 @@ export function parseChangedFiles(out: string): { hash: string; date: Date; pare
 // left out; only the two set here are allowed.
 const GIT_GUARDED_ENV = /^(git_.*|editor|visual|pager|prefix|ssh_askpass)$/i;
 const GIT_ENV_ALLOWED = ['GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT'];
+/** A failure as the job keeps it: the code and whether trying again may help. */
+const failureOf = (error: unknown): { errorCode: JobErrorCode; retryable: boolean } => {
+  if (error instanceof JobFailure) return { errorCode: error.code, retryable: error.retryable };
+  const text = String((error as Error)?.message ?? error), code: JobErrorCode = gitErrorCode(text) === 'disk' ? 'disk' : 'other';
+  return { errorCode: code, retryable: isRetryable(code) };
+};
 const gitSafeEnv = () => Object.fromEntries(
   Object.entries(process.env).filter(([k, v]) => v !== undefined && !GIT_GUARDED_ENV.test(k)),
 ) as Record<string, string>;
@@ -146,6 +164,8 @@ export class MiningService {
   private static readonly processes = new Map<string, MiningProcess>();
   /** Queued and running jobs that read a repository, and so get a process. */
   private static readonly repositoryJobs = new Set<string>();
+  /** Running jobs whose process the watchdog gave up on. */
+  private static readonly stalled = new Set<string>();
   /**
    * Workspaces whose job is being created right now. The "no active job" check and the insert are two database calls, so
    * two requests at once (a click and the automatic check) could both pass the check and run two jobs on one clone. Jobs
@@ -272,22 +292,41 @@ export class MiningService {
   public static async estimate(project: any, request: MineRequest) {
     const dir = this.repoDir(project.id);
     if (!fs.existsSync(path.join(dir, '.git'))) throw new ConflictError('Scan the repository before estimating a range');
-    const commits = await this.listCommits(simpleGit(dir));
+    const git = simpleGit(dir);
+    const commits = await this.listCommits(git);
     const mined = await this.minedIndex(project.id);
     const inRange = selectPending(commits, { full: new Set(), short: new Set() }, { ...request, force: true });
-    const pending = selectPending(commits, mined, request);
+    const pending = orderForMining(selectPending(commits, mined, request), request.mode === 'milestones' ? await this.listTags(git) : new Map(), request);
+    const [pace, resources] = await Promise.all([this.pace(String(project.id)), this.resources(String(project.id))]);
     return {
       inRange: inRange.length,
       alreadyMined: inRange.length - selectPending(commits, mined, { ...request, force: false }).length,
       toMine: pending.length,
       batchSize: batchSize(),
       batchCount: Math.ceil(pending.length / batchSize()),
+      ...forecast(pending.length, pace, resources),
     };
+  }
+
+  /** How long this workspace's own last runs took per commit. */
+  private static async pace(projectId: string): Promise<MiningPace | null> {
+    const runs = await MiningJobModel.find({
+      projectId, kind: { $in: [JobKind.MINE, JobKind.WATCH] }, status: { $in: [JobStatus.COMPLETED, JobStatus.CANCELLED] }, processed: { $gt: 0 },
+    }).sort({ createdAt: -1 }).limit(RUNS_FOR_PACE).select('processed startedAt analysisStartedAt finishedAt').lean();
+    return paceOf(runs);
+  }
+
+  /** What the server has left for one more job of this workspace. */
+  private static async resources(projectId: string): Promise<MachineRoom> {
+    const [disk, otherJobs] = await Promise.all([
+      diskSpace(CACHE_ROOT), MiningJobModel.countDocuments({ projectId: { $ne: projectId }, status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } }),
+    ]);
+    return { freeMemoryMb: toMb(freeMemoryBytes()), freeDiskMb: disk ? toMb(disk.freeBytes) : null, otherJobs };
   }
 
   public static async overview(project: any) {
     const projectId = String(project.id ?? project._id);
-    const [count, bounds, monthly, activeJob, lastJob] = await Promise.all([
+    const [count, bounds, monthly, activeJob, lastJob, pace, resources] = await Promise.all([
       SnapshotModel.countDocuments({ projectId }),
       SnapshotModel.aggregate([{ $match: { projectId } }, { $group: { _id: null, first: { $min: '$date' }, last: { $max: '$date' } } }]),
       SnapshotModel.aggregate([
@@ -297,6 +336,8 @@ export class MiningService {
       ]),
       MiningJobModel.findOne({ projectId, status: { $in: [JobStatus.QUEUED, JobStatus.RUNNING] } }).sort({ createdAt: -1 }).lean(),
       MiningJobModel.findOne({ projectId }).sort({ createdAt: -1 }).lean(),
+      this.pace(projectId),
+      this.resources(projectId),
     ]);
     const history = project.history ?? null;
     return {
@@ -313,6 +354,8 @@ export class MiningService {
       lastJob,
       // How often a confirmed workspace is checked for new commits by itself (RepositoryWatcher); 0 when off.
       autoCheckMinutes: watchIntervalMinutes(),
+      pace,
+      resources,
     };
   }
 
@@ -325,6 +368,8 @@ export class MiningService {
       job.status = JobStatus.FAILED;
       job.stage = 'Interrupted by server restart';
       job.error = 'The server restarted while this job was active. Start a new job to continue; mined commits are kept.';
+      job.errorCode = 'interrupted';
+      job.retryable = true;
       job.finishedAt = new Date();
       await job.save();
     }
@@ -344,9 +389,11 @@ export class MiningService {
       EvidenceModel.deleteMany({ projectId }),
       MiningJobModel.deleteMany({ projectId, status: { $nin: [JobStatus.RUNNING] } }),
       CommitChangeModel.deleteMany({ projectId }),
+      BaseReadingModel.deleteMany({ projectId }),
     ]);
     // A running worker stops at its next cancellation check; its directory is removed here regardless.
     fs.rmSync(this.repoDir(projectId), { recursive: true, force: true });
+    this.clearClone(this.freshDir(projectId));
   }
 
   // ---------- queue ----------
@@ -390,6 +437,7 @@ export class MiningService {
         .finally(() => {
           this.running.delete(jobId);
           this.cancelled.delete(jobId);
+          this.stalled.delete(jobId);
           this.repositoryJobs.delete(jobId);
           this.pump();
         });
@@ -406,6 +454,7 @@ export class MiningService {
   private static async runApart(jobId: string, launch: LaunchMining) {
     let end: MiningProcessEnd;
     let saved = false;
+    let watchdog: NodeJS.Timeout | undefined;
     try {
       const child = launch(jobId, {
         batchSaved: (projectId, commits) => { saved = true; return this.linkBatch(projectId, commits); },
@@ -413,25 +462,61 @@ export class MiningService {
       });
       this.processes.set(jobId, child);
       if (this.cancelled.has(jobId)) child.stop();
+      watchdog = this.watchProgress(jobId, child);
       end = await child.ended;
     } catch (error) {
       end = { code: null, signal: null, error: error as Error };
     } finally {
+      clearInterval(watchdog);
       this.processes.delete(jobId);
     }
     await this.settleAbandoned(jobId, end, saved);
   }
 
+  /**
+   * Ends a repository job that no longer says where it is: asked to stop first, then its process is ended. The job is
+   * settled as failed and its place in the queue is free again. Also ends one that was asked to stop and does not.
+   */
+  private static watchProgress(jobId: string, child: MiningProcess): NodeJS.Timeout {
+    const limit = stallLimitMs(), began = Date.now();
+    let givenUpAt = 0, looking = false;
+    const look = async () => {
+      if (looking) return;
+      looking = true;
+      try {
+        if (givenUpAt) { if (Date.now() - givenUpAt >= Math.min(STOP_GRACE_MS, limit)) child.kill?.(); return; }
+        const job = await MiningJobModel.findById(jobId).select('lastProgressAt').lean();
+        if (Date.now() - Math.max(began, job?.lastProgressAt?.getTime() ?? 0) < limit) return;
+        console.error(`[mining] job ${jobId} made no progress for ${Math.round(limit / 60_000)} minutes and is stopped`);
+        if (!this.cancelled.has(jobId)) this.stalled.add(jobId);
+        givenUpAt = Date.now();
+        child.stop();
+      } catch (error) {
+        console.warn(`[mining] the progress of job ${jobId} could not be read:`, error instanceof Error ? error.message : error);
+      } finally {
+        looking = false;
+      }
+    };
+    const timer = setInterval(() => { void look(); }, Math.min(30_000, Math.max(50, limit / 4)));
+    timer.unref();
+    return timer;
+  }
+
   private static async settleAbandoned(jobId: string, end: MiningProcessEnd, saved: boolean) {
     const job = await MiningJobModel.findById(jobId);
-    if (!job || (job.status !== JobStatus.QUEUED && job.status !== JobStatus.RUNNING)) return;
+    if (!job) return;
+    const failed = (code: JobErrorCode, error: string, retryable = isRetryable(code)) =>
+      this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + error, error, errorCode: code, retryable, finishedAt: new Date() });
+    // Stopped by the watchdog, not by a person: a process that still ended by itself has called it cancelled.
+    if (this.stalled.has(jobId) && job.status !== JobStatus.COMPLETED && job.status !== JobStatus.FAILED) { await failed('stalled', STALLED_MESSAGE); return; }
+    if (job.status !== JobStatus.QUEUED && job.status !== JobStatus.RUNNING) return;
     console.error(`[mining] the process of job ${jobId} ended early:`, end.error?.message ?? `code ${end.code}, signal ${end.signal}`);
     if (this.cancelled.has(jobId)) {
       await this.finishJob(jobId, String(job.projectId), false, { status: JobStatus.CANCELLED, stage: 'Cancelled - mined commits were kept', finishedAt: new Date() });
       return;
     }
-    const error = !outOfMemory(end) ? ENDED_EARLY_MESSAGE : saved ? OUT_OF_MEMORY_MESSAGE : NO_PROGRESS_MESSAGE;
-    await this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + error, error, finishedAt: new Date() });
+    if (!outOfMemory(end)) await failed('interrupted', ENDED_EARLY_MESSAGE);
+    else await failed('memory', saved ? OUT_OF_MEMORY_MESSAGE : NO_PROGRESS_MESSAGE, saved);
   }
 
   /** Tells a running job to stop at its next check, in whichever process it runs. */
@@ -490,6 +575,25 @@ export class MiningService {
     return path.join(CACHE_ROOT, String(projectId));
   }
 
+  /** Where a new clone is made; it takes the place of the one in use only when it is whole. */
+  private static freshDir(projectId: string) {
+    return `${this.repoDir(projectId)}.new`;
+  }
+
+  /** Windows keeps the files of a Git that was just ended for a moment; what still stays is cleared by the next run. */
+  private static clearClone(dir: string) {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (error) { console.warn('[mining] a clone that was not finished could not be removed yet:', (error as NodeJS.ErrnoException)?.code ?? error); }
+  }
+
+  private static async moveClone(from: string, to: string) {
+    for (let attempt = 1; ; attempt++) {
+      try { fs.renameSync(from, to); return; } catch (error) {
+        if (attempt >= 10) throw error; // Windows: a virus scanner still reads the new files
+        await new Promise(resolve => { setTimeout(resolve, 200); });
+      }
+    }
+  }
+
   /** Where the workspace's clone lives (it may not exist): read-only users such as the onboarding guide read history there. */
   public static cloneDir(projectId: string) {
     return this.repoDir(projectId);
@@ -500,7 +604,7 @@ export class MiningService {
     if (!job || job.status !== JobStatus.QUEUED) return;
     const project = await ProjectModel.findById(job.projectId);
     let secret: string | undefined;
-    const set = (patch: Record<string, unknown>) => MiningJobModel.updateOne({ _id: jobId }, { $set: patch });
+    const set = (patch: Record<string, unknown>) => MiningJobModel.updateOne({ _id: jobId }, { $set: { ...patch, lastProgressAt: new Date() } });
     const checkCancel = () => {
       if (this.cancelled.has(jobId)) throw new CancelledError();
     };
@@ -555,11 +659,20 @@ export class MiningService {
       const git = await this.ensureRepo(project, secret, async (stage, progress) => {
         checkCancel();
         await set({ stage, progress });
-      });
+      }, checkCancel);
       checkCancel();
+      // Long steps without a stage of their own still say that they go on.
+      let lastTouch = Date.now();
+      const alive = async () => {
+        checkCancel();
+        if (Date.now() - lastTouch < PROGRESS_WRITE_INTERVAL_MS) return;
+        lastTouch = Date.now();
+        await set({});
+      };
 
       await set({ stage: 'Reading commit history', progress: 8 });
       const commits = await this.listCommits(git);
+      await this.rememberFirstHeads(project, commits);
       await ProjectModel.updateOne({ _id: project._id }, { $set: { history: {
         totalCommits: commits.length,
         firstCommitDate: commits[0]?.date,
@@ -568,6 +681,7 @@ export class MiningService {
         scannedAt: new Date(),
       } } });
       await this.markVanishedCommits(String(project._id), git);
+      const headBefore = project.timeline?.head;
       const timeline = await this.markTimeline(String(project._id), git);
       await this.recordChangedFiles(String(project._id), git, commits, async (stage) => { checkCancel(); await set({ stage }); });
       const tags = await this.listTags(git);
@@ -577,7 +691,7 @@ export class MiningService {
 
       if (job.kind === JobKind.SCAN) {
         await set({ stage: 'Checking dependency counts', progress: 90 });
-        await this.rebaseline(project, git, commits);
+        await this.rebaseline(project, git, commits, alive);
         await set({ status: JobStatus.COMPLETED, stage: `Scanned ${commits.length} commits`, progress: 100, total: 0, finishedAt: new Date() });
         // A fetch can drop commits from the history (force push) or move the baseline out of it.
         this.afterHistoryChange(String(project._id));
@@ -590,17 +704,29 @@ export class MiningService {
         : { mode: job.mode ?? 'remaining', since: job.rangeSince ?? undefined, until: job.rangeUntil ?? undefined, force: !!job.force, milestonesOnly: !!job.milestonesOnly };
       const index = await this.minedIndex(String(project._id));
       // Milestones mode mines the tagged commits first; already mined commits are never mined twice (selectPending).
-      // The automatic check mines only what is newer than the newest mined commit.
+      // The automatic check mines only what is newer than the newest mined commit, or arrived since the last check.
+      const seenHeads = (await ProjectModel.findOne({ _id: project._id }).select('+watchedHeads').lean<{ watchedHeads?: string[] }>())?.watchedHeads ?? [];
       const pending = watching
-        ? selectNewCommits(commits, index, await this.newestMinedDate(String(project._id)))
+        ? selectNewCommits(commits, index, await this.minedDate(String(project._id), -1), lateCommits(commits, seenHeads, await this.minedDate(String(project._id), 1)))
         : orderForMining(selectPending(commits, index, request), tags, request);
+      // Remembered once the run is over: after a failure the next check still sees what arrived. A run started by hand only
+      // sets the first tips; what arrived since the last check stays for the next one.
+      const rememberHeads = async () => {
+        if (watching || !seenHeads.length) await ProjectModel.updateOne({ _id: project._id }, { $set: { watchedHeads: headsOf(commits) } });
+      };
       if (watching) {
         // Nothing new: leave no trace, so a check every half hour does not fill the job lists.
-        if (!pending.length) { await MiningJobModel.deleteOne({ _id: jobId }); return; }
+        if (!pending.length) {
+          await rememberHeads();
+          await MiningJobModel.deleteOne({ _id: jobId });
+          // The default branch can have moved to commits that were mined before (a fast-forward, a reset): what holds for its head is news.
+          if (timeline && timeline.head !== headBefore) this.afterHistoryChange(String(project._id));
+          return;
+        }
         await ProjectModel.updateOne({ _id: project._id }, { $set: { status: ProjectStatus.ANALYZING } });
       }
       const batches = chunk(pending, job.batchSize || batchSize());
-      await set({ total: pending.length, batchCount: batches.length, stage: pending.length ? 'Starting analysis' : 'Nothing to mine', progress: 10 });
+      await set({ total: pending.length, batchCount: batches.length, stage: pending.length ? 'Starting analysis' : 'Nothing to mine', progress: 10, analysisStartedAt: new Date() });
 
       // Mining again: the commits count as not mined for this run (no stale graph is used as a baseline), but their saved
       // snapshots stay until the new ones replace them batch by batch, so a crash or a failure loses nothing.
@@ -656,8 +782,8 @@ export class MiningService {
           try {
             await this.checkout(git, commit.hash, version);
             const current = version !== 'v1';
-            const { nodes, edges, packageLinks } = detached(extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current }));
-            const extractor = extractorLabel(version, nodes, packageLinks);
+            const { nodes, edges, packageLinks, staticLinks } = detached(extractDependencies(this.repoDir(String(project._id)), { goModules: current, javaTypes: current, packageImports: current, staticModules: current }));
+            const extractor = extractorLabel(version, nodes, packageLinks, staticLinks);
             const graph: MinedGraph = { nodes, edges, extractor, graphHash: graphHash({ nodes, edges }) };
 
             // Baseline: the nearest mined commit on this commit's first-parent line (see domain/mining/baseline.ts).
@@ -712,7 +838,11 @@ export class MiningService {
       }
 
       // Snapshots mined before (in a gap this run filled, or under the old rule) may now have a nearer base.
-      if (processedHashes.size) await this.rebaseline(project, git, commits);
+      if (processedHashes.size) {
+        await this.rebaseline(project, git, commits, alive);
+        await this.readBasesAgain(String(project._id), git, version, checkCancel);
+      }
+      await rememberHeads();
       // The job's kind already says "Automatic check" wherever jobs are listed.
       const done = watching ? `${processed - failed} new commit${processed - failed === 1 ? '' : 's'} mined` : 'Completed';
       await this.finishJob(jobId, String(project._id), false, { status: JobStatus.COMPLETED, stage: failed ? `${done}, ${failed} unreadable` : done, progress: 100, processed, failedCommits: failed, finishedAt: new Date() });
@@ -723,9 +853,9 @@ export class MiningService {
         if (job.kind === JobKind.MINE || job.kind === JobKind.WATCH) this.afterHistoryChange(String(job.projectId));
         return;
       }
-      console.error(error);
+      console.error(`[mining] job ${jobId} failed:`, redactSecret(String(error?.stack ?? error), secret));
       const message = redactSecret(String(error?.message ?? error), secret);
-      await this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + message, error: message, finishedAt: new Date() });
+      await this.finishJob(jobId, String(job.projectId), true, { status: JobStatus.FAILED, stage: 'Failed: ' + message, error: message, ...failureOf(error), finishedAt: new Date() });
     }
   }
 
@@ -739,7 +869,7 @@ export class MiningService {
     return project.visibility === 'private' ? this.projects.resolveToken(String(project._id ?? project.id)) : undefined;
   }
 
-  private static async ensureRepo(project: any, token: string | undefined, report: (stage: string, progress: number) => Promise<void>): Promise<SimpleGit> {
+  private static async ensureRepo(project: any, token: string | undefined, report: (stage: string, progress: number) => Promise<void>, checkCancel: () => void): Promise<SimpleGit> {
     const id = String(project._id);
     const dir = this.repoDir(id);
     // The token travels as a per-process HTTP header, never in the remote URL or on disk.
@@ -751,27 +881,82 @@ export class MiningService {
     const remoteUrl = validateRepoUrl(project.repoUrl);
     // The host's resolved addresses must be public as well, and git must not follow a redirect to another host,
     // which would skip both checks (and carry the token header there).
-    await assertPublicRepoAddress(remoteUrl, host => dnsLookup(host, { all: true, verbatim: true }));
+    const limits = remoteLimits();
+    const call = { limits, checkCancel };
+    const known = fs.existsSync(path.join(dir, '.git'));
+    let unreachable: unknown;
+    const lookup = async (host: string) => {
+      let found: { address: string; family: number }[] = [];
+      try {
+        await callRemote(async () => {
+          try { found = await dnsLookup(host, { all: true, verbatim: true }); } catch (error) {
+            // A name that was found before and is not now: this server has no network, or its name server does not answer.
+            if (known) throw new JobFailure('network', REMOTE_FAILURE.network!);
+            throw error;
+          }
+        }, call);
+      } catch (error) {
+        unreachable = error;
+        throw error;
+      }
+      return found;
+    };
+    try {
+      await assertPublicRepoAddress(remoteUrl, lookup);
+    } catch (error) {
+      checkCancel();
+      if (unreachable instanceof JobFailure) throw unreachable;
+      throw unreachable ? new JobFailure('not_found', (error as Error).message) : error;
+    }
     if (!allowLocalRepos()) config.push('http.followRedirects=false');
-    const remote = (baseDir: string) => simpleGit({ baseDir, config, allowEnvironment: GIT_ENV_ALLOWED })
-      .env({ ...gitSafeEnv(), GIT_ALLOW_PROTOCOL: allowLocalRepos() ? 'https:http:file' : 'https', GIT_TERMINAL_PROMPT: '0' });
+    // Only the workspace's own token is ever sent. Without this Git asks the machine's credential store: a workspace of anybody
+    // would read what the account that runs the server may read, and a helper with a window would wait for a person.
+    config.push('credential.helper=');
+    config.push(...slowTransferConfig(limits));
+    // What the other side reports while it sends (percent done) tells the watchdog and the page that the job goes on.
+    let lastReport = 0;
+    const progress = ({ stage, progress: percent }: { stage: string; progress: number }) => {
+      if (Date.now() - lastReport < PROGRESS_WRITE_INTERVAL_MS) return;
+      lastReport = Date.now();
+      report(`Reading the repository: ${stage} ${percent}%`, 4).catch(() => { /* a stop: seen by the command's own check */ });
+    };
+    // A little over Git's own limit, so Git ends first and leaves nothing running.
+    const remote = (baseDir: string, abort: AbortSignal) => simpleGit({ baseDir, config, abort, progress, unsafe: { allowUnsafeCredentialHelper: true }, timeout: { block: limits.idleMs + 10_000 }, allowEnvironment: GIT_ENV_ALLOWED })
+      .env({ ...gitSafeEnv(), LC_ALL: 'C', GIT_ALLOW_PROTOCOL: allowLocalRepos() ? 'https:http:file' : 'https', GIT_TERMINAL_PROMPT: '0' });
 
-    if (fs.existsSync(path.join(dir, '.git'))) {
+    const again = (stage: string) => async (attempt: number, of: number) => report(`${stage} (the connection failed, try ${attempt} of ${of})`, 2);
+
+    if (known) {
       await report('Fetching new commits', 3);
-      const git = remote(dir);
       try {
         // --tags: a release tagged on an older commit is a milestone too, not only tags on newly fetched commits.
-        await git.fetch(['origin', '--prune', '--tags', '+refs/heads/*:refs/remotes/origin/*']);
+        await callRemote(abort => remote(dir, abort).fetch(['origin', '--prune', '--tags', '+refs/heads/*:refs/remotes/origin/*']), { ...call, onRetry: again('Fetching new commits') });
         // A fetch leaves origin/HEAD where the clone put it; the remote's default branch may have changed since (Q-30).
-        try { await git.raw(['remote', 'set-head', 'origin', '--auto']); } catch { /* keep the default branch known so far */ }
-        return git;
-      } catch {
-        fs.rmSync(dir, { recursive: true, force: true }); // corrupt cache: fall through to a fresh clone
+        try { await callRemote(abort => remote(dir, abort).raw(['remote', 'set-head', 'origin', '--auto']), { ...call, limits: { ...limits, waitsMs: [] } }); } catch { checkCancel(); /* keep the default branch known so far */ }
+        return simpleGit(dir);
+      } catch (error) {
+        checkCancel();
+        // The remote or the machine is the trouble, not the clone: it stays as it is, for the next run and for the pages that read it.
+        if (error instanceof JobFailure) throw error;
+        console.warn(`[mining] project ${id}: the clone could not be updated and is made again:`, redactSecret(String((error as Error)?.message ?? error), token).slice(0, 200));
       }
     }
+    // Made beside the one in use, which is replaced only by a whole clone: a failure here takes nothing away.
+    const fresh = this.freshDir(id);
+    const empty = () => { this.clearClone(fresh); fs.mkdirSync(fresh, { recursive: true }); };
     await report('Cloning repository', 2);
-    fs.mkdirSync(dir, { recursive: true });
-    await remote(dir).clone(remoteUrl, '.', ['--no-checkout']);
+    try {
+      empty();
+      await callRemote(abort => remote(fresh, abort).clone(remoteUrl, '.', ['--no-checkout']), {
+        ...call, onRetry: async (attempt, of) => { empty(); await again('Cloning repository')(attempt, of); },
+      });
+      checkCancel();
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await this.moveClone(fresh, dir);
+    } catch (error) {
+      this.clearClone(fresh);
+      throw error;
+    }
     return simpleGit(dir);
   }
 
@@ -935,6 +1120,21 @@ export class MiningService {
     }
   }
 
+  /**
+   * For a workspace mined before its tips were remembered (watchedHeads): takes them from the commits recorded by the runs
+   * before this one, so what this fetch brings is seen as arrived late already at the first automatic check. Only when
+   * those records hold every commit the last run counted: with one missing, a commit left out on purpose could pass for a
+   * late one, and the check then goes by date alone. Called before this run writes its own counts and records.
+   */
+  private static async rememberFirstHeads(project: { _id: unknown; history?: { totalCommits?: number } | null }, commits: CommitRef[]): Promise<void> {
+    const projectId = String(project._id), counted = project.history?.totalCommits ?? 0;
+    if (!counted || !(await this.minedDate(projectId, 1))) return;
+    if ((await ProjectModel.findOne({ _id: project._id }).select('+watchedHeads').lean<{ watchedHeads?: string[] }>())?.watchedHeads?.length) return;
+    const recorded = new Set((await CommitChangeModel.find({ projectId }).select('hash -_id').lean()).map(r => r.hash));
+    const before = commits.filter(c => recorded.has(c.hash));
+    if (before.length === counted) await ProjectModel.updateOne({ _id: project._id }, { $set: { watchedHeads: headsOf(before) } });
+  }
+
   private static async minedIndex(projectId: string): Promise<MinedIndex> {
     const index: MinedIndex = { full: new Set(), short: new Set() };
     for await (const s of SnapshotModel.find({ projectId }).select('hash fullHash').lean().cursor()) {
@@ -944,13 +1144,13 @@ export class MiningService {
     return index;
   }
 
-  /** The graph of a mined commit, by full hash; legacy snapshots stored only the 7-character hash. */
-  /** The date of the newest mined commit; null when nothing was mined. */
-  private static async newestMinedDate(projectId: string): Promise<Date | null> {
-    const newest = await SnapshotModel.findOne({ projectId }).sort({ date: -1 }).select('date').lean<{ date?: Date }>();
-    return newest?.date ? new Date(newest.date) : null;
+  /** The date of the newest (-1) or oldest (1) mined commit; null when nothing was mined. */
+  private static async minedDate(projectId: string, order: 1 | -1): Promise<Date | null> {
+    const found = await SnapshotModel.findOne({ projectId }).sort({ date: order }).select('date').lean<{ date?: Date }>();
+    return found?.date ? new Date(found.date) : null;
   }
 
+  /** The graph of a mined commit, by full hash; legacy snapshots stored only the 7-character hash. */
   private static async loadGraph(projectId: string, hash: string): Promise<MinedGraph | null> {
     const s = (await SnapshotModel.findOne({ projectId, fullHash: hash }).select('nodes edges extractor graphHash').lean())
       ?? (await SnapshotModel.findOne({ projectId, hash: hash.substring(0, 7) }).select('nodes edges extractor graphHash').lean());
@@ -1047,7 +1247,7 @@ export class MiningService {
    * nearer commit in between, or the snapshot was counted under the old rule (previous snapshot in time, whatever its
    * branch) and has no baseHash. Its evidence record is redone to match. Commits no longer in the history keep their counts.
    */
-  private static async rebaseline(project: any, git: SimpleGit, commits: CommitRef[]): Promise<number> {
+  private static async rebaseline(project: any, git: SimpleGit, commits: CommitRef[], alive: () => Promise<void> = async () => {}): Promise<number> {
     const projectId = String(project._id);
     const parents: ParentIndex = new Map(commits.map(c => [c.hash, c.parents]));
     const byFull = new Map(commits.map(c => [c.hash, c]));
@@ -1068,6 +1268,7 @@ export class MiningService {
       const settled = row.baselineStatus === 'incompatible' ? row.incompatibleBase : row.baseHash;
       const sameBase = !candidate || `${row.baseExtractor ?? 'v1'}:${row.baseGraphHash ?? ''}` === fingerprint.get(candidate);
       if (settled === candidate && sameBase) continue;
+      await alive();
       const after = await this.loadGraph(projectId, full);
       if (!after) continue;
       const { before, diff, ...baseline } = this.measure(candidate, candidate ? await this.loadGraph(projectId, candidate) : null, after);
@@ -1081,6 +1282,31 @@ export class MiningService {
       recounted++;
     }
     return recounted;
+  }
+
+  /**
+   * After an upgrade the first commit mined has a base that an older extractor version read, and a dependency missing from
+   * it may only have been read differently. The base is read once more, by the version of today, for the conformance check
+   * alone (BaseReadingModel): the stored snapshot, its counts and evidence, and what was measured against it stay. One
+   * commit per branch at most, since later commits have a base of the same version. A failure costs only that comparison.
+   */
+  private static async readBasesAgain(projectId: string, git: SimpleGit, version: ExtractorVersion, checkCancel: () => void): Promise<void> {
+    if (version === 'v1') return;
+    try {
+      const rows = await SnapshotModel.find({ projectId, baselineStatus: 'incompatible', missingSince: null }).select('incompatibleBase').lean() as { incompatibleBase?: string }[];
+      const bases = [...new Set(rows.map(r => r.incompatibleBase).filter((h): h is string => !!h))];
+      if (!bases.length) return;
+      const known = new Set((await BaseReadingModel.find({ projectId, fullHash: { $in: bases } }).select('fullHash -_id').lean()).map(r => r.fullHash));
+      for (const fullHash of bases.filter(h => !known.has(h))) {
+        checkCancel();
+        await this.checkout(git, fullHash, version);
+        const { nodes, edges, packageLinks, staticLinks } = detached(extractDependencies(this.repoDir(projectId), { goModules: true, javaTypes: true, packageImports: true, staticModules: true }));
+        await BaseReadingModel.updateOne({ projectId, fullHash }, { $set: { extractor: extractorLabel(version, nodes, packageLinks, staticLinks), nodes, edges } }, { upsert: true });
+      }
+    } catch (error) {
+      if (error instanceof CancelledError) throw error;
+      console.warn(`[mining] project ${projectId}: a base mined by an older version could not be read again`, error instanceof Error ? error.message : error);
+    }
   }
 
   /**

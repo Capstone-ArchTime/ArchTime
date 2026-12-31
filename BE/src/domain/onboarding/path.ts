@@ -31,7 +31,9 @@ export const isCorrectAnswer =(question: IOnboardingQuestion, choice: number): b
 export function stepProgressList(path: Pick<IOnboardingPath, "steps">, progress: Record<string, IStepProgress> | undefined) {
   return path.steps.map(step => {
     const entry = progress?.[step.id];
-    return { stepId: step.id, completed: !!entry?.completedAt, completedAt: entry?.completedAt ?? null, attempts: entry?.attempts ?? 0 };
+    return { stepId: step.id, completed: !!entry?.completedAt, completedAt: entry?.completedAt ?? null, attempts: entry?.attempts ?? 0,
+      // A finished question: right, or out of tries. Null while it is open, and for a step without a question.
+      correct: step.kind === "question" && entry?.completedAt ? answeredRight(entry) : null };
   });
 }
 

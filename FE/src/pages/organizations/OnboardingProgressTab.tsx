@@ -28,17 +28,20 @@ export default function OnboardingProgressTab({ organization }: { organization: 
   if (!data) return <Skeleton active paragraph={{ rows: 4 }} />;
   if (!data.totals.paths) return <div className={featurePanel}><Empty description={m('noPaths')} /></div>;
 
-  const pathRows = data.workspaces.flatMap(w => w.paths.map(p => ({ ...p, key: `${w.projectId}:${p.pathId}`, projectName: w.projectName })));
+  const workspaces = data.workspaces ?? [], learners = data.learners ?? [], detailed = workspaces.length > 0;
+  const pathRows = workspaces.flatMap(w => w.paths.map(p => ({ ...p, key: `${w.projectId}:${p.pathId}`, projectName: w.projectName })));
   return (
     <div className="space-y-3">
-      <p className="text-sm text-[var(--at-muted)]">{m('progressIntro')}</p>
-      <div className={`${featurePanel} grid grid-cols-2 gap-4 sm:grid-cols-4`}>
+      <p className="text-sm text-[var(--at-muted)]">{detailed ? m('progressIntro') : m('totalsOnly')}</p>
+      <div className={`${featurePanel} grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6`}>
         <Statistic title={m('people')} value={data.totals.people} />
         <Statistic title={m('assigned')} value={data.totals.assignments} />
         <Statistic title={m('completed')} value={data.totals.completed} />
+        {data.totals.passed !== undefined && <Statistic title={m('passed')} value={data.totals.passed} />}
+        {data.totals.notPassed !== undefined && <Statistic title={m('notPassed')} value={data.totals.notPassed} />}
         <Statistic title={m('average')} value={data.totals.averagePercent} suffix="%" />
       </div>
-      <Segmented value={view} onChange={v => setView(v as 'path' | 'learner')} options={[{ value: 'path', label: m('byPath') }, { value: 'learner', label: m('byLearner') }]} />
+      {detailed && <><Segmented value={view} onChange={v => setView(v as 'path' | 'learner')} options={[{ value: 'path', label: m('byPath') }, { value: 'learner', label: m('byLearner') }]} />
       <div className={featurePanel}>
         {view === 'path' ? (
           <Table size="small" rowKey="key" pagination={false} dataSource={pathRows} scroll={{ x: true }}
@@ -50,7 +53,7 @@ export default function OnboardingProgressTab({ organization }: { organization: 
               { title: m('average'), dataIndex: 'averagePercent', render: (v: number) => <Progress percent={v} size="small" /> },
             ]} />
         ) : (
-          <Table size="small" rowKey={r => `${r.userId}:${r.pathId}`} dataSource={data.learners} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: true }}
+          <Table size="small" rowKey={r => `${r.userId}:${r.pathId}`} dataSource={learners} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: true }}
             columns={[
               { title: m('learner'), key: 'who', render: (_, r) => <span>{r.name ?? r.userId}<br /><span className="text-xs text-[var(--at-muted)]">{r.email}</span></span> },
               { title: m('workspace'), dataIndex: 'projectName' },
@@ -59,7 +62,7 @@ export default function OnboardingProgressTab({ organization }: { organization: 
               { title: m('lastActivity'), dataIndex: 'lastActivityAt', render: (v: string) => formatDateTime(v) },
             ]} />
         )}
-      </div>
+      </div></>}
     </div>
   );
 }

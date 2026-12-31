@@ -51,6 +51,16 @@ export async function getBillingOverview(space: Space, signal?: AbortSignal): Pr
   return (await apiRequest<Envelope<BillingOverview>>(`/billing/overview?${spaceQuery(space)}`, { signal })).data;
 }
 
+/**
+ * How many people a space has beyond what its plan covers, after a plan ended or was renewed smaller. They all stay:
+ * only adding people waits until the numbers fit again.
+ */
+export function membersOver(view: Pick<BillingOverview, 'space' | 'limits' | 'usage' | 'seats'>): number {
+  if (view.space.kind !== 'organization') return 0;
+  const [used, limit] = view.seats ? [view.seats.occupied, view.seats.purchased] : [view.usage.members, view.limits.members];
+  return limit === null ? 0 : Math.max(0, used - limit);
+}
+
 export async function quoteOrder(space: Space, order: OrderRequest, signal?: AbortSignal): Promise<Quote> {
   return (await apiRequest<Envelope<Quote>>('/billing/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...spaceBody(space), ...order }), signal })).data;
 }
@@ -129,9 +139,10 @@ export async function reconcilePayments(): Promise<{ checked: number; paid: numb
 // ── UC-34 ──
 
 export type OnboardingProgress = {
-  workspaces: { projectId: string; projectName: string; paths: { pathId: string; title: string; status: string; steps: number; learners: number; completed: number; averagePercent: number }[] }[];
-  learners: { userId: string; name: string | null; email: string | null; projectId: string; projectName: string; pathId: string; pathTitle: string; done: number; total: number; percent: number; assignedAt: string; lastActivityAt: string }[];
-  totals: { workspaces: number; paths: number; people: number; assignments: number; completed: number; averagePercent: number };
+  /** Absent or empty when the server gives an owner the totals only. */
+  workspaces?: { projectId: string; projectName: string; paths: { pathId: string; title: string; status: string; steps: number; learners: number; completed: number; averagePercent: number }[] }[];
+  learners?: { userId: string; name: string | null; email: string | null; projectId: string; projectName: string; pathId: string; pathTitle: string; done: number; total: number; percent: number; assignedAt: string; lastActivityAt: string }[];
+  totals: { workspaces: number; paths: number; people: number; assignments: number; completed: number; averagePercent: number; passed?: number; notPassed?: number };
 };
 
 export async function getOnboardingProgress(orgId: string, signal?: AbortSignal): Promise<OnboardingProgress> {

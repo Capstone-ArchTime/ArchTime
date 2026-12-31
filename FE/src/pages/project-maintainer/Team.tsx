@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { App, AutoComplete, Button, Empty, Form, Input, Modal, Select, Spin, Table, Tag } from 'antd';
 import FeaturePage from '@/components/FeaturePage';
 import type { ProjectSummary } from '@/features/project-data';
@@ -28,7 +29,7 @@ const MSG = defineMessages({
   active: 'active', invited: 'invited', actions: 'Actions', owner: 'Workspace owner', revokeLabel: 'Revoke {name} from {workspace}', removeLabel: 'Remove {name} from {workspace}', revoke: 'Revoke', remove: 'Remove',
   inviteTitle: 'Invite member to {name}', workspaceWord: 'workspace', send: 'Send invitation', email: 'Email', pickMember: 'Pick a member of the organization, or type a name or email',
   onlyMembers: 'Only members of the organization can be invited here. {count} are not in this workspace yet.', onlyMembers_one: 'Only members of the organization can be invited here. 1 is not in this workspace yet.',
-  nobodyLeft: 'Every member of the organization is already in this workspace. Someone new is invited to the organization first.', noMatch: 'No member of the organization matches', waiting: 'invited, not answered yet', workspaceRole: 'Workspace role',
+  openOrg: 'Open the organization to invite someone new', nobodyLeft: 'Every member of the organization is already in this workspace. Someone new is invited to the organization first.', noMatch: 'No member of the organization matches', waiting: 'invited, not answered yet', workspaceRole: 'Workspace role',
 }, {
   title: 'Nhóm', loadFailed: 'Không tải được nhóm.', sent: 'Đã gửi lời mời tới {email}. Người đã có tài khoản ArchTime cũng nhận được trong hệ thống.', sendFailed: 'Không gửi được lời mời.', roleUpdated: 'Đã cập nhật vai trò.', roleFailed: 'Không cập nhật được vai trò.',
   revokeTitle: 'Thu hồi lời mời?', removeTitle: 'Xoá thành viên?', revokeBody: 'Lời mời đang chờ của {email} vào {workspace} sẽ bị huỷ.', removeBody: '{name} sẽ không còn quyền truy cập {workspace}.',
@@ -38,7 +39,7 @@ const MSG = defineMessages({
   active: 'đang hoạt động', invited: 'đã mời', actions: 'Thao tác', owner: 'Chủ sở hữu không gian làm việc', revokeLabel: 'Thu hồi lời mời {name} khỏi {workspace}', removeLabel: 'Xoá {name} khỏi {workspace}', revoke: 'Thu hồi', remove: 'Xoá',
   inviteTitle: 'Mời thành viên vào {name}', workspaceWord: 'không gian làm việc', send: 'Gửi lời mời', email: 'Email', pickMember: 'Chọn thành viên tổ chức, hoặc gõ tên hay email',
   onlyMembers: 'Chỉ mời được thành viên của tổ chức. Còn {count} người chưa ở trong không gian làm việc này.',
-  nobodyLeft: 'Mọi thành viên tổ chức đều đã ở trong không gian làm việc này. Người mới cần được mời vào tổ chức trước.', noMatch: 'Không có thành viên tổ chức nào khớp', waiting: 'đã mời, chưa trả lời', workspaceRole: 'Vai trò trong không gian làm việc',
+  openOrg: 'Mở tổ chức để mời người mới', nobodyLeft: 'Mọi thành viên tổ chức đều đã ở trong không gian làm việc này. Người mới cần được mời vào tổ chức trước.', noMatch: 'Không có thành viên tổ chức nào khớp', waiting: 'đã mời, chưa trả lời', workspaceRole: 'Vai trò trong không gian làm việc',
 });
 
 export default function Team() {
@@ -278,7 +279,7 @@ function TeamView({ projects }: { projects: ProjectSummary[] }) {
             label={m('email')}
             rules={[{ required: true }, { type: 'email' }]}
             validateTrigger="onBlur" // a name typed to look someone up is not a wrong address yet
-            extra={candidates && m(candidates.length ? 'onlyMembers' : 'nobodyLeft', { count: candidates.length })}
+            extra={candidates && <>{m(candidates.length ? 'onlyMembers' : 'nobodyLeft', { count: candidates.length })}{invitingOrg && <> <Link to={`/organizations/${encodeURIComponent(invitingOrg)}?tab=members`} className="text-[var(--at-link)] hover:underline">{m('openOrg')}</Link></>}</>}
           >
             {candidates ? (
               <AutoComplete

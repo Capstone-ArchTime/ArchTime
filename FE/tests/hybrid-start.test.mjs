@@ -33,7 +33,8 @@ test('the usual page stands behind it: without the pilot, by choice, and when th
 
 test('every way the usual page opens is on the pilot too', () => {
   const usual = read('../src/components/onboarding/WorkspaceStart.tsx');
-  for (const call of ['onContainers', 'onMap', 'onChallenge', 'onMine', 'onComponent', 'learningHref(', 'mentorHref(', 'askAi.ask(', "projectHref(projectId, '/compare'", '<WhereToStart', 'featureLink(why)', 'keyDecisions(', 'peopleToAsk', 'pathOfWorkspace(', 'shownStyles(', 'EVOLUTION_MARK', 'projectRoleLabel('])
+  for (const view of [usual,pilot]) assert.doesNotMatch(view, /mentorHref\(/, 'Use the shared panel without leaving onboarding');
+  for (const call of ['onContainers', 'onMap', 'onChallenge', 'onMine', 'onComponent', 'learningHref(', 'useAskAi()', 'askAi.ask(', "projectHref(projectId, '/compare'", '<WhereToStart', 'featureLink(why)', 'keyDecisions(', 'peopleToAsk', 'pathOfWorkspace(', 'shownStyles(', 'EVOLUTION_MARK', 'projectRoleLabel('])
     // The pilot draws the same list from the guide it has checked (ReadingOrder), instead of asking for one again.
     { assert.ok(usual.includes(call) || call === 'peopleToAsk', `usual: ${call}`); assert.ok(pilot.includes(call === '<WhereToStart' ? '<ReadingOrder' : call), `pilot: ${call}`); }
   // FeatureEntries: a question, another one, every screen, the search.

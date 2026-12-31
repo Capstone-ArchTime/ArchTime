@@ -1,6 +1,10 @@
 import type { ChatEvidence } from './chat-answer';
+import { readFocus } from './ask-ai.ts';
+import type { AskFocus } from './ask-ai.ts';
 import { hx } from './helper-messages.ts';
 import { formatDate } from '../i18n/format.ts';
+import { readDocumentSources } from './document-sources.ts';
+import type { DocumentSource } from './document-sources.ts';
 
 export interface ChatModelNote { name: string; host: string; external: boolean }
 
@@ -14,9 +18,18 @@ export interface ChatMessage {
   timestamp: Date;
   evidence?: ChatEvidence | null;
   labelCheck?: LabelCheck | null;
+  /** The documents behind the answer; absent from older ones. */
+  documentSources?: DocumentSource[];
   isError?: boolean;
+  /** Asking the same question again may work: when (ms since 1970), or 0 for at once. */
+  retryAt?: number;
   /** The answer arrived but could not be written to the saved history. */
   unsaved?: boolean;
+  /** Shown in place of the question sent (a quick explanation sends its brevity rule too). */
+  shown?: string;
+  /** What the question was asked about, and the snapshot the page showed then. */
+  focus?: AskFocus;
+  snapshotId?: string;
 }
 
 /** One row of the saved-chats list. */
@@ -29,6 +42,10 @@ export interface StoredMessage {
   evidence?: ChatEvidence | null;
   model?: ChatModelNote | null;
   labelCheck?: unknown;
+  documentSources?: unknown;
+  /** Newer servers keep these with a question; older ones leave them out. */
+  focus?: unknown;
+  snapshotId?: unknown;
   createdAt: string;
 }
 
@@ -67,14 +84,21 @@ const when = (iso: string): Date => {
 
 /** Turns a saved conversation back into messages the chat can show; anything malformed is skipped, not shown broken. */
 export function fromStored(messages: readonly unknown[], nextId: (prefix: string) => string): ChatMessage[] {
-  return messages.filter(isStored).map(message => ({
-    id: nextId(message.role),
-    role: message.role,
-    content: message.content,
-    timestamp: when(message.createdAt),
-    evidence: message.role === 'assistant' ? message.evidence ?? null : null,
-    ...(message.role === 'assistant' && message.labelCheck ? { labelCheck: readLabelCheck(message.labelCheck) } : {}),
-  }));
+  return messages.filter(isStored).map(message => {
+    const focus = readFocus(message.focus);
+    const documentSources = message.role === 'assistant' ? readDocumentSources(message.documentSources) : [];
+    return {
+      id: nextId(message.role),
+      role: message.role,
+      content: message.content,
+      timestamp: when(message.createdAt),
+      evidence: message.role === 'assistant' ? message.evidence ?? null : null,
+      ...(message.role === 'assistant' && message.labelCheck ? { labelCheck: readLabelCheck(message.labelCheck) } : {}),
+      ...(documentSources.length ? { documentSources } : {}),
+      ...(focus ? { focus } : {}),
+      ...(typeof message.snapshotId === 'string' && message.snapshotId ? { snapshotId: message.snapshotId } : {}),
+    };
+  });
 }
 
 /** The model that gave the last answer of a saved conversation, for the footer note. */

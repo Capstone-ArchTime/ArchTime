@@ -150,7 +150,7 @@ test("ProjectRules: creates, toggles, updates and evaluates architecture rules",
 
   const createRule = new CreateProjectRuleUseCase(workspaceRepo, projectRepo);
   const getRules = new GetProjectRulesUseCase(workspaceRepo, projectRepo);
-  const toggleRule = new ToggleProjectRuleUseCase(workspaceRepo, projectRepo);
+  const toggleRule = new ToggleProjectRuleUseCase(workspaceRepo);
   const evaluateRules = new EvaluateProjectRulesUseCase(workspaceRepo, projectRepo);
 
   // 1. Create a forbidden rule: Web cannot call DB directly

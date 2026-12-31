@@ -1,5 +1,6 @@
 import { apiRequest, apiStream, ApiError } from '../api/client.ts';
 import { defineMessages, message } from '../i18n/define.ts';
+import { projectHref } from './project-routes.ts';
 import { getLanguage, localeTag, type Language } from '../i18n/index.ts';
 
 // The bell in the header: the server stores what happened (a kind and its values) and pushes each new notification
@@ -19,6 +20,11 @@ const MSG = defineMessages({
   findingsTitle: '{count} new conformance findings', findingsTitle_one: '1 new conformance finding',
   findingsBody: 'Code in {project} departs from its confirmed component diagram.',
   someProject: 'a workspace',
+  fixTitle: 'Fix requested: {what}', fixBody: '{by} asked you to fix a conformance finding in {project}.', aFinding: 'a conformance finding',
+  approvalTitle: 'Proposal to review: {title}', approvalBody: '{by} proposed a change to {project}. Open it to approve or reject.', aProposal: 'a proposal', aMember: 'A member',
+  needsManagerTitle: '{project} needs a project manager', needsManagerBody: '{by} proposed a change there, and nobody can review it. Open the organization to name a project manager.',
+  approvedTitle: 'Approved: {title}', rejectedTitle: 'Rejected: {title}', decidedBody: 'Your proposal in {project} was reviewed.',
+  resolvedTitle: '{count} findings resolved', resolvedTitle_one: '1 finding resolved', resolvedBody: 'Commit {hash} in {project} no longer has them.', resolvedBody_one: 'Commit {hash} in {project} no longer has it.', resolvedBodyNoHash: 'New commits in {project} no longer have them.', resolvedBodyNoHash_one: 'New commits in {project} no longer have it.',
   inviteTitle: 'Invitation to {organization}',
   inviteBody: '{inviter} invited you as {role}. Open Organizations to accept or decline.',
   someOrganization: 'an organization', someone: 'An owner', roleOwner: 'an owner', roleMember: 'a member',
@@ -36,6 +42,11 @@ const MSG = defineMessages({
   findingsTitle: '{count} phát hiện tuân thủ mới',
   findingsBody: 'Mã nguồn trong {project} lệch khỏi sơ đồ thành phần đã xác nhận.',
   someProject: 'một không gian làm việc',
+  fixTitle: 'Yêu cầu sửa: {what}', fixBody: '{by} nhờ bạn sửa một phát hiện tuân thủ trong {project}.', aFinding: 'một phát hiện tuân thủ',
+  approvalTitle: 'Đề xuất cần duyệt: {title}', approvalBody: '{by} đề xuất một thay đổi cho {project}. Mở để duyệt hoặc từ chối.', aProposal: 'một đề xuất', aMember: 'Một thành viên',
+  needsManagerTitle: '{project} cần một quản lý dự án', needsManagerBody: '{by} đã đề xuất một thay đổi ở đó nhưng chưa ai duyệt được. Mở tổ chức để chỉ định quản lý dự án.',
+  approvedTitle: 'Đã duyệt: {title}', rejectedTitle: 'Bị từ chối: {title}', decidedBody: 'Đề xuất của bạn trong {project} đã được xem xét.',
+  resolvedTitle: '{count} phát hiện đã được khắc phục', resolvedBody: 'Commit {hash} trong {project} không còn các vấn đề này.', resolvedBodyNoHash: 'Các commit mới trong {project} không còn các vấn đề này.',
   inviteTitle: 'Lời mời tham gia {organization}',
   inviteBody: '{inviter} mời bạn với vai trò {role}. Mở trang Tổ chức để chấp nhận hoặc từ chối.',
   someOrganization: 'một tổ chức', someone: 'Một chủ sở hữu', roleOwner: 'chủ sở hữu', roleMember: 'thành viên',
@@ -69,6 +80,30 @@ export function describeNotification(n: AppNotification, language: Language = ge
     const count = Math.max(1, Math.floor(Number(n.params.count)) || 1);
     const name = typeof n.params.projectName === 'string' && n.params.projectName.trim() ? n.params.projectName : message(MSG, 'someProject', undefined, language);
     return { title: message(MSG, 'findingsTitle', { count }, language), body: message(MSG, 'findingsBody', { project: name }, language) };
+  }
+  if (n.kind === 'approval.requested' || n.kind === 'approval.decided') {
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const project = text(n.params.projectName) || message(MSG, 'someProject', undefined, language), title = text(n.params.title) || message(MSG, 'aProposal', undefined, language);
+    if (n.kind === 'approval.requested') return { title: message(MSG, 'approvalTitle', { title }, language), body: message(MSG, 'approvalBody', { by: text(n.params.requestedByName) || message(MSG, 'aMember', undefined, language), project }, language) };
+    const reason = text(n.params.reason);
+    return { title: message(MSG, n.params.status === 'approved' ? 'approvedTitle' : 'rejectedTitle', { title }, language), body: message(MSG, 'decidedBody', { project }, language) + (reason ? ` ${reason}` : '') };
+  }
+  if (n.kind === 'approval.needs-manager') {
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const project = text(n.params.projectName) || message(MSG, 'someProject', undefined, language), by = text(n.params.requestedByName) || message(MSG, 'aMember', undefined, language);
+    return { title: message(MSG, 'needsManagerTitle', { project }, language), body: message(MSG, 'needsManagerBody', { by }, language) };
+  }
+  if (n.kind === 'conformance.fix-requested' || n.kind === 'conformance.resolved') {
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const project = text(n.params.projectName) || message(MSG, 'someProject', undefined, language);
+    if (n.kind === 'conformance.resolved') {
+      const count = Math.max(1, Math.floor(Number(n.params.count)) || 1), hash = text(n.params.hash).slice(0, 7);
+      return { title: message(MSG, 'resolvedTitle', { count }, language), body: hash ? message(MSG, 'resolvedBody', { count, hash, project }, language) : message(MSG, 'resolvedBodyNoHash', { count, project }, language) };
+    }
+    const from = text(n.params.sourceName), to = text(n.params.targetName);
+    const what = from && to && from !== to ? `${from} → ${to}` : from || to || message(MSG, 'aFinding', undefined, language);
+    const by = text(n.params.requestedByName) || message(MSG, 'aManager', undefined, language), note = text(n.params.note);
+    return { title: message(MSG, 'fixTitle', { what }, language), body: message(MSG, 'fixBody', { by, project }, language) + (note ? ` ${note}` : '') };
   }
   if (n.kind === 'organization.invitation') {
     const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
@@ -111,16 +146,27 @@ export function describeNotification(n: AppNotification, language: Language = ge
 export function notificationTarget(n: Pick<AppNotification, 'kind' | 'params' | 'link'>): string {
   const id = n.params.organizationId;
   if (n.kind === 'organization.invitation' && typeof id === 'string' && id.trim()) return `/organizations?invitation=${encodeURIComponent(id.trim())}`;
+  // Where a project manager is named; and a decision opens the author's own proposals, since a member has no approval queue.
+  if (n.kind === 'approval.needs-manager' && typeof id === 'string' && id.trim()) return `/organizations/${encodeURIComponent(id.trim())}?tab=workspaces`;
+  if (n.kind === 'approval.decided' && typeof n.params.projectId === 'string' && n.params.projectId) return projectHref(n.params.projectId, '/propose-change');
+  // A requested fix opens on that finding, whichever commit it was found in.
+  const { projectId, findingId } = n.params;
+  if (n.kind === 'conformance.fix-requested' && typeof projectId === 'string' && projectId && typeof findingId === 'string' && findingId) {
+    return projectHref(projectId, '/project-maintainer/conformance', { finding: findingId });
+  }
+  if (n.kind === 'conformance.resolved' && typeof projectId === 'string' && projectId) return projectHref(projectId, '/project-maintainer/conformance', { view: 'resolved' });
   return n.link;
 }
 
 /** Which picture the bell shows beside a notification, and whether it asks for something to be fixed. */
-export type NotificationLook = 'findings' | 'invitation' | 'learning' | 'attention' | 'done';
+export type NotificationLook = 'findings' | 'invitation' | 'learning' | 'attention' | 'done' | 'review';
 export function notificationLook(kind: string): NotificationLook {
   if (kind === 'organization.invitation' || kind === 'workspace.invitation') return 'invitation';
   if (kind === 'onboarding.assigned') return 'learning';
   if (kind === 'onboarding.steps-outdated') return 'attention';
-  if (kind === 'onboarding.finished') return 'done';
+  if (kind === 'onboarding.finished' || kind === 'conformance.resolved') return 'done';
+  if (kind === 'conformance.fix-requested') return 'attention';
+  if (kind.startsWith('approval.')) return 'review';
   return 'findings';
 }
 

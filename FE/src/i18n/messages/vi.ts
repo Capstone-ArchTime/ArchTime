@@ -119,6 +119,9 @@ export const vi: Record<Exclude<MessageKey, `${string}_one`>, string> = {
   'profile.github.cancelled': 'Đã huỷ liên kết GitHub.',
   'profile.github.expired': 'Yêu cầu liên kết đã hết hạn. Hãy thử lại.',
   'profile.github.unavailable': 'Đăng nhập bằng GitHub chưa được cấu hình hoặc tạm thời không dùng được.',
+  'profile.github.network': 'GitHub không trả lời. Hãy thử lại sau ít phút.',
+  'profile.github.no_email': 'Tài khoản GitHub của bạn chưa có email đã xác minh. Hãy xác minh trên GitHub trước.',
+  'profile.github.busy': 'Có quá nhiều yêu cầu GitHub từ mạng này. Đợi vài phút rồi thử lại.',
   'profile.github.failed': 'Không liên kết được GitHub. Hãy kiểm tra tài khoản GitHub có email đã xác minh rồi thử lại.',
   'profile.github.linked': 'Đã liên kết GitHub: giờ bạn có thể đăng nhập bằng GitHub.',
 
@@ -380,6 +383,8 @@ export const vi: Record<Exclude<MessageKey, `${string}_one`>, string> = {
   'auth.activate': 'Đã có mã xác minh? Kích hoạt tài khoản',
   'auth.or': 'hoặc',
   'auth.github': 'Tiếp tục với GitHub',
+  'auth.githubOff': 'Máy chủ này chưa cấu hình đăng nhập bằng GitHub. Hãy dùng email và mật khẩu.',
+  'auth.emailOff': 'Máy chủ này hiện không gửi được email, nên mã có thể không tới. Hãy liên hệ quản trị viên, hoặc dùng tài khoản đã có.',
   'auth.haveAccount': 'Đã có tài khoản?',
   'auth.toSignIn': 'Đăng nhập →',
   'auth.noAccount': 'Chưa có tài khoản?',

@@ -35,29 +35,6 @@ export interface AdminSettingsResponse {
   data: AdminSettings;
 }
 
-export interface AdminMetrics {
-  cpu?: number;
-  memory?: number;
-  storage?: number;
-  queueCapacity?: number;
-}
-
-export interface AdminMetricsResponse {
-  data: AdminMetrics;
-}
-
-export interface ServiceStatus {
-  name: string;
-  status: 'healthy' | 'degraded' | 'down';
-  latency?: number;
-}
-
-export interface ServicesStatusResponse {
-  data: {
-    services: ServiceStatus[];
-  };
-}
-
 export async function getAdminUsers(
   params?: { query?: string; role?: string; status?: string; page?: number; limit?: number },
   signal?: AbortSignal
@@ -161,14 +138,6 @@ export async function updateAdminSettings(
     signal,
   });
   return { data: toAdminSettings(res.data) };
-}
-
-export async function getAdminMetrics(signal?: AbortSignal): Promise<AdminMetricsResponse> {
-  return apiRequest<AdminMetricsResponse>('/admin/metrics', { signal });
-}
-
-export async function getServicesStatus(signal?: AbortSignal): Promise<ServicesStatusResponse> {
-  return apiRequest<ServicesStatusResponse>('/admin/services/status', { signal });
 }
 
 // AI Model Health

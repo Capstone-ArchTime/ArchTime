@@ -6,6 +6,21 @@ import type { IProjectMemberRepository } from "../../domain/interfaces/IProjectM
 import { ProjectMemberModel } from "../database/models/ProjectMemberModel.js";
 
 export class MongoProjectMemberRepository implements IProjectMemberRepository {
+  /**
+   * `joined` is told of every person who becomes an active member, whichever way they came in (added, invited, through an
+   * organization): all of those end in addMember. `managerNamed` is told of every person given the project manager role, on
+   * joining or later; owning the project is not that role. A failure is logged and never undoes the change.
+   */
+  constructor(
+    private readonly joined?: (member: IProjectMember) => Promise<void>,
+    private readonly managerNamed?: (member: IProjectMember) => Promise<void>,
+  ) {}
+
+  private async tell(listener: ((member: IProjectMember) => Promise<void>) | undefined, member: IProjectMember | null): Promise<void> {
+    if (!listener || !member?.userId || member.status !== "active") return;
+    await listener(member).catch(error => console.warn(`[members] after a change in ${member.projectId}:`, error instanceof Error ? error.message : error));
+  }
+
   private toEntity(doc: Record<string, unknown>): IProjectMember {
     return {
       id: ((doc._id as { toString(): string })?.toString() ?? doc.id) as string,
@@ -30,7 +45,10 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
       ...member,
       email: member.email.toLowerCase().trim(),
     });
-    return this.toEntity(doc.toJSON());
+    const added = this.toEntity(doc.toJSON());
+    await this.tell(this.joined, added);
+    if (added.role === "project-maintainer" && !added.ownershipGrant) await this.tell(this.managerNamed, added);
+    return added;
   }
 
   async findByProjectAndEmail(
@@ -100,12 +118,15 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
     id: string,
     role: ProjectMemberRole,
   ): Promise<IProjectMember | null> {
+    const before = role === "project-maintainer" ? await ProjectMemberModel.findById(id).select("role").lean() : null;
     const doc = await ProjectMemberModel.findByIdAndUpdate(
       id,
       { role },
       { new: true },
     ).lean();
-    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+    const updated = doc ? this.toEntity(doc as Record<string, unknown>) : null;
+    if (before && before.role !== role) await this.tell(this.managerNamed, updated);
+    return updated;
   }
 
   async setOwnershipGrant(
@@ -124,7 +145,10 @@ export class MongoProjectMemberRepository implements IProjectMemberRepository {
       { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
       { new: true },
     ).lean();
-    return doc ? this.toEntity(doc as Record<string, unknown>) : null;
+    const updated = doc ? this.toEntity(doc as Record<string, unknown>) : null;
+    // An owner who is now also named project manager (`invitedBy` says by whom).
+    if (state.role === "project-maintainer" && !state.ownershipGrant && state.invitedBy) await this.tell(this.managerNamed, updated);
+    return updated;
   }
 
   async delete(id: string): Promise<boolean> {

@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import {
   allowArrow, arrowKey, arrowsInCode, circleArrows, clearArrow, codeDiagram, componentOf, coverage, forbidArrow, forbiddenAhead, giveFolders, isClose, layered,
   matchTemplate, matchTemplates, mergeComponents, nameNewRules, parseCode, reverseArrow, reviewArrows, startFromCode,
 } from '../src/features/diagram-setup.ts';
-import { checkConformance } from '../../BE/src/domain/architecture/conformance.ts';
+
+// The server's own check is read from its source, where a sibling .ts file is named .js, as TypeScript wants it.
+registerHooks({ resolve: (name, context, next) => next(context.parentURL?.includes('/BE/src/') && name.startsWith('.') ? name.replace(/\.js$/, '.ts') : name, context) });
+const { checkConformance } = await import('../../BE/src/domain/architecture/conformance.ts');
 
 // Setting up the component diagram without forms: from the code, from a template, then arrow by arrow.
 

@@ -1,7 +1,8 @@
-import type { IChatMessage } from "../../../domain/entities/ChatConversation.js";
+import type { DocumentSource, IChatMessage } from "../../../domain/entities/ChatConversation.js";
 import type { ChatConversationRow, IChatConversationRepository } from "../../../domain/interfaces/IChatConversationRepository.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
 import type { ChatCitations } from "./ProjectChatContext.js";
+import type { ChatFocus } from "../../../domain/mentor/focus.js";
 import type { LabelCheck } from "../../../domain/mentor/claimLabels.js";
 
 /** One exchange is two messages; a conversation stops growing here so a single document stays small. */
@@ -32,11 +33,12 @@ export interface SavedAnswer {
   usage: { inputTokens: number; outputTokens: number } | null;
   /** What the FACT / citation check changed, kept with the answer as its record. */
   labelCheck?: LabelCheck;
+  documentSources?: DocumentSource[];
 }
 
 export interface ConversationSummary { id: string; title: string; messageCount: number; createdAt: Date; updatedAt: Date }
 export interface ConversationDetail extends ConversationSummary {
-  messages: { role: "user" | "assistant"; content: string; evidence: ChatCitations | null; model: IChatMessage["model"] | null; createdAt: Date; labelCheck?: IChatMessage["labelCheck"] }[];
+  messages: { role: "user" | "assistant"; content: string; evidence: ChatCitations | null; model: IChatMessage["model"] | null; createdAt: Date; labelCheck?: IChatMessage["labelCheck"]; documentSources?: DocumentSource[]; focus?: ChatFocus; snapshotId?: string }[];
 }
 
 const summaryOf = (row: ChatConversationRow): ConversationSummary => ({
@@ -58,13 +60,17 @@ export class ChatHistoryUseCases {
   }
 
   /** Adds one question and its answer, creating the conversation when there is none yet. */
-  async append(input: { conversationId: string | null; projectId: string; userId: string; question: string; askedAt: Date; answer: SavedAnswer }): Promise<{ id: string; title: string }> {
+  async append(input: { conversationId: string | null; projectId: string; userId: string; question: string; askedAt: Date; answer: SavedAnswer; focus?: ChatFocus | null; snapshotId?: string | null }): Promise<{ id: string; title: string }> {
     const entries = [
-      { role: "user", content: input.question, createdAt: input.askedAt },
+      {
+        role: "user", content: input.question, createdAt: input.askedAt,
+        ...(input.focus ? { focus: input.focus } : {}), ...(input.snapshotId ? { snapshotId: input.snapshotId } : {}),
+      },
       {
         role: "assistant", content: input.answer.content, evidence: input.answer.evidence, createdAt: new Date(),
         model: input.answer.model, ...(input.answer.usage ? { usage: input.answer.usage } : {}),
         ...(input.answer.labelCheck ? { labelCheck: input.answer.labelCheck } : {}),
+        ...(input.answer.documentSources?.length ? { documentSources: input.answer.documentSources } : {}),
       },
     ] as IChatMessage[];
 
@@ -91,6 +97,8 @@ export class ChatHistoryUseCases {
       messages: (row.messages ?? []).map(m => ({
         role: m.role, content: m.content, evidence: m.evidence ?? null, model: m.model ?? null, createdAt: m.createdAt,
         ...(m.labelCheck ? { labelCheck: m.labelCheck } : {}),
+        ...(m.documentSources?.length ? { documentSources: m.documentSources } : {}),
+        ...(m.focus ? { focus: m.focus } : {}), ...(m.snapshotId ? { snapshotId: m.snapshotId } : {}),
       })),
     };
   }

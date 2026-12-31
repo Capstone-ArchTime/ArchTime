@@ -5,7 +5,7 @@ import { UnreadFindingsUseCase } from '../src/application/use-cases/conformance/
 import { MiningService } from '../src/infrastructure/services/MiningService.ts';
 import { ConflictError } from '../src/shared/errors/AppError.ts';
 
-// D6 — after every fetch or mine the check runs by itself; maintainers and the organization owner get one e-mail per
+// D6 — after every fetch or mine the check runs by itself; project managers get one e-mail per
 // project with what is new, never the same finding twice (RF-29, BR-34); the app shows unread findings (MSG26).
 
 const day = n => new Date(Date.UTC(2026, 10, n));
@@ -38,12 +38,15 @@ test('a long list is cut at ten problems and says how many more', () => {
 function claimStore(rows) {
   return {
     rows,
-    async claimUnnotified(_p, at) {
+    async claimUnnotified(_p, at, claim) {
       const taken = rows.filter(f => !f.notifiedAt && !f.decision && !f.outdated);
-      taken.forEach(f => { f.notifiedAt = at; });
+      taken.forEach(f => { f.notifiedAt = at; f.notifyClaim = claim; });
       return taken;
     },
-    async releaseClaim(_p, at) { rows.filter(f => f.notifiedAt === at).forEach(f => { f.notifiedAt = null; }); },
+    async settleClaim(_p, claim, told, done) {
+      rows.filter(f => f.notifyClaim === claim).forEach(f => { f.notifiedTo = [...new Set([...f.notifiedTo ?? [], ...told])]; if (!done) f.notifiedAt = null; });
+    },
+    async head() { return { snapshotId: 's9', snapshotHash: 'ccccccc', commitDate: day(3) }; },
   };
 }
 const directory = (people = [{ email: 'mia@x.test', name: 'Mia' }, { email: 'owner@x.test', name: 'Olga' }]) => ({ projectName: async () => 'Shop', recipients: async () => people });
@@ -78,11 +81,47 @@ test('when no e-mail can be sent the findings are given back and go out with the
   assert.ok(store.rows[0].notifiedAt);
 });
 
-test('if one person\'s e-mail fails and another\'s goes out, the findings count as told (no resend to everybody)', async () => {
+test('if one person\'s e-mail fails and another\'s goes out, only the first is tried again, with what they missed', async () => {
   const store = claimStore([finding('k1', 'bbbbbbb', day(2))]);
-  const notifier = new FindingNotifier(store, directory(), async to => { if (to.startsWith('mia')) throw new Error('mailbox full'); }, 'x', () => day(5));
-  assert.deepEqual(await notifier.notify('p1'), { findings: 1, problems: 1, sent: 1, recipients: 2 });
+  const sent = [];
+  let clock = 5, full = true;
+  const notifier = new FindingNotifier(store, directory(), async (to, mail) => { if (full && to.startsWith('mia')) throw new Error('mailbox full'); sent.push([to, mail.subject.match(/\d+/)[0]]); }, 'https://app.example', () => day(clock++));
+  const warn = console.warn; console.warn = () => {};
+  try { assert.deepEqual(await notifier.notify('p1'), { findings: 1, problems: 1, sent: 1, recipients: 2 }); } finally { console.warn = warn; }
+  assert.equal(store.rows[0].notifiedAt, null, 'not everybody was told');
+  // A new finding meanwhile: Olga hears about that one only, Mia about both.
+  store.rows.push(finding('k2', 'ccccccc', day(3)));
+  full = false;
+  assert.deepEqual(await notifier.notify('p1'), { findings: 2, problems: 2, sent: 2, recipients: 2 });
+  assert.deepEqual(sent, [['owner@x.test', '1'], ['mia@x.test', '2'], ['owner@x.test', '1']]);
+  assert.deepEqual(await notifier.notify('p1'), { findings: 0, problems: 0, sent: 0, recipients: 0 });
+});
+
+test('someone the e-mail never reached and who no longer manages the project holds nothing up', async () => {
+  const store = claimStore([finding('k1', 'bbbbbbb', day(2), { notifiedTo: ['owner@x.test'] })]);
+  const notifier = new FindingNotifier(store, directory([{ email: 'owner@x.test', name: 'Olga' }]), async () => assert.fail('already told'), 'x', () => day(5));
+  assert.deepEqual(await notifier.notify('p1'), { findings: 0, problems: 0, sent: 0, recipients: 0 });
   assert.deepEqual(store.rows[0].notifiedAt, day(5));
+});
+
+test('the e-mail says up to which commit the problem is still there, keeps commit messages apart, and links to each finding', async () => {
+  const store = claimStore([finding('k1', 'ccccccc', day(3)), finding('c1', 'aaaaaaa', day(1), { type: 'convention', severity: 'warning', ruleName: 'No task.' })]);
+  const mails = [];
+  const notifier = new FindingNotifier(store, directory([{ email: 'mia@x.test', name: 'Mia' }]), async (_to, mail) => { mails.push(mail); }, 'https://app.example', () => day(5));
+  await notifier.notify('p 1');
+  const page = 'https://app.example/project-maintainer/conformance?project=p%201';
+  assert.match(mails[0].text, /Checked up to commit ccccccc of the default branch/);
+  assert.match(mails[0].text, /No task\..*about the message of that commit, not about the code/);
+  assert.ok(mails[0].text.includes(`${page}&finding=k1%40ccccccc`) && mails[0].text.includes(`${page}&finding=c1%40aaaaaaa`));
+  assert.ok(mails[0].text.endsWith(`${page}&snapshotId=s9`), 'several problems: the commit that has them');
+  assert.ok(mails[0].html.includes('&amp;finding=k1%40ccccccc'));
+  store.rows.push(finding('k3', 'ccccccc', day(3)));
+  await notifier.notify('p 1');
+  assert.ok(mails[1].text.endsWith(`Review and decide: ${page}&finding=k3%40ccccccc`), 'one problem: the problem itself');
+  // Only a commit message: nothing is said about the code.
+  store.rows.push(finding('c2', 'bbbbbbb', day(2), { type: 'convention', severity: 'warning', ruleName: 'No scope.' }));
+  await notifier.notify('p 1');
+  assert.doesNotMatch(mails[2].text, /Checked up to/);
 });
 
 test('after mining: the check runs, then the e-mail; a project without a confirmed diagram is skipped quietly', async () => {

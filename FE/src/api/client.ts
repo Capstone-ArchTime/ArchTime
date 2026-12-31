@@ -8,6 +8,10 @@ export class ApiError extends Error {
   fields?: Record<string, string>;
   /** The server's own sentence before translation, for code that tells problems apart by their English wording. */
   raw?: string;
+  /** Which of the known problems it is, for errors that share a code (error.reason). */
+  reason?: string;
+  /** Seconds to wait before asking again, when the server said so (429, 503). */
+  retryAfter?: number;
   constructor(message: string, status: number, code?: string, fields?: Record<string, string>, raw?: string) {
     super(message);
     this.status = status;
@@ -43,6 +47,14 @@ async function renewToken() {
   return renewal;
 }
 
+/** Whole seconds from the Retry-After header, else from the body: another origin's page cannot read a header the server does not expose. */
+function retryAfterOf(response: Response, body: unknown): number | undefined {
+  const sent = (body as { error?: { retryAfterSeconds?: unknown } } | null)?.error?.retryAfterSeconds;
+  const header = response.headers.get('Retry-After');
+  const seconds = Math.ceil(Number(header?.trim() ? header : sent ?? NaN));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 /** Sends the request with the session's token, renewing it once when the server says it expired. */
 async function sendAuthorized(path: string, options: RequestInit, signal: AbortSignal): Promise<Response> {
   const send = (token: string) => fetch(`${API_BASE_URL}${path}`, {
@@ -67,6 +79,13 @@ export async function apiStream(path: string, signal: AbortSignal): Promise<Resp
   return response;
 }
 
+/** The file name of a download: `filename*` holds the real one (Vietnamese included), `filename` an ASCII stand-in for it. */
+export function downloadName(disposition: string | null): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1];
+  if (encoded) { try { return decodeURIComponent(encoded.trim()); } catch { /* malformed: the plain name */ } }
+  return /filename="([^"]+)"/.exec(disposition ?? '')?.[1] ?? null;
+}
+
 /**
  * A file from the API (a PDF, say), with the name the server gave it. A link cannot be used for this: the browser would
  * not send the session's token.
@@ -82,13 +101,11 @@ export async function apiDownload(path: string, options: RequestInit = {}, timeo
       const message = typeof body?.error?.message === 'string' ? localizeServerMessage(body.error.message, code) : response.status === 403 ? translate('err.noPermissionDownload') : translate('err.downloadFailed', { status: response.status });
       throw new ApiError(message, response.status, typeof body?.error?.code === 'string' ? body.error.code : undefined);
     }
-    const disposition = response.headers.get('Content-Disposition') ?? '';
-    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
-    return { blob: await response.blob(), filename };
+    return { blob: await response.blob(), filename: downloadName(response.headers.get('Content-Disposition')) };
   } catch (error) {
     if (options.signal?.aborted) throw error;
     if (timeout.aborted) throw new Error(translate('err.downloadTimeout'));
-    if (error instanceof TypeError) throw new Error(translate('err.unreachable'));
+    if (error instanceof TypeError) throw new Error(translate('err.unreachable'), { cause: error });
     throw error;
   }
 }
@@ -114,7 +131,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tim
             : translate('err.requestFailed', { status: response.status });
       const sent = typeof body?.error === 'object' && body?.error !== null ? body.error.fields : undefined;
       const fields = sent && typeof sent === 'object' ? Object.fromEntries(Object.entries(sent).filter(([, problem]) => typeof problem === 'string')) as Record<string, string> : undefined;
-      throw new ApiError(detail, response.status, code, fields, typeof serverMsg === 'string' ? serverMsg : undefined);
+      const problem = new ApiError(detail, response.status, code, fields, typeof serverMsg === 'string' ? serverMsg : undefined);
+      if (typeof body?.error?.reason === 'string') problem.reason = body.error.reason;
+      problem.retryAfter = retryAfterOf(response, body);
+      throw problem;
     }
     if (body === null) throw new Error(translate('err.invalidResponse'));
     return body as T;

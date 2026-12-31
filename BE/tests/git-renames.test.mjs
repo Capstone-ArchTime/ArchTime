@@ -115,8 +115,11 @@ test('a comparison that takes too long is stopped, gives null, and is not tried 
 test('a time limit that passes just as Git is done gives null and no empty list, and after a while Git is asked again', async t => {
   const { dir, hashes: [first, second] } = repository('slow', [{ 'a/One.ts': text('one') }, { 'b/Two.ts': text('one') }]);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  // The limit has to be seen before Git's answer. Timers are looked at first after setImmediate, and nothing Git wrote is
+  // read until this process gives way: so Git is started there, without giving way, and ends while the process is busy.
+  await new Promise(setImmediate);
   const asked = gitRenames(dir, first, second, 200);
-  await new Promise(setImmediate); // Git has been started, and ends while this process is busy: the limit is seen first
+  for (let i = 0; i < 20; i++) await null; // up to the start of Git; these run before anything else does
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
   assert.equal(await asked, null);
   t.mock.timers.tick(RETRY_AFTER_MS - 1);
