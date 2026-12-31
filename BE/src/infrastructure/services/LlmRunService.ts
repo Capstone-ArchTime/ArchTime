@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import type { MappingComponent } from "../../domain/architecture/buildView.js";
 import type { ValidationResult } from "../../domain/architecture/types.js";
 import type { ViewAssessment } from "../../domain/architecture/quality.js";
+import { issueCount } from "../../domain/architecture/llm/types.js";
 import type { LlmUsage, RefineReceipt, UsageTotals } from "../../domain/architecture/llm/types.js";
 import { modelStats, modularity, normalizeWeights, runCost, runQuality, SCORE_PRESETS, scoreModels } from "../../domain/architecture/llm/metrics.js";
 import type { ModelCandidate, ModelStats, Pricing, RunSample, RunStatus, ScorePreset, ScoreWeights } from "../../domain/architecture/llm/metrics.js";
@@ -56,8 +57,9 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
   const usage = receipt.usage ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, reasoningTokens: 0, totalTokens: 0, estimated: false };
   // Waiting out a rate limit, or retreating to names only, says nothing about the answer: such attempts are not counted.
   const attemptsUsed = receipt.attempts.filter(a => a.errorKind !== 'rate_limit' && a.errorKind !== 'too_large' && !(a.errorKind === 'truncated' && receipt.narrowed)).length || receipt.attempts.length;
-  const errors = input.validation.issues.filter(i => i.severity === "error").length;
-  const warnings = input.validation.issues.length - errors;
+  // Without an accepted answer the view is ArchTime's own grouping: what counts against the run is what was wrong with its last answer.
+  const errors = receipt.accepted ? input.validation.issues.filter(i => i.severity === "error").length : issueCount(receipt.attempts[receipt.attempts.length - 1]?.issues ?? []);
+  const warnings = receipt.accepted ? input.validation.issues.length - errors : 0;
   const mod = modularity(input.files, input.edges, groupsOf(input.components));
   const baseline = modularity(input.files, input.edges, groupsOf(input.initial));
   const quality = runQuality({
@@ -81,7 +83,7 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
     ...(lastError && status !== "accepted" ? { errorKind: lastError } : {}),
     ...(receipt.fallbackReason ? { fallbackReason: receipt.fallbackReason.slice(0, 500) } : {}),
     attempts: receipt.attempts.map(a => ({
-      n: a.n, ok: a.ok, issueCodes: [...new Set(a.issues.map(i => i.code))],
+      n: a.n, ok: a.ok, issueCodes: [...new Set(a.issues.map(i => i.code))], issues: issueCount(a.issues),
       inputTokens: a.usage?.inputTokens ?? 0, outputTokens: a.usage?.outputTokens ?? 0, latencyMs: a.latencyMs ?? 0, ...(a.errorKind ? { errorKind: a.errorKind } : {}),
     })),
     usage, latencyMs: receipt.latencyMs ?? 0, wallMs: input.wallMs,

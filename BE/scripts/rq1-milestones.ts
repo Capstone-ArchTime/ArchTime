@@ -74,8 +74,9 @@ async function main() {
     if (opt.mode === "cluster") {
       await ArchitectureService.generate(opt.project, id);
     } else {
-      const result = await ArchitectureService.refine(opt.project, id, {}, {}, { modelId: opt.model, purpose: "user" });
-      if (result.mapping?.generator !== "cluster+llm") fellBack++;
+      const result = await ArchitectureService.refine(opt.project, id, {}, {}, { modelId: opt.model, purpose: "user", apply: true });
+      // A failed refinement leaves what was stored: a milestone is built with this algorithm all the same.
+      if (!result.receipt.accepted) { fellBack++; await ArchitectureService.generate(opt.project, id); }
     }
     built++;
     console.log(`  built ${s.hash}`);

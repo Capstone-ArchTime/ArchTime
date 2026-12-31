@@ -6,6 +6,9 @@ import { ArchitectureReferenceModel } from "../database/models/ArchitectureRefer
 import { assessView } from "../../domain/architecture/quality.js";
 import type { ReferenceComponent, ViewAssessment } from "../../domain/architecture/quality.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
+import { ArchitectureRefinementModel, type IArchitectureRefinement } from "../database/models/ArchitectureRefinementModel.js";
+import { compareGroupings, groupingChanges } from "../../domain/architecture/changes.js";
+import { acknowledgements, refinementStatusOf, type RefinementDetail, type RefinementHistoryRow, type RefinementSummary } from "../../domain/architecture/refinement.js";
 import { buildView, fileDependencies, graphHash, isAnalyzable, proposeMapping } from "../../domain/architecture/buildView.js";
 import { CLUSTER_ALGORITHMS, type ClusterAlgorithm } from "../../domain/architecture/cluster.js";
 import { evidenceBasis, groupingAlgorithm } from "../../config/method.js";
@@ -13,7 +16,7 @@ import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/
 import { compactImpact, diffResolved, fileChangeTotals, IMPACT_LABEL, ownerMapOf, projectImpact, resolveGraph } from "../../domain/architecture/bridge.js";
 import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/bridge.js";
 import { planRefinement, refineMapping } from "../../domain/architecture/llm/refine.js";
-import { DEFAULT_REFINE_OPTIONS } from "../../domain/architecture/llm/types.js";
+import { DEFAULT_REFINE_OPTIONS, issueCount } from "../../domain/architecture/llm/types.js";
 import type { RefineReceipt } from "../../domain/architecture/llm/types.js";
 import type { RefinePreview, ResolvedModel } from "../../domain/architecture/llm/models.js";
 import { validateView, validationOptionsFor } from "../../domain/architecture/validate.js";
@@ -38,7 +41,7 @@ import { groupingState } from "./groupingState.js";
 import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { refineOptionsFromEnv } from "../llm/runtime.js";
-import { AppError, BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
+import { AppError, BadRequestError, DecisionConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
   ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitecturePackagesPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
 } from "../../domain/architecture/payloads.js";
@@ -83,7 +86,16 @@ export interface RefineRunContext {
   /** A benchmark run is recorded for comparison only: the project's stored components are left alone. */
   purpose?: "user" | "benchmark";
   benchmarkId?: string;
+  /** The operator of a command-line script takes the result as it comes; on the site a person looks at it first. */
+  apply?: boolean;
 }
+
+/** A refinement as the job reports it. */
+export type RefinedPayload = ArchitecturePayload & {
+  receipt: RefineReceipt;
+  /** The snapshot had components before, and they are as they were. */
+  kept: boolean;
+};
 
 export class ArchitectureService {
   /** `select` leaves out the node and edge lists for callers that only need the snapshot's identity. */
@@ -160,6 +172,7 @@ export class ArchitectureService {
         generator: mapping.generator, algorithmVersion: mapping.algorithmVersion, createdAt: mapping.updatedAt ?? mapping.createdAt,
         ...staleness, confirmed: !!confirmed, receipt: mapping.receipt ?? null,
       },
+      refinement: await this.latestRefinement(String(snapshot.projectId), String(snapshot._id)),
       llm,
       quality: context ? assessView(view, context) : null,
     };
@@ -170,7 +183,7 @@ export class ArchitectureService {
     const mapping = await ArchitectureMappingModel.findOne({ projectId, snapshotId: String(snapshot._id) }).lean();
     const llm = await LlmModelRegistry.capability();
     const timeline = await this.timelineOf(projectId, snapshotId, snapshot);
-    if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, llm, ...timeline };
+    if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, refinement: await this.latestRefinement(projectId, String(snapshot._id)), llm, ...timeline };
     return { ...await this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot, mapping)), ...timeline };
   }
 
@@ -219,6 +232,16 @@ export class ArchitectureService {
     ).lean();
   }
 
+  /** Stores a grouping where the snapshot has none; one that is there, or was saved in the meantime, is left as it is. */
+  private static async storeIfNone(projectId: string, snapshot: any, graph: SnapshotGraph, set: Record<string, unknown>) {
+    return ArchitectureMappingModel.findOneAndUpdate(
+      { projectId, snapshotId: String(snapshot._id) },
+      { $setOnInsert: { algorithmVersion: groupingAlgorithm(), graphHash: graphHash(graph), ...set } },
+      // The time of saving is what a proposal is held against (applyRefinement): looking must not move it.
+      { upsert: true, new: true, timestamps: false },
+    ).lean();
+  }
+
   /** Computes (or recomputes) the grouping for a snapshot with dependency clustering and stores it. */
   public static async generate(projectId: string, snapshotId?: string, options: ArchitectureOptions = {}): Promise<ArchitecturePayload> {
     const { snapshot, graph, minComponents, maxComponents, components } = await this.prepare(projectId, snapshotId, options);
@@ -249,10 +272,11 @@ export class ArchitectureService {
       blocked = { code: "NO_FILES", message: error.message };
     }
     const { files, edges } = grouped ? fileDependencies(grouped.graph) : { files: [], edges: [] };
-    const plan = planRefinement({ files, edges, initial: grouped?.components ?? [] }, { ...options, ...(grouped ? { minComponents: grouped.minComponents, maxComponents: grouped.maxComponents } : {}) });
+    const plan = planRefinement({ files, edges, initial: grouped?.components ?? [] }, options);
     const info = resolved?.client.info;
     return {
-      mode: plan.mode, reason: plan.reason ? (plan.reason.kind === "files" ? "file-count" : "request-limit") : null,
+      mode: plan.mode, reason: plan.reason ? (plan.reason.kind === "files" ? "file-count" : plan.reason.kind) : null,
+      minFiles: options.minComponents * options.minSize, minComponents: options.minComponents,
       files: files.length, maxRefineFiles: options.maxRefineFiles, filesSent: plan.filesSent, clusters: plan.clusters, tokens: plan.tokens,
       sends: ["file-paths", "imports"], sourceCode: false,
       model: info ? { id: resolved!.modelId, name: resolved!.capability.displayName ?? info.model, provider: info.provider, host: info.host, external: info.external } : null,
@@ -261,8 +285,10 @@ export class ArchitectureService {
   }
 
   /**
-   * Same grouping, then asks a model (the one chosen, else the default) to name and refine it. The answer is verified; if it
-   * cannot be verified the clustering result is stored and the receipt says why. Every run is recorded with its token use,
+   * Same grouping, then asks a model (the one chosen, else the default) to name and refine it. The stored components do not
+   * change: an answer that passes verification is kept as a proposal, which a person compares and applies (applyRefinement);
+   * one that does not is kept as the record of what went wrong. Only a snapshot without components gets the clustering result,
+   * so there is something to show and to compare with. Every run is recorded with its token use,
    * latency, cost and quality so models can be compared (see LlmRunService).
    */
   public static async refine(
@@ -271,7 +297,7 @@ export class ArchitectureService {
     hooks: { onProgress?: (stage: string, progress: number) => void | Promise<void>; isCancelled?: () => boolean; signal?: AbortSignal } = {},
     options: ArchitectureOptions = {},
     context: RefineRunContext = {},
-  ): Promise<ArchitecturePayload> {
+  ): Promise<RefinedPayload> {
     // FE-17: a space with no AI credit left gets no refinement (benchmarks of administrators are not charged).
     if ((context.purpose ?? "user") === "user") await AiCreditService.assertAvailable(projectId);
     // A benchmark asks the model the administrator named; a user's run uses a model the project's organization allows.
@@ -303,12 +329,125 @@ export class ArchitectureService {
     if (run) { receipt.runId = run.id; receipt.cost = run.cost; }
     const llm = resolved.capability;
     if (context.purpose === "benchmark") {
-      return { status: "ready", snapshot: this.summary(snapshot), view, validation, mapping: null, llm, quality: assessment };
+      return { status: "ready", snapshot: this.summary(snapshot), view, validation, mapping: null, llm, quality: assessment, receipt, kept: false };
     }
-    const mapping = await this.store(projectId, snapshot, graph, {
-      generator: result.generator, options: { minComponents, maxComponents }, components, receipt,
+    const range = { minComponents, maxComponents };
+    const existing = await ArchitectureMappingModel.findOne({ projectId, snapshotId: String(snapshot._id) }).lean();
+    const now = new Date();
+    const mapping = existing ?? await this.storeIfNone(projectId, snapshot, graph, {
+      generator: "cluster-only", options: range, components: initial, receipt: receipt.accepted ? null : receipt, createdAt: now, updatedAt: now,
     });
-    return this.payload(snapshot, graph, mapping, llm, compareWith);
+    const status = refinementStatusOf(receipt);
+    const refinement = await ArchitectureRefinementModel.create({
+      projectId, snapshotId: String(snapshot._id), status, graphHash: graphHash(graph), algorithmVersion: groupingAlgorithm(),
+      basedOn: mapping.updatedAt ?? mapping.createdAt, options: range, receipt, createdBy: context.userId, jobId: context.jobId,
+      ...(receipt.accepted ? { components, initial: initial.map(({ id, name, memberIds }) => ({ id, name, memberIds })) } : {}),
+    });
+    if (status === "pending") {
+      await ArchitectureRefinementModel.updateMany(
+        { projectId, snapshotId: String(snapshot._id), status: "pending", _id: { $ne: refinement._id } },
+        { $set: { status: "superseded", decidedAt: new Date() } },
+      );
+    }
+    if (context.apply && status === "pending") {
+      const detail = await this.refinement(projectId, String(refinement._id));
+      return { ...await this.applyRefinement(projectId, String(refinement._id), { snapshotId: String(snapshot._id), acknowledge: detail.requires }, context.userId ?? "system"), receipt, kept: false };
+    }
+    return { ...await this.payload(snapshot, graph, mapping, llm, await this.qualityContext(projectId, snapshot, mapping)), receipt, kept: !!existing };
+  }
+
+  private static async latestRefinement(projectId: string, snapshotId: string): Promise<RefinementSummary | null> {
+    // Without a database (unit tests, scripts) there is none to read.
+    if (mongoose.connection.readyState !== 1) return null;
+    const doc = await ArchitectureRefinementModel.findOne({ projectId, snapshotId }).sort({ createdAt: -1, _id: -1 }).select("-components -initial").lean();
+    return doc ? this.refinementSummary(doc) : null;
+  }
+
+  private static refinementSummary(r: IArchitectureRefinement & { _id: unknown }): RefinementSummary {
+    return {
+      id: String(r._id), status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt ?? null, mode: r.receipt.mode, model: r.receipt.model,
+      provider: r.receipt.provider, fallback: r.receipt.fallback ?? null, fallbackReason: r.receipt.fallbackReason ?? null,
+    };
+  }
+
+  /** The refinements of a snapshot, newest first: what each run came to, and who decided nothing about it yet. */
+  public static async refinements(projectId: string, snapshotId?: string, limit?: unknown): Promise<RefinementHistoryRow[]> {
+    const snapshot = await this.pickSnapshot(projectId, snapshotId, "_id");
+    const rows = await ArchitectureRefinementModel.find({ projectId, snapshotId: String(snapshot._id) }).sort({ createdAt: -1, _id: -1 }).limit(clampInt(limit, 1, 100, 20)).select("-components -initial").lean();
+    return rows.map(r => ({
+      ...this.refinementSummary(r), createdBy: r.createdBy ?? null, accepted: r.receipt.accepted, movedRatio: r.receipt.movedRatio ?? null,
+      attempts: r.receipt.attempts.length, issues: r.receipt.attempts.reduce((n, a) => n + issueCount(a.issues), 0),
+    }));
+  }
+
+  /** What a decision is made on: the refinement, its snapshot as mined now, and the components stored now. */
+  private static async decisionOn(projectId: string, id: string) {
+    const refinement = await ArchitectureRefinementModel.findOne({ _id: id, projectId }).lean();
+    if (!refinement) throw new NotFoundError("Refinement not found");
+    const [snapshot, mapping] = await Promise.all([
+      SnapshotModel.findOne({ _id: refinement.snapshotId, projectId }).lean(),
+      ArchitectureMappingModel.findOne({ projectId, snapshotId: refinement.snapshotId }).lean(),
+    ]);
+    const graph = snapshot ? this.toGraph(snapshot) : null;
+    const blocked: RefinementDetail["blocked"] = !graph || graphHash(graph) !== refinement.graphHash
+      ? { code: "SNAPSHOT_CHANGED", message: "This snapshot was mined again and its files or imports are not the ones the AI was given. Refine it again." }
+      : !mapping || new Date(mapping.updatedAt ?? mapping.createdAt).getTime() !== new Date(refinement.basedOn).getTime()
+        ? { code: "GROUPING_CHANGED", message: "The components of this snapshot were changed after this proposal was made. Refine them again to compare with what is there now." }
+        : null;
+    return { refinement, snapshot, mapping, graph, blocked };
+  }
+
+  /** One refinement in full; while it waits for a decision, also what it would change and what that rests on. */
+  public static async refinement(projectId: string, id: string): Promise<RefinementDetail> {
+    const { refinement: r, mapping, graph, blocked } = await this.decisionOn(projectId, id);
+    const detail: RefinementDetail = {
+      id: String(r._id), status: r.status, snapshotId: r.snapshotId, createdAt: r.createdAt, createdBy: r.createdBy ?? null, decidedAt: r.decidedAt ?? null, decidedBy: r.decidedBy ?? null,
+      mode: r.receipt.mode, receipt: r.receipt,
+      components: r.components?.map(({ id, name, role, description, memberIds }) => ({ id, name, role, description, memberIds })) ?? null,
+      audit: null, comparison: null, requires: [], blocked: null,
+    };
+    if (r.status !== "pending" || !r.components || !r.initial) return detail;
+    detail.blocked = blocked;
+    if (!graph) return detail;
+    const { edges } = fileDependencies(graph);
+    detail.audit = groupingChanges(r.initial, r.components, edges);
+    if (!mapping) return detail;
+    const { confirmed } = await groupingState(projectId, r.snapshotId, mapping, graph);
+    const current = { generator: mapping.generator, confirmed: !!confirmed };
+    detail.comparison = { ...compareGroupings(mapping.components, r.components, edges), current: { ...current, savedAt: mapping.updatedAt ?? mapping.createdAt, components: mapping.components.length } };
+    detail.requires = acknowledgements(current, detail.audit);
+    return detail;
+  }
+
+  /**
+   * Puts a proposal in the place of the stored components, once the person has agreed to all it takes away or leaves open. It
+   * has to be for the snapshot they are looking at, that snapshot as it was, and the components they compared it with.
+   */
+  public static async applyRefinement(projectId: string, id: string, input: { snapshotId?: unknown; acknowledge?: unknown }, userId: string): Promise<ArchitecturePayload> {
+    const { refinement: r, snapshot, graph, blocked } = await this.decisionOn(projectId, id);
+    if (input.snapshotId !== r.snapshotId) throw new DecisionConflictError("This proposal is for another snapshot than the one shown.", "WRONG_SNAPSHOT");
+    if (r.status !== "pending" || !r.components) throw new DecisionConflictError("This refinement does not wait for a decision.", "ALREADY_DECIDED");
+    if (blocked) throw new DecisionConflictError(blocked.message, blocked.code);
+    const { requires } = await this.refinement(projectId, id);
+    const agreed = Array.isArray(input.acknowledge) ? input.acknowledge : [];
+    if (requires.some(need => !agreed.includes(need))) throw new DecisionConflictError("Applying this proposal needs your confirmation first.", "CONFIRMATION_REQUIRED", requires);
+    // Only the components it was compared with are replaced: of two people who decide at once, one is told that they changed.
+    const mapping = await ArchitectureMappingModel.findOneAndUpdate(
+      { projectId, snapshotId: r.snapshotId, updatedAt: r.basedOn },
+      { $set: { algorithmVersion: r.algorithmVersion, graphHash: r.graphHash, generator: "cluster+llm", options: r.options, components: r.components, receipt: r.receipt } },
+      { new: true },
+    ).lean();
+    if (!mapping) throw new DecisionConflictError("The components of this snapshot were changed in the meantime.", "GROUPING_CHANGED");
+    await ArchitectureRefinementModel.updateOne({ _id: r._id }, { $set: { status: "applied", decidedBy: userId, decidedAt: new Date() } });
+    return this.payload(snapshot, graph!, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
+  }
+
+  /** Keeps the stored components and closes the proposal. */
+  public static async discardRefinement(projectId: string, id: string, userId: string): Promise<ArchitecturePayload> {
+    const closed = await ArchitectureRefinementModel.findOneAndUpdate({ _id: id, projectId, status: "pending" }, { $set: { status: "discarded", decidedBy: userId, decidedAt: new Date() } }).lean();
+    if (closed) return this.get(projectId, closed.snapshotId);
+    if (!await ArchitectureRefinementModel.exists({ _id: id, projectId })) throw new NotFoundError("Refinement not found");
+    throw new DecisionConflictError("This refinement does not wait for a decision.", "ALREADY_DECIDED");
   }
 
   /**

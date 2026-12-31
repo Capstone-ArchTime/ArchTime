@@ -33,6 +33,8 @@ export class LlmError extends Error {
   readonly kind: LlmErrorKind;
   /** How long the provider asked us to wait before trying again (rate limits). */
   readonly retryAfterMs?: number;
+  /** HTTP status the provider answered with, when it answered. */
+  status?: number;
   constructor(kind: LlmErrorKind, message: string, retryAfterMs?: number) {
     super(redactApiKeys(message));
     this.name = 'LlmError';
@@ -61,6 +63,8 @@ export interface CompleteOptions {
   schema?: Record<string, unknown>;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** At least this much sampling temperature, for a model that repeats itself; ignored where the temperature is left to the server. */
+  temperature?: number;
   /** Free-text answer: no JSON mode and no schema for this call. */
   plain?: boolean;
   /** Called once per request that reached the provider and got an answer, including answers then rejected (refusal, truncated). */
@@ -103,15 +107,20 @@ export const DEFAULT_REFINE_OPTIONS: RefineOptions = { minComponents: 8, maxComp
 
 export type AiFailureCode = LlmErrorKind | 'verification' | 'cancelled';
 export interface AiFailure { code: AiFailureCode; retryable: boolean; /** What the provider asked for. */ retryAfterSeconds?: number }
-const MAY_PASS: ReadonlySet<AiFailureCode> = new Set<AiFailureCode>(['rate_limit', 'timeout', 'network', 'verification', 'cancelled', 'other']);
+/** Not `verification`: the run already asked again, in other words; the same model on the same files seldom does better. */
+const MAY_PASS: ReadonlySet<AiFailureCode> = new Set<AiFailureCode>(['rate_limit', 'timeout', 'network', 'cancelled', 'other']);
 export const aiFailure = (code: AiFailureCode, retryAfterMs?: number): AiFailure =>
   ({ code, retryable: MAY_PASS.has(code), ...(retryAfterMs === undefined ? {} : { retryAfterSeconds: Math.ceil(retryAfterMs / 1000) }) });
 
-export interface RefineIssue { code: string; message: string }
+/** `count`: how many places of the answer the message stands for; absent for one. */
+export interface RefineIssue { code: string; message: string; count?: number }
+export const issueCount = (issues: RefineIssue[]) => issues.reduce((n, i) => n + (i.count ?? 1), 0);
 export interface RefineAttempt {
   n: number;
   ok: boolean;
   issues: RefineIssue[];
+  /** The model gave the very answer it had given before. */
+  repeated?: true;
   /** Time spent waiting for the provider's rate limit to reset after this attempt. */
   waitedMs?: number;
   usage?: LlmUsage;
@@ -128,8 +137,21 @@ export interface UsageTotals {
   /** True when any request's count was estimated rather than reported. */
   estimated: boolean;
 }
+/**
+ * Why the files are not regrouped, only named: more of them than are ever sent; too few to make the least number of components
+ * of the least size; dependencies that separate fewer groups than that number, so even the unchanged grouping would be refused;
+ * or a request larger than the model takes.
+ */
+export type RefineModeReason =
+  | { kind: 'files'; files: number; maxFiles: number }
+  | { kind: 'too-few-files'; files: number; minFiles: number }
+  | { kind: 'few-clusters'; clusters: number; minComponents: number }
+  | { kind: 'request-limit'; need: number; limit: number };
+
 export interface RefineReceipt {
   mode: 'refine' | 'name-only';
+  /** Why only names were asked for; absent when the files could be regrouped. */
+  modeReason?: RefineModeReason;
   /** "delta": the model returned names and moves only (since quality v2); absent for older full-list answers. */
   format?: 'delta';
   /** Why a refinement fell back to naming only (prompt too large for the model's limit). */

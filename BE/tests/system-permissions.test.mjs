@@ -289,6 +289,14 @@ test("S11 Nobody but a System Administrator calls the admin API, and authenticat
   assert.equal(await status("GET", "/projects/eve-public", "bad.token.value"), 401);
 });
 
+test("S11b Reading, applying and discarding what the AI proposed takes the right to change the project", async (t) => {
+  const { status } = await start(t);
+  for (const [method, path] of [["GET", ""], ["GET", "/r1"], ["POST", "/r1/apply"], ["POST", "/r1/discard"]]) {
+    const at = `/projects/acme-api/architecture/refinements${path}`;
+    for (const [who, expected] of [["bob", 200], ["alice", 403], ["carl", 403], ["admin", 403], ["dora", 404], [null, 401]]) assert.equal(await status(method, at, who), expected, `${method} ${at} as ${who}`);
+  }
+});
+
 test("S12 A System Administrator cannot read the content of an organization's projects", async (t) => {
   const { status } = await start(t);
   assert.equal(await status("GET", "/projects/acme-api", "admin"), 200, "metadata");

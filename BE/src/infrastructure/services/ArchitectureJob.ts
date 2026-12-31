@@ -14,7 +14,7 @@ export interface ArchitectureJobInput {
 
 /**
  * Runs an `abstract` job: group a snapshot's files and refine the result with the chosen (else the default) model.
- * Failing to get a usable answer from the model is not a job failure: the clustering result is stored and the receipt says why.
+ * Failing to get a usable answer from the model is not a job failure: the stored components stay, and the refinement's record says why.
  * A benchmark job asks each listed model in turn and only records the runs.
  */
 export async function runArchitectureJob(job: ArchitectureJobInput, isCancelled: () => boolean): Promise<void> {
@@ -31,14 +31,14 @@ export async function runArchitectureJob(job: ArchitectureJobInput, isCancelled:
       signal: abort.signal,
     }, {}, { modelId: job.modelId, userId: job.requestedBy, jobId: job.id, purpose: "user" });
     if (isCancelled()) {
-      await set({ status: JobStatus.CANCELLED, stage: "Cancelled - the grouping by dependencies was kept", finishedAt: new Date() });
+      await set({ status: JobStatus.CANCELLED, stage: "Cancelled - the current components were kept", finishedAt: new Date() });
       return;
     }
-    const receipt = payload.mapping?.receipt;
-    const tokens = receipt?.usage ? ` · ${receipt.usage.totalTokens.toLocaleString("en-US")} tokens` : "";
-    const stage = receipt?.accepted
-      ? `Refined by ${receipt.model} (attempt ${receipt.attempts.filter(a => !a.ok).length + 1})${tokens}`
-      : `Completed without AI: ${receipt?.fallbackReason ?? "no answer"}`;
+    const { receipt, kept } = payload;
+    const tokens = receipt.usage ? ` · ${receipt.usage.totalTokens.toLocaleString("en-US")} tokens` : "";
+    const stage = receipt.accepted
+      ? `Proposal ready to review: ${receipt.model} (attempt ${receipt.attempts.filter(a => !a.ok).length + 1})${tokens}`
+      : `${kept ? "Kept the current components" : "Completed without AI"}: ${receipt.fallbackReason ?? "no answer"}`;
     await set({ status: JobStatus.COMPLETED, stage, progress: 100, finishedAt: new Date() });
   } catch (error: any) {
     const message = String(error?.message ?? error).slice(0, 300);

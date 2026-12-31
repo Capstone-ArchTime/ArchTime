@@ -957,7 +957,7 @@ export function createProjectRouter(
    * /api/projects/{id}/architecture/refine:
    *   post:
    *     tags: [Projects]
-   *     summary: Tinh chỉnh bản đồ kiến trúc bằng AI
+   *     summary: Tinh chỉnh bản đồ kiến trúc bằng AI; kết quả đạt kiểm chứng thành đề xuất, sơ đồ đang lưu không đổi
    *     security:
    *       - BearerAuth: []
    *     parameters:
@@ -997,9 +997,70 @@ export function createProjectRouter(
    *       - { in: query, name: snapshotId, schema: { type: string } }
    *       - { in: query, name: modelId, schema: { type: string } }
    *     responses:
-   *       200: { description: "{ mode: refine|name-only, reason: null|file-count|request-limit, files, maxRefineFiles, filesSent, clusters, tokens: { prompt, answer, limit }, sends, sourceCode, model, blocked: null|{ code, message } }" }
+   *       200: { description: "{ mode: refine|name-only, reason: null|file-count|too-few-files|few-clusters|request-limit, files, maxRefineFiles, minFiles, minComponents, filesSent, clusters, tokens: { prompt, answer, limit }, sends, sourceCode, model, blocked: null|{ code, message } }" }
    */
   router.get("/:id/architecture/refine/preview", checkRole("write"), projectController.getRefinePreview);
+
+  /**
+   * @swagger
+   * /api/projects/{id}/architecture/refinements:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Các lượt tinh chỉnh bằng AI của một snapshot, mới nhất trước, kể cả lượt bị loại, lỗi hoặc hủy
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
+   *       - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+   *     responses:
+   *       200: { description: "{ refinements: [{ id, status: pending|applied|discarded|superseded|rejected|failed|cancelled, createdAt, decidedAt, mode, model, provider, fallback, fallbackReason, createdBy, accepted, movedRatio, attempts, issues }] }" }
+   * /api/projects/{id}/architecture/refinements/{refinementId}:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Một lượt tinh chỉnh; nếu đang chờ quyết định thì kèm thay đổi so với sơ đồ đang lưu và các tệp chuyển thiếu căn cứ
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: refinementId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ id, status, snapshotId, receipt, components, audit, comparison, requires: [replaces-manual|replaces-ai|replaces-confirmed|unsupported-moves], blocked: null|{ code: SNAPSHOT_CHANGED|GROUPING_CHANGED, message } }" }
+   *       404: { description: Không có lượt này trong workspace }
+   * /api/projects/{id}/architecture/refinements/{refinementId}/apply:
+   *   post:
+   *     tags: [Projects]
+   *     summary: Áp dụng một đề xuất lên sơ đồ đang lưu
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: refinementId, required: true, schema: { type: string } }
+   *     requestBody:
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [snapshotId]
+   *             properties:
+   *               snapshotId: { type: string, description: "Snapshot đang xem; phải là snapshot của đề xuất" }
+   *               acknowledge: { type: array, items: { type: string }, description: "Mọi mục trong requires mà người dùng đã đồng ý" }
+   *     responses:
+   *       200: { description: Sơ đồ sau khi áp dụng }
+   *       409: { description: "error.reason: CONFIRMATION_REQUIRED (kèm requires) | WRONG_SNAPSHOT | SNAPSHOT_CHANGED | GROUPING_CHANGED | ALREADY_DECIDED" }
+   * /api/projects/{id}/architecture/refinements/{refinementId}/discard:
+   *   post:
+   *     tags: [Projects]
+   *     summary: Bỏ một đề xuất, giữ nguyên sơ đồ đang lưu
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: path, name: refinementId, required: true, schema: { type: string } }
+   *     responses:
+   *       200: { description: Sơ đồ đang lưu }
+   *       409: { description: "error.reason: ALREADY_DECIDED" }
+   */
+  router.get("/:id/architecture/refinements", checkRole("write"), projectController.getRefinements);
+  router.get("/:id/architecture/refinements/:refinementId", checkRole("write"), projectController.getRefinement);
+  router.post("/:id/architecture/refinements/:refinementId/apply", checkRole("write"), projectController.applyRefinement);
+  router.post("/:id/architecture/refinements/:refinementId/discard", checkRole("write"), projectController.discardRefinement);
 
   /**
    * @swagger

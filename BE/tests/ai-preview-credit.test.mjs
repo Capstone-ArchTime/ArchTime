@@ -71,7 +71,7 @@ test("no answer from the AI: the grouping without it, a code, and never another 
   const busy = await run(new LlmError("rate_limit", "slow down", 1));
   assert.deepEqual(busy.receipt.fallback, { code: "rate_limit", retryable: true, retryAfterSeconds: 1 });
   const wrong = client(() => "{}");
-  assert.deepEqual((await refineMapping({ ...input, client: wrong, options: { maxAttempts: 2 } })).receipt.fallback, { code: "verification", retryable: true });
+  assert.deepEqual((await refineMapping({ ...input, client: wrong, options: { maxAttempts: 2 } })).receipt.fallback, { code: "verification", retryable: false });
   assert.deepEqual((await run(new Error("x"), { isCancelled: () => true })).receipt.fallback, { code: "cancelled", retryable: true });
 });
 

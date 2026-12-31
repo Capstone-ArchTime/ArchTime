@@ -1,6 +1,7 @@
 import type { buildView, StaleReason } from "./buildView.js";
 import type { validateView } from "./validate.js";
 import type { RefineReceipt } from "./llm/types.js";
+import type { RefinementSummary } from "./refinement.js";
 import type { LlmCapability } from "./llm/models.js";
 import type { ReferenceComponent, ViewAssessment } from "./quality.js";
 import type { ArchitectureIdentification } from "./identify.js";
@@ -23,6 +24,8 @@ export interface ArchitecturePayload {
   view: ReturnType<typeof buildView> | null;
   validation: ReturnType<typeof validateView> | null;
   mapping: ({ generator: string; algorithmVersion: string; createdAt: Date; confirmed: boolean; receipt: RefineReceipt | null } & Staleness) | null;
+  /** The latest AI refinement of this snapshot, whatever became of it. `mapping.receipt` is that of the components shown. */
+  refinement?: RefinementSummary | null;
   /** What the server can do with an AI model, so the UI can offer (or hide) the option and warn when prompts leave the network. */
   llm: LlmCapability;
   /** How meaningful the view is (see domain/architecture/quality.ts): grounding, cycles, layering, balance, and agreement with the reference and the previous snapshot. */

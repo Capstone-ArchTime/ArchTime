@@ -3,7 +3,7 @@ import type { MappingComponent } from '../buildView.js';
 import { answerSchema, buildMessages, parseJsonAnswer, retryMessages } from './prompt.js';
 import type { PromptInput } from './prompt.js';
 import { aiFailure, DEFAULT_REFINE_OPTIONS, estimateTokens, LlmError, MAX_RATE_LIMIT_WAITS, MAX_WAIT_MS, sumUsage } from './types.js';
-import type { AiFailureCode, LlmClient, LlmMessage, LlmUsage, RefineAttempt, RefineIssue, RefineOptions, RefineReceipt } from './types.js';
+import type { AiFailureCode, LlmClient, LlmMessage, LlmUsage, RefineAttempt, RefineIssue, RefineModeReason, RefineOptions, RefineReceipt } from './types.js';
 import { expandDelta, verifyNaming, verifyRefine } from './verify.js';
 
 export interface RefineInput {
@@ -71,15 +71,23 @@ function requestFor({ files, edges: allEdges, initial }: Pick<RefineInput, 'file
   const expectedOutput = (m: Mode) => 300 + 80 * clusters.length + (m === 'refine' ? 15 * Math.floor(options.maxMoveRatio * files.length) : 0);
   const promptTokens = (m: Mode) => estimateTokens(textOf(buildMessages(promptFor(m))));
 
-  const mode: Mode = files.length <= options.maxRefineFiles ? 'refine' : 'name-only';
-  // A prompt that cannot fit the model's request limit together with its answer goes out in name-only mode straight away.
-  const need = mode === 'refine' && options.maxRequestTokens ? promptTokens('refine') + expectedOutput('refine') : 0;
-  const tooLarge = need > (options.maxRequestTokens ?? Infinity);
-  return { initialCluster, promptFor, filesSentFor, expectedOutput, promptTokens, mode: tooLarge ? 'name-only' as Mode : mode, tooLarge, need };
+  const reason = whyNamesOnly(files.length, clusters.length, options, () => promptTokens('refine') + expectedOutput('refine'));
+  return { initialCluster, promptFor, filesSentFor, expectedOutput, promptTokens, mode: (reason ? 'name-only' : 'refine') as Mode, reason };
+}
+
+/** The one rule for what is asked: files are regrouped only where an answer that passes verification exists and fits the model's request. */
+function whyNamesOnly(files: number, clusters: number, o: RefineOptions, requestTokens: () => number): RefineModeReason | null {
+  if (files > o.maxRefineFiles) return { kind: 'files', files, maxFiles: o.maxRefineFiles };
+  const minFiles = o.minComponents * o.minSize;
+  if (files < minFiles) return { kind: 'too-few-files', files, minFiles };
+  if (clusters < o.minComponents) return { kind: 'few-clusters', clusters, minComponents: o.minComponents };
+  if (!o.maxRequestTokens) return null;
+  const need = requestTokens();
+  return need > o.maxRequestTokens ? { kind: 'request-limit', need, limit: o.maxRequestTokens } : null;
 }
 const textOf = (ms: LlmMessage[]) => ms.map(x => x.content).join('\n');
 
-export type RefineModeReason = { kind: 'files'; files: number; maxFiles: number } | { kind: 'request-limit'; need: number; limit: number };
+export type { RefineModeReason };
 export interface RefinePlan {
   mode: Mode;
   /** Why the files will not be regrouped, only named; null when they may be. */
@@ -95,8 +103,7 @@ export function planRefinement(input: Pick<RefineInput, 'files' | 'edges' | 'ini
   const options: RefineOptions = { ...DEFAULT_REFINE_OPTIONS, ...given };
   const r = requestFor(input, options), limit = options.maxRequestTokens ?? null;
   return {
-    mode: r.mode,
-    reason: r.mode === 'refine' ? null : r.tooLarge ? { kind: 'request-limit', need: r.need, limit: limit! } : { kind: 'files', files: input.files.length, maxFiles: options.maxRefineFiles },
+    mode: r.mode, reason: r.reason,
     filesSent: r.filesSentFor(r.mode), clusters: input.initial.length,
     tokens: { prompt: r.promptTokens(r.mode), answer: r.expectedOutput(r.mode), limit },
   };
@@ -110,12 +117,12 @@ export function planRefinement(input: Pick<RefineInput, 'files' | 'edges' | 'ini
 export async function refineMapping(input: RefineInput): Promise<RefineResult> {
   const options: RefineOptions = { ...DEFAULT_REFINE_OPTIONS, ...input.options };
   const { client, initial, files } = input;
-  const { initialCluster, promptFor, filesSentFor, expectedOutput, tooLarge, need, mode: planned } = requestFor(input, options);
+  const { initialCluster, promptFor, filesSentFor, expectedOutput, reason, mode: planned } = requestFor(input, options);
   let mode = planned;
-  const narrowed = tooLarge ? `about ${need} tokens needed, the model takes ${options.maxRequestTokens} per request` : undefined;
+  const narrowed = reason?.kind === 'request-limit' ? `about ${reason.need} tokens needed, the model takes ${reason.limit} per request` : undefined;
   let prompt = promptFor(mode);
   const receipt: RefineReceipt = {
-    mode, ...(mode === 'refine' ? { format: 'delta' as const } : {}), ...(narrowed ? { narrowed } : {}),
+    mode, ...(mode === 'refine' ? { format: 'delta' as const } : {}), ...(reason ? { modeReason: reason } : {}), ...(narrowed ? { narrowed } : {}),
     provider: client.info.provider, model: client.info.model, external: client.info.external,
     filesSent: filesSentFor(mode), attempts: [], accepted: false,
   };
@@ -134,7 +141,7 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
   const narrow = (why: string) => {
     mode = 'name-only'; prompt = promptFor(mode);
     receipt.mode = mode; receipt.narrowed = why; receipt.filesSent = filesSentFor(mode); delete receipt.format; delete receipt.movedRatio;
-    schema = answerSchema(mode); messages = buildMessages(prompt);
+    schema = answerSchema(prompt); messages = buildMessages(prompt); before = undefined; temperature = undefined;
   };
   /** Answer budget: only sized when the model has a request limit; otherwise the client's own default stands. */
   const answerBudget = (ms: LlmMessage[]) => {
@@ -146,11 +153,14 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
     for (let left = ms; left > 0 && !input.isCancelled?.() && !input.signal?.aborted; left -= 1000) await new Promise(r => setTimeout(r, Math.min(1000, left)));
   };
 
-  let schema = answerSchema(mode);
+  let schema = answerSchema(prompt);
   let messages: LlmMessage[] = buildMessages(prompt);
   const total = options.maxAttempts;
   let waits = 0;
   let askedToWait: number | undefined;
+  /** The answer before this one. A model that gives it again gets another request, not the same one: without sampling it would answer the same for ever. */
+  let before: string | undefined;
+  let temperature: number | undefined;
 
   for (let n = 1; n <= total; n++) {
     if (input.isCancelled?.()) return fallback('cancelled', 'cancelled');
@@ -172,7 +182,7 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
     try {
       try {
         const maxTokens = answerBudget(messages);
-        answer = await client.complete(messages, { schema, signal: input.signal, onUsage, ...(maxTokens ? { maxTokens } : {}) });
+        answer = await client.complete(messages, { schema, signal: input.signal, onUsage, ...(maxTokens ? { maxTokens } : {}), ...(temperature ? { temperature } : {}) });
       } finally {
         attempt.latencyMs = Date.now() - started;
       }
@@ -232,7 +242,10 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
       }
       if (error instanceof LlmError && error.fatal) return fallback(`${error.kind}: ${error.message}`, error.kind);
       if (error instanceof VerificationFailed || (!(error instanceof LlmError))) {
-        messages = retryMessages(buildMessages(prompt), answer || '(no usable answer)', attempt.issues);
+        const repeated = !!answer && answer === before;
+        if (repeated) { attempt.repeated = true; temperature = Math.min(1, (temperature ?? 0) + 0.4); }
+        before = answer;
+        messages = retryMessages(buildMessages(prompt), answer || '(no usable answer)', attempt.issues, { fresh: repeated });
       } else {
         messages = buildMessages(prompt);
       }

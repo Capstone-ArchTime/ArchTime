@@ -65,6 +65,13 @@ export class AiProviderError extends AppError {
   }
 }
 
+/** A decision that does not fit what is stored now. `reason` says how, `requires` what the person has to agree to first. */
+export class DecisionConflictError extends AppError {
+  constructor(message: string, public readonly reason: string, public readonly requires?: string[]) {
+    super(409, "CONFLICT", message);
+  }
+}
+
 // ── 400 ───────────────────────────────────────────────────────────────────────
 export class BadRequestError extends AppError {
   constructor(message = "Bad request", code: ErrorCode = "BAD_REQUEST") {

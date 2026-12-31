@@ -7,6 +7,7 @@ import { ChatConversationModel } from "../database/models/ChatConversationModel.
 import { OnboardingPathModel } from "../database/models/OnboardingPathModel.js";
 import { OnboardingAssignmentModel } from "../database/models/OnboardingAssignmentModel.js";
 import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
+import { ArchitectureRefinementModel } from "../database/models/ArchitectureRefinementModel.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
 import { ArchitectureReferenceModel } from "../database/models/ArchitectureReferenceModel.js";
 import { ApprovalRequestModel } from "../database/models/ApprovalRequestModel.js";
@@ -218,6 +219,7 @@ export class MongoProjectRepository implements IProjectRepository {
         new MongoMaterialStore().removeByProject(id),
         WorkspaceModel.deleteMany({ projectId: id }),
         ArchitectureMappingModel.deleteMany({ projectId: id }),
+        ArchitectureRefinementModel.deleteMany({ projectId: id }),
         ArchitectureReferenceModel.deleteMany({ projectId: id }),
         ApprovalRequestModel.deleteMany({ projectId: id }),
         ProjectReportModel.deleteMany({ projectId: id }),

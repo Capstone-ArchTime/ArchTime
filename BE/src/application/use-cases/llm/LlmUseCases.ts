@@ -17,7 +17,7 @@ import { planRefinement, type RefinePlan } from "../../../domain/architecture/ll
 import type { SnapshotGraph } from "../../../domain/architecture/buildView.js";
 import { DEFAULT_REFINE_OPTIONS, type RefineOptions } from "../../../domain/architecture/llm/types.js";
 import { groupingAlgorithm } from "../../../config/method.js";
-import { modeFor, runCost } from "../../../domain/architecture/llm/metrics.js";
+import { runCost } from "../../../domain/architecture/llm/metrics.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "../projects/loadOwnedProject.js";
 import type { ProjectAccessPolicy } from "../../services/ProjectAccessPolicy.js";
@@ -51,13 +51,13 @@ function refineForecast(graph: SnapshotGraph | null, files: number | null, optio
   type Forecast = { mode: RefinePlan["mode"] | null; modeReason: RefinePlan["reason"] };
   const known = new Map<number, Forecast>();
   let input: { files: string[]; edges: { source: string; target: string }[]; initial: ReturnType<typeof proposeMapping>["components"] } | null = null;
-  return (limit: number | undefined | null): Forecast => {
+  return (given: number | undefined | null): Forecast => {
     if (!graph || files === null) return { mode: null, modeReason: null };
     if (files > options.maxRefineFiles) return { mode: "name-only", modeReason: { kind: "files", files, maxFiles: options.maxRefineFiles } };
-    if (!limit || !files) return { mode: "refine", modeReason: null };
+    const limit = given ?? 0;
     if (!known.has(limit)) {
       input ??= { ...fileDependencies(graph), initial: proposeMapping(graph, { minComponents: DEFAULT_REFINE_OPTIONS.minComponents, maxComponents: DEFAULT_REFINE_OPTIONS.maxComponents }, groupingAlgorithm()).components };
-      const plan = planRefinement(input, { ...options, maxRequestTokens: limit });
+      const plan = planRefinement(input, { ...options, maxRequestTokens: limit || undefined });
       known.set(limit, { mode: plan.mode, modeReason: plan.reason });
     }
     return known.get(limit)!;
@@ -98,7 +98,8 @@ export class UserLlmUseCases {
       policy = await this.deps.registry.policyFor(projectId);
     }
     const maxRefineFiles = this.deps.registry.maxRefineFiles() ?? DEFAULT_REFINE_OPTIONS.maxRefineFiles;
-    const mode = files === null ? undefined : modeFor(files, maxRefineFiles);
+    const forecast = refineForecast(graph, files, { ...this.deps.registry.refineOptions(), maxRefineFiles });
+    const { mode: modeOrNull, modeReason } = forecast(undefined), mode = modeOrNull ?? undefined;
     const [allRows, systemDefaultId, board] = await Promise.all([
       this.deps.models.listOffered(),
       this.deps.catalog.systemDefaultId(),
@@ -119,7 +120,6 @@ export class UserLlmUseCases {
       const tokens = measured && measured.n > 0 && measured.tokensPer100 > 0 ? Math.round(measured.tokensPer100 * factor) : usage.inputTokens + usage.outputTokens;
       return { tokens, cost: runCost(usage, row.pricing), basedOnRuns: measured?.n ?? 0 };
     };
-    const forecast = refineForecast(graph, files, { ...this.deps.registry.refineOptions(), maxRefineFiles });
     const models = rows.map(row => {
       const id = row.id;
       const score = scores.get(id);
@@ -141,6 +141,7 @@ export class UserLlmUseCases {
       /** True when the project's organization limits the models (the list above is its choice). */
       organizationChoice: !!policy,
       mode: mode ?? null,
+      modeReason,
       files,
       /** The AI credit the workspace runs on: its organization's or its owner's, whoever is looking. */
       credit,

@@ -16,6 +16,10 @@ import { miningJobQueue } from "./MiningService.js";
 export const architectureViews: IArchitectureViews = {
   get: (projectId, snapshotId) => ArchitectureService.get(projectId, snapshotId),
   refinePreview: (projectId, snapshotId, modelId) => ArchitectureService.refinePreview(projectId, snapshotId, modelId),
+  refinements: (projectId, snapshotId, limit) => ArchitectureService.refinements(projectId, snapshotId, limit),
+  refinement: (projectId, id) => ArchitectureService.refinement(projectId, id),
+  applyRefinement: (projectId, id, input, userId) => ArchitectureService.applyRefinement(projectId, id, input, userId),
+  discardRefinement: (projectId, id, userId) => ArchitectureService.discardRefinement(projectId, id, userId),
   overview: (projectId, snapshotId, depth) => ArchitectureService.overview(projectId, snapshotId, depth),
   generate: (projectId, snapshotId, options) => ArchitectureService.generate(projectId, snapshotId, options),
   getReference: (projectId) => ArchitectureService.getReference(projectId),

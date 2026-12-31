@@ -29,8 +29,10 @@ ArchTime combines deterministic source-history analysis with AI-assisted reasoni
    a weak folder signal, post-processed towards 8–15 components; the same graph always gives the same grouping.
 3. **LLM refinement under verification** (`BE/src/domain/architecture/llm/`) — a pluggable LLM (Anthropic, Google, any
    OpenAI-compatible or self-hosted endpoint) names the clusters and, up to 400 files, may move files. Every answer is
-   checked by the **structural** rules M001–M008 (`verify.ts`); after three failed attempts the clustering is kept.
-   Above 400 files only names, roles and descriptions are requested. The rules check the form of an answer, not whether
+   checked by the **structural** rules M001–M008 (`verify.ts`). One that passes is a **proposal**: the stored components
+   change only when a person who has seen the differences applies it. One that fails, is cancelled or never comes changes
+   nothing. Only names, roles and descriptions are requested above 400 files, below 16 files, when clustering finds fewer
+   than 8 groups, or when the request would not fit the model. The rules check the form of an answer, not whether
    a file is in the architecturally right component (see `docs/research-audit-report.md`).
 4. **Component matching and evolution events** (`matching.ts`, `anchored.ts`) — components of consecutive snapshots are
    linked through shared (or moved) files and classified as kept, renamed, split, merged, restructured, added or removed,
@@ -258,7 +260,7 @@ Each snapshot is compared with the closest earlier *mined* snapshot, so after mi
 
 ### AI-assisted architecture components
 
-The Architecture Map groups a snapshot's files into 8-15 components with deterministic clustering. An AI model can then name and refine the grouping, but only after the server is configured for it: set `ANTHROPIC_API_KEY` in `BE/.env` (Claude, default model `claude-opus-5-5`), or `GEMINI_API_KEY` (Google Gemini, default model `gemini-3.6-flash`), or point `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL` and `LLM_MODEL` at a model you host (for example Ollama). Only file paths and import relations are sent, never source code; for an external provider the UI asks before sending. Every answer is verified and the clustering result is kept when it fails. Details and all variables: `FE/src/features/architecture/README.md`.
+The Architecture Map groups a snapshot's files into 8-15 components with deterministic clustering. An AI model can then name and refine the grouping, but only after the server is configured for it: set `ANTHROPIC_API_KEY` in `BE/.env` (Claude, default model `claude-opus-5-5`), or `GEMINI_API_KEY` (Google Gemini, default model `gemini-3.6-flash`), or point `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL` and `LLM_MODEL` at a model you host (for example Ollama). Only file paths and import relations are sent, never source code; for an external provider the UI asks before sending. Every answer is verified, and one that passes waits as a proposal: the page shows what it changes, which moved files no import supports, and what it would replace, and nothing is replaced until you apply it. When a run fails or is cancelled the components stay as they are. Details and all variables: `FE/src/features/architecture/README.md`.
 
 Administrators can register more models at run time (**System Administrator → AI Models**), set their price, check their health and pick the default; users then choose a model next to *Refine with AI* and see the tokens (input/output/total), time and cost of every run under **AI Usage**. API keys entered there are stored encrypted with `LLM_SECRET_KEY` (falls back to `JWT_SECRET`; changing it means re-entering the keys). On first start the model configured in `.env` is registered as the default. **AI Usage & Metrics** compares models with a 0-100 score built from answer quality, stability, latency, cost and tokens, and can benchmark several models on the same snapshot. Formulas: `docs/ai-model-metrics-design.md`.
 

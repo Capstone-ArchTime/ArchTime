@@ -34,7 +34,10 @@ export interface ResolvedModel {
 /** What a refinement would do and send, before it is started. A forecast: the provider may still refuse the request's size. */
 export interface RefinePreview {
   mode: RefinePlan["mode"];
-  reason: "file-count" | "request-limit" | null;
+  reason: "file-count" | "too-few-files" | "few-clusters" | "request-limit" | null;
+  /** The least number of files, and of groups the dependencies separate, that can be regrouped. */
+  minFiles: number;
+  minComponents: number;
   /** Files of the snapshot that can be grouped, and the most that are ever regrouped. */
   files: number;
   maxRefineFiles: number;

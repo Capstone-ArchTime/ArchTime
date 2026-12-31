@@ -20,7 +20,7 @@ import type { LlmCapability } from '../../domain/architecture/llm/models.js';
  * LLM_API_KEY       openai-compatible only, optional; anthropic reads ANTHROPIC_API_KEY
  * LLM_TIMEOUT_MS    default 180000
  * LLM_EFFORT        anthropic: low | medium | high (default medium); lower is faster and cheaper
- * LLM_JSON_MODE     openai-compatible: send response_format json_object (default true)
+ * LLM_JSON_MODE     openai-compatible: send response_format: the answer's schema, or json_object where the server refuses one (default true)
  * LLM_MAX_REFINE_FILES / LLM_MAX_MOVE_RATIO   see RefineOptions
  * LLM_SECRET_KEY    encrypts API keys of models added by an administrator (falls back to JWT_SECRET)
  */

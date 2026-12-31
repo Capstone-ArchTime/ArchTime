@@ -293,8 +293,6 @@ export function scoreModels(candidates: ModelCandidate[], weights: ScoreWeights 
   return scored;
 }
 
-/** The mode a snapshot of this size is refined in (see refineMapping). */
-export const modeFor = (files: number, maxRefineFiles: number): 'refine' | 'name-only' => (files <= maxRefineFiles ? 'refine' : 'name-only');
 
 function round(x: number, digits: number) { const f = 10 ** digits; return Math.round(x * f) / f; }
 function mapValues<T extends Record<string, number>>(o: T, f: (v: number) => number): T {
