@@ -22,11 +22,14 @@ const marked:Record<string,string>={
   "phân cụm":"clustering","thư mục":"directory folder","kho mã":"repository","bỏ sót":"missed","tìm thấy":"found","gán nhãn":"labelled",
   "hợp lệ":"valid validity","sự thật":"fact","ổn định":"stability","số lượng":"count","thời gian":"time","phản hồi":"response",
   "mùa xuân":"spring","mùa hè":"summer","mùa hạ":"summer","mùa thu":"autumn fall","mùa đông":"winter","quý":"quarter",
-  "gọi điện":"phone call","gửi thư":"letter","điện thoại":"phone","khách hàng":"customer","bệnh nhân":"patient","sinh viên":"student","đơn hàng":"order"
+  "gọi điện":"phone call","gửi thư":"letter","điện thoại":"phone","khách hàng":"customer","bệnh nhân":"patient","sinh viên":"student","đơn hàng":"order",
+  "trả lời được":"answerable","không·trả lời được":"unanswerable"
 };
 const translated=(s:string)=>{
   // "Thay đổi từ mức nào" asks how a value moved; "thay đổi thành phần" names what is counted.
-  const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ").replace(/thay đổi(?= (?:từ|thế nào|ra sao|như thế nào|bao nhiêu|so với)(?: |$))/gu," ")+" ";
+  const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ").replace(/thay đổi(?= (?:từ|thế nào|ra sao|như thế nào|bao nhiêu|so với)(?: |$))/gu," ")
+    // "Câu trả lời được" is a question that can be answered, and "không trả lời được" is not also "trả lời được".
+    .replace(/câu (?=(?:(?:không|chưa) (?:thể )?)?trả lời được)/gu," ").replace(/(?:không|chưa)(?: thể)? trả lời được/gu,"không·trả lời được")+" ";
   return Object.entries(marked).filter(([vi])=>text.includes(" "+vi+" ")).flatMap(([,en])=>en.split(" "));
 };
 // For matching only: "commits" finds "commit", and WATCH_INTERVAL_MINUTES is also found by its words.

@@ -25,6 +25,8 @@ const SPELLED = [["zero", "không"], ["one", "một"], ["two", "hai"], ["three",
 const spelled = (text: string, n: number) => (SPELLED[n] ?? []).some(w => new RegExp(`(?<!\\p{L})${w}(?!\\p{L})`, "iu").test(text));
 
 const FALLS = /giảm|xuống|\b(?:decreas|drop|fell|fall|reduc|lower|declin|down)/iu, RISES = /tăng|lên(?!\p{L})|\b(?:increas|ris(?:e|es|ing)|rose|grow|grew|up\s+to)/iu;
+/** "Giảm từ", "rose from": the verb right before the first number of a change. */
+const LEADS = /(giảm|tăng|\b(?:decreas|drop|fell|fall|reduc|declin|increas|ris(?=e|i)|rose|grew|grow)\p{L}*)\s+(?:(?!không|chưa|not)[\p{L}]+\s+){0,2}(?:từ|from)\s+(?:mức\s+)?$/iu;
 /** What stands between the two numbers of "from A to B". */
 const TO = /^\s*(?:%|phần\s+trăm|percent)?\s*(?:\([^)]*\)|[^.,;\d]{0,60}?)\s*(?:xuống|còn|đến|tới|lên|thành|→|->|\bto\b)\s*(?:còn|chỉ|mức|only|just)?\s*$/iu;
 const ASKS_RANGE = /khoảng\s+(?:tin\s+cậy|giá\s+trị|biến\s+thiên|từ)|trong\s+khoảng|\b(?:interval|range|between|bounds?|confidence|at\s+(?:least|most)|minimum|maximum|lowest|highest)\b|giữa|cận|tối\s+(?:thiểu|đa)|(?:thấp|cao|ít|nhiều)\s+nhất|phạm\s+vi/iu;
@@ -58,6 +60,8 @@ const rowOf = (s: Section | undefined): Row | undefined => s?.table && !s.table.
 const hasRange = (r: Row) => r.cells.slice(1).some(c => [...c.text.matchAll(RANGE)].length > 0);
 /** A table gives the interval of a measure in the row below it. */
 const intervalOf = (r: Row, rows: readonly Row[]) => rows.slice(rows.indexOf(r) + 1).find(o => o.table === r.table && hasRange(o));
+/** The measure a row of intervals stands below. */
+const measureOf = (interval: Row, rows: readonly Row[]) => rows.slice(0, rows.indexOf(interval)).reverse().find(o => o.table === interval.table && !hasRange(o));
 
 /** The rows the question is about, by their first cell: those that fit it about as well as the best of their table. "Pieces" alone does not make "chipped pieces" of "cracked pieces". */
 function asked(rows: Row[], question: string): Map<Row, number> {
@@ -88,6 +92,12 @@ function asked(rows: Row[], question: string): Map<Row, number> {
   if (asksInterval(question)) for (const [r, score] of [...found]) {
     const after = score > 0 && !hasRange(r) && intervalOf(r, rows);
     if (after) found.set(after, Math.max(score, found.get(after)!));
+  }
+  // "The interval of the precision" is not the one that stands below another measure of the table.
+  if (asksInterval(question)) for (const [r, score] of [...found]) {
+    if (!score || !hasRange(r) || [...meanings(r.label)].some(w => measure.has(w) && !FILLER.has(w) && !/^(?:interval|khoảng|tin|cậy|confidence|\d+)$/u.test(w))) continue;
+    const its = measureOf(r, rows), named = [...found].filter(([o, s]) => s > 0 && o.table === r.table && !hasRange(o)).map(([o]) => o);
+    if (its && named.length && !named.includes(its)) found.set(r, 0);
   }
   return found;
 }
@@ -167,7 +177,7 @@ function refusedThough(evidence: readonly NumberEvidence[], question: string): N
   const last = nfc(question).split("\n").at(-1)!, interval = asksInterval(question);
   if (!interval && !asksChange(question) && !/bao\s+nhiêu|mức\s+nào|mấy|\bhow\s+(?:many|much|often)|\b(?:rate|percentage|share|number)\b|\bwhat\s+(?:is|was|are|were)\s+the\b|tỷ\s+lệ/iu.test(last)) return [];
   if (unknownWords(all, rows, question).length || unknownIn(question, `${all}\n${rows.map(r => r.table).join("\n")}`).length || rows.some(r => askedColumns(question, r.cells.slice(1).map(c => c.column)).unmet && score.get(r)! > 0) || [...last.matchAll(NAME)].some(([n]) => n.length > 2 && !all.toLowerCase().includes(n.toLowerCase())) || foreignIn(question).some(n => !all.toLowerCase().includes(n.toLowerCase()))) return [];
-  const best = closest(rows, question, r => score.get(r)! > 0).map(f => f.cells.length || !interval || !hasRange(f.row) ? f : { ...f, cells: f.row.cells.slice(1).filter(c => /\d/.test(c.text)) }).find(f => f.cells.length);
+  const best = closest(rows, question, r => score.get(r)! > 0).map(f => f.cells.length || !interval || !hasRange(f.row) ? f : { ...f, cells: f.row.cells.slice(1).filter(c => /\d/.test(c.text)) }).find(f => f.cells.length && (!interval || hasRange(f.row)));
   return best ? [{ kind: "refusal", value: best.row.label, detail: `The document has the row "${best.row.label}" with ${best.cells.map(c => `"${c.column}" = ${c.text}`).join(" and ")}. If that is the measure asked about, answer with it. If it is another measure, say again that the document does not give it.` }] : [];
 }
 
@@ -232,7 +242,9 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     if (!TO.test(between)) continue;
     // The answer's own word for the change comes before the question's.
     const sentence = text.slice(Math.max(0, ...[...text.slice(0, a.start).matchAll(/[.!?\n]\s/g)].map(m => m.index + 1)), a.start) + between;
-    const falls = FALLS.test(sentence), rises = RISES.test(sentence), asks = nfc(question);
+    // "It fell from 29 up to 69": the verb says which way, whatever stands between the two.
+    const verb = LEADS.exec(text.slice(0, a.start))?.[1];
+    const falls = FALLS.test(verb ?? sentence), rises = RISES.test(verb ?? sentence), asks = nfc(question);
     const down = falls !== rises ? falls : FALLS.test(asks) !== RISES.test(asks) ? FALLS.test(asks) : undefined;
     const [x, y] = [a.values[0], b.values[0]];
     const oneRange = [...found.get(a) ?? []].some(p => p.range && placesIn(p.range).some(e => same(e.values, b.values)));

@@ -159,3 +159,30 @@ test("the interval of a rate, given whole for both ends of a change, is not the 
   right(rows, q, "Từ 7.7 % thành 8.9 %.");
   right(rows, "What is the interval of trays thrown away with booking?", "It is 5.6 – 10.3 %.");
 });
+
+const HELPDESK = await read(p("Table 7. Helpdesk trial") + table([
+  ["Measure", "H0: no manual", "H1: manual only", "H2: full desk"],
+  ["Wrong replies", "44.6 %", "16.2 %", "18.9 %"], ["95 % interval (over calls)", "38.0 – 51.3 %", "11.5 – 21.7 %", "14.1 – 24.6 %"],
+  ["Reference precision", "3.1 %", "72.4 %", "79.8 %"], ["Refusal of unanswerable calls", "22.7 %", "97.3 %", "98.6 %"], ["Refusal of answerable calls", "0.4 %", "1.9 %", "2.8 %"],
+]));
+
+test("the interval below one measure is not that of another", () => {
+  const q = "What is the confidence interval of the reference precision for the full desk?", vi = "Khoảng tin cậy của reference precision ở bản full desk là từ đâu đến đâu?";
+  wrong(HELPDESK, q, "It is 14.1 – 24.6 %.", "row"); wrong(HELPDESK, vi, "Từ 14.1 % đến 24.6 %.", "row");
+  right(HELPDESK, q, "The document does not give an interval for the reference precision.");
+  right(HELPDESK, "What is the confidence interval of wrong replies for the full desk?", "It is 14.1 – 24.6 %.");
+  right(HELPDESK, "What is the confidence interval for the full desk?", "It is 14.1 – 24.6 %.");
+});
+
+test("what can and what cannot be answered are two measures, in a question of another language too", () => {
+  const can = "Tỷ lệ từ chối nhầm câu trả lời được ở bản full desk là bao nhiêu?", cannot = "Tỷ lệ từ chối câu không trả lời được ở bản full desk là bao nhiêu?";
+  right(HELPDESK, can, "Tỷ lệ này là 2.8 %."); wrong(HELPDESK, can, "Tỷ lệ này là 98.6 %.", "row");
+  right(HELPDESK, cannot, "Tỷ lệ này là 98.6 %."); wrong(HELPDESK, cannot, "Tỷ lệ này là 2.8 %.", "row");
+});
+
+test("the verb of a change says which way it goes, whatever stands between its numbers", () => {
+  const q = "Reference precision thay đổi từ mức nào tới mức nào từ H1 sang H2?";
+  wrong(HELPDESK, q, "Reference precision giảm từ 72.4 % lên 79.8 %.", "direction");
+  wrong(HELPDESK, "How did reference precision change from H1 to H2?", "It fell from 72.4 % up to 79.8 %.", "direction");
+  right(HELPDESK, q, "Reference precision tăng từ 72.4 % lên 79.8 %.");
+});
