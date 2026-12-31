@@ -404,6 +404,13 @@ export class ProjectController {
     }
   };
 
+  public getRefinePreview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = (req as any).user!.userId as string;
+      sendSuccess(res, await this.architectureUseCase.refinePreview(req.params.id, userId, req.query));
+    } catch (error) { next(error); }
+  };
+
   public getArchitectureAiReading = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = (req as any).user!.userId as string;

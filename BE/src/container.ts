@@ -441,6 +441,7 @@ import { CreateAdminApiKeyUseCase } from "./application/use-cases/admin/CreateAd
 import { RevokeAdminApiKeyUseCase } from "./application/use-cases/admin/RevokeAdminApiKeyUseCase.js";
 import { AdminSettingsController } from "./presentation/controllers/AdminSettingsController.js";
 
+import { diskSpace, freeMemoryBytes, memoryBytes } from "./infrastructure/mining/machine.js";
 import { GetAdminMetricsUseCase } from "./application/use-cases/admin/GetAdminMetricsUseCase.js";
 import { GetAdminServicesStatusUseCase } from "./application/use-cases/admin/GetAdminServicesStatusUseCase.js";
 import { GetAdminLogsUseCase } from "./application/use-cases/admin/GetAdminLogsUseCase.js";
@@ -482,7 +483,7 @@ export const adminSettingsController = new AdminSettingsController(
 );
 
 export const adminMetricsController = new AdminMetricsController(
-  new GetAdminMetricsUseCase(new MongoPlatformStatsQuery()),
+  new GetAdminMetricsUseCase(new MongoPlatformStatsQuery(), () => diskSpace(process.cwd()), () => ({ totalBytes: memoryBytes(), freeBytes: freeMemoryBytes() })),
   new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()),
   new GetAdminLogsUseCase(auditLogs),
 );

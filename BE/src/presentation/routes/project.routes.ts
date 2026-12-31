@@ -987,6 +987,22 @@ export function createProjectRouter(
 
   /**
    * @swagger
+   * /api/projects/{id}/architecture/refine/preview:
+   *   get:
+   *     tags: [Projects]
+   *     summary: Xem trước Refine sẽ làm gì với model đã chọn; không gọi AI, không trừ credit
+   *     security: [{ BearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *       - { in: query, name: snapshotId, schema: { type: string } }
+   *       - { in: query, name: modelId, schema: { type: string } }
+   *     responses:
+   *       200: { description: "{ mode: refine|name-only, reason: null|file-count|request-limit, files, maxRefineFiles, filesSent, clusters, tokens: { prompt, answer, limit }, sends, sourceCode, model, blocked: null|{ code, message } }" }
+   */
+  router.get("/:id/architecture/refine/preview", checkRole("write"), projectController.getRefinePreview);
+
+  /**
+   * @swagger
    * /api/projects/{id}/architecture/ai-reading:
    *   get:
    *     tags: [Projects]

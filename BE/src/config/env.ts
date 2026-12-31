@@ -20,9 +20,20 @@ export function parseTrustProxy(raw: string | undefined): number | boolean {
   throw new Error(`TRUST_PROXY must be a number of proxy hops, "true" or "false" (got "${raw}").`);
 }
 
+/** An address of GitHub: https, or plain http only to this machine and never in production (a stand-in for tests). The client secret and people's tokens are sent there. */
+export function parseGitHubUrl(name: string, raw: string | undefined, fallback: string): string {
+  const value = raw?.trim() || fallback;
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error(`${name} must be a web address (got "${value}").`); }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && process.env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw new Error(`${name} must start with https:// (http:// only for this machine, and not in production).`);
+  return value.replace(/\/+$/, "");
+}
+
 export const env = {
   githubClientId: process.env.GITHUB_CLIENT_ID ?? "",
   githubClientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
+  githubWebUrl: parseGitHubUrl("GITHUB_WEB_URL", process.env.GITHUB_WEB_URL, "https://github.com"),
+  githubApiUrl: parseGitHubUrl("GITHUB_API_URL", process.env.GITHUB_API_URL, "https://api.github.com"),
   githubCallbackUrl: process.env.GITHUB_CALLBACK_URL ?? "http://localhost:4000/api/auth/github/callback",
   // Local testing only: lets Swagger UI (served by this back end) finish the GitHub ticket exchange.
   githubExchangeAllowSwagger: process.env.GITHUB_EXCHANGE_ALLOW_SWAGGER === "true",

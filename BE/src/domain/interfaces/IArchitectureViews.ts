@@ -3,12 +3,15 @@ import type {
   ArchitectureEvaluationPayload, ArchitectureLineagePayload, ArchitectureMatchPayload, ArchitectureOptions,
   ArchitectureOverviewPayload, ArchitecturePackagesPayload, ArchitecturePayload, CommitImpactsPayload, EvaluationOptions, EvidenceImpactPayload,
 } from "../architecture/payloads.js";
+import type { RefinePreview } from "../architecture/llm/models.js";
 
 /** The architecture of a project's snapshots: views, styles, the people's reference, matching, lineage and evaluation. */
 export interface IArchitectureViews {
   get(projectId: string, snapshotId?: string): Promise<ArchitecturePayload>;
   overview(projectId: string, snapshotId?: string, depth?: unknown): Promise<ArchitectureOverviewPayload>;
   generate(projectId: string, snapshotId?: string, options?: ArchitectureOptions): Promise<ArchitecturePayload>;
+  /** What refining this snapshot with the model would do and send; asks no model. */
+  refinePreview(projectId: string, snapshotId?: string, modelId?: string): Promise<RefinePreview>;
   getReference(projectId: string): Promise<ReferenceComponent[]>;
   saveReference(projectId: string, components: ReferenceComponent[], userId: string): Promise<ReferenceComponent[]>;
   match(projectId: string, firstId: string, secondId: string): Promise<ArchitectureMatchPayload>;

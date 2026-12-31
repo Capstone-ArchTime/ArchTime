@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { AppError, BusyError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
+import { AiProviderError, AppError, BusyError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
 import type { ErrorResponse } from "../../shared/utils/apiResponse.js";
 
 export function errorHandler(
@@ -33,6 +33,16 @@ export function errorHandler(
       error: { code: err.code, message: err.message, retryAfterSeconds: err.retryAfterSeconds },
     };
     res.set("Retry-After", String(err.retryAfterSeconds)).status(err.statusCode).json(body);
+    return;
+  }
+
+  if (err instanceof AiProviderError) {
+    const body: ErrorResponse = {
+      success: false,
+      error: { code: err.code, message: err.message, reason: err.reason, ...(err.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: err.retryAfterSeconds }) },
+    };
+    if (err.retryAfterSeconds !== undefined) res.set("Retry-After", String(err.retryAfterSeconds));
+    res.status(err.statusCode).json(body);
     return;
   }
 

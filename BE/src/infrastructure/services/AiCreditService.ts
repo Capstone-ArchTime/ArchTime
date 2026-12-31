@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import {
-  DEFAULT_SETTINGS, creditStatus, emptyAccount, includedCredits, limitsOf, monthStart, spaceKeyOf, toCredits, topupSpend, validateSettings,
+  DEFAULT_SETTINGS, creditStatus, emptyAccount, includedCredits, limitsOf, monthStart, nextMonthStart, spaceKeyOf, toCredits, topupSpend, validateSettings,
   type BillingSettings, type SpaceAccount, type SpaceRef,
 } from "../../domain/billing/billing.js";
 import { randomUUID } from "node:crypto";
@@ -8,6 +8,7 @@ import { BillingSettingsModel, SeatLockModel, SpaceAccountModel } from "../datab
 import { LlmRunModel } from "../database/models/LlmRunModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { OrganizationMemberModel } from "../database/models/OrganizationMemberModel.js";
+import type { WorkspaceCredit } from "../../domain/interfaces/IAiCreditView.js";
 import { AppError } from "../../shared/errors/AppError.js";
 
 const connected = () => mongoose.connection.readyState === 1;
@@ -171,6 +172,22 @@ export class AiCreditService {
       throw new AppError(402, "AI_CREDIT_EXHAUSTED",
         `${who} has used all of its AI credit for this month. ${space.kind === "organization" ? "An owner can upgrade to Team or buy a credit top-up" : "Upgrade to Pro or buy a credit top-up"} on the Plans & billing page, or wait for next month.`);
     }
+  }
+
+  /** The credit a workspace runs on, as far as this viewer may see it (domain/interfaces/IAiCreditView.ts). */
+  static async viewFor(projectId: string, viewerId: string): Promise<WorkspaceCredit | null> {
+    const space = await this.spaceOfProject(projectId);
+    if (!space) return null;
+    const now = new Date();
+    const [settings, status, member] = await Promise.all([
+      this.settings(), this.status(space, now),
+      space.kind === "personal" ? space.userId === viewerId : OrganizationMemberModel.exists({ organizationId: space.organizationId, userId: viewerId, status: { $nin: ["invited", "suspended"] } }).then(Boolean),
+    ]);
+    const whole = status.included + status.topup;
+    return {
+      enforced: !enforcementOff() && settings.enforce, exhausted: status.available <= 0, owner: space.kind, resetsAt: nextMonthStart(now),
+      ...(member ? { remainingPercent: whole > 0 ? Math.min(100, Math.floor((status.available / whole) * 100)) : 0, ...(space.kind === "organization" ? { organizationId: space.organizationId } : {}) } : {}),
+    };
   }
 
   /** Refuses a new personal workspace beyond what the plan allows (Free: a few workspaces). */

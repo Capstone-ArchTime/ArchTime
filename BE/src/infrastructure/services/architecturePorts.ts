@@ -15,6 +15,7 @@ import { miningJobQueue } from "./MiningService.js";
 
 export const architectureViews: IArchitectureViews = {
   get: (projectId, snapshotId) => ArchitectureService.get(projectId, snapshotId),
+  refinePreview: (projectId, snapshotId, modelId) => ArchitectureService.refinePreview(projectId, snapshotId, modelId),
   overview: (projectId, snapshotId, depth) => ArchitectureService.overview(projectId, snapshotId, depth),
   generate: (projectId, snapshotId, options) => ArchitectureService.generate(projectId, snapshotId, options),
   getReference: (projectId) => ArchitectureService.getReference(projectId),

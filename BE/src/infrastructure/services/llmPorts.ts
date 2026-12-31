@@ -11,6 +11,7 @@ import { MongoAiModelCatalog } from "../repositories/MongoAiModelCatalog.js";
 import { MongoLlmModelRepository } from "../repositories/MongoLlmModelRepository.js";
 import { MongoProjectLookup } from "../repositories/MongoProjectLookup.js";
 import { MongoSnapshotRepository } from "../repositories/MongoSnapshotRepository.js";
+import { AiCreditService } from "./AiCreditService.js";
 import { probeModel } from "./LlmHealthService.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { miningJobQueue } from "./MiningService.js";
@@ -58,6 +59,7 @@ export const aiModelRegistry: IAiModelRegistry = {
   invalidate: (id) => LlmModelRegistry.invalidate(id),
   policyFor: (projectId) => LlmModelRegistry.policyFor(projectId),
   serverCapability: () => getLlmRuntime().capability,
+  refineOptions: () => refineOptionsFromEnv(),
   maxRefineFiles: () => refineOptionsFromEnv().maxRefineFiles,
   probe: (row) => probeModel(LlmModelRegistry.clientForRow(row as any)),
   async discover(input) {
@@ -77,5 +79,6 @@ export function llmDependencies() {
   return {
     models: new MongoLlmModelRepository(), catalog: new MongoAiModelCatalog(), registry: aiModelRegistry, runs: aiRunLog,
     benchmarks: new MongoAiBenchmarkTargets(), snapshots: new MongoSnapshotRepository(), projects: new MongoProjectLookup(), mining: miningJobQueue,
+    credit: { forProject: (projectId: string, viewerId: string) => AiCreditService.viewFor(projectId, viewerId) },
   };
 }

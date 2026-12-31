@@ -58,6 +58,13 @@ export class AppError extends Error {
   }
 }
 
+/** The AI provider gave no answer. `reason` says why (LlmErrorKind), so the page can tell a full quota from a slow network. */
+export class AiProviderError extends AppError {
+  constructor(statusCode: number, code: ErrorCode, message: string, public readonly reason: string, public readonly retryAfterSeconds?: number) {
+    super(statusCode, code, message);
+  }
+}
+
 // ── 400 ───────────────────────────────────────────────────────────────────────
 export class BadRequestError extends AppError {
   constructor(message = "Bad request", code: ErrorCode = "BAD_REQUEST") {

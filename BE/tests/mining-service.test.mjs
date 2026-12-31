@@ -30,6 +30,7 @@ function collection(withDefaults = (d) => d) {
     const q = {
       select: () => q, populate: () => q, lean: () => q,
       sort: (s) => { const [[k, dir]] = Object.entries(s); result = [...result].sort((a, b) => (a[k] > b[k] ? 1 : -1) * dir); return q; },
+      limit: (n) => { result = result.slice(0, n); return q; },
       cursor: () => (async function* () { yield* result; })(),
       then: (res, rej) => Promise.resolve(Array.isArray(result) ? result : result).then(res, rej),
     };
@@ -77,7 +78,7 @@ const { MiningService } = await import(src('infrastructure/services/MiningServic
 const fakes = { project: collection(), job: collection(), snap: collection(), evid: collection(), changes: collection() };
 const patch = (model, fake) => Object.assign(model, fake);
 patch(ProjectModel, { findById: fakes.project.findById, findOne: fakes.project.findOne, updateOne: fakes.project.updateOne });
-patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find });
+patch(MiningJobModel, { create: fakes.job.create, findById: fakes.job.findById, updateOne: fakes.job.updateOne, exists: fakes.job.exists, find: fakes.job.find, countDocuments: fakes.job.countDocuments });
 patch(SnapshotModel, { find: fakes.snap.find, findOne: fakes.snap.findOne, insertMany: fakes.snap.insertMany, updateOne: fakes.snap.updateOne, updateMany: fakes.snap.updateMany, deleteMany: fakes.snap.deleteMany, countDocuments: fakes.snap.countDocuments ,
   // Where each snapshot sits on the default branch's line (Q-30), set by id.
   bulkWrite: async (ops) => { for (const { updateOne } of ops) await fakes.snap.updateOne(updateOne.filter, updateOne.update); },

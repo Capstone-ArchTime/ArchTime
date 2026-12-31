@@ -2,7 +2,7 @@
 import type { DocumentSource } from "../../../domain/entities/ChatConversation.js";
 import type { C4UseCase } from "../projects/C4UseCase.js";
 import { parseScope, compose, completePairs, SELECT_PROMPT, selectRecords } from "../../../domain/c4/diagramMentor.js";
-import { ForbiddenError } from "../../../shared/errors/AppError.js";
+import { AiProviderError, ForbiddenError, type ErrorCode } from "../../../shared/errors/AppError.js";
 import type { IProject } from "../../../domain/entities/Project.js";
 import { LlmError, sumUsage } from "../../../domain/architecture/llm/types.js";
 import type { LlmMessage, LlmUsage } from "../../../domain/architecture/llm/types.js";
@@ -232,18 +232,20 @@ function throttle(userId: string): void {
 
 function toAppError(error: unknown): Error {
   if (!(error instanceof LlmError)) return error instanceof Error ? error : new Error("The AI request failed.");
+  const failed = (status: number, code: ErrorCode, message: string) =>
+    new AiProviderError(status, code, message, error.kind, error.retryAfterMs === undefined ? undefined : Math.max(1, Math.ceil(error.retryAfterMs / 1000)));
   switch (error.kind) {
     case "auth":
     case "billing":
-      return new AppError(503, "SERVICE_UNAVAILABLE", "The AI service rejected the server's credentials or has no credit left. Ask an administrator to check the AI model settings.");
+      return failed(503, "SERVICE_UNAVAILABLE", "The AI service rejected the server's credentials or has no credit left. Ask an administrator to check the AI model settings.");
     case "rate_limit":
-      return new AppError(429, "RATE_LIMITED", "The AI service is busy. Try again in a moment.");
+      return failed(429, "RATE_LIMITED", "The AI service is busy. Try again in a moment.");
     case "timeout":
-      return new AppError(504, "SERVICE_UNAVAILABLE", "The AI service took too long to answer. Try again.");
+      return failed(504, "SERVICE_UNAVAILABLE", "The AI service took too long to answer. Try again.");
     case "too_large":
-      return new BadRequestError("This workspace has more data than the model can take in one request.");
+      return failed(400, "BAD_REQUEST", "This workspace has more data than the model can take in one request.");
     default:
-      return new AppError(502, "SERVICE_UNAVAILABLE", `The AI service could not answer: ${error.message}`);
+      return failed(502, "SERVICE_UNAVAILABLE", `The AI service could not answer: ${error.message}`);
   }
 }
 

@@ -14,6 +14,8 @@ export interface MiningProcessEnd { code: number | null; signal: NodeJS.Signals 
 export interface MiningProcess {
   /** Asks it to stop after the commit it is on. */
   stop(): void;
+  /** Ends it at once: for a process that no longer answers. What it saved stays. */
+  kill?(): void;
   /** Settles when the process is gone, however it ended; never rejects. */
   ended: Promise<MiningProcessEnd>;
 }
@@ -51,7 +53,7 @@ export const forkMining: LaunchMining = (jobId, listener) => {
     // Without a process id it never started, and there is no "exit" to wait for.
     child.on("error", error => { if (child.pid === undefined) resolve({ code: null, signal: null, error }); else console.error("[mining] process of job", jobId, error); });
   });
-  return { stop: () => send({ type: "stop" }), ended };
+  return { stop: () => send({ type: "stop" }), kill: () => { child.kill("SIGKILL"); }, ended };
 };
 
 /** Whether it ended for want of memory: Node aborts when its heap is full (134 where there are no signals), Linux kills when the machine's memory is. */

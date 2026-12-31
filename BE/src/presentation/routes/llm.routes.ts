@@ -19,7 +19,7 @@ export function createLlmRouter(controller: LlmController, jwtTokenService: JwtT
    *       - { in: query, name: snapshotId, schema: { type: string } }
    *     responses:
    *       200:
-   *         description: "{ models, defaultModelId, recommendedModelId, allowUserModelChoice, mode, files, serverDefault }"
+   *         description: "{ models, defaultModelId, recommendedModelId, allowUserModelChoice, mode, files, credit, serverDefault }; mỗi model có mode và modeReason"
    */
   router.get("/models", controller.listModels);
 

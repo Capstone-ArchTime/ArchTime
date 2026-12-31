@@ -12,9 +12,10 @@ import { evidenceBasis, groupingAlgorithm } from "../../config/method.js";
 import type { MappingComponent, SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { compactImpact, diffResolved, fileChangeTotals, IMPACT_LABEL, ownerMapOf, projectImpact, resolveGraph } from "../../domain/architecture/bridge.js";
 import type { ImpactProjection, ResolvedGraph } from "../../domain/architecture/bridge.js";
-import { refineMapping } from "../../domain/architecture/llm/refine.js";
+import { planRefinement, refineMapping } from "../../domain/architecture/llm/refine.js";
 import { DEFAULT_REFINE_OPTIONS } from "../../domain/architecture/llm/types.js";
 import type { RefineReceipt } from "../../domain/architecture/llm/types.js";
+import type { RefinePreview, ResolvedModel } from "../../domain/architecture/llm/models.js";
 import { validateView, validationOptionsFor } from "../../domain/architecture/validate.js";
 import { coverageShare, folderDepthFor, folderMapping, identifyArchitecture } from "../../domain/architecture/identify.js";
 import type { ArchitectureIdentification } from "../../domain/architecture/identify.js";
@@ -36,7 +37,8 @@ import { gitRenames } from "./gitRenames.js";
 import { groupingState } from "./groupingState.js";
 import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
-import { BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
+import { refineOptionsFromEnv } from "../llm/runtime.js";
+import { AppError, BadRequestError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
   ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitecturePackagesPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
 } from "../../domain/architecture/payloads.js";
@@ -222,6 +224,40 @@ export class ArchitectureService {
     const { snapshot, graph, minComponents, maxComponents, components } = await this.prepare(projectId, snapshotId, options);
     const mapping = await this.store(projectId, snapshot, graph, { generator: "cluster-only", options: { minComponents, maxComponents }, components, receipt: null });
     return this.payload(snapshot, graph, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
+  }
+
+  /** What refine() would do with this snapshot and model, by the same rules and the same request; no model is asked. */
+  public static async refinePreview(projectId: string, snapshotId?: string, modelId?: string): Promise<RefinePreview> {
+    let blocked: RefinePreview["blocked"] = null;
+    let resolved: ResolvedModel | null = null;
+    try {
+      resolved = await LlmModelRegistry.resolveForProject(projectId, modelId, { forUser: true });
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      blocked = { code: error.statusCode === 403 ? "MODEL_NOT_ALLOWED" : "NO_MODEL", message: error.message };
+    }
+    if (!blocked) {
+      try { await AiCreditService.assertAvailable(projectId); } catch (error) {
+        if (!(error instanceof AppError) || error.code !== "AI_CREDIT_EXHAUSTED") throw error;
+        blocked = { code: "AI_CREDIT_EXHAUSTED", message: error.message };
+      }
+    }
+    const options = { ...DEFAULT_REFINE_OPTIONS, ...(resolved?.options ?? refineOptionsFromEnv()) };
+    let grouped: Awaited<ReturnType<typeof ArchitectureService.prepare>> | null = null;
+    try { grouped = await this.prepare(projectId, snapshotId, {}); } catch (error) {
+      if (!(error instanceof BadRequestError)) throw error;
+      blocked = { code: "NO_FILES", message: error.message };
+    }
+    const { files, edges } = grouped ? fileDependencies(grouped.graph) : { files: [], edges: [] };
+    const plan = planRefinement({ files, edges, initial: grouped?.components ?? [] }, { ...options, ...(grouped ? { minComponents: grouped.minComponents, maxComponents: grouped.maxComponents } : {}) });
+    const info = resolved?.client.info;
+    return {
+      mode: plan.mode, reason: plan.reason ? (plan.reason.kind === "files" ? "file-count" : "request-limit") : null,
+      files: files.length, maxRefineFiles: options.maxRefineFiles, filesSent: plan.filesSent, clusters: plan.clusters, tokens: plan.tokens,
+      sends: ["file-paths", "imports"], sourceCode: false,
+      model: info ? { id: resolved!.modelId, name: resolved!.capability.displayName ?? info.model, provider: info.provider, host: info.host, external: info.external } : null,
+      blocked,
+    };
   }
 
   /**

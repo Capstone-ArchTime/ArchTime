@@ -57,6 +57,12 @@ export class ArchitectureUseCase {
     });
   }
 
+  /** What refine() would do and send with this model, before anything is started or charged. */
+  public async refinePreview(projectId: string, userId: string, query: { snapshotId?: unknown; modelId?: unknown }) {
+    await loadProject(this.deps.projects, projectId);
+    return this.deps.views.refinePreview(projectId, snapshotIdOf(query.snapshotId), modelIdOf(query.modelId));
+  }
+
   /** Starts a background job that groups and then refines with the chosen (else the default) AI model. Returns the job id. */
   public async refine(projectId: string, userId: string, body: unknown): Promise<string> {
     await loadProject(this.deps.projects, projectId);

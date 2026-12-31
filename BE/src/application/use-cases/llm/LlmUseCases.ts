@@ -3,6 +3,7 @@ import { LLM_DATA_ACCESS, LLM_PROVIDERS, type ILlmModel, type LlmDataAccess, typ
 import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
 import type { ILlmModelRepository, LlmModelRecord } from "../../../domain/interfaces/ILlmModelRepository.js";
+import type { IAiCreditView, WorkspaceCredit } from "../../../domain/interfaces/IAiCreditView.js";
 import type { IAiModelRegistry } from "../../../domain/interfaces/IAiModelRegistry.js";
 import type { IAiModelCatalog } from "../../../domain/interfaces/IAiModelCatalog.js";
 import type { IAiRunLog, LeaderboardQuery } from "../../../domain/interfaces/IAiRunLog.js";
@@ -11,9 +12,11 @@ import type { IMiningJobQueue } from "../../../domain/interfaces/IMiningJobQueue
 import type { IProjectLookup } from "../../../domain/interfaces/IProjectLookup.js";
 import type { IAuditLogger } from "../../../domain/interfaces/IAuditLogger.js";
 import { AuditAction } from "../../../domain/entities/AuditLog.js";
-import { fileDependencies } from "../../../domain/architecture/buildView.js";
+import { fileDependencies, proposeMapping } from "../../../domain/architecture/buildView.js";
+import { planRefinement, type RefinePlan } from "../../../domain/architecture/llm/refine.js";
 import type { SnapshotGraph } from "../../../domain/architecture/buildView.js";
-import { DEFAULT_REFINE_OPTIONS } from "../../../domain/architecture/llm/types.js";
+import { DEFAULT_REFINE_OPTIONS, type RefineOptions } from "../../../domain/architecture/llm/types.js";
+import { groupingAlgorithm } from "../../../config/method.js";
 import { modeFor, runCost } from "../../../domain/architecture/llm/metrics.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "../projects/loadOwnedProject.js";
@@ -40,6 +43,25 @@ export interface LlmDependencies {
   snapshots: Pick<ISnapshotRepository, "latestGraph">;
   projects: IProjectLookup;
   mining: Pick<IMiningJobQueue, "startBenchmark">;
+  credit?: IAiCreditView;
+}
+
+/** Whether each model could regroup the snapshot's files or only name the groups, and why, by the rules of the run itself. */
+function refineForecast(graph: SnapshotGraph | null, files: number | null, options: Partial<RefineOptions> & { maxRefineFiles: number }) {
+  type Forecast = { mode: RefinePlan["mode"] | null; modeReason: RefinePlan["reason"] };
+  const known = new Map<number, Forecast>();
+  let input: { files: string[]; edges: { source: string; target: string }[]; initial: ReturnType<typeof proposeMapping>["components"] } | null = null;
+  return (limit: number | undefined | null): Forecast => {
+    if (!graph || files === null) return { mode: null, modeReason: null };
+    if (files > options.maxRefineFiles) return { mode: "name-only", modeReason: { kind: "files", files, maxFiles: options.maxRefineFiles } };
+    if (!limit || !files) return { mode: "refine", modeReason: null };
+    if (!known.has(limit)) {
+      input ??= { ...fileDependencies(graph), initial: proposeMapping(graph, { minComponents: DEFAULT_REFINE_OPTIONS.minComponents, maxComponents: DEFAULT_REFINE_OPTIONS.maxComponents }, groupingAlgorithm()).components };
+      const plan = planRefinement(input, { ...options, maxRequestTokens: limit });
+      known.set(limit, { mode: plan.mode, modeReason: plan.reason });
+    }
+    return known.get(limit)!;
+  };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -60,6 +82,8 @@ export class UserLlmUseCases {
   async listModels(userId: string, query: { projectId?: unknown; snapshotId?: unknown }, role: UserRole | string = UserRole.USER) {
     const settings = await this.settings.find();
     let files: number | null = null;
+    let graph: SnapshotGraph | null = null;
+    let credit: WorkspaceCredit | null = null;
     let policy: Awaited<ReturnType<IAiModelRegistry["policyFor"]>> = null;
     if (query.projectId) {
       const projectId = objectId(query.projectId, "workspace ID");
@@ -67,7 +91,9 @@ export class UserLlmUseCases {
       if (this.projectAccess) await this.projectAccess.require(projectId, { userId, role }, "read");
       else await loadProject(this.deps.projects, projectId);
       const snapshot = await this.deps.snapshots.latestGraph(projectId, query.snapshotId ? objectId(query.snapshotId, "snapshot ID") : undefined);
-      if (snapshot) files = fileDependencies({ nodes: (snapshot.nodes ?? []) as SnapshotGraph["nodes"], edges: (snapshot.edges ?? []) as SnapshotGraph["edges"] }).files.length;
+      if (snapshot) graph = { nodes: (snapshot.nodes ?? []) as SnapshotGraph["nodes"], edges: (snapshot.edges ?? []) as SnapshotGraph["edges"] };
+      if (graph) files = fileDependencies(graph).files.length;
+      credit = await this.deps.credit?.forProject(projectId, userId) ?? null;
       // A project of an organization that chose its models is offered only those, with the organization's default.
       policy = await this.deps.registry.policyFor(projectId);
     }
@@ -93,6 +119,7 @@ export class UserLlmUseCases {
       const tokens = measured && measured.n > 0 && measured.tokensPer100 > 0 ? Math.round(measured.tokensPer100 * factor) : usage.inputTokens + usage.outputTokens;
       return { tokens, cost: runCost(usage, row.pricing), basedOnRuns: measured?.n ?? 0 };
     };
+    const forecast = refineForecast(graph, files, { ...this.deps.registry.refineOptions(), maxRefineFiles });
     const models = rows.map(row => {
       const id = row.id;
       const score = scores.get(id);
@@ -102,7 +129,7 @@ export class UserLlmUseCases {
         isDefault: defaultModelId === id,
         recommended: score?.recommended ?? false,
         score: score && score.stats.n > 0 ? { value: score.score, confident: score.confident, runs: score.stats.n, successRate: score.stats.successRate, quality: score.components.quality } : null,
-        estimate: estimate(row),
+        estimate: estimate(row), ...forecast(row.options?.maxRequestTokens),
       };
     });
     const env = this.deps.registry.serverCapability();
@@ -115,6 +142,8 @@ export class UserLlmUseCases {
       organizationChoice: !!policy,
       mode: mode ?? null,
       files,
+      /** The AI credit the workspace runs on: its organization's or its owner's, whoever is looking. */
+      credit,
       // Shown when no model is registered: what "default" means on this server.
       serverDefault: models.length === 0 && !defaultModelId && !policy ? env : null,
     };

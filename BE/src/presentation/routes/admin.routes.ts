@@ -557,7 +557,7 @@ export function createAdminRouter(
    *       - BearerAuth: []
    *     responses:
    *       200:
-   *         description: Metrics hệ thống
+   *         description: "Metrics hệ thống: system, stats, build { version, commit, builtAt }, process, disk, quota [{ kind, used, limit, resetsAt }], jobIssues [{ kind, count, projectId, projectName, errorCode, retryable }]; không đo được thì null hoặc vắng"
    */
   router.get("/metrics", metricsController.getMetrics);
 
@@ -571,7 +571,7 @@ export function createAdminRouter(
    *       - BearerAuth: []
    *     responses:
    *       200:
-   *         description: Trạng thái các dịch vụ
+   *         description: "Trạng thái các dịch vụ (status, latencyMs, configured, errorCode); không trả địa chỉ, tên DB hay nội dung lỗi thô"
    */
   router.get("/services/status", metricsController.getServicesStatus);
 

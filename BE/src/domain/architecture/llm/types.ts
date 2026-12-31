@@ -101,6 +101,12 @@ export const MAX_WAIT_MS = 65_000;
 
 export const DEFAULT_REFINE_OPTIONS: RefineOptions = { minComponents: 8, maxComponents: 15, minSize: 2, maxMoveRatio: 0.4, maxRefineFiles: 400, maxAttempts: 3 };
 
+export type AiFailureCode = LlmErrorKind | 'verification' | 'cancelled';
+export interface AiFailure { code: AiFailureCode; retryable: boolean; /** What the provider asked for. */ retryAfterSeconds?: number }
+const MAY_PASS: ReadonlySet<AiFailureCode> = new Set<AiFailureCode>(['rate_limit', 'timeout', 'network', 'verification', 'cancelled', 'other']);
+export const aiFailure = (code: AiFailureCode, retryAfterMs?: number): AiFailure =>
+  ({ code, retryable: MAY_PASS.has(code), ...(retryAfterMs === undefined ? {} : { retryAfterSeconds: Math.ceil(retryAfterMs / 1000) }) });
+
 export interface RefineIssue { code: string; message: string }
 export interface RefineAttempt {
   n: number;
@@ -135,6 +141,8 @@ export interface RefineReceipt {
   attempts: RefineAttempt[];
   accepted: boolean;
   fallbackReason?: string;
+  /** Set with fallbackReason: the same as a code, and whether asking again may help. The components are then the grouping without AI. */
+  fallback?: AiFailure;
   movedRatio?: number;
   notes?: string[];
   /** Summed over every attempt, failed ones included: they were paid for too. */

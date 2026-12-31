@@ -1,4 +1,4 @@
-import type { LlmUsage } from "../architecture/llm/types.js";
+import type { LlmUsage, RefineOptions } from "../architecture/llm/types.js";
 import type { LlmCapability, LlmDataAccess, ProjectModelPolicy } from "../architecture/llm/models.js";
 import type { ILlmModel, LlmHealthStatus } from "../entities/LlmModel.js";
 import type { LlmModelRecord } from "./ILlmModelRepository.js";
@@ -38,6 +38,8 @@ export interface IAiModelRegistry {
   serverCapability(): LlmCapability;
   /** Largest snapshot (in files) a model refines file by file. */
   maxRefineFiles(): number | undefined;
+  /** The server's limits for a refinement, before a model's own. */
+  refineOptions(): Partial<RefineOptions>;
   /** Sends a tiny request to the model. Throws when the model is misconfigured. */
   probe(row: LlmModelRecord): Promise<ModelProbeResult>;
   /** The models a provider offers for a key; a BadRequestError when the provider cannot be asked. */

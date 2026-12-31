@@ -1,3 +1,5 @@
+import type { JobErrorCode } from "../mining/jobFailure.js";
+
 export enum JobStatus {
   QUEUED = "queued",
   RUNNING = "running",
@@ -28,6 +30,13 @@ export interface IMiningJob {
   stage: string;
   progress: number;
   error?: string;
+  /** Why it failed, and whether starting it again may work with nothing changed (domain/mining/jobFailure.ts). */
+  errorCode?: JobErrorCode;
+  retryable?: boolean;
+  /** Repository jobs: when the job last said where it was; the watchdog goes by it. */
+  lastProgressAt?: Date;
+  /** Mine and watch jobs: when the clone was ready and the first commit was read. */
+  analysisStartedAt?: Date;
   kind: JobKind;
   /** What the job works on when that is not the whole repository (the snapshot id for an abstract job). */
   target?: string;

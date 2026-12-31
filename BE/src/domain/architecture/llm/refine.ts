@@ -2,8 +2,8 @@ import { layerForRole } from '../naming.js';
 import type { MappingComponent } from '../buildView.js';
 import { answerSchema, buildMessages, parseJsonAnswer, retryMessages } from './prompt.js';
 import type { PromptInput } from './prompt.js';
-import { DEFAULT_REFINE_OPTIONS, estimateTokens, LlmError, MAX_RATE_LIMIT_WAITS, MAX_WAIT_MS, sumUsage } from './types.js';
-import type { LlmClient, LlmMessage, LlmUsage, RefineAttempt, RefineIssue, RefineOptions, RefineReceipt } from './types.js';
+import { aiFailure, DEFAULT_REFINE_OPTIONS, estimateTokens, LlmError, MAX_RATE_LIMIT_WAITS, MAX_WAIT_MS, sumUsage } from './types.js';
+import type { AiFailureCode, LlmClient, LlmMessage, LlmUsage, RefineAttempt, RefineIssue, RefineOptions, RefineReceipt } from './types.js';
 import { expandDelta, verifyNaming, verifyRefine } from './verify.js';
 
 export interface RefineInput {
@@ -48,21 +48,16 @@ const describe = (error: unknown): RefineIssue => {
   return { code: 'M001', message: error instanceof Error ? error.message : 'The answer could not be read.' };
 };
 
-/**
- * Asks the model to name, and where the repository is small enough to regroup, the components found by clustering.
- * Whatever it answers is verified before use; after `maxAttempts` failures the clustering result is returned unchanged.
- * Sends file paths and import relations only.
- */
-export async function refineMapping(input: RefineInput): Promise<RefineResult> {
-  const options: RefineOptions = { ...DEFAULT_REFINE_OPTIONS, ...input.options };
-  const { client, initial } = input;
-  const files = input.files;
+type Mode = PromptInput['mode'];
+
+/** The request as it would be sent, and in which mode: what the run and its preview both go by. */
+function requestFor({ files, edges: allEdges, initial }: Pick<RefineInput, 'files' | 'edges' | 'initial'>, options: RefineOptions) {
   const index = new Map(files.map((f, i) => [f, i]));
   const initialCluster = new Array<number>(files.length).fill(-1);
   initial.forEach((c, ci) => c.memberIds.forEach(f => { const i = index.get(f); if (i !== undefined) initialCluster[i] = ci; }));
   const fanIn = new Array<number>(files.length).fill(0);
   const edges: [number, number][] = [];
-  for (const e of input.edges) {
+  for (const e of allEdges) {
     const a = index.get(e.source), b = index.get(e.target);
     if (a === undefined || b === undefined) continue;
     edges.push([a, b]);
@@ -70,19 +65,54 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
   }
   const clusters = initial.map((c, ci) => ({ id: `c${ci}`, files: c.memberIds.flatMap(f => (index.has(f) ? [index.get(f)!] : [])) }));
   // In name-only mode buildMessages sends just a few representative paths per cluster, never the whole list.
-  const promptFor = (m: PromptInput['mode']): PromptInput => ({ mode: m, files, importance: fanIn, options, clusters, edges: m === 'refine' ? edges : [] });
-  const filesSentFor = (m: PromptInput['mode']) => (m === 'refine' ? files.length : initial.reduce((n, c) => n + Math.min(25, c.memberIds.length), 0));
+  const promptFor = (m: Mode): PromptInput => ({ mode: m, files, importance: fanIn, options, clusters, edges: m === 'refine' ? edges : [] });
+  const filesSentFor = (m: Mode) => (m === 'refine' ? files.length : initial.reduce((n, c) => n + Math.min(25, c.memberIds.length), 0));
   /** What an answer needs: names for every cluster, and in refine mode the moves (capped by maxMoveRatio). */
-  const expectedOutput = (m: PromptInput['mode']) => 300 + 80 * clusters.length + (m === 'refine' ? 15 * Math.floor(options.maxMoveRatio * files.length) : 0);
-  const textOf = (ms: LlmMessage[]) => ms.map(x => x.content).join('\n');
+  const expectedOutput = (m: Mode) => 300 + 80 * clusters.length + (m === 'refine' ? 15 * Math.floor(options.maxMoveRatio * files.length) : 0);
+  const promptTokens = (m: Mode) => estimateTokens(textOf(buildMessages(promptFor(m))));
 
-  let mode: PromptInput['mode'] = files.length <= options.maxRefineFiles ? 'refine' : 'name-only';
-  let narrowed: string | undefined;
+  const mode: Mode = files.length <= options.maxRefineFiles ? 'refine' : 'name-only';
   // A prompt that cannot fit the model's request limit together with its answer goes out in name-only mode straight away.
-  if (mode === 'refine' && options.maxRequestTokens) {
-    const need = estimateTokens(textOf(buildMessages(promptFor('refine')))) + expectedOutput('refine');
-    if (need > options.maxRequestTokens) { mode = 'name-only'; narrowed = `about ${need} tokens needed, the model takes ${options.maxRequestTokens} per request`; }
-  }
+  const need = mode === 'refine' && options.maxRequestTokens ? promptTokens('refine') + expectedOutput('refine') : 0;
+  const tooLarge = need > (options.maxRequestTokens ?? Infinity);
+  return { initialCluster, promptFor, filesSentFor, expectedOutput, promptTokens, mode: tooLarge ? 'name-only' as Mode : mode, tooLarge, need };
+}
+const textOf = (ms: LlmMessage[]) => ms.map(x => x.content).join('\n');
+
+export type RefineModeReason = { kind: 'files'; files: number; maxFiles: number } | { kind: 'request-limit'; need: number; limit: number };
+export interface RefinePlan {
+  mode: Mode;
+  /** Why the files will not be regrouped, only named; null when they may be. */
+  reason: RefineModeReason | null;
+  filesSent: number;
+  clusters: number;
+  /** About; the provider counts its own way. `limit` null: none is known. */
+  tokens: { prompt: number; answer: number; limit: number | null };
+}
+
+/** What refineMapping would send, without asking anybody. The provider may still find it too large when it is sent. */
+export function planRefinement(input: Pick<RefineInput, 'files' | 'edges' | 'initial'>, given: Partial<RefineOptions> = {}): RefinePlan {
+  const options: RefineOptions = { ...DEFAULT_REFINE_OPTIONS, ...given };
+  const r = requestFor(input, options), limit = options.maxRequestTokens ?? null;
+  return {
+    mode: r.mode,
+    reason: r.mode === 'refine' ? null : r.tooLarge ? { kind: 'request-limit', need: r.need, limit: limit! } : { kind: 'files', files: input.files.length, maxFiles: options.maxRefineFiles },
+    filesSent: r.filesSentFor(r.mode), clusters: input.initial.length,
+    tokens: { prompt: r.promptTokens(r.mode), answer: r.expectedOutput(r.mode), limit },
+  };
+}
+
+/**
+ * Asks the model to name, and where the repository is small enough to regroup, the components found by clustering.
+ * Whatever it answers is verified before use; after `maxAttempts` failures the clustering result is returned unchanged.
+ * Sends file paths and import relations only.
+ */
+export async function refineMapping(input: RefineInput): Promise<RefineResult> {
+  const options: RefineOptions = { ...DEFAULT_REFINE_OPTIONS, ...input.options };
+  const { client, initial, files } = input;
+  const { initialCluster, promptFor, filesSentFor, expectedOutput, tooLarge, need, mode: planned } = requestFor(input, options);
+  let mode = planned;
+  const narrowed = tooLarge ? `about ${need} tokens needed, the model takes ${options.maxRequestTokens} per request` : undefined;
   let prompt = promptFor(mode);
   const receipt: RefineReceipt = {
     mode, ...(mode === 'refine' ? { format: 'delta' as const } : {}), ...(narrowed ? { narrowed } : {}),
@@ -95,13 +125,14 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
     receipt.usage = sumUsage(receipt.attempts);
     receipt.latencyMs = receipt.attempts.reduce((s, a) => s + (a.latencyMs ?? 0), 0);
   };
-  const fallback = (reason: string): RefineResult => {
+  const fallback = (reason: string, code: AiFailureCode, retryAfterMs?: number): RefineResult => {
     receipt.fallbackReason = reason;
+    receipt.fallback = aiFailure(code, retryAfterMs);
     finish();
     return { components: initial, generator: 'cluster-only', receipt };
   };
   const narrow = (why: string) => {
-    mode = 'name-only'; narrowed = why; prompt = promptFor(mode);
+    mode = 'name-only'; prompt = promptFor(mode);
     receipt.mode = mode; receipt.narrowed = why; receipt.filesSent = filesSentFor(mode); delete receipt.format; delete receipt.movedRatio;
     schema = answerSchema(mode); messages = buildMessages(prompt);
   };
@@ -119,9 +150,10 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
   let messages: LlmMessage[] = buildMessages(prompt);
   const total = options.maxAttempts;
   let waits = 0;
+  let askedToWait: number | undefined;
 
   for (let n = 1; n <= total; n++) {
-    if (input.isCancelled?.()) return fallback('cancelled');
+    if (input.isCancelled?.()) return fallback('cancelled', 'cancelled');
     await input.onProgress?.(n === 1 ? 'Asking the model' : `Asking the model again (attempt ${n} of ${total})`, Math.round(15 + ((n - 1) / total) * 70));
     const attempt: RefineAttempt = { n, ok: false, issues: [] };
     receipt.attempts.push(attempt);
@@ -180,7 +212,7 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
       return { components, generator: 'cluster+llm', receipt };
     } catch (error) {
       attempt.issues = error instanceof VerificationFailed ? error.issues : [describe(error)];
-      if (error instanceof LlmError) attempt.errorKind = error.kind;
+      if (error instanceof LlmError) { attempt.errorKind = error.kind; askedToWait = error.kind === 'rate_limit' ? error.retryAfterMs : undefined; }
       input.log?.(`attempt ${n}/${total} failed: ${attempt.issues.slice(0, 3).map(i => `${i.code} ${i.message}`).join(' | ')}`);
       // A busy provider is waited for, as long as it asks, instead of being asked again at once; the wait is not an attempt.
       if (error instanceof LlmError && error.kind === 'rate_limit' && waits < MAX_RATE_LIMIT_WAITS) {
@@ -198,7 +230,7 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
         n--;
         continue;
       }
-      if (error instanceof LlmError && error.fatal) return fallback(`${error.kind}: ${error.message}`);
+      if (error instanceof LlmError && error.fatal) return fallback(`${error.kind}: ${error.message}`, error.kind);
       if (error instanceof VerificationFailed || (!(error instanceof LlmError))) {
         messages = retryMessages(buildMessages(prompt), answer || '(no usable answer)', attempt.issues);
       } else {
@@ -210,5 +242,6 @@ export async function refineMapping(input: RefineInput): Promise<RefineResult> {
   const providerFailure = last.issues.find(i => i.code === 'M000');
   return fallback(providerFailure
     ? `The AI provider failed on every attempt: ${providerFailure.message}`
-    : `Verification failed after ${total} attempts: ${last.issues.slice(0, 3).map(i => i.code).join(', ') || 'no usable answer'}`);
+    : `Verification failed after ${total} attempts: ${last.issues.slice(0, 3).map(i => i.code).join(', ') || 'no usable answer'}`,
+  providerFailure ? last.errorKind ?? 'other' : 'verification', providerFailure ? askedToWait : undefined);
 }

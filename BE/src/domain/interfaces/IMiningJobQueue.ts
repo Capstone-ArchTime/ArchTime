@@ -1,4 +1,5 @@
 import type { IRepoHistory } from "../entities/Project.js";
+import type { ForecastWarning, MachineRoom, MiningPace } from "../mining/miningForecast.js";
 import type { MineRequest } from "../mining/miningPlan.js";
 import type { ProjectRef } from "./IProjectLookup.js";
 
@@ -9,6 +10,11 @@ export interface MiningEstimate {
   toMine: number;
   batchSize: number;
   batchCount: number;
+  /** About how long, from this workspace's own runs; null when none was measured. */
+  seconds: number | null;
+  /** So many commits that it is worth asking first. */
+  large: boolean;
+  warnings: ForecastWarning[];
 }
 
 /** What has been mined of a project, what is left and which job is running. */
@@ -21,6 +27,9 @@ export interface MiningOverview {
   lastJob: unknown;
   /** How often a confirmed workspace is checked for new commits by itself; 0 when off. */
   autoCheckMinutes: number;
+  pace: MiningPace | null;
+  /** What the server has left; a number it cannot tell is null. */
+  resources: MachineRoom;
 }
 
 /** A job as stored, after it was cancelled or told to stop. */

@@ -47,8 +47,9 @@ import { createNotificationRouter } from "./presentation/routes/notification.rou
 import { createMeRouter } from "./presentation/routes/me.routes.js";
 import { createAgentRouter, createAgentTokenRouter } from "./presentation/routes/agent.routes.js";
 import { createProjectTransferRouter } from "./presentation/routes/projectTransfer.routes.js";
-import { createGitHubRouter } from './presentation/routes/github.routes.js';
+import { createGitHubRouter, signInOptions } from './presentation/routes/github.routes.js';
 import { GitHubIdentityService } from './infrastructure/services/GitHubIdentityService.js';
+import { MongoOAuthFlowStore } from './infrastructure/repositories/MongoOAuthFlowStore.js';
 import { GitHubLoginUseCase } from './application/use-cases/GitHubLoginUseCase.js';
 import { GitHubLinkUseCase } from './application/use-cases/GitHubLinkUseCase.js';
 import { AuditService } from './infrastructure/services/AuditService.js';
@@ -74,8 +75,9 @@ setupSwagger(app);
 
 // ── Routes ──
 app.use("/api/health", healthRouter);
-app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl), new GitHubLoginUseCase(new MongoUserRepository()), new MongoUserRepository(), jwtTokenService,
-  new GitHubLinkUseCase(new MongoUserRepository(), entry => AuditService.log({ ...entry, targetType: 'user', targetId: entry.userId }))));
+app.use('/api/auth/github', createGitHubRouter(env, new GitHubIdentityService(env.githubClientId, env.githubClientSecret, env.githubCallbackUrl, fetch, { web: env.githubWebUrl, api: env.githubApiUrl }), new GitHubLoginUseCase(new MongoUserRepository()), new MongoUserRepository(), jwtTokenService,
+  new GitHubLinkUseCase(new MongoUserRepository(), entry => AuditService.log({ ...entry, targetType: 'user', targetId: entry.userId })), new MongoOAuthFlowStore()));
+app.get("/api/auth/options", signInOptions(env));
 app.use("/api/auth", createAuthRouter(authController, jwtTokenService, rateLimiter));
 app.use("/api/projects", createProjectChatRouter(projectChatController, jwtTokenService, projectRoleMiddleware));
 app.use("/api/projects", createConformanceRouter(conformanceController, jwtTokenService, projectRoleMiddleware));
