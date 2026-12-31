@@ -38,7 +38,7 @@ export function placeOf(part: { number: number; section?: Section }, count: (tex
 
 const QUOTE = 220, MAX_SOURCES = 6;
 export const compact = (s: string) => s.normalize("NFKC").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");
-const numbers = (s: string) => (s.match(/(?<![\p{L}\p{N}_-])\d+(?:[.,]\d+)*(?![\p{L}\p{N}_-])/gu) ?? []).map(n => n.replace(/,/g, "."));
+const numbers = (s: string) => (s.match(/(?<![\p{L}\p{N}_-])\d+(?:[.,]\d+)*(?![\p{L}\p{N}_-])/gu) ?? []).map(n => n.replace(/,/g, ".").replace(/^(\d+)\.0{1,2}$/, "$1"));
 const codes = (s: string) => terms(s.replace(/[\u2010-\u2015\u2212]/gu, "-")).filter(t => t.includes("_") || (/\p{L}/u.test(t) && /\d/.test(t)));
 const SPELLED = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 

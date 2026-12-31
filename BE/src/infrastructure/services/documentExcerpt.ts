@@ -1,4 +1,4 @@
-import {retrieve,type Material} from "./hybridMaterials.js";
+import {namedRows,retrieve,type Material} from "./hybridMaterials.js";
 import {createHash} from "node:crypto";
 import {placeOf,rulesOf,sourcesOf,type CitedPart,type PreviewIndex,type Section,type Word} from "./documentSources.js";
 import {rank,terms} from "./documentSearch.js";
@@ -214,7 +214,11 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
   const images=pictures.map(s=>s.image!);
   const refs=pictures.map(s=>(file.type==="pdf"?"trang":file.type==="pptx"?"slide":"hình")+" "+s.number);
   const fileName=file.name.replace(/[^\p{L}\p{N} ._-]/gu," ");
+  // The row the answer names, as for a long document.
+  const rows=(answer:string)=>images.length ? [] : namedRows([{doc:0,query:"",label:file.type==="docx" ? "đoạn" : "slide",image:false,parts:excerpt.parts.filter(p=>p.section).map(p=>({number:p.section!.number,text:p.text,section:p.section}))}],question,answer);
   const sources=(answer:string)=>{
+    const read=rows(answer);
+    if(read.length)return sourcesOf(read,files,question,answer);
     const named=references(excerpt.parts,answer),keys=factsIn(answer);
     const cited:CitedPart[]=[
       ...pictures.map((s,i)=>({doc:0,query:"",ref:refs[i],parts:[{number:s.number,text:s.text,section:s}]})),
@@ -224,7 +228,8 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
   };
   const evidence=[...excerpt.parts,...pictures.map(s=>({text:s.text,section:s}))];
   return {text:excerpt.text,images,sources,unread,evidence,rules:rulesOf(evidence),restore:(answer:string)=>restoreNames(answer,excerpt.text,question),source:(answer:string)=>{
-    const used=images.length ? [...new Set([...refs,...references(excerpt.parts,answer)])] : references(excerpt.parts,answer);
+    const used=images.length ? [...new Set([...refs,...references(excerpt.parts,answer)])] : [...new Set(rows(answer).map(r=>r.ref))];
+    if(!used.length)used.push(...references(excerpt.parts,answer));
     return fileName+" · "+used.join(", ")+(images.length?" · OCR":"");
   }};
 }

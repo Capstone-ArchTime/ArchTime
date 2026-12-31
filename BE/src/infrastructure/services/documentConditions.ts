@@ -136,6 +136,14 @@ function columnsOf(text: string, columns: readonly string[]): AskedColumns {
   const said = new Set([...meanings(text), ...wordsOf(text)]);
   for (const name of columnsNamed(text, columns)) if (!against.has(name) && !wanted.some(w => w.includes(name)) && !named.some(o => o.name !== name && coreOf(name).every(w => o.has.has(w)))) wanted.push([name]);
   for (const c of known) if (!c.lacks.size && !against.has(c.name) && c.words.length > 1 && c.words.every(w => said.has(w)) && !wanted.some(w => w.includes(c.name)) && !named.some(o => c.has.size < o.has.size && [...c.has].every(w => o.has.has(w)))) wanted.push([c.name]);
+  // "The new reader", where the columns are "Old reader" and "New reader": the word they differ by names one.
+  if (!wanted.length) {
+    const alone = known.filter(c => c.words.length > 1).flatMap(c => known.filter(o => o !== c && o.words.length === c.words.length).flatMap(o => {
+      const own = c.words.filter(w => !o.words.includes(w)), other = o.words.filter(w => !c.words.includes(w));
+      return own.length === 1 && other.length === 1 && !/\d/.test(own[0]) && meanings(own[0]).size && said.has(own[0]) && !said.has(other[0]) ? [c.name] : [];
+    }));
+    if (new Set(alone).size === 1) wanted.push([alone[0]]);
+  }
   if (!wanted.length && !groups.length) {
     const when = whenIn(text), fit = known.filter(c => !c.lacks.size && when.some(w => c.has.has(w) && !known.some(o => o !== c && (o.has.has(w) || o.lacks.has(w)))));
     if (fit.length === 1) wanted.push([fit[0].name]);

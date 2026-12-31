@@ -23,11 +23,14 @@ const marked:Record<string,string>={
   "hợp lệ":"valid validity","sự thật":"fact","ổn định":"stability","số lượng":"count","thời gian":"time","phản hồi":"response",
   "mùa xuân":"spring","mùa hè":"summer","mùa hạ":"summer","mùa thu":"autumn fall","mùa đông":"winter","quý":"quarter",
   "gọi điện":"phone call","gửi thư":"letter","điện thoại":"phone","khách hàng":"customer","bệnh nhân":"patient","sinh viên":"student","đơn hàng":"order",
-  "trả lời được":"answerable","không·trả lời được":"unanswerable"
+  "trả lời được":"answerable","không·trả lời được":"unanswerable",
+  "thiếu căn cứ":"unsupported","không có căn cứ":"unsupported","mức chênh":"difference","chênh lệch":"difference","cũ":"old","mới":"new"
 };
 const translated=(s:string)=>{
   // "Thay đổi từ mức nào" asks how a value moved; "thay đổi thành phần" names what is counted.
   const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ").replace(/thay đổi(?= (?:từ|thế nào|ra sao|như thế nào|bao nhiêu|so với)(?: |$))/gu," ")
+    // "Mới nhất" is the latest, not the new one of two.
+    .replace(/mới(?= (?:nhất|đây|có|được|bắt đầu)(?: |$))/gu," ")
     // "Câu trả lời được" is a question that can be answered, and "không trả lời được" is not also "trả lời được".
     .replace(/câu (?=(?:(?:không|chưa) (?:thể )?)?trả lời được)/gu," ").replace(/(?:không|chưa)(?: thể)? trả lời được/gu,"không·trả lời được")+" ";
   return Object.entries(marked).filter(([vi])=>text.includes(" "+vi+" ")).flatMap(([,en])=>en.split(" "));

@@ -321,6 +321,8 @@ export interface DocumentNumbers {
   blank(): boolean;
   check(answer: string, before?: readonly NumberDoubt[]): NumberDoubt[];
   correction(doubts: NumberDoubt[]): string;
+  /** The numbers of a second answer are found where the question leads, and not only free of doubts. */
+  settled(first: string, second: string, doubts: NumberDoubt[]): boolean;
 }
 
 export interface ContextBlock {
@@ -635,7 +637,12 @@ export class ProjectChatUseCase {
           const rules = (text: string) => document.rules?.length ? readRules(document.rules, question ?? "", text).filter(c => c.reading !== "kept").length : 0;
           // An answer that gives up its numbers is taken only when it says that the document does not have them, and that can be so.
           const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && (numbers.blank() || doubts.some(d => MAY_BE_MISSING.has(d.kind)));
-          if (left.length < doubts.length && honest && rules(better) <= rules(answer)) { answer = better; doubts = left; }
+          if (left.length < doubts.length && honest && rules(better) <= rules(answer)) {
+            if (left.length || !numbers.of(better).length || numbers.settled(answer, better, doubts)) { answer = better; doubts = left; }
+            // Nothing speaks against the new numbers, and nothing shows that they are the ones asked for. They are better only
+            // than numbers the document does not have at all; the note stays either way.
+            else if (doubts.some(d => d.kind === "absent")) { answer = better; doubts = numbers.of(better).map(n => ({ kind: "unmatched", value: n.raw, detail: "" })); }
+          }
         } catch (error) { console.warn("[mentor] the second try about a number failed:", error instanceof Error ? error.message : "error"); }
         stopIfCancelled();
       }
@@ -644,6 +651,7 @@ export class ProjectChatUseCase {
       const row = doubts.find(d => d.kind === "refusal")?.value;
       if (row) documentNotes.push(vi ? `Lưu ý: tài liệu có hàng "${row}" có thể trả lời câu này. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: the document has a row "${row}" that may answer this. Open the source below to check.`);
       else if (doubts.length && doubts.every(d => INCOMPLETE.has(d.kind))) documentNotes.push(vi ? "Lưu ý: câu trả lời có thể còn thiếu một giá trị được hỏi. Hãy mở nguồn bên dưới để kiểm tra." : "Note: a value that was asked about may be missing from this answer. Open the source below to check.");
+      else if (doubts.length && doubts.every(d => d.kind === "direction")) documentNotes.push(vi ? "Lưu ý: chiều tăng hay giảm trong câu trả lời không khớp với các số. Hãy so các số và mở nguồn bên dưới để kiểm tra." : "Note: the answer says rise or fall the other way round than its numbers. Compare them, and open the source below to check.");
       else if (doubts.length) {
         const which = [...new Set(doubts.map(d => d.value))].join(", ");
         documentNotes.push(vi ? `Lưu ý: chưa đối chiếu được ${which} với đúng chỉ tiêu và điều kiện trong tài liệu. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: ${which} could not be matched to the measure and condition asked about in the document. Open the source below to check.`);

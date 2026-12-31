@@ -1,7 +1,8 @@
 import {createHash} from "node:crypto";
 import {askedColumns} from "./documentConditions.js";
 import {INSTRUCTION,overlap,rank,terms} from "./documentSearch.js";
-import {placeOf,rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
+import {isTotalOf,numbersIn,placesIn,same} from "./numberPlaces.js";
+import {compact,placeOf,rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
 
 type Part=Section;
 export type Material=SourceFile & {sections:Part[]};
@@ -119,6 +120,23 @@ const tokens=(s:string)=>terms(s.replace(/[\u2010-\u2015\u2212]/gu,"-"));
 const isCode=(t:string)=>t.includes("_") || (/\p{L}/u.test(t) && /\d/.test(t));
 const verdict=new Set(["khong","co","duoc","yes","no","not"]);
 
+/** The rows of tables the answer calls by name and takes all its numbers from: then nothing else is its source, however alike the digits. */
+export function namedRows(given:Cited[],question:string,answer:string):CitedPart[]{
+  const all=numbersIn(answer), known=numbersIn(question), text=answer.normalize("NFC"), name=compact(text);
+  const claims=all.filter(c=>!isTotalOf(text,all,c) && !known.some(k=>same(k.values,c.values)));
+  if(!claims.length)return [];
+  const held=(s:string)=>claims.filter(c=>placesIn(s).some(p=>same(p.values,c.values)));
+  const rows=given.flatMap(g=>g.parts.flatMap(p=>{
+    const t=p.section?.table, label=t && !t.header ? t.label.replace(/\([^)]*\)/gu," ") : "";
+    const cells=t && label && compact(label).length>7 && name.includes(compact(label)) ? t.cells.map((c,i)=>({column:c.column,at:t.places?.[i]??p.number,claims:i ? held(c.text) : []})).filter(c=>c.claims.length) : [];
+    if(!cells.length)return [];
+    // The same value under two conditions: the one that was asked about.
+    const wanted=new Set(askedColumns(question,t!.cells.slice(1).map(c=>c.column)).wanted.flat()), cell=cells.find(c=>wanted.has(c.column))??cells[0];
+    return [{claims:cells.flatMap(c=>c.claims),part:{doc:g.doc,query:g.query,ref:g.label+" "+cell.at,parts:[p]}}];
+  }));
+  return claims.every(c=>rows.some(r=>r.claims.includes(c))) ? rows.map(r=>r.part) : [];
+}
+
 /**
  * Where the answer came from, among the passages the model was given. A code the question did not already contain
  * points at the paragraphs that hold it. Otherwise a passage of several paragraphs is narrowed to the one or two that
@@ -130,6 +148,8 @@ export function citedParts(given:Cited[],question:string,answer:string):CitedPar
   const fresh=said.filter(t=>/\d/.test(t) && !asked.has(t));
   const codes=new Set(fresh.filter(isCode));
   const facts=new Set(fresh);
+  const rows=namedRows(given,question,answer);
+  if(rows.length)return rows;
   const has=(text:string,keys:Set<string>)=>tokens(text).some(t=>keys.has(t));
   const at=(p:CitedPart["parts"][number])=>placeOf(p,text=>new Set(tokens(text).filter(t=>facts.has(t))).size);
   const exact=given.map(g=>g.parts.some(p=>has(p.text,codes)));

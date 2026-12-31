@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { word } from "./office-files.mjs";
 import { extract } from "../src/infrastructure/services/documentExcerpt.ts";
-import { checkNumbers } from "../src/infrastructure/services/documentNumbers.ts";
+import { checkNumbers, numbersSettled } from "../src/infrastructure/services/documentNumbers.ts";
 import { askedColumns, columnsNamed } from "../src/infrastructure/services/documentConditions.ts";
 import { retrieve } from "../src/infrastructure/services/hybridMaterials.ts";
 
@@ -185,4 +185,75 @@ test("the verb of a change says which way it goes, whatever stands between its n
   wrong(HELPDESK, q, "Reference precision giảm từ 72.4 % lên 79.8 %.", "direction");
   wrong(HELPDESK, "How did reference precision change from H1 to H2?", "It fell from 72.4 % up to 79.8 %.", "direction");
   right(HELPDESK, q, "Reference precision tăng từ 72.4 % lên 79.8 %.");
+});
+
+const DOORS = await read(p("Table 8. Gate trial") + table([
+  ["Measure", "Old gate", "New gate"], ["Refusal of unregistered badges", "68.4 %", "95.1 %"], ["Refusal of registered badges", "7.3 %", "1.8 %"], ["95 % interval (refusal of registered badges)", "4.7 – 10.6 %", "0.6 – 3.9 %"], ["Badges tried", "355", "341"],
+]));
+const settled = (e, q, first, second) => numbersSettled(e, q, first, second, checkNumbers(e, q, first));
+
+test("what is and what is not are two rows, and the word two columns differ by names one of them", () => {
+  const q = "Khoảng tin cậy của tỷ lệ từ chối thẻ không hợp lệ ở cổng mới là từ đâu đến đâu?";
+  wrong(DOORS, q, "0.6 – 3.9 %", "row"); wrong(DOORS, q, "4.7 – 10.6 %", "row", "condition");
+  right(DOORS, "Cổng mới từ chối nhầm bao nhiêu phần trăm thẻ hợp lệ?", "Cổng mới từ chối nhầm 1.8 %.");
+  wrong(DOORS, "Cổng mới từ chối nhầm bao nhiêu phần trăm thẻ hợp lệ?", "Cổng mới từ chối nhầm 7.3 %.", "condition");
+});
+
+test("'81 % of 234' is one value of a change", () => {
+  const q = "Refusal of unregistered badges thay đổi từ mức nào tới mức nào?";
+  wrong(DOORS, q, "Từ 95.1 % của 341 lên mức 68.4 % của 355.", "direction");
+  right(DOORS, q, "Từ 68.4 % của 355 lên mức 95.1 % của 341.");
+});
+
+test("a follow-up with a measure of its own is not held to the one before, in another language too", () => {
+  right(DOORS, "How many badges were tried at the new gate?\nCòn tỷ lệ từ chối thẻ hợp lệ thì sao?", "Tỷ lệ này giảm từ 7.3 % xuống 1.8 %.");
+});
+
+const RATES = await read(p("Table 9. Tutor claims") + table([
+  ["Measure", "K0: no notes", "K1: notes"], ["Judged claims (per answer)", "431 (8.62)", "377 (7.54)"], ["Unsupported claims", "63.7 %", "21.9 %"], ["95 % interval (over topics)", "57.2 – 70.4 %", "16.8 – 27.5 %"],
+]) + p("The difference K0 − K1 is +41.8 points (95 % interval +33.5 to +49.6) and K1 − K2 is −5.1 points (−9.8 to −1.2).")
+  + p("Without the answers that are refusals, the unsupported rates are 62.9 % (K0) and 18.3 % (K1). Resampling the topics instead of the questions gives an interval of about −12 to +2 points for K1 − K2, and between about 31 and 52 points for K0 − K1."));
+
+test("the values of all are not the values with something left out", () => {
+  const q = "Nếu bỏ các câu trả lời là lời từ chối thì tỷ lệ phát biểu thiếu căn cứ của K0 và K1 lần lượt là bao nhiêu?";
+  wrong(RATES, q, "Lần lượt là 63.7 % và 21.9 %.", "condition");
+  right(RATES, q, "Lần lượt là 62.9 % và 18.3 %.");
+  right(RATES, "Tỷ lệ phát biểu thiếu căn cứ của K0 và K1 lần lượt là bao nhiêu?", "Lần lượt là 63.7 % và 21.9 %.");
+});
+
+test("an interval can have signs, and one worked out in another way is not passed off as the usual one", () => {
+  const q = "Khoảng tin cậy 95 % của mức chênh K1 − K2 là từ đâu đến đâu?";
+  right(RATES, q, "Từ −9.8 đến −1.2 điểm.");
+  wrong(RATES, q, "Từ −12 đến +2 điểm.", "unmatched");
+  wrong(RATES, "What is the interval of the difference K0 − K1 in unsupported claims?", "It is 16.8 to 27.5 %.", "row", "condition");
+  right(RATES, "What is the interval of the difference K0 − K1 in unsupported claims?", "It is +33.5 to +49.6 points.");
+  right(RATES, "What is the interval of unsupported claims with notes?", "It is 16.8 to 27.5 %.");
+  wrong(RATES, "Khoảng tin cậy 95 % của mức chênh K0 − K1 là từ đâu đến đâu?", "Từ 31 đến 52 điểm.", "unmatched", "row");
+  wrong(RATES, "Khoảng tin cậy 95 % của mức chênh K0 − K1 là từ đâu đến đâu?\nCòn của mức chênh K1 − K2 thì sao?", "Từ −12 đến +2 điểm.", "unmatched");
+  right(RATES, "Khoảng tin cậy của mức chênh K1 − K2 là bao nhiêu khi lấy mẫu lại theo chủ đề thay vì theo câu hỏi?", "Từ −12 đến +2 điểm.");
+});
+
+test("a second answer stands only when its numbers are found where the question leads", () => {
+  const q = "Nếu bỏ các câu trả lời là lời từ chối thì tỷ lệ phát biểu thiếu căn cứ của K0 và K1 lần lượt là bao nhiêu?", first = "Lần lượt là 63.7 % và 21.9 %.";
+  assert.equal(settled(RATES, q, first, "Lần lượt là 8.62 và 7.54."), false);
+  assert.equal(settled(RATES, q, first, "Lần lượt là 62.9 % và 18.3 %."), true);
+  const change = "How did unsupported claims change from K0 to K1?";
+  assert.equal(settled(RATES, change, "They rose from 63.7 % to 21.9 %.", "They fell from 63.7 % to 21.9 %."), true);
+  assert.equal(settled(RATES, "What was the rate of unsupported claims with notes?", "It was 63.7 %.", "It was 21.9 %."), true);
+  assert.equal(settled(RATES, "What is the rate of unsupported claims with notes, and what was it before?", "It is 7.54, and was 8.62.", "It is 21.9 %, and was 63.7 % before."), true);
+  assert.equal(settled(RATES, "What is the interval of unsupported claims with notes?", "It is 21.9 %.", 'It is 16.8 – 27.5 %, in the row "95 % interval (over topics)".'), true);
+  assert.equal(settled(DOORS, "Tỷ lệ từ chối thẻ không hợp lệ ở cổng mới là bao nhiêu?", "1.8 %", "341"), false);
+});
+
+test("the source is the row the answer names, not another one with a digit of it", async () => {
+  const sections = await extract(word(["Notes"], { body: p("Table 10. Gate trial") + table([
+    ["Measure", "Old gate", "New gate"], ["Coverage (0 – 1)", "0.61", "0.93"], ["Refusal of registered badges", "7.3 %", "1.8 %"], ["Refusal of unregistered guests", "88.0 %", "97.5 %"], ["Refusal of registered guests", "0.0 %", "0.0 %"],
+  ]) }), "docx");
+  const found = await retrieve([{ fileId: "f", name: "gate.docx", type: "docx", sections }], "What is the refusal of registered guests at the new gate?", "p");
+  const answer = 'The new gate refused 0 percent, by the row "Refusal of registered guests".', sources = found.sources(answer);
+  assert.deepEqual(sources.map(s => s.quote), ["Refusal of registered guests 0.0 % 0.0 %"]);
+  // The cell of the new gate, not the same digits of the old one.
+  const row = sections.find(s => s.table?.label === "Refusal of registered guests");
+  assert.equal(sources[0].ref, `đoạn ${row.table.places[2]}`);
+  assert.match(found.source(answer), new RegExp(`gate\\.docx · đoạn ${row.table.places[2]} ·`));
 });

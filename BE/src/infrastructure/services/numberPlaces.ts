@@ -29,10 +29,18 @@ export function numbersIn(answer: string): Claim[] {
   });
 }
 
-export const RANGE = /(\d+(?:[.,]\d+)*)\s*%?\s*(?:[–—]|\s-\s|\s(?:to|đến)\s)\s*(\d+(?:[.,]\d+)*)\s*(%?)|\[\s*\d+(?:[.,]\d+)*\s*%?\s*;\s*\d+(?:[.,]\d+)*\s*%?\s*\]/giu;
+/** "81.2 % of 234": how many the share was taken of, no value of its own. */
+export function isTotalOf(text: string, claims: readonly Claim[], c: Claim): boolean {
+  const before = claims[claims.indexOf(c) - 1];
+  return !!before?.percent && !c.percent && /^\s*(?:%|phần\s+trăm|percent|per\s+cent)\s*\(?\s*(?:của|trên|trong(?:\s+số)?|of|\/)\s*(?:tổng(?:\s+số)?\s+)?$/iu.test(text.slice(before.end, c.start));
+}
+
+export const RANGE = /((?<![\d.,])[-−+]?\d+(?:[.,]\d+)*)\s*%?\s*(?:[–—]|\s-\s|\s(?:to|đến)\s|(?<=(?:between|giữa)\s+(?:about\s+|khoảng\s+)?[-−+]?[\d.,]+\s*%?\s*)(?:and|và)\s)\s*([-−+]?\d+(?:[.,]\d+)*)\s*(%?)|\[\s*\d+(?:[.,]\d+)*\s*%?\s*;\s*\d+(?:[.,]\d+)*\s*%?\s*\]/giu;
+/** With its sign: "−11.9 to −1.7" rises. */
+const signed = (raw: string) => (/^[-−]/.test(raw) ? -1 : 1) * valuesOf(raw.replace(/^[-−+]/, ""))[0];
 export function placesIn(source: string, where: Pick<Place, "row" | "column"> = {}, percentAbove = false): Place[] {
   // An interval rises: "from 90.9 % to 27.3 %" is a change.
-  const text = nfc(source), ranges = [...text.matchAll(RANGE)].filter(m => !m[1] || valuesOf(m[1])[0] <= valuesOf(m[2])[0]).map(m => ({ from: m.index, to: m.index + m[0].length, text: m[0].trim(), percent: !!m[3] }));
+  const text = nfc(source), ranges = [...text.matchAll(RANGE)].filter(m => !m[1] || signed(m[1]) <= signed(m[2])).map(m => ({ from: m.index, to: m.index + m[0].length, text: m[0].trim(), percent: !!m[3] }));
   // "Share (%)" beside a value says what the value is.
   const all = percentAbove || /\(\s*(?:%|percent)\s*\)/iu.test(text);
   return [...text.matchAll(/(?<![\p{L}\p{N}_])\d+(?:[.,]\d+)*(?![\p{L}_])/gu)].map(m => {

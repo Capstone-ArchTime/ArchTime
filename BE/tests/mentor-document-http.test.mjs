@@ -30,6 +30,7 @@ const { extract, READERS } = await import("../src/infrastructure/services/docume
 
 const cell = t => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`, row = c => `<w:tr>${c.map(cell).join("")}</w:tr>`;
 const KILN = word(["Table 1. Kiln results"], { body: `<w:tbl>${[["Measure", "K0: no lining", "K1: lining"], ["Cracked pieces", "71.4 %", "18.2 %"], ["95 % interval", "64.0 – 79.5 %", "12.1 – 25.3 %"]].map(row).join("")}</w:tbl>` });
+const GATE = word(["Table 1. Gate trial"], { body: `<w:tbl>${[["Measure", "Old gate", "New gate"], ["Coverage (0 – 1)", "0.61", "0.93"], ["Refusal of registered badges", "7.3 %", "1.8 %"], ["Refusal of registered guests", "2.4 %", "0.0 %"], ["Badges tried", "355", "341"]].map(row).join("")}</w:tbl>` });
 let h, id, token, user;
 before(async () => {
   h = await startWorkflowApp("mentordoc");
@@ -83,6 +84,29 @@ test("a wrong number is asked about once more; what is still wrong is said, and 
   assert.ok(bad.answer.includes(bad.documentNotes[0]));
   const saved = await ChatConversationModel.findById(bad.conversation.id).lean();
   assert.equal(saved.messages[0].content, q, "the question is kept as it was asked");
+});
+
+test("a second answer that is free of doubts but not found where the question leads does not take the note away", async t => {
+  if (!need(t)) return;
+  // Someone else, whose questions do not count towards the limit the tests below are about.
+  const first = [user, id, token];
+  user = await h.user("lead"); id = await h.project(user); token = await h.tokenOf(user);
+  t.after(() => { [user, id, token] = first; });
+  const [gate] = await path([["gate.docx", GATE]]);
+  // The rate with something left out is not in the table; the second answer gives counts of another row.
+  asked.length = 0; reply = (_, n) => n === 1 ? "The rates are 7.3 % and 1.8 %." : "They are 355 and 341.";
+  const kept = (await answer(gate, "If the staff badges are left out, what is the rate of refusal of registered badges at the old and the new gate?")).data;
+  assert.equal(asked.length, 2);
+  assert.match(kept.answer, /^The rates are 7\.3 % and 1\.8 %\./);
+  assert.match(kept.documentNotes[0], /could not be matched/);
+  // The source is the row the answer names, not another one with a digit of it.
+  reply = () => 'The new gate refused 0 percent, by the row "Refusal of registered guests".';
+  const named = (await answer(gate, "What is the refusal of registered guests at the new gate?")).data;
+  assert.deepEqual(named.documentSources.map(s => s.quote), ["Refusal of registered guests 2.4 % 0.0 %"]);
+  // The right numbers with the wrong word: the note says so.
+  reply = () => "It rose from 7.3 % of 355 up to 1.8 % of 341.";
+  const way = (await answer(gate, "How did the refusal of registered badges change from the old gate to the new gate?")).data;
+  assert.match(way.documentNotes[0], /says rise or fall the other way round/);
 });
 
 test("'the document does not say' is never turned into a number", async t => {
