@@ -17,10 +17,16 @@ const marked:Record<string,string>={
   "nhãn":"label","trích dẫn":"citation","lọc":"filter filtering","đầy đủ":"full complete","mâu thuẫn":"contradicted",
   "khoảng tin cậy":"confidence interval","dữ liệu":"data","dự án":"project","bao phủ":"coverage","từ chối":"refusal",
   "trung vị":"median","trung bình":"mean average","độ lệch chuẩn":"deviation","chi phí":"cost","tổng":"total","cả hai":"both",
-  "phát biểu":"claim statement","câu trả lời":"answer","câu hỏi":"question","được chấm":"judged scored graded","trễ":"late delayed"
+  "phát biểu":"claim statement","câu trả lời":"answer","câu hỏi":"question","được chấm":"judged scored graded","trễ":"late delayed",
+  "hỗ trợ":"supported","bị mâu thuẫn":"contradicted","mỗi":"per","trên mỗi":"per","thay đổi":"change","thành phần":"component",
+  "phân cụm":"clustering","thư mục":"directory folder","kho mã":"repository","bỏ sót":"missed","tìm thấy":"found","gán nhãn":"labelled",
+  "hợp lệ":"valid validity","sự thật":"fact","ổn định":"stability","số lượng":"count","thời gian":"time","phản hồi":"response",
+  "mùa xuân":"spring","mùa hè":"summer","mùa hạ":"summer","mùa thu":"autumn fall","mùa đông":"winter","quý":"quarter",
+  "gọi điện":"phone call","gửi thư":"letter","điện thoại":"phone","khách hàng":"customer","bệnh nhân":"patient","sinh viên":"student","đơn hàng":"order"
 };
 const translated=(s:string)=>{
-  const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ")+" ";
+  // "Thay đổi từ mức nào" asks how a value moved; "thay đổi thành phần" names what is counted.
+  const text=" "+s.normalize("NFC").toLowerCase().replace(/[^\p{L}\d]+/gu," ").replace(/thay đổi(?= (?:từ|thế nào|ra sao|như thế nào|bao nhiêu|so với)(?: |$))/gu," ")+" ";
   return Object.entries(marked).filter(([vi])=>text.includes(" "+vi+" ")).flatMap(([,en])=>en.split(" "));
 };
 // For matching only: "commits" finds "commit", and WATCH_INTERVAL_MINUTES is also found by its words.
@@ -31,6 +37,10 @@ export const meanings=(s:string)=>new Set([
   ...(s.normalize("NFC").toLowerCase().match(/[\p{L}\d]+/gu)??[]).filter(t=>!stop.has(terms(t)[0]??t)).map(stem),
   ...translated(s).map(stem),
 ]);
+/** "Do not use the interval", "answer in English": how to answer, which no passage is about. */
+export const INSTRUCTION=/^(?:(?:hãy|vui lòng|please)\s+)?(?:chỉ (?:cần )?(?:ghi|nêu|trả lời|viết|dùng|lấy)|trả lời|answer|respond|reply|ghi nguyên (?:mã|tên|số|văn)[.!]?$|(?:không|đừng)\s+(?:cần\s+)?(?:lấy|dùng|tính|kèm|nêu|ghi|thêm|giải thích|đưa|viết|suy đoán|đoán)|(?:do not|don['’]t|only|just)\s+(?:use|give|write|include|add|explain|take|guess|answer))(?!\p{L})/iu;
+/** Words of a question that name no measure: "rate" is in the name of many. */
+export const FILLER=new Set("hãy cho biết tôi mình em bạn hiện đang vậy thế nhỉ ạ xin hỏi mấy nào sao ra rồi please tell me show does did was were current currently share rate percentage percent number confidence tỷ tỉ lệ số mức".split(" "));
 /** How much of the question's own wording occurs in the texts, 0 to 1: low when they are in another language. */
 export function overlap(texts:string[],question:string){
   const asked=new Set(searchTerms(question).filter(t=>!stop.has(t)));

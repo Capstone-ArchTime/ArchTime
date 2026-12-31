@@ -1,6 +1,6 @@
 // Which columns of a table a question is about: "without the lining", "with the lining but no fan", "store North, last
 // quarter". A column says what it has and what it lacks ("K1: lining, no fan"), and so does a question. Pure.
-import { meanings } from "./documentSearch.js";
+import { FILLER, meanings } from "./documentSearch.js";
 
 const nfc = (s: string) => s.normalize("NFC");
 /** The code in front of a column name: "K1" of "K1: lining, no fan", or the whole of a column that is only a code. */
@@ -21,10 +21,10 @@ function conditionOf(column: string): Condition {
   return { words: wordsOf(name), has, lacks };
 }
 
-const VERB = "(?:có|lắp(?:\\s+đặt)?|dùng|sử\\s+dụng|kèm|gắn|thêm|được\\s+cung\\s+cấp|cung\\s+cấp)";
+const VERB = "(?:có|lắp(?:\\s+đặt)?|dùng|sử\\s+dụng|kèm|gắn|thêm|được\\s+cung\\s+cấp|(?:cung\\s+)?cấp)";
 const MARKER = new RegExp(`(?<!\\p{L})(?:(?<no>(?:không|chưa|trước\\s+khi)(?:\\s+(?:hề|được))?(?:\\s+${VERB})*|trước(?=\\s+(?:và|rồi|hay)\\s+sau\\s+khi)|before(?=\\s+and\\s+after)|without|w/o|no)|(?<yes>(?:sau\\s+khi\\s+)?${VERB}(?:\\s+${VERB})*|sau\\s+khi|with|after(?=\\s+the)))(?!\\p{L})`, "giu");
 /** Where the thing a condition is about ends. */
-const END = /[,.;:?!()]|(?<!\p{L})(?:thì|là|so\s+với|nhưng|mà|khi|nếu|xuống|từ|của|trong|ở|làm|lần\s+lượt|but|when|is|was|are|were|compared|than|versus|vs|to|from|in|did)(?!\p{L})|(?<!\p{L})(?:và|hoặc|hay|and|or)\s+(?=(?:khi|không|chưa|có|bản|ở|sau|trước|with|without|before|after|the|no)(?!\p{L}))|(?<!\p{L})(?:rồi\s+)?(?:trước|sau)(?=\s+khi(?!\p{L}))/iu;
+const END = /[,.;:?!()]|(?<!\p{L})(?:thì|là|so\s+với|nhưng|mà|khi|nếu|xuống|từ|của|trong|ở|làm|sang|thành|lần\s+lượt|but|when|is|was|are|were|compared|than|versus|vs|to|from|in|did)(?!\p{L})|(?<!\p{L})(?:và|hoặc|hay|and|or)\s+(?=(?:khi|không|chưa|có|bản|ở|sau|trước|with|without|before|after|the|no)(?!\p{L}))|(?<!\p{L})(?:rồi\s+)?(?:trước|sau)(?=\s+khi(?!\p{L}))/iu;
 const AGAINST = /(?<!\p{L})(?:so\s+với|compared\s+(?:with|to)|versus|vs|than)(?!\p{L})/iu;
 
 /** The question without its conditions: "and with the lining but no fan?" leaves nothing it asks about. */
@@ -48,19 +48,53 @@ export interface AskedColumns {
   base: string[];
   /** Columns that say no more than that what the question has is missing. */
   opposite: string[];
+  /** The question has a condition of its own. */
+  own: boolean;
+  /** What it says is there, no column it fits has: "with labels", where one column only says that it has none. */
+  unmet: boolean;
+}
+
+/** What a column is called, without its code, its unit in brackets and words such as "number of". */
+function coreOf(column: string): string[] {
+  const name = nfc(column).replace(/\([^)]*\)/gu, " "), code = codeOf(name);
+  // "F1" is the whole name, not a code in front of one.
+  const rest = code ? name.replace(/^\s*\p{L}{1,3}\d+\s*[:.–-]?\s*/u, "") : name;
+  return [...meanings(rest.trim() ? rest : name)].filter(w => !FILLER.has(w));
+}
+/** The columns whose whole name is in the text; of "F1" and "Macro F1" the longer one when all of it is there. A condition ("without a fan") is no name. */
+export function columnsNamed(text: string, columns: readonly string[]): string[] {
+  const said = new Set([...meanings(text), ...wordsOf(text)]);
+  // "How many did it miss" asks for the column "Missed".
+  const root = (w: string) => /^[a-z]{5,}$/.test(w) ? w.replace(/(?:ed|ing|es)$/, "") : w, roots = new Set([...said].map(root)), lower = nfc(text).toLowerCase();
+  const own = columns.map(name => ({ name, core: LACKS.test(nfc(name)) || HAS.test(nfc(name)) ? [] : coreOf(name) })).filter(c => c.core.length && c.core.every(w => said.has(w) || roots.has(root(w))));
+  // "How much higher is V0 than V1": columns called by their codes.
+  const coded = columns.map(name => ({ name, code: codeOf(name) })).filter(c => c.code && coreOf(c.name).join() !== c.code!.toLowerCase()).map(c => ({ name: c.name, core: [], from: lower.search(new RegExp(`(?<![\\p{L}\\p{N}_-])${c.code!.toLowerCase()}(?![\\p{L}\\p{N}_-])`, "u")) })).filter(c => c.from >= 0);
+  if (coded.length) return coded.sort((a, b) => a.from - b.from).map(c => c.name);
+  const at = (core: string[]) => Math.min(...core.map(w => lower.indexOf(root(w))).map(i => i < 0 ? Infinity : i));
+  return own.filter(c => !own.some(o => o.core.length > c.core.length && c.core.every(w => o.core.includes(w)))).sort((a, b) => at(a.core) - at(b.core) || 0).map(c => c.name);
 }
 
 /** The columns a question names. A question that names none keeps those of the one it follows. */
 export function askedColumns(question: string, columns: readonly string[]): AskedColumns {
   const lines = nfc(question).trim().split("\n"), found = columnsOf(lines.pop()!, columns);
-  return found.wanted.length || found.against.length || !lines.length ? found : askedColumns(lines.join("\n"), columns);
+  if (found.wanted.length || found.against.length || !lines.length || found.own) return found;
+  // "And when a letter is sent?", of a table in another language: a condition of its own as well.
+  if (whenIn(question).some(w => !FILLER.has(w))) return found;
+  // "What does it cost there?": another measure than before, though not by the whole name of its column.
+  const last = new Set(meanings(nfc(question).trim().split("\n").at(-1)!)), before = askedColumns(lines.join("\n"), columns);
+  const kept = new Set(before.wanted.flat().flatMap(coreOf)), partly = columns.filter(c => !before.wanted.flat().includes(c) && coreOf(c).some(w => last.has(w) && !kept.has(w)));
+  return partly.length ? found : before;
 }
+/** The words of "when a letter is sent" in Vietnamese, where no "with" says that something is there. */
+const whenIn = (question: string) => [...meanings(/(?<!\p{L})(?:khi|với|bằng)\s+(?!nào|đó|ấy|này)([^,.;?!]*)/iu.exec(nfc(question).trim().split("\n").at(-1)!)?.[1].replace(/(?<!\p{L})(?:thì|là|ra)\s.*$/iu, "") ?? "")];
 function columnsOf(text: string, columns: readonly string[]): AskedColumns {
   const known = columns.map(name => ({ name, ...conditionOf(name) }));
   // What is compared with ends at the next comma: "compared with only the lining, adding a fan".
   const than = AGAINST.exec(text), versus = than ? than.index + than[0].length : Infinity, until = than ? versus + (/[,.;:?!]/.exec(text.slice(versus))?.index ?? text.length) : -1;
-  const marks = [...text.matchAll(MARKER)].filter(m => !(than && m.index >= than.index && m.index < versus)).map(m => {
-    const from = m.index + m[0].length, rest = text.slice(from), stop = END.exec(rest)?.index ?? rest.length;
+  const marks = [...text.matchAll(MARKER)].filter(m => !(than && m.index >= than.index && m.index < versus)).map((m, i, all) => {
+    // "With data without labels": the first ends where the second begins.
+    const from = m.index + m[0].length, rest = text.slice(from), next = all[i + 1], until = next && !!next.groups!.no !== !!m.groups!.no ? next.index - from : rest.length;
+    const stop = Math.min(END.exec(rest)?.index ?? rest.length, until);
     return { at: m.index, from, to: from + stop, no: !!m.groups!.no, words: meanings(rest.slice(0, stop)) };
   });
   // "Without and with the lining": the first says no more than that it lacks what the second has.
@@ -100,6 +134,13 @@ function columnsOf(text: string, columns: readonly string[]): AskedColumns {
   const named = known.filter(c => wanted.some(w => w.includes(c.name)) || c.has.size > 1 && [...c.has].every(w => meanings(text).has(w)));
   // A column whose every word is in the question is named by it. One word can be there by chance.
   const said = new Set([...meanings(text), ...wordsOf(text)]);
+  for (const name of columnsNamed(text, columns)) if (!against.has(name) && !wanted.some(w => w.includes(name)) && !named.some(o => o.name !== name && coreOf(name).every(w => o.has.has(w)))) wanted.push([name]);
   for (const c of known) if (!c.lacks.size && !against.has(c.name) && c.words.length > 1 && c.words.every(w => said.has(w)) && !wanted.some(w => w.includes(c.name)) && !named.some(o => c.has.size < o.has.size && [...c.has].every(w => o.has.has(w)))) wanted.push([c.name]);
-  return { wanted, base, opposite: [...opposite], against: [...against].filter(n => !wanted.some(w => w.includes(n))) };
+  if (!wanted.length && !groups.length) {
+    const when = whenIn(text), fit = known.filter(c => !c.lacks.size && when.some(w => c.has.has(w) && !known.some(o => o !== c && (o.has.has(w) || o.lacks.has(w)))));
+    if (fit.length === 1) wanted.push([fit[0].name]);
+  }
+  const states = (w: string) => known.some(c => c.has.has(w) || c.lacks.has(w));
+  const unmet = groups.some(g => g.lacks.size > 0 && [...g.has].some(states) && ![...g.has].some(w => known.some(c => c.has.has(w) && wanted.some(n => n.includes(c.name)))));
+  return { wanted, base, opposite: [...opposite], against: [...against].filter(n => !wanted.some(w => w.includes(n))), own: groups.length > 0, unmet };
 }

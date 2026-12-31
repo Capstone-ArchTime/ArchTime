@@ -2,12 +2,16 @@
 // take the number beside the right one, the end of an interval, or a percentage that is none. Each number is looked up
 // where it stands: its cell, row, column and unit. Pure: it never writes an answer, it says what does not fit.
 import { askedColumns, sameColumn, withoutConditions, type AskedColumns } from "./documentConditions.js";
-import { meanings, overlap, rank } from "./documentSearch.js";
+import { FILLER, meanings, overlap, rank } from "./documentSearch.js";
+import { nfc, numbersIn, placesIn, RANGE, same, valuesOf, type Claim, type Place, type Row } from "./numberPlaces.js";
+import { asksDifference, belongTogether, besideInText, differenceOf, foreignIn, leftOut, NAME, notTheExtreme, outOfOrder, unknownIn, type Cell, type Read } from "./numberReadings.js";
 import { inVietnamese, refuses } from "../../domain/mentor/answerFormat.js";
 import type { Section } from "./documentSources.js";
 
+export { numbersIn };
+
 export interface NumberIssue {
-  kind: "absent" | "unit" | "bound" | "row" | "direction" | "condition" | "measure" | "name" | "refusal" | "change";
+  kind: "absent" | "unit" | "bound" | "row" | "direction" | "condition" | "measure" | "name" | "refusal" | "change" | "extreme" | "order" | "missing" | "unmatched" | "copied";
   /** As the answer has it. */
   value: string;
   /** For the model, in English. */
@@ -16,47 +20,6 @@ export interface NumberIssue {
   label?: string;
 }
 export interface NumberEvidence { text: string; section?: Section }
-
-interface Claim { raw: string; values: number[]; percent: boolean; start: number; end: number }
-interface Place { values: number[]; percent: boolean; negative?: boolean; range?: string; row?: Row; column?: string }
-interface Row { table: string; label: string; text: string; cells: { column: string; text: string }[] }
-
-const NUMBER = /(?<![\p{L}\p{N}_/.,-])(?:(?<=[\s(=]))?[-−]?\d+(?:[.,]\d+)*(?![\p{L}\p{N}_]|[-/]\p{L}|[-/.,]\d)/gu;
-const PERCENT = /^\s*(?:%|phần\s+trăm|percent\b|per\s+cent\b)/iu;
-const nfc = (s: string) => s.normalize("NFC");
-
-/** "90,9", "90.9", "1,743" and "1.743": the comma is a decimal sign in one language and groups thousands in another. */
-function valuesOf(raw: string): number[] {
-  const s = raw.replace("−", "-"), out = new Set<number>();
-  if (/^-?\d{1,3}(?:[.,]\d{3})+$/.test(s)) out.add(Number(s.replace(/[.,]/g, "")));
-  const parts = s.split(/[.,]/);
-  if (parts.length <= 2) out.add(Number(parts.join(".")));
-  else out.add(Number(parts.slice(0, -1).join("") + "." + parts.at(-1)));
-  return [...out].filter(Number.isFinite);
-}
-const same = (a: number[], b: number[]) => a.some(x => b.some(y => Math.abs(x) === Math.abs(y)));
-
-/** The numbers of an answer; the marker of a list item is none. */
-export function numbersIn(answer: string): Claim[] {
-  const text = nfc(answer);
-  return [...text.matchAll(NUMBER)].flatMap((m): Claim[] => {
-    const start = m.index, end = start + m[0].length;
-    if (/(?:^|\n)\s*$/.test(text.slice(0, start)) && /^[.)]\s/.test(text.slice(end))) return [];
-    return [{ raw: m[0], values: valuesOf(m[0]), percent: PERCENT.test(text.slice(end)), start, end }];
-  });
-}
-
-const RANGE = /(\d+(?:[.,]\d+)*)\s*%?\s*(?:[–—]|\s-\s|\s(?:to|đến)\s)\s*(\d+(?:[.,]\d+)*)\s*(%?)|\[\s*\d+(?:[.,]\d+)*\s*%?\s*;\s*\d+(?:[.,]\d+)*\s*%?\s*\]/giu;
-function placesIn(source: string, where: Pick<Place, "row" | "column"> = {}, percentAbove = false): Place[] {
-  // An interval rises: "from 90.9 % to 27.3 %" is a change.
-  const text = nfc(source), ranges = [...text.matchAll(RANGE)].filter(m => !m[1] || valuesOf(m[1])[0] <= valuesOf(m[2])[0]).map(m => ({ from: m.index, to: m.index + m[0].length, text: m[0].trim(), percent: !!m[3] }));
-  // "Share (%)" beside a value says what the value is.
-  const all = percentAbove || /\(\s*(?:%|percent)\s*\)/iu.test(text);
-  return [...text.matchAll(/(?<![\p{L}\p{N}_])\d+(?:[.,]\d+)*(?![\p{L}_])/gu)].map(m => {
-    const range = ranges.find(r => m.index >= r.from && m.index < r.to);
-    return { values: valuesOf(m[0]), ...(/(?:^|[\s(=])[-−–]$/u.test(text.slice(0, m.index)) ? { negative: true } : {}), percent: all || !!range?.percent || PERCENT.test(text.slice(m.index + m[0].length)), ...(range ? { range: range.text } : {}), ...where };
-  });
-}
 
 const SPELLED = [["zero", "không"], ["one", "một"], ["two", "hai"], ["three", "ba"], ["four", "bốn"], ["five", "năm"], ["six", "sáu"], ["seven", "bảy"], ["eight", "tám"], ["nine", "chín"], ["ten", "mười"], ["eleven", "mười một"], ["twelve", "mười hai"]];
 const spelled = (text: string, n: number) => (SPELLED[n] ?? []).some(w => new RegExp(`(?<!\\p{L})${w}(?!\\p{L})`, "iu").test(text));
@@ -97,25 +60,37 @@ const hasRange = (r: Row) => r.cells.slice(1).some(c => [...c.text.matchAll(RANG
 const intervalOf = (r: Row, rows: readonly Row[]) => rows.slice(rows.indexOf(r) + 1).find(o => o.table === r.table && hasRange(o));
 
 /** The rows the question is about, by their first cell: those that fit it about as well as the best of their table. "Pieces" alone does not make "chipped pieces" of "cracked pieces". */
-function asked(rows: Row[], question: string) {
+function asked(rows: Row[], question: string): Map<Row, number> {
+  // "And the waiting time?": the measure of the question before is not asked about any more.
+  const lines = nfc(question).split("\n"), last = meanings(withoutConditions(lines.at(-1)!)), naming = (r: Row) => [...meanings(r.label.replace(/\([^)]*\)/gu, " "))].filter(w => !/\d/.test(w) && !FILLER.has(w));
+  if (lines.length > 1 && rows.some(r => { const own = naming(r), here = own.filter(w => last.has(w)).length; return here > 0 && here >= Math.min(2, own.length); })) return asked(rows, lines.at(-1)!);
   // Across tables the first cells differ more in length and wording, so only a far better row elsewhere counts.
   const scores = rank(rows.map(r => r.label), nfc(question).replace(NO_RANGE, " ")), most = new Map<string, number>(), top = Math.max(0, ...scores);
   rows.forEach((r, i) => most.set(r.table, Math.max(most.get(r.table) ?? 0, scores[i])));
   // "Damaged parcels" asked: the row called just that, not "Faulty parcels (damaged or lost)", which has nothing more of the question.
-  const words = meanings(nfc(question).replace(NO_RANGE, " ")), named = (label: string) => [...meanings(label)].filter(w => !/\d/.test(w));
-  const shared = rows.map(r => named(r.label).filter(w => words.has(w)));
-  const whole = rows.map((r, i) => { const all = named(r.label.replace(/\([^)]*\)/gu, " ")); return all.length > 0 && all.every(w => words.has(w)) && shared[i].length > 0; });
+  // What a condition is about is no part of the measure: "without the data" does not ask about a row on data.
+  const asks = nfc(question).replace(NO_RANGE, " "), bareWords = meanings(withoutConditions(asks)), words = meanings(asks), measure = [...bareWords].some(w => !FILLER.has(w) && rows.some(r => meanings(r.label).has(w))) ? bareWords : words, named = (label: string) => [...meanings(label)].filter(w => !/\d/.test(w));
+  const shared = rows.map(r => named(r.label).filter(w => words.has(w))), sharedOf = rows.map(r => named(r.label).filter(w => measure.has(w)));
+  const whole = rows.map((r, i) => { const bare = r.label.replace(/\([^)]*\)/gu, " "), all = named(bare);
+    // "ArchTime (anchored)" is not named by "ArchTime" where another row is "ArchTime without anchoring".
+    if (bare !== r.label && named(r.label).some(w => !words.has(w)) && rows.some(o => o !== r && o.table === r.table && all.length > 0 && all.every(w => meanings(o.label).has(w)))) return false;
+    return all.length > 0 && all.every(w => words.has(w)) && shared[i].length > 0; });
   rows.forEach((r, i) => { if (!whole[i] && !(hasRange(r) && asksInterval(question)) && rows.some((o, k) => whole[k] && o.table === r.table && shared[k].length > 0 && shared[i].every(w => shared[k].includes(w)))) scores[i] = 0; });
-  const found = new Map(rows.map((r, i) => [r, scores[i] > 0 && (whole[i] || scores[i] >= most.get(r.table)! * 0.7) && scores[i] >= top * 0.4 ? scores[i] : 0]));
+  // "Supported claims" asked: a row that has "claims" only is another measure than the one that has both words.
+  rows.forEach((r, i) => { if (!(hasRange(r) && asksInterval(question)) && shared[i].length && rows.some((o, k) => o.table === r.table && scores[k] > 0 && !(hasRange(o) && !hasRange(r)) && sharedOf[k].length > sharedOf[i].length && sharedOf[i].every(w => sharedOf[k].includes(w)))) scores[i] = 0; });
+  // Two tables with a row of one name are told apart by their titles: "in autumn" is not the table of the spring.
+  const title = (r: Row) => meanings(r.table.split("\n")[0]), titles = new Map(rows.map(r => [r.table, title(r)])), name = (r: Row) => nfc(r.label).trim().toLowerCase();
+  rows.forEach((r, i) => {
+    const mine = titles.get(r.table)!;
+    if (rows.some((o, k) => o.table !== r.table && scores[k] > 0 && name(o) === name(r) && [...titles.get(o.table)!].some(w => words.has(w) && !mine.has(w)) && ![...mine].some(w => words.has(w) && !titles.get(o.table)!.has(w)))) scores[i] = 0;
+  });
+  const found = new Map(rows.map((r, i) => [r, scores[i] > 0 && (whole[i] || scores[i] >= most.get(r.table)! * 0.7) && (scores[i] >= top * 0.4 || whole[i] && most.get(r.table) === top) ? scores[i] : 0]));
   if (asksInterval(question)) for (const [r, score] of [...found]) {
     const after = score > 0 && !hasRange(r) && intervalOf(r, rows);
     if (after) found.set(after, Math.max(score, found.get(after)!));
   }
   return found;
 }
-
-/** Words of a question that name no measure: "rate" is in the name of many. */
-const FILLER = new Set("hãy cho biết tôi mình em bạn hiện đang vậy thế nhỉ ạ xin hỏi mấy nào sao ra rồi please tell me show does did was were current currently share rate percentage percent number confidence tỷ tỉ lệ số mức".split(" "));
 
 const CONDITION = (s: string) => WITHOUT.test(s) || WITH.test(s);
 /** "With the lining but no fan" is one condition. */
@@ -180,29 +155,25 @@ export function numbersBlank(evidence: readonly NumberEvidence[], question: stri
   const rows = tableRows(evidence), score = asked(rows, question), near = closest(rows, question, r => score.get(r)! > 0);
   return near.some(f => f.blank.length) && near.every(f => !f.cells.length);
 }
-/** Names in a Vietnamese question that are no Vietnamese word: those have one group of vowels ("angular", "react-admin"). */
-const foreignIn = (question: string) => !inVietnamese(question) ? [] : (nfc(question).split("\n").at(-1)!.match(/(?<![\p{L}\p{N}._-])[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*(?![\p{L}\p{N}])/giu) ?? []).filter(w => w.length > 3 && (w.match(/[aeiouy]+/giu) ?? []).length > 1);
 /** Words of the question the document does not have. Only when both are in one language does that mean anything. */
 function unknownWords(all: string, rows: Row[], question: string): string[] {
   if (overlap([all], question) < 0.6) return [];
   const known = meanings(`${all}\n${rows.map(r => r.table).join("\n")}`);
   return [...meanings(question.split("\n").at(-1)!)].filter(w => !known.has(w) && !/\d/.test(w) && !FILLER.has(w) && !LINKING.has(w));
 }
-/** A capital in the first word of a sentence says nothing. */
-const NAME = /(?<=[\s(“"'])(?<![.?!:;…]["”)]?\s+)(?:\p{Lu}[\p{L}\p{N}]*(?:[._-][\p{L}\p{N}]+)*|[\p{L}]+[._-]?\d[\p{L}\p{N}._-]*)(?<![._-])/gu;
 /** "The document does not say", while it has a row for the measure and a column for the condition that were asked about. */
 function refusedThough(evidence: readonly NumberEvidence[], question: string): NumberIssue[] {
   const rows = tableRows(evidence), all = nfc(evidence.map(e => e.text).join("\n")), score = asked(rows, question);
   const last = nfc(question).split("\n").at(-1)!, interval = asksInterval(question);
-  if (!interval && !asksChange(question) && !/bao\s+nhiêu|mức\s+nào|mấy|\bhow\s+(?:many|much|often)|\b(?:rate|percentage|share|number)\b|tỷ\s+lệ/iu.test(last)) return [];
-  if (unknownWords(all, rows, question).length || [...last.matchAll(NAME)].some(([n]) => n.length > 2 && !all.toLowerCase().includes(n.toLowerCase())) || foreignIn(question).some(n => !all.toLowerCase().includes(n.toLowerCase()))) return [];
+  if (!interval && !asksChange(question) && !/bao\s+nhiêu|mức\s+nào|mấy|\bhow\s+(?:many|much|often)|\b(?:rate|percentage|share|number)\b|\bwhat\s+(?:is|was|are|were)\s+the\b|tỷ\s+lệ/iu.test(last)) return [];
+  if (unknownWords(all, rows, question).length || unknownIn(question, `${all}\n${rows.map(r => r.table).join("\n")}`).length || rows.some(r => askedColumns(question, r.cells.slice(1).map(c => c.column)).unmet && score.get(r)! > 0) || [...last.matchAll(NAME)].some(([n]) => n.length > 2 && !all.toLowerCase().includes(n.toLowerCase())) || foreignIn(question).some(n => !all.toLowerCase().includes(n.toLowerCase()))) return [];
   const best = closest(rows, question, r => score.get(r)! > 0).map(f => f.cells.length || !interval || !hasRange(f.row) ? f : { ...f, cells: f.row.cells.slice(1).filter(c => /\d/.test(c.text)) }).find(f => f.cells.length);
   return best ? [{ kind: "refusal", value: best.row.label, detail: `The document has the row "${best.row.label}" with ${best.cells.map(c => `"${c.column}" = ${c.text}`).join(" and ")}. If that is the measure asked about, answer with it. If it is another measure, say again that the document does not give it.` }] : [];
 }
 
 /** `before`: what did not fit in the answer this one replaces. */
 export function checkNumbers(evidence: readonly NumberEvidence[], question: string, answer: string, before: readonly NumberIssue[] = []): NumberIssue[] {
-  const claims = numbersIn(answer), known = numbersIn(question);
+  const claims = numbersIn(answer), known = numbersIn(question), interval = asksInterval(question);
   if (!claims.length) return refuses(answer) || asksChange(question) ? refusedThough(evidence, question) : [];
   const rows = tableRows(evidence);
   const places: Place[] = [
@@ -210,15 +181,17 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     ...evidence.flatMap(e => rowOf(e.section) ? [] : placesIn(e.text)),
   ];
   const all = evidence.map(e => nfc(e.text)).join("\n"), score = asked(rows, question);
-  const wantsRange = ASKS_RANGE.test(nfc(question).replace(NO_RANGE, " ")) || ASKS_RANGE.test(nfc(answer).replace(NO_RANGE, " "));
-  const issues: NumberIssue[] = [], text = nfc(answer);
-  const say = (c: Claim, kind: NumberIssue["kind"], detail: string, label?: string) => { if (!issues.some(i => i.value === c.raw && i.kind === kind)) issues.push({ kind, value: c.raw + (c.percent ? "%" : ""), detail, ...(label ? { label } : {}) }); };
+  // An answer can give an interval beside the value; one of nothing but intervals is no answer to a question about the value.
+  const wantsRange = ASKS_RANGE.test(nfc(question).replace(NO_RANGE, " ")) || ASKS_RANGE.test(nfc(answer).replace(NO_RANGE, " ")) && claims.some(c => places.some(p => !p.range && same(p.values, c.values) && (!p.row || p.row.cells[0]?.column !== p.column && score.get(p.row)! > 0)));
+  const issues: NumberIssue[] = [], text = nfc(answer), someRow = rows.some(r => (score.get(r) ?? 0) > 0);
+  const say = (c: Claim, kind: NumberIssue["kind"], detail: string, label?: string) => { const value = c.raw + (c.percent ? "%" : ""); if (!issues.some(i => i.value === value && i.kind === kind)) issues.push({ kind, value, detail, ...(label ? { label } : {}) }); };
   const found = new Map<Claim, Place[]>();
   for (const c of claims) {
     if (known.some(k => same(k.values, c.values)) || (LEVEL.test(text.slice(0, c.start)) || LEVEL_BEFORE.test(text.slice(c.end))) && rows.some(r => numbersIn(r.label).some(n => same(n.values, c.values)))) continue;
     const at = places.filter(p => same(p.values, c.values) && (!/^[-−]/.test(c.raw) || p.negative));
     if (!at.length) {
       if (!c.percent && c.values.some(v => spelled(all, v))) continue;
+      if (asksDifference(question) && differenceOf(c, rows.filter(r => score.get(r)! > 0 || !someRow), r => askedColumns(question, r.cells.slice(1).map(x => x.column)).wanted)) continue;
       say(c, "absent", `${c.raw}${c.percent ? "%" : ""} is not in the extracts.`);
       continue;
     }
@@ -228,8 +201,14 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     if (!wantsRange && fits.every(p => p.range && !others(p))) { say(c, "bound", `${c.raw} is only one end of the range "${fits[0].range}", not the value itself.`); continue; }
     found.set(c, fits);
   }
+  // "From 6 – 11 % to 7 – 12 %" for a rate: the intervals of it, read whole from the row that is called an interval.
+  const ofInterval = (p: Place) => !!p.range && !!p.row && INTERVAL.test(`${p.row.label} ${p.column}`);
+  if (!interval && !ASKS_RANGE.test(nfc(question).replace(NO_RANGE, " ")) && found.size && [...found.values()].every(at => at.every(ofInterval)))
+    for (const [c, at] of found) say(c, "bound", `${c.raw} is an end of the interval "${at[0].range}", and the question asks for the value itself.`);
+  const cellsOf = (c: Claim) => (found.get(c) ?? []).filter((p): p is Cell => !!p.row && !!p.column && p.row.cells[0]?.column !== p.column);
+  // 0.0 % stands in many rows: where one of them is the row asked about, it is held to that one.
+  for (const [c, at] of found) { const its = at.filter(p => p.row && score.get(p.row)! > 0); if (its.length) found.set(c, [...its, ...at.filter(p => !p.row)]); }
   const inRows = (c: Claim) => { const at = found.get(c) ?? []; return at.length && at.every(p => p.row) ? at as (Place & { row: Row })[] : []; };
-  const someRow = rows.some(r => (score.get(r) ?? 0) > 0);
   const wrongRow = (c: Claim, at: (Place & { row: Row })[]) => say(c, "row", `${c.raw} belongs to "${at[0].row.label}", which is another measure than the one asked about.`);
 
   // Every number from rows the question is not about, while the same table has a row it is about.
@@ -237,6 +216,16 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
   // A right value can stand in the text as well.
   const right = [...found.values()].filter(at => at.some(p => p.row && (score.get(p.row) ?? 0) > 0));
   if (!right.length && someRow) for (const c of tabled) { const at = inRows(c); wrongRow(c, at); }
+  // One right number does not make the one beside it right, unless the answer says itself that it is of another row.
+  else if (right.length) for (const c of tabled) {
+    const at = inRows(c), sentence = sentenceAt(text, c.start);
+    if (at.some(p => (score.get(p.row) ?? 0) > 0) || !rows.some(r => at.some(p => p.row.table === r.table) && score.get(r)! > 0)) continue;
+    // Its row can be named in the question by a word of its own, less plainly than the others.
+    const words = meanings(question), covered = new Set(rows.filter(r => score.get(r)! > 0).flatMap(r => [...meanings(r.label)]));
+    if (at.some(p => [...meanings(p.row.label)].some(w => words.has(w) && !FILLER.has(w) && !covered.has(w)))) continue;
+    const said = meanings(sentence), label = [...meanings(at[0].row.label.replace(/\([^)]*\)/gu, " "))].filter(w => !FILLER.has(w));
+    if (!label.length || !label.every(w => said.has(w))) wrongRow(c, at);
+  }
 
   for (let i = 1; i < claims.length; i++) {
     const [a, b] = [claims[i - 1], claims[i]], between = text.slice(a.end, b.start);
@@ -292,7 +281,7 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     const columnsAsked = askedColumns(question, columns), { wanted, against } = columnsAsked, base = startOf(question, columnsAsked);
     const from = (r: typeof read[number], names: readonly string[]) => r.at.some(p => names.some(n => sameColumn(n, p.column)));
     const change = claims.flatMap((c, i) => i && TO.test(text.slice(claims[i - 1].end, c.start)) ? [[claims[i - 1], c]] : []);
-    const start = (c: Claim) => change.some(([a]) => a === c), missing = wanted.filter(names => !read.some(r => from(r, names)));
+    const start = (c: Claim) => change.some(([a]) => a === c) || asksChange(question) && /(?:từ|from)\s+(?:mức\s+)?$/iu.test(text.slice(0, c.start)), missing = wanted.filter(names => !read.some(r => from(r, names)));
     const outside = read.filter(r => !wanted.some(names => from(r, names)));
     // Where a change starts is often left unsaid ("it fell to 27.3 % with the data"), so its end is what is held to the question.
     const wrong = missing.length ? (outside.filter(r => !start(r.c)).length ? outside.filter(r => !start(r.c)) : outside)
@@ -305,6 +294,22 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     const [only, ...others] = [...found.keys()];
     if (others.every(o => same(o.values, only.values))) say(only, "change", `The question asks from which value to which value. ${only.raw} is only one of the two.`);
   }
+  const reads: Read[] = [...found.keys()].flatMap(c => { const at = cellsOf(c); return at.length ? [{ c, at }] : []; });
+  const tableOf = reads[0]?.at[0].row.table, columnsThere = [...new Set(rows.filter(r => r.table === tableOf).flatMap(r => r.cells.slice(1).map(c => c.column)))];
+  const sought = askedColumns(question, columnsThere);
+  const clean = (c: Claim) => !issues.some(i => i.value.startsWith(c.raw));
+  if (!interval) for (const d of notTheExtreme(question, reads, rows, r => score.get(r)! > 0, askedColumns(nfc(question).split("\n").at(-1)!, columnsThere).wanted)) if (clean(d.c)) say(d.c, "extreme", d.detail);
+  for (const d of belongTogether(text, reads, rows)) if (clean(d.c)) say(d.c, "row", d.detail);
+  for (const d of leftOut(question, reads, rows)) if (!issues.length && !wantsRange) say(d.c, "missing", d.detail);
+  if (!asksChange(question) && !interval && !asksDifference(question)) {
+    const own = askedColumns(text.split("\n").at(-1)!, columnsThere).wanted;
+    // In order as the answer names them; one that names none keeps the order of the question.
+    const order = own.length === reads.length && IN_ORDER.test(text) ? own : own.length ? [] : sought.wanted;
+    if (!issues.length) for (const d of outOfOrder(reads, order)) say(d.c, "order", d.detail);
+    const left = !wantsRange && sought.wanted.length > 1 && reads.length ? sought.wanted.filter(names => !reads.some(r => r.at.some(p => names.some(n => sameColumn(n, p.column))))) : [];
+    if (left.length && !issues.length && !HAY.test(nfc(question).split("\n").at(-1)!)) say(reads[0].c, "missing", `The question also asks about "${left[0][0]}", and the answer gives no value for it.`);
+  }
+  for (const [c, at] of found) if (!at.some(p => p.row) && clean(c)) { const beside = besideInText(c, claims, evidence.flatMap(e => rowOf(e.section) ? [] : [e.text]), question); if (beside) say(c, "row", beside); }
   // "Returned orders" asked, "late orders" read: a word the document does not have, and a row that says something else instead.
   if (read.length) {
     // An answer that says itself which other row it read from does not pass it off as what was asked. Asked again because
@@ -327,8 +332,26 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     if (has(all) || !has(text) || rows.some(r => has(r.table)) || issues.some(i => i.value === name)) continue;
     issues.push({ kind: "name", value: name, detail: `"${name}" is not in the extracts, so no number of the extracts can be given for it.` });
   }
+  // "Measure = Late boats | No notice = 11 | Notice = 7": the row, not an answer to which of its values was asked about.
+  if (!issues.length && reads.length > 1 && /\S = [^|\n]*\d[^|\n]*\| [^|\n]+ = /u.test(text) && (!sought.wanted.length || reads.some(r => !sought.wanted.some(names => r.at.some(p => names.includes(p.column)))))) say(reads[0].c, "copied", "It copies a row of the table. Say only the value that is asked about.");
+  // The table has the very row and column by name, and the number is another one, found somewhere in the text.
+  if (!issues.length && found.size && !interval && !wantsRange && !asksDifference(question) && !saysNone(text)) {
+    const words = meanings(question), whole = (r: Row) => { const own = [...meanings(r.label.replace(/\([^)]*\)/gu, " "))].filter(w => !/\d/.test(w) && !FILLER.has(w)); return own.length > 0 && own.every(w => words.has(w)); };
+    const near = closest(rows, question, r => score.get(r)! > 0).filter(f => whole(f.row)), cells = near.flatMap(f => f.cells);
+    if (cells.length && !claims.some(c => cells.some(x => placesIn(x.text).some(p => same(p.values, c.values))))) { const [c] = found.keys(); say(c, "row", `The table gives ${cells[0].text} for "${near[0].row.label}" under "${cells[0].column}", not ${c.raw}.`); }
+  }
+  // Nothing against the numbers themselves, but the question names something the document has nothing for: said beside the answer, never made into another one.
+  if (!issues.length && found.size && !saysNone(text)) {
+    const none = unknownIn(question, `${all}\n${rows.map(r => r.table).join("\n")}`), [first] = found.keys();
+    if (none.length) say(first, "unmatched", `The extracts have nothing called "${none.join(" ")}".`);
+    else if (sought.unmet && !asksChange(question)) say(first, "unmatched", "No column of the table has the condition of the question.");
+  }
   return issues;
 }
+/** The part of an answer that says what the document does not give. */
+const saysNone = (text: string) => /(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,2}(?:có|nêu|cung\s+cấp|đề\s+cập|tìm\s+thấy|ghi|nói)(?!\p{L})[^.]*(?:thông\s+tin|số\s+liệu|dữ\s+liệu\s+(?:về|cho)|trong\s+(?:tài\s+liệu|bảng))|\b(?:does|do|did|is|are)(?:\s+not|n['’]t)\s+(?:give|say|state|mention|cover|include|contain|provide|provided|given|stated)\b/iu.test(text);
+const HAY = /(?<!\p{L})(?:hay|hoặc|or|nào|which|than|hơn|chênh)(?!\p{L})/iu;
+const sentenceAt = (text: string, at: number) => { const from = Math.max(0, ...[...text.slice(0, at).matchAll(/[.;!?\n]\s/gu)].map(m => m.index + 1)), end = /[.;!?](?:\s|$)|\n/u.exec(text.slice(at)); return text.slice(from, end ? at + end.index : undefined); };
 
 /** The numbers of an answer that stand under the conditions the question names, when it names any. */
 export function numbersAsked(evidence: readonly NumberEvidence[], question: string, answer: string): Claim[] {
@@ -349,12 +372,12 @@ export function numberCorrection(issues: readonly NumberIssue[], evidence: reado
   const found = issues.some(i => i.kind === "measure" || i.kind === "name") ? [] : closest(rows, question, about), near = found.map(f => f.row);
   const cells = found.flatMap(f => [...f.cells, ...f.blank].map(c => `- "${f.row.label}" for "${c.column}": ${c.text}`));
   // Offered only when it can be true: told of a way out, a small model takes it beside the right numbers.
-  const absent = issues.some(i => !["direction", "condition", "refusal", "change"].includes(i.kind));
+  const absent = issues.some(i => ["absent", "unit", "bound", "row", "measure", "name"].includes(i.kind));
   return [
     question.split("\n").at(-1)!,
     "",
     "An earlier answer to this did not agree with the document:",
-    ...issues.map(i => `- ${i.detail}`),
+    ...issues.filter(i => i.kind !== "unmatched").map(i => `- ${i.detail}`),
     ...(near.length ? ["Rows of the document about this question:", ...near.map(r => `"${r.text}"`)] : []),
     ...(cells.length ? ["What these rows give for the conditions in the question:", ...new Set(cells)] : []),
     `Answer the question ${language}, in one or two full sentences. Say which measure it is, and for each number which condition or group it belongs to.${asksChange(question) ? " Give both values of the change, the one it starts from first." : ""}${absent ? " If the document does not give it, say only that the document does not give it, without a number." : ""}`,

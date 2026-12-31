@@ -307,6 +307,10 @@ export const ONE_DOCUMENT_PROMPT = "You are a document tutor. Answer the user's 
 const VISION_TOKENS = 700;
 
 export interface NumberDoubt { kind: string; value: string; detail: string }
+/** Doubts a second answer cannot settle, and those after which "the document does not give it" can be the right answer. */
+const NOTE_ONLY = new Set(["refusal", "unmatched"]), MAY_BE_MISSING = new Set(["absent", "unit", "bound", "row", "measure", "name"]);
+/** The numbers given are right; one that was asked about is not among them. */
+const INCOMPLETE = new Set(["missing", "change"]);
 /** Compares the numbers of an answer with the place they have in the extracts (infrastructure/services/documentNumbers.ts). */
 export interface DocumentNumbers {
   guidance: string;
@@ -622,19 +626,24 @@ export class ProjectChatUseCase {
     if (document?.numbers && !visual) {
       const { numbers } = document;
       let doubts = numbers.check(answer);
-      if (doubts.length) {
+      // An answer that says the document does not have it stays as it is: asked again, a small model gives any number it
+      // sees. Nor is there a better number for a name the document does not have. Both get a note instead.
+      if (doubts.some(d => !NOTE_ONLY.has(d.kind))) {
         try {
           const again = await complete(resolved, [...messages.slice(0, -1), { role: "user", content: numbers.correction(doubts) }], SECOND_TRY_TOKENS);
           const better = document.restore ? document.restore(again) : again, left = numbers.check(better, doubts);
           const rules = (text: string) => document.rules?.length ? readRules(document.rules, question ?? "", text).filter(c => c.reading !== "kept").length : 0;
           // An answer that gives up its numbers is taken only when it says that the document does not have them, and that can be so.
-          const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && (numbers.blank() || doubts.some(d => !["direction", "condition", "refusal", "change"].includes(d.kind)));
+          const honest = numbers.of(better).length > 0 || refuses(better) && !left.length && (numbers.blank() || doubts.some(d => MAY_BE_MISSING.has(d.kind)));
           if (left.length < doubts.length && honest && rules(better) <= rules(answer)) { answer = better; doubts = left; }
         } catch (error) { console.warn("[mentor] the second try about a number failed:", error instanceof Error ? error.message : "error"); }
         stopIfCancelled();
       }
+      // A copied row is no better answer than a sentence, but no number of it is in doubt.
+      doubts = doubts.filter(d => d.kind !== "copied");
       const row = doubts.find(d => d.kind === "refusal")?.value;
       if (row) documentNotes.push(vi ? `Lưu ý: tài liệu có hàng "${row}" có thể trả lời câu này. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: the document has a row "${row}" that may answer this. Open the source below to check.`);
+      else if (doubts.length && doubts.every(d => INCOMPLETE.has(d.kind))) documentNotes.push(vi ? "Lưu ý: câu trả lời có thể còn thiếu một giá trị được hỏi. Hãy mở nguồn bên dưới để kiểm tra." : "Note: a value that was asked about may be missing from this answer. Open the source below to check.");
       else if (doubts.length) {
         const which = [...new Set(doubts.map(d => d.value))].join(", ");
         documentNotes.push(vi ? `Lưu ý: chưa đối chiếu được ${which} với đúng chỉ tiêu và điều kiện trong tài liệu. Hãy mở nguồn bên dưới để kiểm tra.` : `Note: ${which} could not be matched to the measure and condition asked about in the document. Open the source below to check.`);

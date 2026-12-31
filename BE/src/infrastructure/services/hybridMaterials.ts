@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {askedColumns} from "./documentConditions.js";
-import {overlap,rank,terms} from "./documentSearch.js";
+import {INSTRUCTION,overlap,rank,terms} from "./documentSearch.js";
 import {placeOf,rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
 
 type Part=Section;
@@ -158,9 +158,6 @@ export function citations(given:Cited[],question:string,answer:string){
   return refs;
 }
 
-/** "Do not use the interval", "answer in English": how to answer, which no passage is about. */
-const INSTRUCTION=/^(?:(?:hãy|vui lòng|please)\s+)?(?:chỉ (?:cần )?(?:ghi|nêu|trả lời|viết|dùng|lấy)|trả lời|answer|respond|reply|ghi nguyên (?:mã|tên|số|văn)[.!]?$|(?:không|đừng)\s+(?:cần\s+)?(?:lấy|dùng|tính|kèm|nêu|ghi|thêm|giải thích|đưa|viết|suy đoán|đoán)|(?:do not|don['’]t|only|just)\s+(?:use|give|write|include|add|explain|take|guess|answer))(?!\p{L})/iu;
-
 export async function retrieve(files:Material[],question:string,projectId:string,signal?:AbortSignal){
   const chunks=passages(files);
   const queries=question.split(/[?？;\n]+|(?<=[.!])\s+/).map(s=>s.trim()).filter(s=>s.length>6 && !INSTRUCTION.test(s)).slice(0,4);
@@ -207,10 +204,13 @@ export async function retrieve(files:Material[],question:string,projectId:string
   // "With the lining but no fan": the row that has such a column comes along when no part that was found does.
   const conditions=(q:string,s:Section)=>askedColumns(q,s.table!.cells.slice(1).map(c=>c.column)).wanted.length>0;
   const last=queries.at(-1)!, tabled=files.flatMap((f,doc)=>f.sections.flatMap(s=>s.table && !s.table.header && s.table.cells.length>2 ? [{doc,s}] : []));
-  if(tabled.length && !chosen.some(([c])=>c.parts.some(p=>p.table && !p.table.header && p.table.cells.length>2 && conditions(last,p)))){
+  if(tabled.length){
+    // The row is found by its own name and its table's title together: "clustering only" is a row of more than one table.
     const scores=rank(tabled.map(({s})=>s.table!.label+"\n"+s.table!.caption),last), top=Math.max(0,...scores);
-    const best=tabled.map((t,i)=>({...t,score:scores[i]})).filter(t=>top && t.score>=top*0.6 && conditions(last,t.s)).sort((a,b)=>b.score-a.score)[0];
-    if(best)chosen.unshift([{doc:best.doc,parts:[best.s],text:best.s.text,size:0,lead:best.s.table!.caption},last]);
+    const fits=tabled.map((t,i)=>({...t,score:scores[i]})).filter(t=>t.score>0 && conditions(last,t.s));
+    const there=(t:{doc:number;s:Section})=>chosen.some(([c])=>c.doc===t.doc && c.parts.some(p=>p.number===t.s.number));
+    const best=fits.filter(t=>t.score>=top*0.6).sort((a,b)=>b.score-a.score)[0];
+    if(best && !there(best) && !fits.some(t=>t.score>=best.score && there(t)))chosen.unshift([{doc:best.doc,parts:[best.s],text:best.s.text,size:0,lead:best.s.table!.caption},last]);
   }
   // The room is for what the document says. The column names repeated in table rows come on top, up to a limit of their own.
   let budget=3500, names=3000;

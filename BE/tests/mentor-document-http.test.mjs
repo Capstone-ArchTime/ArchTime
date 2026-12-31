@@ -85,6 +85,23 @@ test("a wrong number is asked about once more; what is still wrong is said, and 
   assert.equal(saved.messages[0].content, q, "the question is kept as it was asked");
 });
 
+test("'the document does not say' is never turned into a number", async t => {
+  if (!need(t)) return;
+  const [kiln] = await path([["kiln.docx", KILN]]);
+  asked.length = 0; reply = (_, n) => n === 1 ? "The document does not give it." : "It was 18.2% with a lining.";
+  const kept = (await answer(kiln, "What was the rate of cracked pieces with a glass lining?")).data;
+  assert.match(kept.answer, /^The document does not give it\./);
+  const had = (await answer(kiln, "What was the rate of cracked pieces with a lining?"));
+  assert.equal(asked.length, 2, "one request for each question");
+  assert.equal(had.data.answer.startsWith("It was 18.2%"), true);
+  reply = () => "The document does not give it.";
+  asked.length = 0;
+  const noted = (await answer(kiln, "What was the rate of cracked pieces with a lining?")).data;
+  assert.equal(asked.length, 1);
+  assert.match(noted.answer, /^The document does not give it\./);
+  assert.match(noted.documentNotes[0], /has a row "Cracked pieces" that may answer this/);
+});
+
 test("another document of the path that cannot be read is left out and named; the one that is open must be read", async t => {
   if (!need(t)) return;
   const [kiln, torn] = await path([["kiln.docx", KILN], ["torn.docx", word(["Yard rules", "Closed at night"]), true]]);
