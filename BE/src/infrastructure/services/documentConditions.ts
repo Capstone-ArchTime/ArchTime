@@ -39,6 +39,15 @@ export function withoutConditions(question: string): string {
 }
 const nextMark = (text: string) => { MARKER.lastIndex = 0; const m = MARKER.exec(text); MARKER.lastIndex = 0; return m; };
 
+/** "Compared with only the lining, adding a fan": a comparison that starts where one thing is there already, in words a table of another language need not have. A follow-up without a condition of its own goes on with it. */
+export function startsFromOne(question: string): boolean {
+  const lines = nfc(question).trim().split("\n"), last = lines.pop()!;
+  if (/(?<!\p{L})(?:so\s+với|compared\s+(?:with|to)|versus|vs|than)\s+(?:khi\s+|bản\s+|with\s+)?(?:chỉ|mỗi|only|just)(?!\p{L})(?!\s+(?:\p{L}+\s+)?(?:không|chưa|without|no)(?!\p{L}))/iu.test(last)) return true;
+  return lines.length > 0 && !columnsOf(last, []).own && !AGAINST.test(last) && !whenIn(last).some(w => !FILLER.has(w)) && startsFromOne(lines.join("\n"));
+}
+/** A column that says only what is missing: "Without a lining". */
+export const lacksAll = (column: string) => { const c = conditionOf(column); return c.lacks.size > 0 && !c.has.size; };
+
 export interface AskedColumns {
   /** For each condition of the question, the columns that fit it. */
   wanted: string[][];

@@ -257,3 +257,32 @@ test("the source is the row the answer names, not another one with a digit of it
   assert.equal(sources[0].ref, `đoạn ${row.table.places[2]}`);
   assert.match(found.source(answer), new RegExp(`gate\\.docx · đoạn ${row.table.places[2]} ·`));
 });
+
+const GREENHOUSE = await read(p("Table 11. Greenhouse trial") + table([
+  ["Metric", "Without lamps", "With lamps", "With lamps and heating"], ["Seedlings lost", "31.4 %", "18.9 %", "7.7 %"], ["Leaks per month", "26", "19", "8"],
+]));
+const TRAMS = await read(p("Bảng 12. Tuyến xe điện nhỏ") + table([
+  ["Chỉ tiêu", "Không có bảng giờ", "Có bảng giờ", "Có bảng giờ và loa báo"], ["Tỷ lệ chuyến trễ", "27.3 %", "15.8 %", "9.1 %"], ["Tỷ lệ ghế trống", "42.6 %", "33.9 %", "30.4 %"],
+]));
+
+test("a comparison with only one thing does not start where that thing is missing, in a table of another language too", () => {
+  const first = "So với chỉ thắp đèn, thêm sưởi làm tỷ lệ cây con bị chết thay đổi từ mức nào thành mức nào?", next = `${first}\nThế số chỗ rò rỉ mỗi tháng thì sao?`;
+  right(GREENHOUSE, first, "Từ 18.9 % xuống còn 7.7 %.");
+  right(GREENHOUSE, next, "Từ 19 xuống còn 8.");
+  wrong(GREENHOUSE, next, "Metric = Leaks per month: Từ 26 xuống còn 8.", "condition");
+  const english = "Compared with only the lamps, how does adding heating change the seedlings lost?";
+  right(GREENHOUSE, english, "They fall from 18.9 % to 7.7 %.");
+  wrong(GREENHOUSE, english, "They fall from 31.4 % to 7.7 %.", "condition");
+  // Without "only", and with a condition of its own in the follow-up, the column without lamps is a fair start.
+  right(GREENHOUSE, "So với không thắp đèn, thắp đèn và sưởi làm số chỗ rò rỉ thay đổi từ mức nào thành mức nào?", "Từ 26 xuống còn 8.");
+  right(GREENHOUSE, `${first}\nCòn so với khi không có gì thì số chỗ rò rỉ mỗi tháng thay đổi ra sao?`, "Từ 26 xuống còn 8.");
+});
+
+test("a measure the document does not have gets a note, also when the answer names the row it read", () => {
+  const q = "Tỷ lệ chuyến huỷ khi có bảng giờ là bao nhiêu?";
+  wrong(TRAMS, q, "Chỉ tiêu = Tỷ lệ chuyến trễ | Có bảng giờ = 15.8 %", "unmatched", "measure");
+  wrong(TRAMS, "Tỷ lệ hành khách khi có bảng giờ là bao nhiêu?", "Chỉ tiêu = Tỷ lệ ghế trống | Có bảng giờ = 33.9 %", "unmatched");
+  right(TRAMS, "Tỷ lệ hành khách khi có bảng giờ là bao nhiêu?", "Tài liệu không nêu tỷ lệ hành khách. Bảng chỉ có tỷ lệ ghế trống là 33.9 %.");
+  right(TRAMS, "Tỷ lệ chuyến trễ khi có bảng giờ là bao nhiêu?", "Chỉ tiêu = Tỷ lệ chuyến trễ | Có bảng giờ = 15.8 %");
+  right(BRANCHES, "Cửa hàng nào có tỷ lệ khách quay lại đều đặn cao nhất?", "Cầu Mây, 74.9 %.");
+});

@@ -1,7 +1,7 @@
 // Whether the numbers of an answer are what the document gives for what was asked. A small model that sees a table can
 // take the number beside the right one, the end of an interval, or a percentage that is none. Each number is looked up
 // where it stands: its cell, row, column and unit. Pure: it never writes an answer, it says what does not fit.
-import { askedColumns, sameColumn, withoutConditions, type AskedColumns } from "./documentConditions.js";
+import { askedColumns, lacksAll, sameColumn, startsFromOne, withoutConditions, type AskedColumns } from "./documentConditions.js";
 import { FILLER, meanings, overlap, rank } from "./documentSearch.js";
 import { isTotalOf, nfc, numbersIn, placesIn, RANGE, same, valuesOf, type Claim, type Place, type Row } from "./numberPlaces.js";
 import { asksDifference, belongTogether, besideInText, differenceOf, foreignIn, leftOut, NAME, notTheExtreme, outOfOrder, unknownIn, type Cell, type Read } from "./numberReadings.js";
@@ -342,6 +342,12 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     const first = base.length ? read.find(r => start(r.c)) : undefined;
     if (first && !from(first, base)) say(first.c, "condition", `The question compares with "${base[0]}", and ${first.c.raw} is the value for "${first.at[0].column}".`);
   }
+  // Neither end of "compared with only the lining, adding a fan" is the column without a lining, whatever the language of the table.
+  if (startsFromOne(question)) for (const r of read) {
+    const { wanted } = askedColumns(question, r.at[0].row.cells.slice(1).map(c => c.column));
+    if (r.at.every(p => lacksAll(p.column) && !wanted.some(w => w.includes(p.column))) && !issues.some(i => i.value.startsWith(r.c.raw)))
+      say(r.c, "condition", `${r.c.raw} is the value for "${r.at[0].column}", and the question starts from where one thing is there already, not from where it is missing.`, r.at[0].row.label);
+  }
   if (asksChange(question) && !issues.length && found.size && !/không\s+(?:thay\s+)?đổi|giữ\s+nguyên|\b(?:unchanged|the\s+same)\b/iu.test(text)) {
     const [only, ...others] = [...found.keys()];
     if (others.every(o => same(o.values, only.values))) say(only, "change", `The question asks from which value to which value. ${only.raw} is only one of the two.`);
@@ -369,6 +375,10 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     const said = new Set([...meanings(question.split("\n").at(-1)!), ...before.some(i => i.kind === "measure") ? [] : meanings(text)]), unknown = unknownWords(all, rows, question);
     for (const r of unknown.length ? read : []) {
       const others = r.at.map(p => { const label = [...meanings(p.row.label)].filter(w => !FILLER.has(w)); return label.filter(w => !said.has(w)).length / (label.length || 1); });
+      const asks = meanings(question.split("\n").at(-1)!), apart = r.at.every(p => { const label = [...meanings(p.row.label)].filter(w => !FILLER.has(w)); return label.length > 0 && label.filter(w => !asks.has(w)).length / label.length >= 0.4; });
+      // Named openly, it is still not what was asked about, unless the answer says that too, or the question asks which row it is.
+      if (Math.min(...others) < 0.4 && apart && !saysNone(text) && !text.split(/(?<=[.!?;])\s+|\n+/u).some(refuses) && !WHICH.test(nfc(question).split("\n").at(-1)!))
+        say(r.c, "unmatched", `The document has nothing called "${unknown.join(" ")}", and ${r.c.raw} is the value of "${r.at[0].row.label}".`);
       if (Math.min(...others) >= 0.4) say(r.c, "measure", `${r.c.raw} is the value of "${r.at[0].row.label}". The document has nothing called "${unknown.join(" ")}", so it may not give what was asked.`);
     }
   }
@@ -412,6 +422,7 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
 }
 /** The part of an answer that says what the document does not give. */
 const saysNone = (text: string) => /(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,2}(?:có|nêu|cung\s+cấp|đề\s+cập|tìm\s+thấy|ghi|nói)(?!\p{L})[^.]*(?:thông\s+tin|số\s+liệu|dữ\s+liệu\s+(?:về|cho)|trong\s+(?:tài\s+liệu|bảng))|\b(?:does|do|did|is|are)(?:\s+not|n['’]t)\s+(?:give|say|state|mention|cover|include|contain|provide|provided|given|stated)\b/iu.test(text);
+const WHICH = /(?<!\p{L})(?:(?<!mức\s|lúc\s|khi\s|thế\s)nào|ai|which|who)(?!\p{L})/iu;
 const HAY = /(?<!\p{L})(?:hay|hoặc|or|nào|which|than|hơn|chênh)(?!\p{L})/iu;
 const sentenceAt = (text: string, at: number) => { const from = Math.max(0, ...[...text.slice(0, at).matchAll(/[.;!?\n]\s/gu)].map(m => m.index + 1)), end = /[.;!?](?:\s|$)|\n/u.exec(text.slice(at)); return text.slice(from, end ? at + end.index : undefined); };
 
