@@ -9,6 +9,8 @@ import type { ViewerState } from './url-state';
 import { getMiningOverview } from '@/features/mining-api';
 import { getUserModels, selectedModel } from '@/features/llm-api';
 import type { UserModels } from '@/features/llm-api';
+import { refineOutlook } from './refine-mode';
+import { outlookText } from './refine-words';
 import { localizeStage } from '@/i18n';
 import { defineMessages, message as text, useMessages } from '@/i18n/define';
 
@@ -17,6 +19,7 @@ const MSG = defineMessages({
   sendTitle: 'Send file paths to an external AI service?',
   sendText: 'ArchTime will send this snapshot\'s file paths and which files import which to {host} (model {model}). It never sends source code, commit messages, or access tokens. The answer is checked before it is used, and the dependency-based result is kept if it fails.',
   sendEstimate: 'Expected use: about {tokens} tokens.',
+  namesTitle: 'Only name the components?', namesOk: 'Name them',
   sendOk: 'Send and refine', sendCancel: 'Cancel',
   loadFailed: 'Could not load the architecture.', refineFailed: 'Could not start the refinement.',
   replaceTitle: 'Replace these components?',
@@ -28,6 +31,7 @@ const MSG = defineMessages({
   sendTitle: 'Gửi đường dẫn tệp tới dịch vụ AI bên ngoài?',
   sendText: 'ArchTime sẽ gửi tới {host} (model {model}) đường dẫn các tệp của snapshot này và tệp nào import tệp nào. ArchTime không bao giờ gửi mã nguồn, nội dung commit hay token truy cập. Câu trả lời được kiểm tra trước khi dùng; nếu không đạt, kết quả nhóm theo phụ thuộc được giữ nguyên.',
   sendEstimate: 'Dự kiến dùng khoảng {tokens} token.',
+  namesTitle: 'Chỉ đặt tên cho các thành phần?', namesOk: 'Đặt tên',
   sendOk: 'Gửi và tinh chỉnh', sendCancel: 'Hủy',
   loadFailed: 'Không tải được kiến trúc.', refineFailed: 'Không bắt đầu được việc tinh chỉnh.',
   replaceTitle: 'Thay các thành phần này?',
@@ -140,14 +144,22 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
       : { host: llm?.host ?? null, model: llm?.displayName ?? llm?.model ?? null, external: !!llm?.external, estimate: null };
   }
 
+  /** What the AI may do with this snapshot and the chosen model, and whether the workspace has credit for it. */
+  const outlook = refineOutlook(models, selectedModel(models, modelChoice));
+
   function refine() {
-    if (!payload?.llm?.enabled) return;
+    if (!payload?.llm?.enabled || outlook.blocked) return;
     const t = target();
+    // Names only is less than the button promises: said before it runs, also when nothing leaves this network.
+    if (!t.external && outlook.mode === 'name-only') {
+      modal.confirm({ title: m('namesTitle'), content: outlookText(outlook), okText: m('namesOk'), cancelText: m('sendCancel'), onOk: () => startRefine() });
+      return;
+    }
     if (!t.external) { void startRefine(); return; }
     const tokens = t.estimate?.tokens.toLocaleString(m.language === 'vi' ? 'vi-VN' : 'en-US');
     modal.confirm({
       title: m('sendTitle'),
-      content: `${m('sendText', { host: t.host ?? '?', model: t.model ?? '?' })}${tokens ? ` ${m('sendEstimate', { tokens })}` : ''}`,
+      content: [outlookText(outlook), m('sendText', { host: t.host ?? '?', model: t.model ?? '?' }), tokens && m('sendEstimate', { tokens })].filter(Boolean).join(' '),
       okText: m('sendOk'), cancelText: m('sendCancel'),
       onOk: () => startRefine(),
     });
@@ -183,7 +195,7 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     snapshots: snapshots && snapshots.projectId === projectId ? snapshots.rows : [],
     /** Whether the workspace has a mined snapshot; null while the list loads or when it could not be read. */
     mined: snapshots && snapshots.projectId === projectId && !snapshots.failed ? snapshots.rows.length > 0 : null,
-    models, modelChoice, setModelChoice, target,
+    models, modelChoice, setModelChoice, target, outlook,
     refining, refine, generating, generate,
   };
 }

@@ -8,7 +8,7 @@ import { Logo } from '@/components/Logo';
 import { useAuth } from '@/auth/auth-context';
 import { loginDestination } from '@/auth/permissions';
 import { AuthRequestError, authRequest } from '@/auth/requests';
-import { API_BASE_URL, clearSignInNotice, peekSignInNotice } from '@/auth/session';
+import { clearSignInNotice, peekSignInNotice } from '@/auth/session';
 import PasswordRequirements from '@/components/PasswordRequirements';
 import { checkNewPassword } from '@/features/profile-validation';
 import { deadlineFrom, rememberOtpDeadline } from '@/features/otp-countdown';
@@ -16,6 +16,7 @@ import { translate, useLanguage, useT } from '@/i18n';
 import LanguageSwitch from '@/components/LanguageSwitch';
 import ThemeSwitch from '@/components/ThemeSwitch';
 import { fontFamily } from '@/theme/fonts';
+import { getSignInOptions, startGitHubSignIn, type SignInOptions } from '@/features/github-sign-in';
 
 
 
@@ -46,6 +47,14 @@ const AuthPage: React.FC = () => {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   // What the server refused, shown in the form (not as a pop-up at the top of the window).
   const [formError, setFormError] = useState('');
+
+  // What this server offers. Until it answers, or when an older one does not say, everything stays available.
+  const [options, setOptions] = useState<SignInOptions | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void getSignInOptions(controller.signal).then(o => { if (!controller.signal.aborted) setOptions(o); });
+    return () => controller.abort();
+  }, []);
 
   const activeRequest = useRef<AbortController | null>(null);
   // A request still running is cancelled when the page goes away (only then: `t` changes on every render).
@@ -334,6 +343,10 @@ const AuthPage: React.FC = () => {
                     </div>
                   )}
 
+                  {isRegister && options?.email === false && (
+                    <p role="status" className="rounded border border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2 text-sm text-[var(--at-muted)]">{t('auth.emailOff')}</p>
+                  )}
+
                   {formError && (
                     <p role="alert" className="rounded border border-[var(--at-danger)]/40 bg-[var(--at-danger)]/10 px-3 py-2 text-sm text-[var(--at-danger-text)]">{formError}</p>
                   )}
@@ -370,17 +383,17 @@ const AuthPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    try {
-                      sessionStorage.setItem('github-login', JSON.stringify({ rememberMe, from: location.state?.from }));
-                      window.location.assign(`${API_BASE_URL}/auth/github`);
-                    } catch { message.error(t('auth.error.storage')); }
+                    startGitHubSignIn({ rememberMe, from: typeof location.state?.from === 'string' ? location.state.from : undefined })
+                      .catch(() => { message.error(t('auth.error.storage')); });
                   }}
-                  disabled={isLoading}
+                  disabled={isLoading || options?.github === false}
+                  aria-describedby={options?.github === false ? 'auth-github-off' : undefined}
                   className="w-full h-11 flex items-center justify-center gap-3 px-4 bg-[var(--at-panel)] hover:bg-[var(--at-panel-2)] border border-[var(--at-line)] transition-colors text-[var(--at-text-strong)] text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-[var(--at-accent)]"
                 >
                   <Icon icon="mdi:github" width="18" height="18" />
                   {t('auth.github')}
                 </button>
+                {options?.github === false && <p id="auth-github-off" className="mt-2 text-center text-xs text-[var(--at-muted)]">{t('auth.githubOff')}</p>}
 
                 {/* Account Toggle */}
                 <div className="mt-8 text-center text-sm text-[var(--at-muted)]">

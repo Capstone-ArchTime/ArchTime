@@ -4,6 +4,8 @@ import type { MonthCount } from './mining-coverage';
 export type MiningJobState = {
   id: string; kind: 'scan' | 'mine' | 'abstract'; status: string; stage: string; progress: number; error?: string;
   total: number; processed: number; failedCommits: number; batchIndex: number; batchCount: number;
+  /** Why it failed, as a code, and whether starting it again can help; absent on an older server. */
+  errorCode?: string; retryable?: boolean;
 };
 export type MiningOverview = {
   project: { id: string; name: string; status: string };
@@ -14,7 +16,13 @@ export type MiningOverview = {
   lastJob: MiningJobState | null;
   /** How often the server checks confirmed workspaces for new commits by itself (minutes); 0 or absent when it does not. */
   autoCheckMinutes?: number;
+  /** How long this workspace's own finished jobs took per commit; null when none is known (or an older server). */
+  pace?: MiningPace | null;
+  /** What the server has left to work with; null when it does not say. */
+  resources?: MiningResources | null;
 };
+export type MiningPace = { secondsPerCommit: number; commits: number };
+export type MiningResources = { freeMemoryMb?: number; freeDiskMb?: number; otherJobs?: number };
 export type MiningEstimate = { inRange: number; alreadyMined: number; toMine: number; batchSize: number; batchCount: number };
 export type MineRequest =
   | { mode: 'remaining'; model?: string }
@@ -34,7 +42,19 @@ export function parseJobState(raw: unknown): MiningJobState | null {
     id, kind: job.kind === 'scan' || job.kind === 'abstract' ? job.kind : 'mine', status: job.status, stage: typeof job.stage === 'string' ? job.stage : '',
     progress: Math.min(100, Math.max(0, num(job.progress))), error: typeof job.error === 'string' ? job.error : undefined,
     total: num(job.total), processed: num(job.processed), failedCommits: num(job.failedCommits), batchIndex: num(job.batchIndex), batchCount: num(job.batchCount),
+    ...(typeof job.errorCode === 'string' ? { errorCode: job.errorCode } : {}), ...(typeof job.retryable === 'boolean' ? { retryable: job.retryable } : {}),
   };
+}
+
+const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+export function parsePace(raw: unknown): MiningPace | null {
+  const p = raw as Record<string, unknown> | null | undefined, seconds = positive(p?.secondsPerCommit), commits = positive(p?.commits);
+  return seconds && commits ? { secondsPerCommit: seconds, commits } : null;
+}
+export function parseResources(raw: unknown): MiningResources | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  const known = Object.fromEntries((['freeMemoryMb', 'freeDiskMb', 'otherJobs'] as const).flatMap(k => { const v = positive(r?.[k]); return v === undefined ? [] : [[k, v]]; }));
+  return Object.keys(known).length ? known : null;
 }
 
 export async function getMiningOverview(projectId: string, signal?: AbortSignal): Promise<MiningOverview> {
@@ -47,6 +67,7 @@ export async function getMiningOverview(projectId: string, signal?: AbortSignal)
     remaining: typeof d.remaining === 'number' ? d.remaining : null,
     activeJob: parseJobState(d.activeJob), lastJob: parseJobState(d.lastJob),
     autoCheckMinutes: typeof d.autoCheckMinutes === 'number' && d.autoCheckMinutes > 0 ? d.autoCheckMinutes : 0,
+    pace: parsePace(d.pace), resources: parseResources(d.resources),
   };
 }
 

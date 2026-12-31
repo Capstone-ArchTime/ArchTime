@@ -16,7 +16,7 @@ import { formatCost, formatTokens, getMyRuns } from '@/features/llm-api';
 import { ORGANIZATION_ROLE_LABELS, summarizeLearning } from '@/features/my-work';
 import { getMyPaths } from '@/features/onboarding-api';
 import { listOrganizations } from '@/features/organizations-api';
-import { githubLinkResult, startGitHubLink, unlinkGitHub } from '@/features/github-link';
+import { confirmGitHubLink, githubLinkCode, githubLinkResult, startGitHubLink, unlinkGitHub } from '@/features/github-link';
 import { changePassword, countProjects, setPassword, signOutEverywhere, updateProfile } from '@/features/profile-api';
 import {
   accountTypeLabel, buildProfilePatch, checkName, checkPasswordForm, checkUsername,
@@ -194,14 +194,24 @@ export default function Profile() {
   useUnsavedChanges(!!patch);
 
   const [githubBusy, setGithubBusy] = useState(false);
+  const userNow = useRef(user);
+  useEffect(() => { userNow.current = user; }, [user]);
   // Back from GitHub after linking (UC-35): say how it went once, then drop it from the address. The page was loaded
   // afresh, so the session check already brought the new sign-in methods.
   useEffect(() => {
-    const result = githubLinkResult(window.location.hash);
-    if (!result) return;
+    const { hash } = window.location, code = githubLinkCode(hash), result = githubLinkResult(hash);
+    if (!code && !result) return;
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (code) {
+      setGithubBusy(true);
+      void confirmGitHubLink(code).then(done => {
+        if (done.ok) { message.success(done.text); updateUser({ signInMethods: done.methods ?? { password: parseSignInMethods(userNow.current?.signInMethods)?.password ?? false, github: true } }); } else message.error(done.text);
+      }).finally(() => setGithubBusy(false));
+      return;
+    }
+    if (!result) return;
     if (result.ok) message.success(result.text); else message.error(result.text);
-  }, [message]);
+  }, [message, updateUser]);
 
   if (!user) return null;
 

@@ -48,12 +48,13 @@ export async function authRequest(endpoint: 'login' | 'register' | 'verify-email
 /**
  * Trades the one-time ticket of the GitHub callback (#code=...) for tokens. The back end answers
  * { success, data: { accessToken, refreshToken } } and, on failure, { success: false, error: { code, message } };
- * the browser must send the archtime_github cookie set when the sign-in started, hence credentials: 'include'.
+ * the browser must send the archtime_github cookie set when the sign-in started, hence credentials: 'include'. With the
+ * `verifier` this tab kept (features/github-sign-in.ts) the server needs no cookie, which some browsers block between two sites.
  */
-export async function exchangeGitHubTicket(code: string): Promise<Tokens> {
+export async function exchangeGitHubTicket(code: string, verifier?: string): Promise<Tokens> {
   const response = await fetch(`${API_BASE_URL}/auth/github/exchange`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ code, ...(verifier ? { verifier } : {}) }), signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json().catch(() => null);
   const tokens = result?.data ?? result;

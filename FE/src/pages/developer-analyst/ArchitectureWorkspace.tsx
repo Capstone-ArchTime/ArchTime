@@ -21,6 +21,8 @@ import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/featu
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
+import RefineOutlook from '@/components/architecture/RefineOutlook';
+import { outlookText } from '@/features/architecture/refine-words';
 import MapView from '@/components/c4/MapView';
 import type { C4Level, C4Place } from '@/components/c4/C4Explorer';
 import { C4_DEMO_ID, c4DemoEnabled, c4SourceFor } from '@/features/c4/source';
@@ -449,14 +451,14 @@ export default function ArchitectureWorkspace() {
   /** `inMenu`: inside the Manage menu, where there is room for the model and the label at every width. */
   const aiControls = (inMenu = false) => {
     const llm = payload?.llm;
-    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy} loading={!!arch.refining} onClick={arch.refine}>
+    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy || arch.outlook.blocked} loading={!!arch.refining} onClick={arch.refine}>
       <span className={inMenu ? '' : 'hidden xl:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
     if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
     const t = arch.target();
     return <>
       <span className={inMenu ? 'inline-flex' : 'hidden lg:inline-flex'}><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} /></span>
-      <Tooltip title={t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}>{button}</Tooltip>
+      <Tooltip title={arch.outlook.blocked ? <RefineOutlook outlook={arch.outlook} /> : [t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' }), outlookText(arch.outlook)].filter(Boolean).join(' ')}><span>{button}</span></Tooltip>
     </>;
   };
 
@@ -471,6 +473,7 @@ export default function ArchitectureWorkspace() {
       <h3 className={sectionTitle}>{w('manageGrouping')}</h3>
       <div className="flex flex-wrap items-center gap-2">{aiControls(true)}</div>
       {payload?.llm?.enabled && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
+      {payload?.llm?.enabled && <RefineOutlook outlook={arch.outlook} />}
       <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('regenerate')}</Button>
       <p className="text-[var(--at-muted)]">{w('regenerateTip')}</p>
     </section>
@@ -612,6 +615,7 @@ export default function ArchitectureWorkspace() {
             </p>}
             <p className="mt-3 text-sm text-[var(--at-muted)]">{canMaintain ? w('groupHint') : w('notGrouped')}</p>
             {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('groupFiles')}</Button>}
+            {canMaintain && payload.llm?.enabled && <div className="mt-4 text-xs"><RefineOutlook outlook={arch.outlook} /></div>}
           </section>
         </div>}
         </>}

@@ -1,7 +1,9 @@
 import { isAuthUser } from './permissions.ts';
 import { translate } from '../i18n/index.ts';
 
-export const API_BASE_URL = import.meta.env?.VITE_API_URL ?? 'http://localhost:4000/api';
+/** Where the API answers: a full address, or a path ("/api") when this site serves the API itself. No setting: the local server. */
+export const apiBaseUrl = (setting: string | undefined): string => setting?.trim().replace(/\/+$/, '') || 'http://localhost:4000/api';
+export const API_BASE_URL = apiBaseUrl(import.meta.env?.VITE_API_URL);
 export type Tokens = { accessToken: string; refreshToken: string };
 export class InvalidSessionError extends Error {}
 

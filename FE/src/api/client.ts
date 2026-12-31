@@ -8,6 +8,8 @@ export class ApiError extends Error {
   fields?: Record<string, string>;
   /** The server's own sentence before translation, for code that tells problems apart by their English wording. */
   raw?: string;
+  /** Which of the known problems it is, for errors that share a code (error.reason). */
+  reason?: string;
   /** Seconds to wait before asking again, when the server said so (429, 503). */
   retryAfter?: number;
   constructor(message: string, status: number, code?: string, fields?: Record<string, string>, raw?: string) {
@@ -130,6 +132,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tim
       const sent = typeof body?.error === 'object' && body?.error !== null ? body.error.fields : undefined;
       const fields = sent && typeof sent === 'object' ? Object.fromEntries(Object.entries(sent).filter(([, problem]) => typeof problem === 'string')) as Record<string, string> : undefined;
       const problem = new ApiError(detail, response.status, code, fields, typeof serverMsg === 'string' ? serverMsg : undefined);
+      if (typeof body?.error?.reason === 'string') problem.reason = body.error.reason;
       problem.retryAfter = retryAfterOf(response, body);
       throw problem;
     }

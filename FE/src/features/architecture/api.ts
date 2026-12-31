@@ -23,6 +23,8 @@ export interface RefineReceipt {
   attempts: { n: number; ok: boolean; issues: { code: string; message: string }[]; usage?: { inputTokens: number; outputTokens: number }; latencyMs?: number }[];
   accepted: boolean;
   fallbackReason?: string;
+  /** Why no AI answer was used, as a code; the grouping shown is then the one made without AI. Absent on older results. */
+  fallback?: { code: string; retryable?: boolean; retryAfterSeconds?: number } | null;
   movedRatio?: number;
   notes?: string[];
   /** Summed over every attempt (failed ones were paid for too). Absent on results made before usage was recorded. */

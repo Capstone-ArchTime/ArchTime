@@ -17,13 +17,15 @@ const FE_DIST = path.join(import.meta.dirname, '.fe-dist');
 export const SEED_FILE = path.join(import.meta.dirname, '.seed.json');
 /** Where the back end sends its e-mail: a mailbox the tests open on this computer (tests/mailbox.ts), never a real server. */
 export const SMTP_PORT = Number(process.env.E2E_SMTP_PORT ?? 2526);
+/** GitHub's stand-in for the sign-in tests, on this computer (tests/fake-github.ts); the server never talks to the real one. */
+export const GITHUB_PORT = Number(process.env.E2E_GITHUB_PORT ?? 2626);
 
 // Set to empty so BE/.env (read by dotenv, which never overrides a variable already set) cannot switch on an AI provider
 // or a payment gateway during the tests.
 const NO_AI = Object.fromEntries(
   ['LLM_PROVIDER', 'LLM_MODEL', 'LLM_API_KEY', 'LLM_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'GEMINI_API_KEY', 'GEMINI_BASE_URL',
     'MOMO_PARTNER_CODE', 'MOMO_ACCESS_KEY', 'MOMO_SECRET_KEY', 'VNPAY_TMN_CODE', 'VNPAY_HASH_SECRET',
-    'PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']
+    'PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
     .map(name => [name, '']),
 );
 
@@ -61,6 +63,8 @@ export default defineConfig({
         JWT_SECRET: 'e2e-only-secret',
         SMTP_HOST: '127.0.0.1', SMTP_PORT: String(SMTP_PORT),
         SMTP_USER: 'e2e', SMTP_PASS: 'e2e', SMTP_FROM: 'e2e@archtime.e2e',
+        GITHUB_CLIENT_ID: 'e2e', GITHUB_CLIENT_SECRET: 'e2e', GITHUB_CALLBACK_URL: `http://localhost:${BE_PORT}/api/auth/github/callback`,
+        GITHUB_WEB_URL: `http://127.0.0.1:${GITHUB_PORT}`, GITHUB_API_URL: `http://127.0.0.1:${GITHUB_PORT}`,
         ARCHTIME_ALLOW_LOCAL_REPOS: 'true', // conformance-git.spec.ts mines repositories it makes in a temporary folder
         WATCH_INTERVAL_MINUTES: '0',
         BILLING_RECONCILE_MINUTES: '0',
