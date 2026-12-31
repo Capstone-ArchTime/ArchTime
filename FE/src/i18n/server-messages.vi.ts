@@ -222,6 +222,7 @@ export const serverMessagesVi: Record<string, string> = {
   'Completed': 'Hoàn tất',
   'Cancelled - mined commits were kept': 'Đã huỷ - các commit đã mining vẫn được giữ',
   'Cancelled - the grouping by dependencies was kept': 'Đã huỷ - cách nhóm theo phụ thuộc vẫn được giữ',
+  'Cancelled - the current components were kept': 'Đã huỷ - các thành phần hiện tại vẫn được giữ',
   'Cancelled by administrator': 'Quản trị viên đã huỷ',
   'Stopping after the current commit': 'Sẽ dừng sau commit hiện tại',
   'Interrupted by server restart': 'Bị gián đoạn do máy chủ khởi động lại',
@@ -259,6 +260,10 @@ export const serverPatternsVi: [RegExp, string][] = [
   [/^Benchmark cancelled after (\d+) of (\d+) models$/, 'Benchmark đã huỷ sau $1 / $2 mô hình'],
   [/^Benchmark finished: (\d+) models$/, 'Benchmark xong: $1 mô hình'],
   [/^Asking the model again \(attempt (\d+) of (\d+)\)$/, 'Đang hỏi lại mô hình (lần $1 / $2)'],
+  [/^Proposal ready to review: (.+?) \(attempt (\d+)\)(?: · .+)?$/, 'Có đề xuất để xem: $1 (lần $2)'],
+  // The reason is told, in the reader's language, by the issue on the page.
+  [/^Kept the current components: .+$/s, 'Đã giữ nguyên các thành phần hiện tại. Xem lý do ở danh sách vấn đề.'],
+  [/^Completed without AI: .+$/s, 'Đã nhóm theo phụ thuộc, không dùng AI. Xem lý do ở danh sách vấn đề.'],
   [/^The provider is rate limiting; waiting (\d+) s$/, 'Nhà cung cấp đang giới hạn tần suất; chờ $1 giây'],
   // ── Errors with a name or a number in them ──
   [/^Name must be at most (\d+) characters\.$/, 'Tên dài tối đa $1 ký tự.'],

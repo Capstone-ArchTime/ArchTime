@@ -1,6 +1,7 @@
 import { cycles } from './queries.ts';
 import { ROLE_LABEL } from './scene.ts';
 import type { RefineReceipt, ViewQuality } from './api.ts';
+import { retryHelps } from './refine-proposal.ts';
 import type { ArchitectureView, Evidence, ValidationIssue } from './types.ts';
 import { message } from '../../i18n/define.ts';
 import { translateOr } from '../../i18n/index.ts';
@@ -54,6 +55,8 @@ export interface IssueInput {
   stale?: boolean;
   staleReasons?: StaleReason[];
   receipt?: Pick<RefineReceipt, 'accepted' | 'fallbackReason' | 'fallback' | 'notes'> | null;
+  /** The receipt is of a run that left the map as it was, not of the map shown. */
+  kept?: boolean;
   /** The person may regenerate the components and edit the reference architecture. */
   canEdit?: boolean;
   /** The components were grouped by ArchTime (not the folder view), so a loop may come from the grouping. */
@@ -239,8 +242,8 @@ export function issuesFor(input: IssueInput): Issue[] {
     add({
       id: 'ai-fallback', type: 'ai-fallback', severity: 'low',
       title: t('fallbackTitle'),
-      explanation: t('fallbackExplanation', { reason: fallbackText(receipt.fallback?.code) ?? receipt.fallbackReason ?? t('fallbackNoAnswer') }),
-      suggestion: maintainer(t('fallbackSuggestionEdit'), t('fallbackSuggestionView')),
+      explanation: t(input.kept ? 'keptExplanation' : 'fallbackExplanation', { reason: fallbackText(receipt.fallback?.code) ?? receipt.fallbackReason ?? t('fallbackNoAnswer') }),
+      suggestion: maintainer(t(retryHelps(receipt) ? 'fallbackSuggestionRetry' : 'fallbackSuggestionEdit'), t('fallbackSuggestionView')),
     });
   } else if (receipt?.notes?.length) {
     add({

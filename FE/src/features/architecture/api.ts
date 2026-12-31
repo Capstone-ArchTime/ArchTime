@@ -9,6 +9,8 @@ import type { AiReading } from './ai-reading';
 import { parseSnapshotChanges } from './heat';
 import type { SnapshotChanges } from './heat';
 import type { Staleness } from './grouping-state';
+import { parseRefinement, parseRefinementDetail } from './refine-proposal';
+import type { Refinement, RefinementDetail } from './refine-proposal';
 
 /** onTimeline (decision Q-30): whether the snapshot sits on the default branch's first-parent line (not branch membership: a merged commit can be off it); absent before mining read it. */
 export interface SnapshotSummary { id: string; hash: string; title: string; date: string; onTimeline?: boolean }
@@ -20,7 +22,7 @@ export interface RefineReceipt {
   model: string;
   external: boolean;
   filesSent: number;
-  attempts: { n: number; ok: boolean; issues: { code: string; message: string }[]; usage?: { inputTokens: number; outputTokens: number }; latencyMs?: number }[];
+  attempts: { n: number; ok: boolean; issues: { code: string; message: string; /** How many times; one when absent. */ count?: number }[]; /** The model gave the same answer as before. */ repeated?: boolean; usage?: { inputTokens: number; outputTokens: number }; latencyMs?: number }[];
   accepted: boolean;
   fallbackReason?: string;
   /** Why no AI answer was used, as a code; the grouping shown is then the one made without AI. Absent on older results. */
@@ -42,6 +44,8 @@ export interface ArchitecturePayload {
   validation: ValidationResult | null;
   /** confirmed: a manager confirmed these components (absent from older servers). */
   mapping: ({ generator: string; algorithmVersion: string; createdAt: string; confirmed?: boolean; receipt: RefineReceipt | null } & Staleness) | null;
+  /** The newest AI refinement of this snapshot, used or not; null when there is none (or on an older server). */
+  refinement: Refinement | null;
   llm: LlmCapability;
   /** How meaningful the view is; null for older servers. */
   quality?: ViewQuality | null;
@@ -71,6 +75,7 @@ function parsePayload(body: { data?: ArchitecturePayload } | undefined): Archite
   if (!data || (data.status !== 'ready' && data.status !== 'missing')) throw new Error('The server returned an invalid architecture response.');
   if (!data.llm || typeof data.llm.enabled !== 'boolean') data.llm = { enabled: false, provider: null, model: null, host: null, external: false };
   if (data.status === 'ready' && (!data.view || typeof data.view !== 'object')) throw new Error('The server returned an architecture without a view.');
+  data.refinement = parseRefinement(data.refinement);
   return data;
 }
 
@@ -92,6 +97,21 @@ export async function refineArchitecture(projectId: string, snapshotId?: string,
   });
   if (typeof body?.data?.jobId !== 'string') throw new Error('The server did not start the job.');
   return body.data.jobId;
+}
+
+const refinementPath = (projectId: string, id: string) => `${base(projectId)}/architecture/refinements/${encodeURIComponent(id)}`;
+/** One AI refinement with what it would change; only for those who may decide on it. */
+export async function getRefinement(projectId: string, id: string, signal?: AbortSignal): Promise<RefinementDetail> {
+  const detail = parseRefinementDetail((await apiRequest<{ data?: unknown }>(refinementPath(projectId, id), { signal }))?.data);
+  if (!detail) throw new Error('The server returned an invalid refinement.');
+  return detail;
+}
+/** Puts a proposal in place of the map in use. `acknowledge`: what the person agreed to, item by item. */
+export async function applyRefinement(projectId: string, detail: Pick<RefinementDetail, 'id' | 'snapshotId'>, acknowledge: string[]): Promise<ArchitecturePayload> {
+  return parsePayload(await apiRequest(`${refinementPath(projectId, detail.id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ snapshotId: detail.snapshotId, acknowledge }) }));
+}
+export async function discardRefinement(projectId: string, id: string): Promise<ArchitecturePayload> {
+  return parsePayload(await apiRequest(`${refinementPath(projectId, id)}/discard`, { method: 'POST' }));
 }
 
 /** Components followed through the snapshots that have them (GET /architecture/lineage), for the evolution marks on the map. */

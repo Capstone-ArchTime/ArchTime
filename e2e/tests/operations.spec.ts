@@ -67,6 +67,25 @@ test('a large mining job says how many commits, about how long and what is short
   expect(asked).toBe(1);
 });
 
+test('mining the releases only asks for the releases only, and starts nothing when there is none', async ({ page }) => {
+  const { projectId } = seed();
+  await change(page, `**/api/projects/${projectId}/mining`, history({}));
+  let releases = 0;
+  const estimates: string[] = [], sent: unknown[] = [];
+  await page.route(`**/api/projects/${projectId}/mining/estimate?*`, route => { estimates.push(new URL(route.request().url()).search); return route.fulfill({ json: { success: true, data: { inRange: releases, alreadyMined: 0, toMine: releases, batchSize: 50, batchCount: 1 } } }); });
+  await page.route(`**/api/projects/${projectId}/mine`, route => { sent.push(route.request().postDataJSON()); return route.abort(); });
+  await signIn(page, 'mentor');
+  await openMining(page);
+  await page.getByRole('button', { name: 'Releases only' }).click();
+  await expect(page.getByText('No release is left to mine')).toBeVisible();
+  expect(sent).toEqual([]);
+  releases = 3;
+  await page.getByRole('button', { name: 'Releases only' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ mode: 'milestones', milestonesOnly: true });
+  expect(estimates.at(-1)).toContain('milestonesOnly=true');
+});
+
 test('when the server stops answering, the mining page says so and comes back by itself', async ({ page }) => {
   const { projectId } = seed();
   await signIn(page, 'mentor');

@@ -45,7 +45,7 @@ export async function getSignInOptions(signal?: AbortSignal): Promise<SignInOpti
   } catch { return null; }
 }
 
-const FAILURES = ['cancelled', 'invalid_state', 'unavailable', 'email_exists', 'no_email', 'network', 'cookie', 'failed'] as const;
+const FAILURES = ['cancelled', 'invalid_state', 'unavailable', 'email_exists', 'no_email', 'network', 'cookie', 'busy', 'failed'] as const;
 export type GitHubFailure = typeof FAILURES[number];
 export const githubFailure = (raw: string | null | undefined): GitHubFailure => (FAILURES as readonly string[]).includes(raw ?? '') ? raw as GitHubFailure : 'failed';
 /** Trying the same thing again can help: not when an account, an address or the server has to change first. */
@@ -59,6 +59,7 @@ const MSG = defineMessages({
   no_email: 'Your GitHub account has no verified email. Verify one on GitHub, or sign in with your email and password.',
   network: 'GitHub did not answer the server. Try again in a moment, or sign in with your email and password.',
   cookie: 'The browser did not send what ties this sign-in to it. It may block cookies or storage for this site.',
+  busy: 'Too many GitHub sign-ins came from this network. Wait a few minutes, or use your email and password.',
   failed: 'Unable to sign in with GitHub.',
   linkNext: 'After signing in, open Profile and choose “Link GitHub”. From then on both ways open the same account.',
   cookieNext: 'Allow cookies for this site, or sign in with your email and password: that needs no cookie.',
@@ -71,6 +72,7 @@ const MSG = defineMessages({
   no_email: 'Tài khoản GitHub của bạn chưa có email đã xác minh. Hãy xác minh trên GitHub, hoặc đăng nhập bằng email và mật khẩu.',
   network: 'GitHub không trả lời máy chủ. Hãy thử lại sau ít phút, hoặc đăng nhập bằng email và mật khẩu.',
   cookie: 'Trình duyệt không gửi thông tin gắn lần đăng nhập này với nó. Có thể trình duyệt đang chặn cookie hoặc bộ nhớ của trang này.',
+  busy: 'Có quá nhiều lượt đăng nhập GitHub từ mạng này. Đợi vài phút, hoặc dùng email và mật khẩu.',
   failed: 'Không đăng nhập được bằng GitHub.',
   linkNext: 'Sau khi đăng nhập, mở Hồ sơ và chọn “Liên kết GitHub”. Từ đó cả hai cách đều vào cùng một tài khoản.',
   cookieNext: 'Hãy cho phép cookie ở trang này, hoặc đăng nhập bằng email và mật khẩu: cách đó không cần cookie.',
@@ -79,5 +81,5 @@ const MSG = defineMessages({
 
 /** What happened, then what the person can do about it (nothing to add for a plain cancel). */
 export function githubFailureText(f: GitHubFailure): { text: string; next: string | null } {
-  return { text: message(MSG, f), next: f === 'email_exists' ? message(MSG, 'linkNext') : f === 'cookie' ? message(MSG, 'cookieNext') : f === 'unavailable' || f === 'network' || f === 'failed' ? message(MSG, 'noPassword') : null };
+  return { text: message(MSG, f), next: f === 'email_exists' ? message(MSG, 'linkNext') : f === 'cookie' ? message(MSG, 'cookieNext') : f === 'unavailable' || f === 'network' || f === 'busy' || f === 'failed' ? message(MSG, 'noPassword') : null };
 }

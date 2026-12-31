@@ -87,7 +87,7 @@ function Chat({ projectId }: { projectId: string }) {
           {labelCheckNote(t.labelCheck) && <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">{labelCheckNote(t.labelCheck)}</p>}
           {t.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
         </div>)}
-      {waiting && <p role="status" className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Loader2 size={14} className="animate-spin text-[var(--at-link)]" aria-hidden="true" />{m(opening ? 'opening' : 'reading')}
+      {(busy || opening || panel.access === 'loading') && <p role="status" className="flex items-center gap-2 text-sm text-[var(--at-muted)]"><Loader2 size={14} className="animate-spin text-[var(--at-link)]" aria-hidden="true" />{m(opening ? 'opening' : 'reading')}
         {busy && <button type="button" onClick={() => mentorStore.cancel(projectId)} className="text-xs text-[var(--at-link)] underline">{m('stop')}</button>}</p>}
       {showSuggestions && <section aria-label={m('suggestions')} className="space-y-1.5 pt-1">
         <h3 className="at-label uppercase text-[var(--at-muted)]">{m('suggestions')}</h3>

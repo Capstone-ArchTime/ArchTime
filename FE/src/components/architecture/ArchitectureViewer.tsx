@@ -502,7 +502,7 @@ export default function ArchitectureViewer({ view, base, hash, commit, lead, ove
         </Modal>
       </>} />
 
-    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-y-auto overflow-x-hidden border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
+    {right && <aside aria-label={t('properties')} className={`${drawer} right-0 ${rightWidth} max-w-[85%] shrink-0 overflow-y-auto overflow-x-hidden pb-28 border-l border-[var(--at-line)] bg-[var(--at-chrome)]`}>
       {overlay && <div className="sticky top-0 z-10 flex justify-end border-b border-[var(--at-line)] bg-[var(--at-chrome)] px-2 py-1">
         <Button size="small" type="text" onClick={() => setRight(false)}>{t('close')}</Button>
       </div>}

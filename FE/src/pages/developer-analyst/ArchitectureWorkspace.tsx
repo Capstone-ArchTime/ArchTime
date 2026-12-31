@@ -21,6 +21,7 @@ import { ViewModeChooseContext, ViewModeContext, resolveViewMode } from '@/featu
 import type { ViewMode } from '@/features/view-mode';
 import { saveViewMode } from '@/features/profile-api';
 import MiningPanel from '@/components/MiningPanel';
+import ProposalReview from '@/components/architecture/ProposalReview';
 import RefineOutlook from '@/components/architecture/RefineOutlook';
 import { outlookText } from '@/features/architecture/refine-words';
 import MapView from '@/components/c4/MapView';
@@ -61,7 +62,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   aiRefinement: 'AI refinement', accepted: 'Accepted after {count} attempts', accepted_one: 'Accepted after 1 attempt', namesOnly: ' (names only)', namesOnlyNarrowed: ' (names only: {narrowed})', moved: '; {pct}% of files moved',
-  noAnswer: 'No usable AI answer; the grouping by dependencies is shown. Verifier codes per attempt:',
+  noAnswer: 'No answer passed the checks. What was wrong, per attempt:', lastRun: 'Last AI refinement (not used)', proposalWaits: 'An AI proposal waits for your decision. The map has not changed.', review: 'Review', loadProposalFailed: 'The proposal could not be loaded.', repeated: '(the same answer as before)', stopRefine: 'Stop',
   evolution: 'Changes since the previous snapshot', moreChanges: 'Show {n} more', fewerChanges: 'Show fewer', firstSnapshot: 'The first snapshot with components: nothing earlier to compare with.', oldestInWindow: 'The oldest of the {n} most recent snapshots with components: older ones are not compared here.', since: 'Since {hash}', noChange: ': no component was added, split, merged, renamed or removed.', gone: 'GONE',
   tlTip: 'Branch {branch}', tlTipHelp: 'The newest commit on the first-parent line of {branch}, the default branch. Other snapshots open from the list.',
   tlBehind: '{branch}: {head} not mined', tlBehindHelp: 'The tip {head} of {branch} is not mined yet, so its newest mined commit is shown. Mine new commits to see the tip.',
@@ -75,7 +76,7 @@ const MSG = defineMessages({
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
   refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
   architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.',
-  howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model; the answer was verified, and every arrow still comes from file dependencies.',
+  howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model. The answer passed checks of its structure, not of whether the grouping is right. Every arrow still comes from file dependencies.', madeManual: 'A person set these components.',
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
   sampleBody: 'A hand-built example that follows the same rules as real output. Open one of your workspaces to see its own architecture.',
   backLabel: 'Back to the previous page', backTo: 'Back to {label}', back: 'Back', homeLabel: 'ArchTime: dashboard', switchLabel: 'Switch workspace (now {title})', snapshotLabel: 'Code snapshot', latest: 'Latest code snapshot',
@@ -94,7 +95,7 @@ const MSG = defineMessages({
   c4Demo: 'ArchTime · C4 demo', c4DemoSwitch: 'Demo · ArchTime C2/C3 (demo data)',
 }, {
   aiRefinement: 'Tinh chỉnh bằng AI', accepted: 'Được chấp nhận sau {count} lần thử', namesOnly: ' (chỉ đặt tên)', namesOnlyNarrowed: ' (chỉ đặt tên: {narrowed})', moved: '; {pct}% tệp được chuyển chỗ',
-  noAnswer: 'Không có câu trả lời AI dùng được; đang hiển thị cách nhóm theo phụ thuộc. Mã kiểm chứng của từng lần thử:',
+  noAnswer: 'Không có câu trả lời nào qua bước kiểm tra. Lỗi của từng lần thử:', lastRun: 'Lần tinh chỉnh AI gần nhất (không dùng)', proposalWaits: 'Có đề xuất của AI đang chờ bạn quyết định. Sơ đồ chưa thay đổi.', review: 'Xem đề xuất', loadProposalFailed: 'Không tải được đề xuất.', repeated: '(trùng câu trả lời trước)', stopRefine: 'Dừng',
   evolution: 'Thay đổi từ phiên bản trước', moreChanges: 'Xem thêm {n} thay đổi', fewerChanges: 'Thu gọn', firstSnapshot: 'Phiên bản đầu tiên có thành phần: chưa có gì trước đó để so sánh.', oldestInWindow: 'Phiên bản cũ nhất trong {n} phiên bản gần nhất có thành phần: các phiên bản cũ hơn không được so ở đây.', since: 'Từ {hash}', noChange: ': không có thành phần nào được thêm, tách, gộp, đổi tên hay xoá.', gone: 'ĐÃ XOÁ',
   tlTip: 'Nhánh {branch}', tlTipHelp: 'Commit mới nhất trên dòng first-parent của {branch}, nhánh mặc định. Các phiên bản khác mở từ danh sách.',
   tlBehind: '{branch}: {head} chưa mine', tlBehindHelp: 'Commit đầu nhánh {head} của {branch} chưa được mine nên đang hiển thị commit mới nhất đã mine của nhánh này. Mine commit mới để xem commit đầu nhánh.',
@@ -108,7 +109,7 @@ const MSG = defineMessages({
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
   refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
   architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.',
-  howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh; câu trả lời đã được kiểm chứng, và mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.',
+  howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh. Câu trả lời đã qua bước kiểm tra cấu trúc, không phải kiểm tra cách nhóm có đúng hay không. Mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.', madeManual: 'Một người đã đặt các thành phần này.',
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
   sampleBody: 'Một ví dụ dựng tay theo đúng quy tắc của kết quả thật. Hãy mở một không gian làm việc của bạn để xem kiến trúc của nó.',
   backLabel: 'Quay lại trang trước', backTo: 'Quay lại {label}', back: 'Quay lại', homeLabel: 'ArchTime: tổng quan', switchLabel: 'Đổi không gian làm việc (hiện tại: {title})', snapshotLabel: 'Phiên bản mã nguồn', latest: 'Phiên bản mới nhất',
@@ -141,17 +142,17 @@ function Folded({ title, children }: { title: string; children: ReactNode }) {
   </details>;
 }
 
-function ReceiptSummary({ receipt }: { receipt: RefineReceipt }) {
+function ReceiptSummary({ receipt, title }: { receipt: RefineReceipt; title?: string }) {
   const failed = receipt.attempts.filter(a => !a.ok).length;
   const m = useMessages(MSG);
-  return <Folded title={m('aiRefinement')}>
+  return <Folded title={title ?? m('aiRefinement')}>
     <RunUsage key={receipt.runId ?? receipt.model} receipt={receipt} />
     {receipt.accepted
       ? <p className="text-[var(--at-muted)]">{m('accepted', { count: failed + 1 })}{receipt.mode === 'name-only' ? (receipt.narrowed ? m('namesOnlyNarrowed', { narrowed: receipt.narrowed }) : m('namesOnly')) : receipt.movedRatio !== undefined ? m('moved', { pct: Math.round(receipt.movedRatio * 100) }) : ''}.</p>
       // The Issues list explains the fallback; the attempts' verifier codes stay here for whoever digs deeper.
       : <div className="text-[var(--at-muted)]">
         <p>{m('noAnswer')}</p>
-        <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n}>{a.issues.slice(0, 2).map(i => i.code).join(', ') || 'ok'}</li>)}</ol>
+        <ol className="mt-1 list-decimal pl-4">{receipt.attempts.map(a => <li key={a.n} className="break-words">{a.issues.slice(0, 3).map(i => `${i.code}: ${i.message}${i.count && i.count > 1 ? ` (×${i.count})` : ''}`).join(' ') || 'ok'}{a.repeated ? ` ${m('repeated')}` : ''}</li>)}</ol>
       </div>}
   </Folded>;
 }
@@ -220,12 +221,12 @@ export default function ArchitectureWorkspace() {
   useEffect(() => { latestParam.current = snapshotParam; });
   const onHold = useCallback((on: boolean) => setHeld(h => (on ? h ?? { snapshot: latestParam.current } : null)), []);
   const pageSnapshot = held ? held.snapshot : snapshotParam;
-  const arch = useProjectArchitecture(projectId, pageSnapshot);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [mining, setMining] = useState(false);
   // Mining, grouping files and the AI are project manager work; the server refuses them to members who only read. Hidden until known.
   const [maintains, setMaintains] = useState<{ projectId: string; yes: boolean; repoUrl: string; role: string; failed?: boolean; /** The server does not show it to this account. */ closed?: boolean } | null>(null);
   const canMaintain = !!projectId && maintains?.projectId === projectId && maintains.yes;
+  const arch = useProjectArchitecture(projectId, pageSnapshot, canMaintain);
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
@@ -318,9 +319,12 @@ export default function ArchitectureWorkspace() {
 
   // What the Issues list is built from, besides the view itself.
   // The issues are about the suggested components; the Folder view is the repository as it is.
+  const run = payload?.refinement ?? null, waiting = canMaintain && run?.status === 'pending';
+  // A run that gave nothing to decide on: the map shown is not its work.
+  const unused = useMemo(() => (run && (run.status === 'rejected' || run.status === 'failed') ? { accepted: false, fallback: run.fallback, fallbackReason: run.fallbackReason ?? undefined } : null), [run]);
   const issueContext = useMemo(() => (showFolder
     ? { quality: null, stale: false, receipt: null, canEdit: canMaintain }
-    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, staleReasons: payload?.mapping?.staleReasons, receipt: payload?.mapping?.receipt ?? null, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain]);
+    : { quality: payload?.quality ?? null, stale: payload?.mapping?.stale ?? false, staleReasons: payload?.mapping?.staleReasons, receipt: unused ?? payload?.mapping?.receipt ?? null, kept: !!unused, canEdit: canMaintain, inferred: true }), [showFolder, payload, canMaintain, unused]);
   const openReference = useRef<(() => void) | null>(null);
   const onIssueAction = (action: IssueAction) => {
     if (action === 'regenerate') { if (!busy) arch.generate(); } else openReference.current?.();
@@ -498,12 +502,13 @@ export default function ArchitectureWorkspace() {
         <summary className="cursor-pointer select-none text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('howMade')}</summary>
         <p className="mt-1.5 leading-relaxed">{payload.mapping?.generator === 'cluster+llm'
           ? w('madeAi')
-          : w('madeCluster')}</p>
+          : w(payload.mapping?.generator === 'manual' ? 'madeManual' : 'madeCluster')}</p>
       </details>
     </section>
     {payload.quality && <Folded title={w('quality')}>
       <QualityPanel projectId={projectId} quality={payload.quality} view={payload.view} onSaved={arch.reload} canEdit={canMaintain} openEditorRef={openReference} /></Folded>}
     {payload.mapping?.receipt && <ReceiptSummary receipt={payload.mapping.receipt} />}
+    {unused && arch.refinement?.receipt && <ReceiptSummary receipt={arch.refinement.receipt} title={w('lastRun')} />}
   </Folded> : sample ? <details className="text-xs text-[var(--at-muted)]">
     <summary className="cursor-pointer select-none at-label uppercase text-[var(--at-muted)] hover:text-[var(--at-text-strong)]">{w('aboutSample')}</summary>
     <p className="mt-1.5 leading-relaxed">{w('sampleBody')}</p></details> : null;
@@ -539,6 +544,7 @@ export default function ArchitectureWorkspace() {
         {/* The "Consistent with the import graph: N components, M dependencies" check lives in the Issues chip and the overview, not here. */}
         {arch.refining && <div className="mx-auto hidden min-w-0 items-center gap-3 whitespace-nowrap text-xs text-[var(--at-muted)] xl:flex" role="status">
           <span className="flex items-center gap-2"><Combine size={13} className="text-[var(--at-link)]" /> {arch.refining.stage}<Progress percent={arch.refining.progress} size="small" showInfo={false} className="!m-0 w-24" status="active" /></span>
+          {canMaintain && arch.refining.jobId && <Button size="small" onClick={() => void arch.stopRefine()}>{w('stopRefine')}</Button>}
         </div>}
 
         <div className={`ml-auto flex shrink-0 items-center gap-2 ${arch.refining ? 'xl:ml-0' : ''}`}>
@@ -574,6 +580,11 @@ export default function ArchitectureWorkspace() {
       {tab === 'map' && projectId && archOverview && <ArchitectureSummary overview={archOverview} source={showModel ? 'model' : showFolder ? 'folder' : 'components'} onSource={chooseSource} hasComponents={hasComponents} minimal={focusMode}
         onGroup={canMaintain && payload?.status === 'missing' ? { run: () => arch.generate(), busy: arch.generating || busy } : undefined} />}
       {tab === 'map' && overviewFailed && view && <SummaryUnavailable source={showFolder ? 'folder' : 'components'} />}
+
+      {waiting && !focusMode && !c4Present && <div role="status" className="flex flex-wrap items-center gap-3 border-b border-[var(--at-line)] bg-[var(--at-panel-2)] px-3 py-2 text-sm">
+        <span className="min-w-0">{w('proposalWaits')} {arch.refinementFailed && w('loadProposalFailed')}</span>
+        {arch.refinementFailed ? <Button size="small" onClick={arch.reload}>{w('retry')}</Button> : <Button size="small" type="primary" loading={!arch.refinement} onClick={() => arch.setReviewing(true)}>{w('review')}</Button>}
+      </div>}
 
       <div className="flex min-h-0 flex-1">
       <main className="relative min-h-0 min-w-0 flex-1">
@@ -623,6 +634,9 @@ export default function ArchitectureWorkspace() {
       </main>
       </div>
 
+      {waiting && arch.refinement?.status === 'pending' && <ProposalReview key={`${arch.refinement.id}:${arch.refinement.requires.join()}`} detail={arch.refinement}
+        current={(payload?.view?.components ?? []).map(c => ({ name: c.name, files: c.memberIds.length }))} open={arch.reviewing} busy={arch.deciding}
+        onApply={agreed => void arch.decide(true, agreed)} onDiscard={() => void arch.decide(false)} onClose={() => arch.setReviewing(false)} />}
       {mining && canMaintain && projectId && <MiningPanel project={{ id: projectId, name: title }} open onClose={() => setMining(false)} onChanged={arch.reload} />}
     </div>
     </JourneyRepository>

@@ -14,6 +14,7 @@ const PROBLEMS: Record<string, string> = {
   expired: 'The link request expired. Try again.',
   unavailable: 'GitHub sign-in is not configured or is temporarily unavailable.',
   network: 'GitHub did not answer. Try again in a moment.',
+  busy: 'Too many GitHub requests came from this network. Wait a few minutes, then try again.',
   no_email: 'Your GitHub account has no verified email. Verify one on GitHub first.',
   failed: 'GitHub could not be linked. Check that your GitHub account has a verified email and try again.',
 };

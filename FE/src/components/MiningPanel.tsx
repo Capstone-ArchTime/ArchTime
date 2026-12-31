@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { projectHref } from '@/features/project-routes';
 import { Alert, App, Button, Checkbox, DatePicker, Modal, Select, Spin, Tag, Tooltip } from 'antd';
 import {
-  ACTIVE_STATUSES, cancelMiningJob, getMiningEstimate, getMiningOverview, startMining, startScan,
+  ACTIVE_STATUSES, cancelMiningJob, getMiningEstimate, getReleaseEstimate, getMiningOverview, startMining, startScan,
   type MiningEstimate, type MiningOverview,
 } from '@/features/mining-api';
 import { getAIModelsConfig } from '@/features/admin-api';
@@ -34,11 +34,11 @@ const MSG = defineMessages({
   again: 'Also mine again the commits that are already mined', againHint: 'Needed when a page says that revisions were read by different versions of ArchTime.',
   started: 'Mining started.', mineRange: 'Mine this range', continueAll: 'Continue: mine all remaining', continueAllN: 'Continue: mine all remaining ({n})', mineAll: 'Mine entire history',
   releasesHint: 'Mines the tagged commits (releases) first, so the architecture at each release is ready early; then every other commit not mined yet.',
-  releasesStarted: 'Mining releases first.', releases: 'Releases first, then the rest', fetching: 'Fetching new commits.', checkNew: 'Check for new commits',
+  releasesStarted: 'Mining releases first.', releases: 'Releases first, then the rest', releasesOnly: 'Releases only', releasesOnlyHint: 'Mines only the tagged commits (releases) that are not mined yet. You can mine the rest later.', releasesOnlyStarted: 'Mining the releases.', noReleases: 'No release is left to mine: every tagged commit is mined, or the repository has no tags.', fetching: 'Fetching new commits.', checkNew: 'Check for new commits',
   batchesHint: 'Commits are analyzed in batches and saved after each one, so you can stop at any time and continue later. Each snapshot is compared with the previous mined snapshot, so mining non-adjacent ranges shows larger changes at the gaps.',
   findings: 'Conformance findings', findingsSub: 'Where mined commits break the confirmed component diagram.',
   autoCheck: 'Once the diagram is confirmed, new commits are fetched, mined and checked automatically every {n} minutes.',
-  findingsHint: 'Once the component diagram is confirmed, every mined commit is checked against it, and new findings are e-mailed to the owner and project managers. Send them now, or open them to decide.',
+  findingsHint: 'Once the component diagram is confirmed, every mined commit is checked against it, and new findings are e-mailed to its project managers (in a personal workspace, to its owner). Send them now, or open them to decide.',
   mailNew: 'E-mail new findings', openFindings: 'Open findings',
   seconds: '{n} seconds', minutes: '{n} minutes', minutes_one: '1 minute', hours: '{n} hours',
   eta: 'about {low} to {high} (estimate)', etaOne: 'about {high} (estimate)', etaUnknown: 'The time is not known yet: this workspace has no finished job to measure.', etaLeft: 'About {time} left (estimate).',
@@ -66,11 +66,11 @@ const MSG = defineMessages({
   again: 'Mining lại cả các commit đã mining', againHint: 'Cần khi một trang báo rằng các phiên bản được đọc bằng những phiên bản ArchTime khác nhau.',
   started: 'Đã bắt đầu mining.', mineRange: 'Mining khoảng này', continueAll: 'Tiếp tục: mining toàn bộ phần còn lại', continueAllN: 'Tiếp tục: mining toàn bộ phần còn lại ({n})', mineAll: 'Mining toàn bộ lịch sử',
   releasesHint: 'Mining các commit có gắn tag (bản phát hành) trước, để kiến trúc tại mỗi bản phát hành có sớm; sau đó tới mọi commit chưa mining.',
-  releasesStarted: 'Đang mining các bản phát hành trước.', releases: 'Bản phát hành trước, phần còn lại sau', fetching: 'Đang lấy commit mới.', checkNew: 'Kiểm tra commit mới',
+  releasesStarted: 'Đang mining các bản phát hành trước.', releases: 'Bản phát hành trước, phần còn lại sau', releasesOnly: 'Chỉ các bản phát hành', releasesOnlyHint: 'Chỉ mining các commit có gắn tag (bản phát hành) chưa mining. Phần còn lại có thể mining sau.', releasesOnlyStarted: 'Đang mining các bản phát hành.', noReleases: 'Không còn bản phát hành nào để mining: mọi commit có tag đã mining, hoặc repository không có tag.', fetching: 'Đang lấy commit mới.', checkNew: 'Kiểm tra commit mới',
   batchesHint: 'Commit được phân tích theo lô và lưu sau mỗi lô, nên bạn có thể dừng bất cứ lúc nào và tiếp tục sau. Mỗi ảnh chụp được so với ảnh chụp đã mining trước đó, nên mining các khoảng không liền nhau sẽ thấy thay đổi lớn hơn ở chỗ đứt quãng.',
   findings: 'Kết quả kiểm tra tuân thủ', findingsSub: 'Những chỗ commit đã mining vi phạm sơ đồ thành phần đã xác nhận.',
   autoCheck: 'Khi sơ đồ đã được xác nhận, commit mới được tự lấy về, mining và kiểm tra mỗi {n} phút.',
-  findingsHint: 'Khi sơ đồ thành phần đã được xác nhận, mọi commit đã mining đều được kiểm tra theo nó, và kết quả mới được gửi email cho chủ sở hữu và quản lý dự án. Gửi ngay, hoặc mở ra để quyết định.',
+  findingsHint: 'Khi sơ đồ thành phần đã được xác nhận, mọi commit đã mining đều được kiểm tra theo nó, và kết quả mới được gửi email cho quản lý dự án (với không gian làm việc cá nhân là chủ sở hữu). Gửi ngay, hoặc mở ra để quyết định.',
   mailNew: 'Gửi email kết quả mới', openFindings: 'Mở kết quả kiểm tra',
   seconds: '{n} giây', minutes: '{n} phút', hours: '{n} giờ',
   eta: 'khoảng {low} đến {high} (ước tính)', etaOne: 'khoảng {high} (ước tính)', etaUnknown: 'Chưa biết thời gian: workspace này chưa có tác vụ nào chạy xong để đo.', etaLeft: 'Còn khoảng {time} (ước tính).',
@@ -222,6 +222,16 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
       onOk: () => run(action, success),
     });
   }
+  /** Only the releases: counted first, so that nothing is started (or asked about) when there is none. */
+  async function startReleases() {
+    setBusy(true);
+    let commits: number;
+    try { commits = (await getReleaseEstimate(project.id)).toMine; }
+    catch (cause) { message.error(cause instanceof Error ? cause.message : m('estimateFailed')); return; }
+    finally { setBusy(false); }
+    if (!commits) { message.info(m('noReleases')); return; }
+    start(commits, () => startMining(project.id, { mode: 'milestones', milestonesOnly: true, model: selectedModel }), m('releasesOnlyStarted'));
+  }
   const failureHelp = (code: string | undefined) => { const known = HELP.find(c => c === code); return known ? m(`help_${known}`) : null; };
   const left = active && seen?.id === active.id ? secondsLeft(active, seen, now) : null;
 
@@ -344,6 +354,9 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
             </Button>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <Tooltip title={m('releasesOnlyHint')}>
+              <Button type="link" className="!px-0" disabled={fullyMined || needsModel} loading={busy} onClick={() => void startReleases()}>{m('releasesOnly')}</Button>
+            </Tooltip>
             <Tooltip title={m('releasesHint')}>
               <Button type="link" className="!px-0" disabled={fullyMined || needsModel} loading={busy}
                 onClick={() => start(overview.remaining, () => startMining(project.id, { mode: 'milestones', model: selectedModel }), m('releasesStarted'))}>{m('releases')}</Button>

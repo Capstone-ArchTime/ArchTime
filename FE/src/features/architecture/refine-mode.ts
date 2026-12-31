@@ -4,8 +4,10 @@ import type { UserModelOption, UserModels } from '../llm-api.ts';
 // that clustering found; and whether the workspace's AI credit lets it run at all. Pure; the words are in RefineOutlook.tsx.
 
 export type RefineMode = 'refine' | 'name-only';
-/** `files`: the snapshot has more files than are ever regrouped. `request-limit`: the model takes less per request. */
-export type ModeReason = { kind: 'files'; files?: number; maxFiles?: number } | { kind: 'request-limit'; need?: number; limit?: number };
+/** `files`: the snapshot has more files than are ever regrouped. `request-limit`: the model takes less per request.
+ * `too-few-files`, `few-clusters`: the least number of components a regrouping must have cannot be reached. */
+export type ModeReason = { kind: 'files'; files?: number; maxFiles?: number } | { kind: 'request-limit'; need?: number; limit?: number } | { kind: 'too-few-files'; files?: number; minFiles?: number }
+  | { kind: 'few-clusters'; clusters?: number; minComponents?: number };
 export interface AiCredit { enforced: boolean; exhausted: boolean; remainingPercent?: number; resetsAt?: string; owner: 'personal' | 'organization'; organizationId?: string }
 export interface Outlook { mode: RefineMode | null; reason: ModeReason | null; credit: AiCredit | null; /** Nothing would run: the server refuses it with 402. */ blocked: boolean }
 
@@ -19,6 +21,8 @@ export function parseModeReason(raw: unknown): ModeReason | null {
   const r = raw as Record<string, unknown> | null | undefined;
   if (r?.kind === 'files') return { kind: 'files', ...numbers(r, ['files', 'maxFiles']) };
   if (r?.kind === 'request-limit') return { kind: 'request-limit', ...numbers(r, ['need', 'limit']) };
+  if (r?.kind === 'too-few-files') return { kind: 'too-few-files', ...numbers(r, ['files', 'minFiles']) };
+  if (r?.kind === 'few-clusters') return { kind: 'few-clusters', ...numbers(r, ['clusters', 'minComponents']) };
   return null;
 }
 export function parseCredit(raw: unknown): AiCredit | null {

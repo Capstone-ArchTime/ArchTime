@@ -19,8 +19,10 @@ function pdfjsFiles(): Plugin {
     name: 'archtime-pdfjs-files',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const [folder, file, more] = (req.url ?? '').split('?')[0].replace(`/${base}/`, '').split('/').map(decodeURIComponent);
-        if (!req.url?.startsWith(`/${base}/`) || more !== undefined || !folders.includes(folder) || !/^[\w.-]+$/.test(file ?? '') || !existsSync(path.join(root, folder, file))) { next(); return; }
+        if (!req.url?.startsWith(`/${base}/`)) { next(); return; }
+        // The names are plain (checked below), so nothing has to be decoded.
+        const [folder, file, more] = req.url.split('?')[0].slice(base.length + 2).split('/');
+        if (more !== undefined || !folders.includes(folder) || !/^[\w.-]+$/.test(file ?? '') || !existsSync(path.join(root, folder, file))) { next(); return; }
         if (file.endsWith('.wasm')) res.setHeader('Content-Type', 'application/wasm');
         if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
         createReadStream(path.join(root, folder, file)).pipe(res);

@@ -122,6 +122,7 @@ export const en = {
   'profile.github.unavailable': 'GitHub sign-in is not configured or is temporarily unavailable.',
   'profile.github.network': 'GitHub did not answer. Try again in a moment.',
   'profile.github.no_email': 'Your GitHub account has no verified email. Verify one on GitHub first.',
+  'profile.github.busy': 'Too many GitHub requests came from this network. Wait a few minutes, then try again.',
   'profile.github.failed': 'GitHub could not be linked. Check that your GitHub account has a verified email and try again.',
   'profile.github.linked': 'GitHub is linked: you can now also sign in with GitHub.',
 

@@ -79,6 +79,13 @@ export async function getMiningEstimate(projectId: string, since: string, until:
   return body.data;
 }
 
+/** How many release commits (tagged in Git) are not mined yet. */
+export async function getReleaseEstimate(projectId: string): Promise<MiningEstimate> {
+  const body = await apiRequest<{ data?: MiningEstimate }>(`/projects/${encodeURIComponent(projectId)}/mining/estimate?mode=milestones&milestonesOnly=true`);
+  if (!body?.data || typeof body.data.toMine !== 'number') throw new Error('The server returned an invalid estimate.');
+  return body.data;
+}
+
 const post = (path: string, payload?: unknown) => apiRequest<{ data?: Record<string, any> }>(path, {
   method: 'POST', headers: payload ? { 'Content-Type': 'application/json' } : undefined, body: payload ? JSON.stringify(payload) : undefined,
 });

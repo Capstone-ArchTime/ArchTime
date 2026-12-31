@@ -1,5 +1,5 @@
 import MentorHost from '@/components/ask/MentorHost';
-﻿import { createElement, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { createElement, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ConfigProvider, theme as antd } from 'antd';
 import { useLanguage } from '@/i18n';
 import { antdLocaleFor } from '@/i18n/antd-locale';
