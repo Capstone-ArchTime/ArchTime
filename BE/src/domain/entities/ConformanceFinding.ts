@@ -25,7 +25,7 @@ export interface FindingDecision {
   inheritedFrom?: string | null;
   /** fix only: the person asked to change the code; null when nobody was named. */
   assigneeId?: string | null;
-  /** Carried over by date, before decisions followed the history: it stays when no commit in between passes it on. */
+  /** Carried over by date before decisions followed the history, or from a commit since rewritten: it stays though no commit passes it on. */
   kept?: boolean;
 }
 
@@ -96,6 +96,8 @@ export interface IConformanceFinding {
   notifiedAt: Date | null;
   /** Those who got the e-mail (account ids): after a send that failed for some, only the others are tried again. */
   notifiedTo?: string[];
+  /** The run that is e-mailing it now; a commit that goes on with it meanwhile shares the outcome. */
+  notifyClaim?: string | null;
   /** Since when ArchTime knows this problem without a break; a commit that still has it takes the date over. */
   since?: Date | null;
   /** When the bell counted it. Null: not yet. Absent on findings stored before this was kept, which it had counted. */
@@ -109,6 +111,8 @@ export interface IConformanceFinding {
   resolvedAt?: Date | null;
   /** The problem was on a branch, and the default branch is without it since that commit took the branch in. */
   resolvedAtMerge?: boolean;
+  /** The fix was asked for on a commit that is not in the repository any more; the default branch is without the problem. */
+  resolvedBranchGone?: boolean;
   /** The problem had been resolved by this commit (short hash) and is back. */
   recurredAfter?: string | null;
   /** Then: the importing files it had just before that commit, to tell the same place from another one. */
@@ -132,6 +136,8 @@ export interface IConformanceCheck {
   unresolvedRules: string[];
   /** Where the commit sat in the history when it was checked (lineageKey); in another place it is checked again. */
   lineage?: string;
+  /** Since when the commit is known on the default branch; kept when it is no longer there (a merge made the other way round). */
+  onDefaultSince?: Date;
   /** What was read of the commit (SnapshotRef.read); a commit mined again into something else is checked again. */
   read?: string;
   /** Problems of its base this commit no longer shows without its changes explaining why: they stay open. */

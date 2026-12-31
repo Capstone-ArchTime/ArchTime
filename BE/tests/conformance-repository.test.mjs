@@ -108,13 +108,13 @@ test('claimUnnotified takes only open, undecided, current findings, and two clai
   await repo.recordCheck({ check: { ...check('n1', '1010101', day(20), 3), projectId: 'pn' }, findings: [finding('a'), finding('b'), finding('c')], inherited: new Map() });
   const [, b] = await repo.findings('pn');
   await repo.setDecision('pn', b.id, { kind: 'fix', note: '', by: 'u', at: day(20), inheritedFrom: null });
-  const [first, second] = await Promise.all([repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1))), repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 2)))]);
+  const [first, second] = await Promise.all([repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1)), 'one'), repo.claimUnnotified('pn', new Date(Date.UTC(2026, 10, 21, 0, 0, 0, 1)), 'two')]);
   const keys = [...first, ...second].map(f => f.key).sort();
   assert.deepEqual(keys, ['a', 'c'], 'each open finding taken once, the decided one not at all');
-  assert.equal((await repo.claimUnnotified('pn', day(22))).length, 0);
-  const claimedAt = first.length ? first[0].notifiedAt : second[0].notifiedAt;
-  await repo.settleClaim('pn', claimedAt, [], false);
-  assert.ok((await repo.claimUnnotified('pn', day(23))).length >= 1, 'released findings can be taken again');
+  assert.equal((await repo.claimUnnotified('pn', day(22), 'three')).length, 0);
+  const claimed = first.length ? 'one' : 'two';
+  await repo.settleClaim('pn', claimed, [], false);
+  assert.ok((await repo.claimUnnotified('pn', day(23), 'four')).length >= 1, 'released findings can be taken again');
 });
 
 test('unread counts distinct open problems found since the person last looked', async t => {

@@ -1,14 +1,20 @@
+import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import type { FindingDecision, FindingExplanation, IConformanceCheck, IConformanceFinding } from "../../domain/entities/ConformanceFinding.js";
 import type { LineageStep } from "../../domain/architecture/findingLineage.js";
-import type { CarriedState, CheckedHead, ConformanceGraph, FindingQuery, IConformanceRepository, IConformanceSnapshots, SnapshotRef } from "../../domain/interfaces/IConformanceRepository.js";
+import type { CarriedState, CheckedHead, ConformanceGraph, ConformanceWait, FindingQuery, IConformanceRepository, IConformanceSnapshots, SnapshotRef } from "../../domain/interfaces/IConformanceRepository.js";
 import { CommitChangeModel } from "../database/models/CommitChangeModel.js";
 import { ConformanceCheckModel, ConformanceFindingModel, ConformanceSeenModel } from "../database/models/ConformanceModels.js";
 import { BaseReadingModel } from "../database/models/BaseReadingModel.js";
+import { ProjectModel } from "../database/models/ProjectModel.js";
 import { SnapshotModel } from "../database/models/SnapshotModel.js";
+import { WorkspaceModel } from "../database/models/WorkspaceModel.js";
+import { confirmationOf } from "../../domain/architecture/canonical.js";
+import { conformanceFingerprint } from "../../application/use-cases/conformance/ConformanceUseCases.js";
+import type { IWorkspace } from "../../domain/entities/Workspace.js";
 
 const toFinding = (doc: any): IConformanceFinding => {
-  const { _id, __v, ...rest } = doc;
+  const { _id, __v, countClaim: _claim, ...rest } = doc;
   return {
     ...rest, id: String(_id), decision: doc.decision ?? null, explanation: doc.explanation ?? null, notifiedAt: doc.notifiedAt ?? null, outdated: !!doc.outdated,
     resolvedByHash: doc.resolvedByHash ?? null, resolvedBySnapshotId: doc.resolvedBySnapshotId ?? null, resolvedAt: doc.resolvedAt ?? null,
@@ -26,13 +32,14 @@ const UNRESOLVED = { resolvedByHash: null, outdated: { $ne: true } };
 /** Still a question or a task: undecided, or a fix that was asked for and is not in the code yet. */
 const OPEN = { ...UNRESOLVED, $or: [{ decision: null }, { "decision.kind": "fix" }] };
 const SETTLED = ["accept", "dismiss"];
+const NOT_RESOLVED = { resolvedByHash: null, resolvedBySnapshotId: null, resolvedAt: null, resolvedAtMerge: false, resolvedBranchGone: false };
 /** Snapshots of the default branch looked at in one go for the newest checked one. */
 const HEAD_PAGE = 200;
 
 /** What a new finding starts with: what is known of the same problem in the commit before, or nothing. */
 const startOf = (before: CarriedState | undefined, now: Date) => ({
   notifiedAt: before?.notifiedAt ?? null, notifiedTo: before?.notifiedTo ?? [], since: before?.since ?? now,
-  countedAt: before ? before.countedAt ?? null : null,
+  countedAt: before ? before.countedAt ?? null : null, ...(before?.notifyClaim ? { notifyClaim: before.notifyClaim } : {}),
 });
 
 export class MongoConformanceRepository implements IConformanceRepository {
@@ -103,10 +110,10 @@ export class MongoConformanceRepository implements IConformanceRepository {
     return (await ConformanceFindingModel.find({ projectId, snapshotId, outdated: { $ne: true } }).lean()).map(toFinding);
   }
 
-  async resolve(projectId: string, findingIds: string[], by: { snapshotId: string; hash: string; date: Date; atMerge?: boolean }): Promise<IConformanceFinding[]> {
+  async resolve(projectId: string, findingIds: string[], by: { snapshotId: string; hash: string; date: Date; atMerge?: boolean; branchGone?: boolean }): Promise<IConformanceFinding[]> {
     if (!findingIds.length) return [];
     const newly = await ConformanceFindingModel.find({ projectId, _id: { $in: findingIds }, resolvedByHash: null }).lean();
-    const set = { resolvedByHash: by.hash, resolvedBySnapshotId: by.snapshotId, resolvedAt: by.date, resolvedAtMerge: !!by.atMerge };
+    const set = { resolvedByHash: by.hash, resolvedBySnapshotId: by.snapshotId, resolvedAt: by.date, resolvedAtMerge: !!by.atMerge, resolvedBranchGone: !!by.branchGone };
     await ConformanceFindingModel.updateMany({ projectId, _id: { $in: findingIds } }, { $set: set });
     return newly.map(doc => toFinding({ ...doc, ...set }));
   }
@@ -115,8 +122,16 @@ export class MongoConformanceRepository implements IConformanceRepository {
     if (keys && !keys.length) return;
     await ConformanceFindingModel.updateMany(
       { projectId, resolvedBySnapshotId: bySnapshotId, ...(keys ? { key: { $in: keys } } : {}) },
-      { $set: { resolvedByHash: null, resolvedBySnapshotId: null, resolvedAt: null, resolvedAtMerge: false } },
+      { $set: NOT_RESOLVED },
     );
+  }
+
+  async endedWithBranch(projectId: string): Promise<{ id: string; snapshotId: string }[]> {
+    return (await ConformanceFindingModel.find({ projectId, resolvedBranchGone: true }).select("snapshotId").lean<{ _id: unknown; snapshotId: string }[]>()).map(f => ({ id: String(f._id), snapshotId: f.snapshotId }));
+  }
+
+  async reopenEnded(projectId: string, findingIds: string[]): Promise<void> {
+    await ConformanceFindingModel.updateMany({ projectId, _id: { $in: findingIds } }, { $set: NOT_RESOLVED });
   }
 
   async requestedFixes(projectId: string): Promise<IConformanceFinding[]> {
@@ -129,7 +144,7 @@ export class MongoConformanceRepository implements IConformanceRepository {
 
   async dispute(projectId: string, bySnapshotId: string, key: string, after: string[]): Promise<void> {
     await ConformanceCheckModel.updateOne({ projectId, snapshotId: bySnapshotId }, { $addToSet: { disputed: key, unverified: key } });
-    if (after.length) await ConformanceCheckModel.updateMany({ projectId, snapshotId: { $in: after } }, { $unset: { lineage: "" } });
+    if (after.length) await ConformanceCheckModel.updateMany({ projectId, snapshotId: { $in: after } }, { $set: { lineage: "disputed" } });
   }
 
   async findings(projectId: string, query: FindingQuery = {}): Promise<IConformanceFinding[]> {
@@ -179,15 +194,42 @@ export class MongoConformanceRepository implements IConformanceRepository {
     return ConformanceCheckModel.findOne({ projectId }).sort({ commitDate: -1 }).select("snapshotId snapshotHash commitDate -_id").lean<CheckedHead>();
   }
 
-  /** The problems to tell people about (IConformanceRepository), as a filter. */
-  private async toTell(projectId: string): Promise<Record<string, unknown>> {
-    const head = await this.head(projectId);
+  async waiting(projectId: string): Promise<ConformanceWait | null> { return (await this.standing(projectId)).waiting; }
+
+  /**
+   * The checked head, and what of it can be told. `code`: "all" when it is the newest commit known of the default branch,
+   * checked against the diagram as it is now; "known", only what had been counted before, while a newer commit waits for
+   * its check; "none" when it was checked against another diagram, or the newest commit is the one that was confirmed.
+   */
+  private async standing(projectId: string): Promise<{ head: CheckedHead | null; waiting: ConformanceWait | null; code: "all" | "known" | "none" }> {
+    const known = validId(projectId);
+    const [head, project, workspace] = await Promise.all([
+      this.head(projectId),
+      known ? ProjectModel.findById(projectId).select("timeline").lean<{ timeline?: { head?: string } }>() : null,
+      known ? WorkspaceModel.findOne({ projectId }).select("diagram rules").lean<Pick<IWorkspace, "diagram" | "rules">>() : null,
+    ]);
+    const tip = project?.timeline?.head, baseline = confirmationOf(workspace?.diagram).baselineCommit;
+    if (tip && baseline && tip.startsWith(baseline.slice(0, 7))) return { head, waiting: null, code: "none" };
+    const at = head && validId(head.snapshotId) ? await SnapshotModel.findById(head.snapshotId).select("fullHash").lean<{ fullHash?: string }>() : null;
+    const behind = !!tip && (!head || (!!at?.fullHash && at.fullHash !== tip));
+    if (!head) return { head, waiting: behind ? "newest-commit" : null, code: "none" };
+    if (workspace?.diagram) {
+      const check = await ConformanceCheckModel.findOne({ projectId, snapshotId: head.snapshotId }).select("fingerprint").lean<{ fingerprint: string }>();
+      if (check?.fingerprint !== conformanceFingerprint(workspace)) return { head, waiting: "diagram", code: "none" };
+    }
+    return behind ? { head, waiting: "newest-commit", code: "known" } : { head, waiting: null, code: "all" };
+  }
+
+  /** The problems to tell people about (IConformanceRepository), as a filter. `shown`: also those told before that a waiting check may still clear. */
+  private async toTell(projectId: string, shown = false): Promise<Record<string, unknown>> {
+    const { head, code } = await this.standing(projectId);
     const gone = (await SnapshotModel.find({ projectId, missingSince: { $ne: null } }).select("_id").lean<{ _id: unknown }[]>()).map(s => String(s._id));
     const places: Record<string, unknown>[] = [{ type: "convention", snapshotId: { $nin: gone } }];
-    if (head) {
-      places.push({ type: { $ne: "convention" }, snapshotId: head.snapshotId });
+    if (head && (code === "all" || shown && code === "known")) {
+      const counted = code === "all" ? {} : { countedAt: { $not: { $type: "null" } } };
+      places.push({ type: { $ne: "convention" }, snapshotId: head.snapshotId, ...counted });
       const left = await this.unprovenAt(projectId, head);
-      if (left.length) places.push({ _id: { $in: left } });
+      if (left.length) places.push({ _id: { $in: left }, ...counted });
     }
     return { projectId, decision: null, ...UNRESOLVED, $or: places };
   }
@@ -196,32 +238,32 @@ export class MongoConformanceRepository implements IConformanceRepository {
   private async unprovenAt(projectId: string, head: CheckedHead): Promise<unknown[]> {
     const check = await ConformanceCheckModel.findOne({ projectId, snapshotId: head.snapshotId }).select("unverified").lean<{ unverified?: string[] }>();
     if (!check?.unverified?.length) return [];
-    const rows = await ConformanceFindingModel.find({ projectId, key: { $in: check.unverified }, outdated: { $ne: true } }).sort({ commitDate: -1 }).select("key snapshotId").lean<{ _id: unknown; key: string; snapshotId: string }[]>();
-    const line = new Set((await SnapshotModel.find({ _id: { $in: rows.map(r => r.snapshotId).filter(validId) }, missingSince: null, timelineIndex: { $ne: null } }).select("_id").lean<{ _id: unknown }[]>()).map(s => String(s._id)));
+    const rows = await ConformanceFindingModel.find({ projectId, key: { $in: check.unverified }, outdated: { $ne: true } }).select("key snapshotId").lean<{ _id: unknown; key: string; snapshotId: string }[]>();
+    const line = new Map((await SnapshotModel.find({ _id: { $in: rows.map(r => r.snapshotId).filter(validId) }, missingSince: null, timelineIndex: { $ne: null } }).select("timelineIndex").lean<{ _id: unknown; timelineIndex: number }[]>()).map(s => [String(s._id), s.timelineIndex]));
     const last = new Map<string, unknown>();
-    for (const r of rows) if (!last.has(r.key) && line.has(r.snapshotId)) last.set(r.key, r._id);
+    for (const r of rows.filter(r => line.has(r.snapshotId)).sort((a, b) => line.get(b.snapshotId)! - line.get(a.snapshotId)!)) if (!last.has(r.key)) last.set(r.key, r._id);
     return [...last.values()];
   }
 
-  async claimUnnotified(projectId: string, at: Date): Promise<IConformanceFinding[]> {
-    await ConformanceFindingModel.updateMany({ ...await this.toTell(projectId), notifiedAt: null }, { $set: { notifiedAt: at } });
-    const docs = await ConformanceFindingModel.find({ projectId, notifiedAt: at }).sort({ commitDate: -1, severity: 1, key: 1 }).lean();
+  async claimUnnotified(projectId: string, at: Date, claim: string): Promise<IConformanceFinding[]> {
+    await ConformanceFindingModel.updateMany({ ...await this.toTell(projectId), notifiedAt: null }, { $set: { notifiedAt: at, notifyClaim: claim } });
+    const docs = await ConformanceFindingModel.find({ projectId, notifyClaim: claim }).sort({ commitDate: -1, severity: 1, key: 1 }).lean();
     return docs.map(toFinding);
   }
 
-  async settleClaim(projectId: string, at: Date, told: string[], done: boolean): Promise<void> {
-    if (!told.length && done) return;
-    await ConformanceFindingModel.updateMany({ projectId, notifiedAt: at }, {
-      ...(told.length ? { $addToSet: { notifiedTo: { $each: told } } } : {}), ...(done ? {} : { $set: { notifiedAt: null } }),
+  async settleClaim(projectId: string, claim: string, told: string[], done: boolean): Promise<void> {
+    await ConformanceFindingModel.updateMany({ projectId, notifyClaim: claim }, {
+      ...(told.length ? { $addToSet: { notifiedTo: { $each: told } } } : {}), ...(done ? {} : { $set: { notifiedAt: null } }), $unset: { notifyClaim: "" },
     });
   }
 
   async countNew(projectId: string, at: Date): Promise<number> {
     // It is news from now on: somebody who saw it while only a side branch had it has not seen it in the default branch.
     // Absent is not null here: the version that stored such a finding had counted it.
-    const fresh = await ConformanceFindingModel.find({ ...await this.toTell(projectId), countedAt: { $type: "null" } }).select("key").lean<{ _id: unknown; key: string }[]>();
-    if (fresh.length) await ConformanceFindingModel.updateMany({ projectId, _id: { $in: fresh.map(f => f._id) } }, { $set: { countedAt: at, since: at } });
-    return new Set(fresh.map(f => f.key)).size;
+    // Counted by the write itself, so two counts at once share nothing.
+    const claim = randomUUID();
+    const { modifiedCount } = await ConformanceFindingModel.updateMany({ ...await this.toTell(projectId), countedAt: { $type: "null" } }, { $set: { countedAt: at, since: at, countClaim: claim } });
+    return modifiedCount ? (await ConformanceFindingModel.distinct("key", { projectId, countClaim: claim })).length : 0;
   }
 
   async markSeen(projectId: string, userId: string, at: Date): Promise<void> {
@@ -233,7 +275,7 @@ export class MongoConformanceRepository implements IConformanceRepository {
     if (!projectIds.length) return out;
     const seen = new Map((await ConformanceSeenModel.find({ userId, projectId: { $in: projectIds } }).lean<{ projectId: string; seenAt: Date }[]>()).map(s => [s.projectId, s.seenAt]));
     await Promise.all(projectIds.map(async projectId => {
-      const rows = await ConformanceFindingModel.find(await this.toTell(projectId)).select("key since createdAt").lean<{ key: string; since?: Date | null; createdAt: Date }[]>();
+      const rows = await ConformanceFindingModel.find(await this.toTell(projectId, true)).select("key since createdAt").lean<{ key: string; since?: Date | null; createdAt: Date }[]>();
       const last = seen.get(projectId);
       const count = new Set(rows.filter(r => !last || (r.since ?? r.createdAt) > last).map(r => r.key)).size;
       if (count) out.set(projectId, count);
@@ -246,6 +288,40 @@ export class MongoConformanceRepository implements IConformanceRepository {
     const doc = await ConformanceFindingModel.findOneAndUpdate({ _id: findingId, projectId }, { $set: { explanation } }, { new: true }).lean();
     return doc ? toFinding(doc) : null;
   }
+}
+
+/**
+ * For each mined commit, what merges brought into it beside its base: the mined commits its history reaches first, through
+ * commits that were not mined. One the base has too is left out: a branch may have left the line there, with nothing of its
+ * own mined.
+ */
+function mergedParents(mined: { hash: string; base: string }[], parents: ReadonlyMap<string, string[]>): Map<string, string[]> {
+  const known = new Set(mined.map(m => m.hash).filter(Boolean)), out = new Map<string, string[]>();
+  for (const { hash, base } of mined) {
+    const own = parents.get(hash) ?? [];
+    if (!own.length || own.length === 1 && own[0] === base) continue;
+    const near = new Set<string>(), seen = new Set<string>([hash]), queue = [...own];
+    while (queue.length) {
+      const next = queue.pop()!;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (known.has(next)) near.add(next);
+      else queue.push(...parents.get(next) ?? []);
+    }
+    near.delete(base);
+    if (!near.size) continue;
+    const under = new Set<string>(), below = [base];
+    while (base && below.length) {
+      const next = below.pop()!;
+      if (under.has(next)) continue;
+      under.add(next);
+      near.delete(next);
+      if (!near.size) break;
+      below.push(...parents.get(next) ?? []);
+    }
+    if (near.size) out.set(hash, [...near].sort());
+  }
+  return out;
 }
 
 /** Snapshots as the check reads them: still in the history (not missing), ordered by commit date. */
@@ -277,16 +353,26 @@ export const mongoConformanceSnapshots: Required<IConformanceSnapshots> = {
   async lineage(projectId) {
     type Row = {
       _id: unknown; hash: string; fullHash?: string; date: Date; baseHash?: string; baselineStatus?: string; incompatibleBase?: string;
-      timelineIndex?: number | null; branches?: string[];
+      timelineIndex?: number | null; branches?: string[]; author?: string; title?: string;
     };
     const read = new Set(await BaseReadingModel.distinct("fullHash", { projectId }));
-    const docs = await SnapshotModel.find({ projectId, missingSince: null }).sort({ date: 1, _id: 1 })
-      .select("hash fullHash date baseHash baselineStatus incompatibleBase timelineIndex branches").lean<Row[]>();
+    const fields = "hash fullHash date baseHash baselineStatus incompatibleBase timelineIndex branches author title";
+    const [docs, gone, commits] = await Promise.all([
+      SnapshotModel.find({ projectId, missingSince: null }).sort({ date: 1, _id: 1 }).select(fields).lean<Row[]>(),
+      SnapshotModel.find({ projectId, missingSince: { $ne: null } }).sort({ missingSince: -1, _id: -1 }).select(fields).lean<Row[]>(),
+      CommitChangeModel.find({ projectId }).select("hash parents -_id").lean(),
+    ]);
+    const merged = mergedParents(docs.map(d => ({ hash: d.fullHash ?? "", base: d.baseHash || d.incompatibleBase || "" })), new Map(commits.map(c => [c.hash, c.parents])));
+    // An amend and a rebase keep the author and the author's date; one of the two also keeps the message or the place.
+    const written = (d: Row) => `${+new Date(d.date)} ${d.author ?? ""}`, before = new Map<string, Row[]>();
+    for (const d of gone) before.set(written(d), [...before.get(written(d)) ?? [], d]);
+    const rewrote = (d: Row) => (before.get(written(d)) ?? []).filter(o => o.title === d.title || (o.baseHash || o.incompatibleBase || "") === (d.baseHash || d.incompatibleBase || "")).map(o => String(o._id));
     return docs.map((d): LineageStep => ({
       id: String(d._id), hash: d.hash, fullHash: d.fullHash ?? "", date: d.date,
       base: d.baseHash || d.incompatibleBase || null, comparable: d.baselineStatus !== "incompatible",
       ...(d.baselineStatus === "incompatible" && read.has(d.incompatibleBase ?? "") ? { baseReadAgain: true } : {}),
       onDefault: d.timelineIndex === undefined ? null : d.timelineIndex !== null, branches: d.branches ?? [],
+      ...(merged.has(d.fullHash ?? "") ? { merged: merged.get(d.fullHash!)! } : {}), ...(rewrote(d).length ? { rewrote: rewrote(d) } : {}),
     }));
   },
   async baseReading(snapshotId) {

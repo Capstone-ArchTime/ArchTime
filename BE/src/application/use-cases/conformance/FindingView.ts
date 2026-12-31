@@ -18,7 +18,7 @@ export function githubRepository(repoUrl: string | null | undefined): string | n
 export const githubCommit = (repository: string | null, hash: string | null | undefined): string | null =>
   (repository && hash && HASH.test(hash) ? `${repository}/commit/${hash}` : null);
 
-export interface FindingView extends Omit<IConformanceFinding, "recurredFiles" | "notifiedTo" | "countedAt"> {
+export interface FindingView extends Omit<IConformanceFinding, "recurredFiles" | "notifiedTo" | "notifyClaim" | "countedAt"> {
   /** A fix asked for on a branch that was gone once the branch was merged, at `resolvedByHash`. */
   resolvedAtMerge: boolean;
   /** Null unless the problem had been resolved and is back. */
@@ -43,7 +43,7 @@ export class FindingPresenter {
     return findings.map(f => {
       const id = assignee(f);
       const { assigneeId: _hidden, ...decision } = f.decision ?? {};
-      const { recurredFiles: _files, notifiedTo: _told, countedAt: _counted, ...shown } = f;
+      const { recurredFiles: _files, notifiedTo: _told, notifyClaim: _claim, countedAt: _counted, ...shown } = f;
       return {
         ...shown, resolvedAtMerge: !!f.resolvedAtMerge, recurrence: recurrenceOf(f),
         decision: f.decision && !context.people ? decision as IConformanceFinding["decision"] : f.decision,

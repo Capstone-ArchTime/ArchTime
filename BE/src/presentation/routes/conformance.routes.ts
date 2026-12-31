@@ -27,7 +27,7 @@ export function createConformanceRouter(
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
-   *       200: { description: "{ basis: 'code', confirmed, baselineCommit, componentsWithoutPaths, head: { snapshotId, snapshotHash, commitDate } hoặc null (commit mới nhất đã kiểm trên nhánh mặc định), checks: [{ snapshotId, snapshotHash, commitDate, counts, checkedAt, stale }] }" }
+   *       200: { description: "{ basis: 'code', confirmed, baselineCommit, componentsWithoutPaths, head: { snapshotId, snapshotHash, commitDate } hoặc null (commit mới nhất đã kiểm trên nhánh mặc định), waiting: 'newest-commit' | 'diagram' | null (vì sao chưa báo ai về mã: commit mới nhất chưa được kiểm, hoặc sơ đồ, quy tắc đã đổi), checks: [{ snapshotId, snapshotHash, commitDate, counts, checkedAt, stale }] } — stale mà waiting = null và không có lượt kiểm nào đang chạy: kết quả theo quy tắc trước đây, là lịch sử của commit" }
    *   post:
    *     tags: [Conformance]
    *     summary: Kiểm tra các snapshot sau baseline với sơ đồ đã xác nhận (UC-40)
@@ -71,7 +71,7 @@ export function createConformanceRouter(
    *       - { in: query, name: type, schema: { type: string, enum: [forbidden-dependency, missing-required-dependency, undeclared-dependency, convention] } }
    *       - { in: query, name: limit, schema: { type: integer, maximum: 500 } }
    *     responses:
-   *       200: { description: "{ findings: [{ id, snapshotHash, type, severity, sourceName, targetName, files, imports, importCount, decision, explanation, resolutionStatus (open, fix_requested, resolved, accepted, dismissed), assigneeId, assigneeName, resolvedByHash, resolvedAt, resolvedAtMerge (việc sửa giao trên nhánh phụ, đã hết ở commit merge), recurredAfter, recurrence ({ after, place: same-files | other-files | some-files | unknown, filesBefore, filesSame, filesNew } hoặc null), commitUrl, resolvedByUrl }] }" }
+   *       200: { description: "{ findings: [{ id, snapshotHash, type, severity, sourceName, targetName, files, imports, importCount, decision, explanation, resolutionStatus (open, fix_requested, resolved, accepted, dismissed), assigneeId, assigneeName, resolvedByHash, resolvedAt, resolvedAtMerge (việc sửa giao trên nhánh phụ, đã hết ở commit merge), resolvedBranchGone (commit được giao sửa không còn trong kho; nhánh mặc định không có vấn đề ở resolvedByHash), recurredAfter, recurrence ({ after, place: same-files | other-files | some-files | unknown, filesBefore, filesSame, filesNew } hoặc null), commitUrl, resolvedByUrl }] }" }
    */
   router.get("/:id/conformance/findings", auth, projectRoleMiddleware("read"), controller.findings);
 
@@ -159,7 +159,7 @@ export function createConformanceRouter(
    *     security: [{ BearerAuth: [] }]
    *     parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
    *     responses:
-   *       200: { description: "{ findings, problems, sent, recipients }: recipients = số người còn thiếu ở lần này, 0 khi findings > 0 = không có ai để gửi; sent < recipients = chưa gửi được hết, bấm lại chỉ gửi người còn thiếu" }
+   *       200: { description: "{ findings, problems, sent, recipients }: recipients = số người còn thiếu ở lần này, 0 khi findings > 0 = không có ai để gửi; sent < recipients = chưa gửi được hết, bấm lại chỉ gửi người còn thiếu. Thêm waiting khi đang chờ kiểm commit mới nhất hoặc sơ đồ mới, lúc đó chưa gửi gì" }
    */
   router.post("/:id/conformance/notify", auth, projectRoleMiddleware("write"), controller.notify);
 

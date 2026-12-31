@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { IConformanceFinding } from "../../../domain/entities/ConformanceFinding.js";
 import type { UserLanguage } from "../../../domain/entities/User.js";
-import type { IConformanceRepository } from "../../../domain/interfaces/IConformanceRepository.js";
+import type { ConformanceWait, IConformanceRepository } from "../../../domain/interfaces/IConformanceRepository.js";
 import { ConflictError } from "../../../shared/errors/AppError.js";
-import type { CheckConformanceUseCase, ResolvedProblem } from "./ConformanceUseCases.js";
+import { onFindings, type CheckConformanceUseCase, type ResolvedProblem } from "./ConformanceUseCases.js";
 
 // After every fetch or mine the conformance check runs on its own, and the people who answer for the architecture hear
 // about what is new: one e-mail per project and run (RF-29, BR-34). It goes to the active project managers, and in a
@@ -55,7 +56,7 @@ const MAIL_TEXT = {
     intro: (project: string, n: number, errors: number) => `The conformance check of ${project} found ${plural(n, "new problem")} (${plural(errors, "error")}) where the code departs from the confirmed component diagram.`,
     review: "Review and decide",
     reviewLink: "Review and decide in ArchTime",
-    now: (hash: string) => `Checked up to commit ${hash} of the default branch: a dependency listed here is still there.`,
+    now: (hash: string) => `Checked up to commit ${hash} of the default branch, the newest one ArchTime has read: a dependency listed here is in the code there.`,
     message: "This one is about the message of that commit, not about the code as it is now.",
     open: "Open",
     why: (project: string) => `You get this because you manage ${project}. Each finding is e-mailed once.`,
@@ -75,7 +76,7 @@ const MAIL_TEXT = {
     intro: (project: string, n: number, errors: number) => `Kiểm tra tuân thủ của ${project} phát hiện ${n} vấn đề mới (${errors} lỗi) ở những chỗ mã nguồn lệch khỏi sơ đồ thành phần đã xác nhận.`,
     review: "Xem và quyết định",
     reviewLink: "Xem và quyết định trong ArchTime",
-    now: (hash: string) => `Đã kiểm tra tới commit ${hash} của nhánh mặc định: phụ thuộc nêu ở đây vẫn còn trong mã nguồn.`,
+    now: (hash: string) => `Đã kiểm tra tới commit ${hash} của nhánh mặc định, commit mới nhất ArchTime đã đọc: phụ thuộc nêu ở đây có trong mã nguồn tại đó.`,
     message: "Mục này nói về nội dung commit đó, không phải về mã nguồn hiện tại.",
     open: "Mở",
     why: (project: string) => `Bạn nhận email này vì bạn quản lý ${project}. Mỗi phát hiện chỉ được gửi một lần.`,
@@ -140,7 +141,7 @@ export function buildFindingsMail(projectName: string, findings: IConformanceFin
 
 export class FindingNotifier {
   constructor(
-    private readonly store: Pick<IConformanceRepository, "claimUnnotified" | "settleClaim" | "head">,
+    private readonly store: Pick<IConformanceRepository, "claimUnnotified" | "settleClaim" | "head" | "waiting">,
     private readonly directory: NotifierDirectory,
     private readonly send: SendMail,
     private readonly appUrl: string,
@@ -150,12 +151,14 @@ export class FindingNotifier {
   /**
    * E-mails what is new, to each person what they have not had yet. Returns how many findings were reported, to how many
    * of how many people who were still to be told: `recipients` 0 means nobody could be told, `sent` below `recipients`
-   * that the findings are given back for the others, for the next try.
+   * that the findings are given back for the others, for the next try. `waiting` is there while nothing can be said about
+   * the code (ConformanceWait): the check that is still to come tells it.
    */
-  async notify(projectId: string): Promise<{ findings: number; problems: number; sent: number; recipients: number }> {
-    const at = this.now();
-    const findings = await this.store.claimUnnotified(projectId, at);
-    if (!findings.length) return { findings: 0, problems: 0, sent: 0, recipients: 0 };
+  async notify(projectId: string): Promise<{ findings: number; problems: number; sent: number; recipients: number; waiting?: ConformanceWait }> {
+    const claim = randomUUID();
+    const { findings, wait } = await onFindings(projectId, async () => ({ findings: await this.store.claimUnnotified(projectId, this.now(), claim), wait: await this.store.waiting?.(projectId) }));
+    const waiting = wait ? { waiting: wait } : {};
+    if (!findings.length) return { findings: 0, problems: 0, sent: 0, recipients: 0, ...waiting };
     // What the e-mail lists: the same finding in several commits is one problem.
     const problems = summarize(findings).length;
     const told: string[] = [];
@@ -164,7 +167,7 @@ export class FindingNotifier {
       const [name, recipients, head] = await Promise.all([this.directory.projectName(projectId), this.directory.recipients(projectId), this.store.head(projectId)]);
       const missing = recipients.map(r => ({ r, news: findings.filter(f => !f.notifiedTo?.includes(idOf(r))) })).filter(m => m.news.length);
       // Everybody who is to hear about these has: the one it could not be sent to is no longer among them.
-      if (recipients.length && !missing.length) { done = true; return { findings: 0, problems: 0, sent: 0, recipients: 0 }; }
+      if (recipients.length && !missing.length) { done = true; return { findings: 0, problems: 0, sent: 0, recipients: 0, ...waiting }; }
       const page = `${this.appUrl.replace(/\/+$/, "")}/project-maintainer/conformance?project=${encodeURIComponent(projectId)}`;
       const linkOf = (id: string) => `${page}&finding=${encodeURIComponent(id)}`;
       // One e-mail per language and list of findings, each person getting theirs.
@@ -186,11 +189,11 @@ export class FindingNotifier {
         console.warn(`[conformance] could not e-mail findings of project ${projectId} to ${missing.length - told.length} of ${missing.length} people; they are tried again with the next run:`, reason instanceof Error ? reason.message : reason);
       }
       done = missing.length > 0 && !failed;
-      return { findings: findings.length, problems, sent: told.length, recipients: missing.length };
+      return { findings: findings.length, problems, sent: told.length, recipients: missing.length, ...waiting };
     } finally {
       // Nobody to tell, or not everybody told: the findings are given back, so they go out once they can be received (a
       // project manager added, an account verified, the mail server back); the app shows them as unread meanwhile (MSG26).
-      await this.store.settleClaim(projectId, at, told, done);
+      await onFindings(projectId, () => this.store.settleClaim(projectId, claim, told, done));
     }
   }
 }

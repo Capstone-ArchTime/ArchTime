@@ -141,11 +141,16 @@ told only when named project manager. Each problem is listed once with its newes
 
 A finding about the code is news only while the newest checked commit of the **default branch** still has it. What only a
 side branch had, or what was gone before the merge, stays in the history and is not announced by e-mail, bell or badge. A
-finding about a commit message belongs to that commit and is announced wherever the commit is.
+finding about a commit message belongs to that commit and is announced wherever the commit is. While the newest commit is
+not checked yet, or the diagram or the rules changed after its check, nothing about the code is sent.
+
+A decision follows its problem along **every parent of a merge**, so what was dismissed on a branch stays dismissed after
+the merge, also when the branch had pulled the default branch first. A problem that the default branch had fixed, and a
+merge brings back, is a recurrence and is asked about again.
 
 A finding must never be e-mailed twice, even if two runs overlap. The notifier therefore **claims** the open, undecided
-findings that nobody was told about by setting their `notifiedAt` in a single write; MongoDB applies the update per
-document atomically, so two concurrent claims take disjoint sets. Each finding also keeps **who** was told. When some
+findings that nobody was told about by setting their `notifiedAt` and a random claim id in one update; MongoDB applies it
+per document atomically, so two concurrent claims take disjoint sets, and each run sends only what carries its own id. Each finding also keeps **who** was told. When some
 recipients could not be reached the claim is released, and the next run sends it to those alone. What was told is carried
 to the same problem in the next commits, so a problem that goes on is not announced again.
 

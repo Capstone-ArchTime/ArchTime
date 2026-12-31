@@ -38,13 +38,13 @@ test('a long list is cut at ten problems and says how many more', () => {
 function claimStore(rows) {
   return {
     rows,
-    async claimUnnotified(_p, at) {
+    async claimUnnotified(_p, at, claim) {
       const taken = rows.filter(f => !f.notifiedAt && !f.decision && !f.outdated);
-      taken.forEach(f => { f.notifiedAt = at; });
+      taken.forEach(f => { f.notifiedAt = at; f.notifyClaim = claim; });
       return taken;
     },
-    async settleClaim(_p, at, told, done) {
-      rows.filter(f => f.notifiedAt === at).forEach(f => { f.notifiedTo = [...new Set([...f.notifiedTo ?? [], ...told])]; if (!done) f.notifiedAt = null; });
+    async settleClaim(_p, claim, told, done) {
+      rows.filter(f => f.notifyClaim === claim).forEach(f => { f.notifiedTo = [...new Set([...f.notifiedTo ?? [], ...told])]; if (!done) f.notifiedAt = null; });
     },
     async head() { return { snapshotId: 's9', snapshotHash: 'ccccccc', commitDate: day(3) }; },
   };
