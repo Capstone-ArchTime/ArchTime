@@ -5,6 +5,7 @@ import { askedColumns, lacksAll, sameColumn, startsFromOne, withoutConditions, t
 import { FILLER, meanings, overlap, rank } from "./documentSearch.js";
 import { isTotalOf, nfc, numbersIn, placesIn, RANGE, same, valuesOf, type Claim, type Place, type Row } from "./numberPlaces.js";
 import { asksDifference, belongTogether, besideInText, differenceOf, foreignIn, leftOut, NAME, notTheExtreme, outOfOrder, unknownIn, type Cell, type Read } from "./numberReadings.js";
+import { asksRatio, derivationsIn, isTimes, timesIn } from "./numberDerivations.js";
 import { inVietnamese, refuses } from "../../domain/mentor/answerFormat.js";
 import type { Section } from "./documentSources.js";
 
@@ -211,20 +212,25 @@ function refusedThough(evidence: readonly NumberEvidence[], question: string): N
 /** `before`: what did not fit in the answer this one replaces. */
 export function checkNumbers(evidence: readonly NumberEvidence[], question: string, answer: string, before: readonly NumberIssue[] = []): NumberIssue[] {
   const answered = nfc(answer), known = numbersIn(question), interval = asksInterval(question);
-  const written = numbersIn(answer), totals = written.filter(c => isTotalOf(answered, written, c)), claims = written.filter(c => !totals.includes(c));
-  if (!claims.length) return refuses(answer) || asksChange(question) ? refusedThough(evidence, question) : [];
+  const written = numbersIn(answer), totals = written.filter(c => isTotalOf(answered, written, c)), stated = written.filter(c => !totals.includes(c));
+  if (!stated.length) return refuses(answer) || asksChange(question) ? refusedThough(evidence, question) : [];
   const rows = tableRows(evidence);
   const places: Place[] = [
     ...rows.flatMap(row => row.cells.flatMap(c => placesIn(c.text, { row, column: c.column }, /%|percent|phần\s+trăm/iu.test(`${c.column} ${row.label} ${row.table}`)))),
     ...evidence.flatMap(e => rowOf(e.section) ? [] : placesIn(e.text)),
   ];
   const all = evidence.map(e => nfc(e.text)).join("\n"), score = asked(rows, question);
+  // "3.3 times as much" is in no document: held to the two values of the answer it comes from, which are checked themselves.
+  const standsFor = (c: Claim) => places.filter(p => !p.range && same(p.values, c.values) && (!c.percent || p.percent));
+  const derived = derivationsIn(answered, stated, standsFor).filter(d => d.from || d.wrong && !(d.kind === "ratio" ? timesIn(evidence.map(e => e.text), d.c) : standsFor(d.c).length));
+  const claims = stated.filter(c => !derived.some(d => d.c === c));
   // An answer can give an interval beside the value; one of nothing but intervals is no answer to a question about the value.
   const wantsRange = ASKS_RANGE.test(nfc(question).replace(NO_RANGE, " ")) || ASKS_RANGE.test(nfc(answer).replace(NO_RANGE, " ")) && claims.some(c => places.some(p => !p.range && same(p.values, c.values) && (!p.row || p.row.cells[0]?.column !== p.column && score.get(p.row)! > 0)));
   const issues: NumberIssue[] = [], text = answered, someRow = rows.some(r => (score.get(r) ?? 0) > 0);
   /** What stands between two numbers, without "of 234". */
   const betweenOf = (a: Claim, b: Claim) => { const t = totals.find(o => o.start >= a.end && o.end <= b.start); return t ? `% ${text.slice(t.end, b.start)}` : text.slice(a.end, b.start); };
   const say = (c: Claim, kind: NumberIssue["kind"], detail: string, label?: string) => { const value = c.raw + (c.percent ? "%" : ""); if (!issues.some(i => i.value === value && i.kind === kind)) issues.push({ kind, value, detail, ...(label ? { label } : {}) }); };
+  for (const d of derived) if (d.wrong) say(d.c, d.wrong.kind, d.wrong.detail);
   const found = new Map<Claim, Place[]>();
   for (const c of claims) {
     if (known.some(k => same(k.values, c.values)) || (LEVEL.test(text.slice(0, c.start)) || LEVEL_BEFORE.test(text.slice(c.end))) && rows.some(r => numbersIn(r.label).some(n => same(n.values, c.values)))) continue;
@@ -232,6 +238,7 @@ export function checkNumbers(evidence: readonly NumberEvidence[], question: stri
     if (!at.length) {
       if (!c.percent && c.values.some(v => spelled(all, v))) continue;
       if (asksDifference(question) && differenceOf(c, rows.filter(r => score.get(r)! > 0 || !someRow), r => askedColumns(question, r.cells.slice(1).map(x => x.column)).wanted)) continue;
+      if (asksRatio(question) && isTimes(answered, c) && differenceOf(c, rows.filter(r => score.get(r)! > 0 || !someRow), r => askedColumns(question, r.cells.slice(1).map(x => x.column)).wanted, true)) continue;
       say(c, "absent", `${c.raw}${c.percent ? "%" : ""} is not in the extracts.`);
       continue;
     }
@@ -442,7 +449,8 @@ export function numbersAsked(evidence: readonly NumberEvidence[], question: stri
  */
 export function numbersSettled(evidence: readonly NumberEvidence[], question: string, first: string, second: string, doubts: readonly NumberIssue[]): boolean {
   const rows = tableRows(evidence), score = asked(rows, question), known = numbersIn(question), last = nfc(question).split("\n").at(-1)!;
-  const of = (answer: string) => { const all = numbersIn(answer), text = nfc(answer); return all.filter(c => !known.some(k => same(k.values, c.values)) && !isTotalOf(text, all, c) && !LEVEL.test(text.slice(0, c.start)) && !LEVEL_BEFORE.test(text.slice(c.end))); };
+  const places = [...rows.flatMap(row => row.cells.flatMap(c => placesIn(c.text, { row, column: c.column }, inPercent(row)))), ...evidence.flatMap(e => rowOf(e.section) ? [] : placesIn(e.text))];
+  const of = (answer: string) => { const all = numbersIn(answer), text = nfc(answer), derived = derivationsIn(text, all, c => places.filter(p => !p.range && same(p.values, c.values))); return all.filter(c => !derived.some(d => d.c === c && d.from && !d.wrong) && !known.some(k => same(k.values, c.values)) && !isTotalOf(text, all, c) && !LEVEL.test(text.slice(0, c.start)) && !LEVEL_BEFORE.test(text.slice(c.end))); };
   const before = of(first), now = of(second);
   if (!now.length) return true;
   // The numbers were never in doubt, only what was said about them.

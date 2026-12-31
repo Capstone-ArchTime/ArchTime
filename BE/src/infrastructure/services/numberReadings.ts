@@ -104,9 +104,10 @@ export function outOfOrder(reads: readonly Read[], order: readonly string[][]): 
 
 /** "How much higher is A than B": the answer is worked out from two values. */
 export const asksDifference = (question: string) => /(?:hơn|chênh(?:\s+lệch)?|kém|tăng|giảm)(?:\s+(?!từ)[^\s?]+){0,8}?\s+(?:bao\s+nhiêu|mấy)|chênh\s+lệch|\bdifference\b|\bby\s+how\s+(?:much|many)\b|\bhow\s+(?:much|many)\b[^?]*\b(?:more|less|higher|lower|fewer|longer|shorter)\b|\bpercentage\s+points?\b/iu.test(lastLine(question));
-/** The number is the difference of two cells the question is about: of one row, or of one column. */
-export function differenceOf(claim: Claim, rows: readonly Row[], wanted: (r: Row) => readonly string[][]): boolean {
-  const digits = /[.,](\d+)$/.exec(claim.raw)?.[1].length ?? 0, fits = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b && claim.values.some(v => Math.abs(Math.abs(a - b) - Math.abs(v)) < 0.5 * 10 ** -digits + 1e-9);
+/** The number is the difference, or with `ratio` the quotient, of two cells the question is about: of one row, or of one column. */
+export function differenceOf(claim: Claim, rows: readonly Row[], wanted: (r: Row) => readonly string[][], ratio = false): boolean {
+  const digits = /[.,](\d+)$/.exec(claim.raw)?.[1].length ?? 0, worked = (a: number, b: number) => ratio ? Math.max(a, b) / Math.min(a, b) : Math.abs(a - b);
+  const fits = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b && (!ratio || a > 0 && b > 0) && claim.values.some(v => Math.abs(worked(a, b) - Math.abs(v)) < 0.5 * 10 ** -digits + 1e-9);
   const of = (r: Row, name: string) => valueIn(r.cells.find(c => c.column === name)?.text ?? "");
   return rows.some(r => {
     const names = wanted(r);
