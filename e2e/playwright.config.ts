@@ -15,6 +15,8 @@ const FE_PORT = Number(process.env.E2E_FE_PORT ?? 5174);
 const MONGODB_URI = process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/archtime_e2e';
 const FE_DIST = path.join(import.meta.dirname, '.fe-dist');
 export const SEED_FILE = path.join(import.meta.dirname, '.seed.json');
+/** Where the back end sends its e-mail: a mailbox the tests open on this computer (tests/mailbox.ts), never a real server. */
+export const SMTP_PORT = Number(process.env.E2E_SMTP_PORT ?? 2526);
 
 // Set to empty so BE/.env (read by dotenv, which never overrides a variable already set) cannot switch on an AI provider
 // or a payment gateway during the tests.
@@ -57,7 +59,9 @@ export default defineConfig({
         MONGODB_URI,
         CORS_ORIGIN: `http://localhost:${FE_PORT}`,
         JWT_SECRET: 'e2e-only-secret',
+        SMTP_HOST: '127.0.0.1', SMTP_PORT: String(SMTP_PORT),
         SMTP_USER: 'e2e', SMTP_PASS: 'e2e', SMTP_FROM: 'e2e@archtime.e2e',
+        ARCHTIME_ALLOW_LOCAL_REPOS: 'true', // conformance-git.spec.ts mines repositories it makes in a temporary folder
         WATCH_INTERVAL_MINUTES: '0',
         BILLING_RECONCILE_MINUTES: '0',
         E2E_SEED_OUT: SEED_FILE,

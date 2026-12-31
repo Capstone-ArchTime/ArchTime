@@ -42,6 +42,8 @@ export interface Finding {
   resolvedAt?: string | null;
   /** A fix asked for on a side branch that was no longer needed at the merge `resolvedByHash`. Older servers leave it out. */
   resolvedAtMerge?: boolean;
+  /** The commit it was found in left the repository (squashed, amended); the default branch is without it at `resolvedByHash`. */
+  resolvedBranchGone?: boolean;
   /** The problem had been fixed by this commit and is back. */
   recurredAfter?: string | null;
   /** Older servers leave it out. */
@@ -63,6 +65,9 @@ export interface Check {
 /** The latest background check of the workspace. */
 export interface CheckJob { id: string; status: string; progress: number; stage: string; error: string | null; finishedAt: string | null }
 
+/** The newest commit of the default branch is not checked yet, or the diagram or the rules changed since it was. */
+export type Waiting = 'newest-commit' | 'diagram';
+
 export interface Overview {
   confirmed: boolean;
   baselineCommit: string | null;
@@ -70,6 +75,8 @@ export interface Overview {
   checks: Check[];
   /** The newest checked commit of the default branch; null when there is none, absent from an older server. */
   head?: { snapshotId: string; snapshotHash: string; commitDate: string } | null;
+  /** Why findings about the code are not announced yet; null when nothing is awaited, absent from an older server. */
+  waiting?: Waiting | null;
   /** Null when no background check was ever started (or the server is older). */
   job?: CheckJob | null;
 }
@@ -207,7 +214,8 @@ export const problemsOf = (findings: readonly Finding[]): ReadonlySet<string> | 
 
 /**
  * Whether an open finding of an earlier commit or another branch is not a problem of the newest commit. False when that is not
- * known. A commit message never changes, so a convention finding is not judged by a later commit.
+ * known, as when the newest commit was itself checked under an earlier diagram or earlier rules (`atHead` is then null).
+ * A commit message never changes, so a convention finding is not judged by a later commit.
  */
 export function missingAtHead(f: Finding, head: Overview['head'], atHead: ReadonlySet<string> | null): boolean {
   if (!head || !atHead || f.type === 'convention' || f.snapshotId === head.snapshotId) return false;
@@ -268,6 +276,26 @@ export async function runCheck(projectId: string): Promise<{ jobId: string }> {
 
 export const isRunning = (job: CheckJob | null | undefined): job is CheckJob => !!job && (job.status === 'queued' || job.status === 'running');
 
+/**
+ * Why the new findings cannot be e-mailed now: a check is still running, or a check has to come first (`Waiting`). An older
+ * server does not say; there, the newest commit was checked against an older diagram or older rules, so its findings may be
+ * gone. The baseline itself is never checked again, so it does not count.
+ */
+export function mailBlocked(o: Pick<Overview, 'checks' | 'head' | 'job' | 'baselineCommit' | 'waiting'>): 'checking' | Waiting | null {
+  if (isRunning(o.job)) return 'checking';
+  if (o.waiting !== undefined) return o.waiting;
+  const head = o.checks.find(c => c.snapshotId === o.head?.snapshotId);
+  return head?.stale && !o.baselineCommit?.startsWith(head.snapshotHash) ? 'diagram' : null;
+}
+
+/**
+ * Whether a commit's findings are only its history: it was checked under an earlier diagram or earlier rules and no check is
+ * to come (the diagram was confirmed again after it). False for an older server, which does not say what is awaited.
+ */
+export function underEarlierRules(o: Pick<Overview, 'checks' | 'job' | 'waiting'>, snapshotId: string | undefined): boolean {
+  return o.waiting === null && !isRunning(o.job) && !!o.checks.find(c => c.snapshotId === snapshotId)?.stale;
+}
+
 /** Why a check could not start, in words: another job for the workspace is the usual reason. */
 export function startProblem(error: unknown): string {
   const status = (error as { status?: number })?.status;
@@ -279,7 +307,7 @@ export function startProblem(error: unknown): string {
 }
 
 /** `problems`: what the e-mail lists (the same finding in several commits counts once). */
-export interface NotifyResult { findings: number; problems?: number; sent: number; recipients: number }
+export interface NotifyResult { findings: number; problems?: number; sent: number; recipients: number; /** Findings about the code were held back. */ waiting?: Waiting | null }
 
 /** E-mails the new findings now (same rules as the automatic e-mail after a fetch or mine: each finding once). */
 export async function notifyFindings(projectId: string): Promise<NotifyResult> {
@@ -288,6 +316,12 @@ export async function notifyFindings(projectId: string): Promise<NotifyResult> {
 
 /** What to tell the project manager after pressing "E-mail new findings". */
 export function notifyMessage(r: NotifyResult): { kind: 'success' | 'info' | 'warning' | 'error'; text: string } {
+  if (r.waiting) {
+    const held = cx(r.waiting === 'diagram' ? 'heldDiagram' : 'heldNewest');
+    if (!r.findings) return { kind: 'info', text: held };
+    const rest = notifyMessage({ ...r, waiting: null });
+    return { kind: rest.kind === 'success' ? 'info' : rest.kind, text: `${rest.text} ${held}` };
+  }
   const n = r.problems ?? r.findings;
   const findings = cx('newFindings', { count: n });
   if (!r.findings) return { kind: 'info', text: cx('nothingNew') };

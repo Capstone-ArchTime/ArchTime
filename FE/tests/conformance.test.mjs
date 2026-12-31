@@ -138,3 +138,35 @@ test('the e-mail link of a finding keeps the finding on its way to the page', as
   assert.equal(legacyProjectRedirect('/project-maintainer/conformance', '?project=p1&finding=f1'), '/p/p1/manage/conformance?finding=f1');
   assert.equal(legacyProjectRedirect('/project-maintainer/conformance', '?project=p1&snapshotId=s1'), '/p/p1/manage/conformance?snapshotId=s1');
 });
+
+test('new findings are not e-mailed while a check runs or while the newest commit waits to be checked again', async () => {
+  const { mailBlocked } = await import('../src/features/conformance.ts');
+  const check = (snapshotId, stale) => ({ snapshotId, snapshotHash: `${snapshotId}000000`.slice(0, 7), stale });
+  const state = (more = {}) => ({ checks: [check('a', false), check('b', true)], head: { snapshotId: 'a' }, job: null, baselineCommit: null, ...more });
+  assert.equal(mailBlocked(state()), null, 'an old commit waiting for a check says nothing about the newest one');
+  assert.equal(mailBlocked(state({ job: { status: 'queued' } })), 'checking');
+  assert.equal(mailBlocked(state({ job: { status: 'failed' } })), null);
+  assert.equal(mailBlocked(state({ head: { snapshotId: 'b' } })), 'diagram');
+  for (const waiting of ['newest-commit', 'diagram', null]) assert.equal(mailBlocked(state({ head: { snapshotId: 'b' }, waiting })), waiting, 'the server knows better');
+  assert.equal(mailBlocked(state({ head: { snapshotId: 'b' }, baselineCommit: 'b000000ffff' })), null, 'no check would ever clear it');
+  assert.equal(mailBlocked(state({ head: null })), null);
+});
+
+test('what was held back is said, never as "nothing new" or as a mail that failed', async () => {
+  const { notifyMessage } = await import('../src/features/conformance.ts');
+  assert.deepEqual(notifyMessage({ findings: 0, sent: 0, recipients: 0, waiting: 'newest-commit' }), { kind: 'info', text: 'Findings about the code were not e-mailed: the newest commit of the default branch is not checked yet. Run the check first.' });
+  const some = notifyMessage({ findings: 1, sent: 2, recipients: 2, waiting: 'diagram' });
+  assert.equal(some.kind, 'info');
+  assert.match(some.text, /^E-mailed 1 new finding to 2 people\. Findings about the code were not e-mailed: the diagram or the rules changed/);
+});
+
+test("a commit's findings are only history when it was checked under earlier rules and no check is to come", async () => {
+  const { underEarlierRules } = await import('../src/features/conformance.ts');
+  const state = more => ({ checks: [{ snapshotId: 'old', stale: true }, { snapshotId: 'new', stale: false }], job: null, waiting: null, ...more });
+  assert.equal(underEarlierRules(state(), 'old'), true);
+  assert.equal(underEarlierRules(state(), 'new'), false);
+  assert.equal(underEarlierRules(state(), 'unknown'), false);
+  assert.equal(underEarlierRules(state({ waiting: 'diagram' }), 'old'), false, 'a check will bring it up to date');
+  assert.equal(underEarlierRules(state({ job: { status: 'running' } }), 'old'), false);
+  assert.equal(underEarlierRules(state({ waiting: undefined }), 'old'), false, 'an older server does not say');
+});

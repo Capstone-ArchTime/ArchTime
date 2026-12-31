@@ -6,7 +6,7 @@ import {
   describeNotification, fetchNotifications, listenForNotifications, markAllNotificationsRead, markNotificationRead, notificationLook, notificationTarget, timeAgo,
   type AppNotification,
 } from '@/features/notifications';
-import { refreshUnread } from '@/features/unread-findings';
+import { onFindingsSeen, refreshUnread } from '@/features/unread-findings';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -91,6 +91,18 @@ export default function NotificationBell({ userId }: { userId: string }) {
     const timer = setTimeout(() => setRinging(false), 1600);
     return () => clearTimeout(timer);
   }, [ringing]);
+
+  // Opening a workspace's findings is reading what the bell said about them, as it is for the badge in the menu.
+  useEffect(() => onFindingsSeen(projectId => {
+    void fetchNotifications(20)
+      .then(async ({ items: list }) => {
+        const read = list.filter(n => !n.readAt && n.kind === 'conformance.findings' && n.params.projectId === projectId);
+        if (!read.length) return;
+        await Promise.all(read.map(n => markNotificationRead(n.id)));
+        load();
+      })
+      .catch(() => { /* they stay unread in the bell; opening one still marks it */ });
+  }), [load]);
 
   const readAll = () => {
     setItems(list => list.map(x => (x.readAt ? x : { ...x, readAt: new Date().toISOString() })));
