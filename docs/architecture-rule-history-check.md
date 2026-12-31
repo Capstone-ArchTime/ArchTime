@@ -37,8 +37,9 @@ git grep -nE "from ['\"][^'\"]*infrastructure/" b60b1fc -- BE/src/application | 
 - Việc theo dõi đi theo cha thứ nhất của commit. 157 lần ghi nhận trên nhánh chính đều đã Resolved, nhưng 272 lần ghi nhận ở
   commit thuộc nhánh phụ vẫn mang trạng thái Open. Đó là bản ghi lịch sử, không phải lỗi hiện tại: tại `0337b37` luật này
   có 0 vi phạm. Tab Open và sức khỏe thành phần trên C4 chỉ đọc bản ghi của commit đang xem. API danh sách với
-  `status=open` mà không nêu commit thì trả cả các bản ghi này, và theo mã, email báo lỗi cũng
-  lấy chúng (chưa chạy thử).
+  `status=open` mà không nêu commit thì trả cả các bản ghi này. Email báo vi phạm luật
+  kiến trúc **không** lấy chúng: email chỉ nói về vi phạm còn ở commit mới nhất của nhánh chính. Đã chạy thử trên dữ liệu dựng
+  riêng với 272 bản ghi Open ở nhánh phụ và nhánh chính sạch: 0 email.
 - API trả 100 lần kiểm tra mới nhất, nên số tổng được đếm trong cơ sở dữ liệu.
 - Phép kiểm tra chỉ đọc import. Nó không cho biết phần mềm chạy đúng hay sai.
 - Sơ đồ 5 thành phần do nhóm đặt cho phép thử này, chưa phải kiến trúc đã được duyệt.

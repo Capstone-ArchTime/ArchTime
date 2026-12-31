@@ -17,6 +17,24 @@ a cookie. On two sites this is a third-party cookie, which Safari and Firefox re
 The cookie follows from the settings by itself: `GITHUB_CALLBACK_URL` on the same origin as `CORS_ORIGIN` gives `Lax`,
 otherwise `None`.
 
+## Before any deployment
+
+This holds for the two sites of today as well.
+
+- [ ] **Node 22.13 or later, or Node 24.** `engines` in both `package.json` files asks for it, because `pdfjs-dist` needs it. Render and
+      Vercel choose the version from there, so the version can change with the deployment: read it in the build log.
+- [ ] **Back end and site from the same commit, one right after the other.** An older site does not show an AI proposal: the run ends and
+      the components stay as they were. Nothing is lost, and the proposal waits for the new site.
+- [ ] **No job under way.** A restart ends a running mining or AI job; what was mined is kept.
+- [ ] **A backup of the database**, and the commit that runs now written down (`GET /api/health`).
+- [ ] **Nothing to migrate.** The collection `architecture_refinements` and the index `{kind, expiresAt}` of the sign-in steps are made at
+      the first start. The database user needs the right to create them.
+- [ ] **Secrets unchanged:** `JWT_SECRET`, `LLM_SECRET_KEY` and `OTP_PEPPER`. Another `LLM_SECRET_KEY` makes the stored AI keys unreadable.
+- [ ] **After it:** `GET /api/health` and `/version.json` name the commit; sign in by e-mail and with GitHub; open a workspace; run
+      *Refine with AI* on a test workspace, look at the proposal and discard it; ask the mentor.
+
+**Going back:** deploy the earlier commit of both. It does not read the proposals, and the stored components are in the form it knows.
+
 ## With Vercel in front (no new domain)
 
 `FE/vercel.json` already forwards `/api/*` to the Render service. It changes nothing by itself: the site calls the address in

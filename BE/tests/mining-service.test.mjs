@@ -217,7 +217,11 @@ test('milestones: tagged commits are mined first, the rest follows, nothing is m
   git('tag', 'v0.1.0', hashes[1]); // lightweight
   git('tag', '-a', 'v0.2.0', '-m', 'release', hashes[4]); // annotated: points at a tag object, peeled to the commit
   try {
+    const forecastOf = async (milestonesOnly) => { const e = await MiningService.estimate(project, { mode: 'milestones', force: false, milestonesOnly }); return [e.inRange, e.alreadyMined, e.toMine]; };
+    await settled(await MiningService.startScanJob(project._id, 'u1')); // brings the new tags
+    assert.deepEqual([await forecastOf(true), await forecastOf(false)], [[6, 0, 2], [6, 0, 6]], 'the estimate counts what that choice will mine');
     const only = await settled(await MiningService.startMiningJob(project._id, 'u1', { mode: 'milestones', force: false, milestonesOnly: true }));
+    assert.deepEqual([await forecastOf(true), await forecastOf(false)], [[6, 2, 0], [6, 2, 4]]);
     assert.equal(only.status, 'completed', only.error);
     assert.equal(only.total, 2, 'only the two releases');
     assert.deepEqual(fakes.snap.rows.map((s) => s.fullHash).sort(), [hashes[1], hashes[4]].sort());
