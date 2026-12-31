@@ -98,10 +98,11 @@ rejected; use that account's email/password login instead of automatic linking.
 The frontend verifies the resulting application session and restores an allowed
 destination, honoring Remember me. GitHub tokens are not stored in the browser.
 
-Pending OAuth requests and single-use handoff codes are held in backend memory
-(10 minutes and 60 seconds respectively). Run one backend instance for this
-setup; restarting it requires restarting sign-in. Use a shared expiring store
-before deploying multiple backend instances. HTTPS is required outside local
+The steps of a pending sign-in are kept in MongoDB, encrypted (10 minutes, then
+60 seconds for the handoff code), and each is taken once: a restart or another
+instance in between loses nothing. Mining jobs still need a single backend
+instance. To put the site and the API behind one address, see
+[docs/deployment-same-origin.md](docs/deployment-same-origin.md). HTTPS is required outside local
 development. Protocol reference: [GitHub OAuth web application flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps).
 
 React frontend for ArchTime.

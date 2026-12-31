@@ -33,8 +33,22 @@ function pdfjsFiles(): Plugin {
   };
 }
 
+/**
+ * /version.json: which commit this build is of, so anybody can tell what a site runs. The commit comes from the build's
+ * environment (Vercel sets VERCEL_GIT_COMMIT_SHA); without it the file says null, never a guess.
+ */
+function versionFile(): Plugin {
+  return {
+    name: 'archtime-version-file',
+    generateBundle() {
+      const commit = [process.env.ARCHTIME_COMMIT, process.env.VERCEL_GIT_COMMIT_SHA].map(v => v?.trim().toLowerCase()).find(v => v && /^[0-9a-f]{7,40}$/.test(v)) ?? null;
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ commit, builtAt: new Date().toISOString() }) });
+    },
+  };
+}
+
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react(), tailwindcss(), pdfjsFiles()],
+  plugins: [react(), tailwindcss(), pdfjsFiles(), versionFile()],
   define: {
     // The C4 demo data ships only with the dev server or a build made with VITE_C4_DEMO=true (an approved preview).
     // A compile-time constant, so a production build without the flag drops the demo and its data chunk entirely.
