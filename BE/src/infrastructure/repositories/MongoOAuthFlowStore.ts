@@ -2,8 +2,11 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 import type { IOAuthFlowStore, OAuthFlowKind } from "../../domain/interfaces/IOAuthFlowStore.js";
 import { OAuthFlowModel } from "../database/models/OAuthFlowModel.js";
 
-/** Records that may wait at once: starting a sign-in needs no account, so a flood must not fill the database. */
-export const MAX_WAITING_FLOWS = 5_000;
+/**
+ * Records of each kind that may wait at once: starting a sign-in needs no account, so a flood must not fill the database. The
+ * kinds are counted apart, so that starts nobody finishes never stand in the way of who is already back from GitHub or is linking an account.
+ */
+export const MAX_WAITING_FLOWS: Record<OAuthFlowKind, number> = { state: 5_000, handoff: 2_000, link: 1_000, "link-confirm": 1_000 };
 
 const hash = (text: string) => createHash("sha256").update(text).digest("base64url");
 const keyOf = (token: string, kind: string) => Buffer.from(hkdfSync("sha256", token, "archtime-oauth-flow", kind, 32));
@@ -21,11 +24,12 @@ function open<T>(token: string, kind: string, sealed: string): T {
 
 /** The one-time steps of the GitHub flow in MongoDB, shared by every server instance and kept over a restart. */
 export class MongoOAuthFlowStore implements IOAuthFlowStore {
-  constructor(private readonly now: () => number = Date.now, private readonly max = MAX_WAITING_FLOWS) {}
+  constructor(private readonly now: () => number = Date.now, private readonly max: Record<OAuthFlowKind, number> = MAX_WAITING_FLOWS) {}
 
   async put<T extends object>(kind: OAuthFlowKind, data: T, { ttlMs, proof }: { ttlMs: number; proof?: string }): Promise<string | null> {
     const now = this.now();
-    if (await OAuthFlowModel.countDocuments({ expiresAt: { $gt: new Date(now) } }).limit(this.max) >= this.max) return null;
+    const max = this.max[kind];
+    if (await OAuthFlowModel.countDocuments({ kind, expiresAt: { $gt: new Date(now) } }).limit(max) >= max) return null;
     const token = randomBytes(32).toString("base64url");
     await OAuthFlowModel.create({ kind, tokenHash: hash(token), proofHash: proof ? hash(proof) : "", data: seal(token, kind, data), expiresAt: new Date(now + ttlMs) });
     return token;

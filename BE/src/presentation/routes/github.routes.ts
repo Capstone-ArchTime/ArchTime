@@ -40,7 +40,8 @@ const byCookie = (secret: string) => `cookie:${secret}`, byPage = (handoff: stri
  * restart or another instance in between loses nothing.
  */
 export function createGitHubRouter(config: Config, identity: IGitHubIdentityProvider,
-  login: Pick<GitHubLoginUseCase, 'execute'>, users: IUserRepository, jwt: JwtTokenService, linking?: GitHubLinkUseCase, flows: IOAuthFlowStore = new InMemoryOAuthFlowStore()) {
+  login: Pick<GitHubLoginUseCase, 'execute'>, users: IUserRepository, jwt: JwtTokenService, linking?: GitHubLinkUseCase, flows: IOAuthFlowStore = new InMemoryOAuthFlowStore(),
+  mayStart: (req: Request) => Promise<boolean> = async () => true) {
   const router = Router();
   const cookieName = 'archtime_github';
   // Deployed, the web client is on another site than the API (vercel.app, onrender.com): its exchange call carries the
@@ -99,10 +100,12 @@ export function createGitHubRouter(config: Config, identity: IGitHubIdentityProv
       // One that cannot be used is refused here: going on without it would quietly fall back to the cookie.
       const handoff = req.query.handoff;
       if (handoff !== undefined && (typeof handoff !== 'string' || !HANDOFF.test(handoff))) { fail('invalid_state'); return; }
+      // A link ticket was given to a signed-in account and works once: only starts without one are counted.
+      if (!link && !await mayStart(req)) { fail('busy'); return; }
       const secret = randomBytes(32).toString('base64url'), verifier = randomBytes(32).toString('base64url');
       const flow: Flow = { verifier, ...(link ? { linkUserId: link.userId } : handoff ? { handoff } : {}) };
       const state = await flows.put('state', flow, { ttlMs: STATE_MS, proof: byCookie(secret) });
-      if (!state) { fail('unavailable'); return; }
+      if (!state) { fail('busy'); return; }
       res.cookie(cookieName, secret, { ...cookie, maxAge: STATE_MS });
       const url = new URL('/login/oauth/authorize', config.githubWebUrl || 'https://github.com');
       url.search = new URLSearchParams({ client_id: config.githubClientId, redirect_uri: config.githubCallbackUrl,
@@ -143,7 +146,7 @@ export function createGitHubRouter(config: Config, identity: IGitHubIdentityProv
    *           - Thành công: `{corsOrigin}/auth/github/callback#code={ticket}`
    *           - Lỗi: `{corsOrigin}/auth/github/callback#error={reason}`
    *
-   *           Các lý do lỗi: `invalid_state`, `cancelled`, `email_exists`, `no_email`, `network`, `unavailable`, `failed`
+   *           Các lý do lỗi: `invalid_state`, `cancelled`, `email_exists`, `no_email`, `network`, `busy`, `unavailable`, `failed`
    *           - Liên kết tài khoản: `{corsOrigin}/profile#github_confirm={code}`, chờ POST /link/confirm
    */
   router.get('/callback', async (req, res) => {

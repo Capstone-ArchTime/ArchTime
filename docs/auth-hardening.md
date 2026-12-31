@@ -138,7 +138,10 @@ hour by ArchTime, whatever the number of attacking IPs. One IP can cause at most
   test whether an address has an account, at most 3 times an hour per address and 10 an hour per IP. Verifying also
   answers differently for an address that has a pending code and one that has none.
 - Servers whose clocks differ by seconds blur the edge of a window; they do not change the limits.
-- GitHub login is not covered here.
+- GitHub sign-in: one address starts at most 120 sign-ins in 10 minutes. The browser is on its way to GitHub then, so the
+  answer is the callback page with `error=busy`, not a 429. The steps that wait in MongoDB are capped by kind (5,000 starts,
+  2,000 handoffs, 1,000 links, 1,000 link confirmations), so starts that nobody finishes do not stop those who are already back
+  from GitHub. A link ticket belongs to a signed-in account and works once; it is not counted by address.
 
 ## Frontend
 

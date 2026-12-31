@@ -63,6 +63,11 @@ export const AUTH_LIMITS = {
     /** Per address and IP. */
     email: { limit: 10, windowSeconds: FIFTEEN_MINUTES },
   },
+  /**
+   * Starting a GitHub sign-in: each start keeps a record for ten minutes, for anyone who asks. One address stays far below
+   * what the store holds for everybody (MAX_WAITING_FLOWS), and a whole class can still sign in from one school network.
+   */
+  githubStart: { ip: { limit: 120, windowSeconds: 10 * MINUTE } },
   /** Activating an invited account: a 256-bit token, and a bcrypt hash per request, as for a password reset. */
   activate: {
     ip: { limit: 30, windowSeconds: FIFTEEN_MINUTES },
@@ -83,6 +88,10 @@ const emailAndIp = (req: Request) => {
 
 const by = (name: string, limits: { limit: number; windowSeconds: number }, key: RateLimitPolicy["key"], extra: Partial<RateLimitPolicy> = {}): RateLimitPolicy =>
   ({ name, ...limits, key, ...extra });
+
+/** Whether this address may start another GitHub sign-in. The browser is on its way to GitHub, so the route answers with a page, not with 429. */
+export const githubStartAllowed = (limiter: IRateLimiter) => async (req: Request): Promise<boolean> =>
+  (await limiter.hit(`github-start:ip:${normalizeLimitKey(ip(req))}`, AUTH_LIMITS.githubStart.ip.limit, AUTH_LIMITS.githubStart.ip.windowSeconds)).allowed;
 
 /** One middleware per route. The cheap per-IP check always comes first. */
 export function createAuthRateLimits(limiter: IRateLimiter): Record<"register" | "resendOtp" | "forgotPassword" | "verifyEmail" | "login" | "resetPassword" | "activate", RequestHandler> {

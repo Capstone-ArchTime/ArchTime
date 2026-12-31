@@ -7,7 +7,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import express from 'express';
 import mongoose from 'mongoose';
 import { createGitHubRouter, signInOptions } from '../src/presentation/routes/github.routes.ts';
-import { MongoOAuthFlowStore } from '../src/infrastructure/repositories/MongoOAuthFlowStore.ts';
+import { AUTH_LIMITS, githubStartAllowed } from '../src/presentation/middlewares/authRateLimits.ts';
+import { MAX_WAITING_FLOWS, MongoOAuthFlowStore } from '../src/infrastructure/repositories/MongoOAuthFlowStore.ts';
 import { OAuthFlowModel } from '../src/infrastructure/database/models/OAuthFlowModel.ts';
 import { GitHubIdentityService } from '../src/infrastructure/services/GitHubIdentityService.ts';
 import { ConflictError } from '../src/shared/errors/AppError.ts';
@@ -25,12 +26,12 @@ const s256 = text => createHash('sha256').update(text).digest('base64url');
 const listen = async app => { const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r)); return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r => server.close(r)) }; };
 
 /** One server instance; a new one with the same database is the server after a restart, or another beside it. */
-async function instance({ web, api, login = async () => 'user1', callback = 'http://localhost:4000/api/auth/github/callback', cors = FE } = {}) {
+async function instance({ web, api, login = async () => 'user1', callback = 'http://localhost:4000/api/auth/github/callback', cors = FE, mayStart } = {}) {
   const config = { githubClientId: 'id', githubClientSecret: 'client-secret', githubCallbackUrl: callback, corsOrigin: cors, githubWebUrl: web };
   const identity = web ? new GitHubIdentityService('id', 'client-secret', callback, fetch, { web, api }) : { identify: async () => ({ id: '1', email: 'a@b.test', name: 'A' }) };
   const app = express(); app.use(express.json());
   app.use('/api/auth/github', createGitHubRouter(config, identity, { execute: login }, { findById: async id => ({ id, role: 'developer-analyst', isVerified: true, tokenVersion: 0 }) },
-    { generateTokens: id => ({ accessToken: `access-${id}`, refreshToken: 'refresh' }) }, undefined, new MongoOAuthFlowStore()));
+    { generateTokens: id => ({ accessToken: `access-${id}`, refreshToken: 'refresh' }) }, undefined, new MongoOAuthFlowStore(), mayStart));
   const { base, close } = await listen(app);
   const call = (path, options = {}) => fetch(`${base}/api/auth/github${path}`, { redirect: 'manual', ...options });
   return { close, call,
@@ -82,12 +83,29 @@ test('a step is over when its time is, before MongoDB has removed it', async t =
   assert.deepEqual(await store.take('state', again, 'p'), { verifier: 'v' }, 'none of these used it up');
   const ttl = (await OAuthFlowModel.listIndexes()).find(i => i.key.expiresAt);
   assert.equal(ttl.expireAfterSeconds, 0);
-  const small = new MongoOAuthFlowStore(() => now, 1);
+  const small = new MongoOAuthFlowStore(() => now, { state: 1, handoff: 1, link: 1, 'link-confirm': 1 });
   assert.ok(await small.put('state', {}, { ttlMs: 1000 }));
   assert.equal(await small.put('state', {}, { ttlMs: 1000 }), null, 'a flood is refused');
+  for (const kind of ['handoff', 'link', 'link-confirm']) assert.ok(await small.put(kind, {}, { ttlMs: 1000 }), `starts nobody finishes leave room for ${kind}`);
   now += 1001;
   assert.ok(await small.put('state', {}, { ttlMs: 1000 }), 'what is over takes no room');
   await OAuthFlowModel.deleteMany({});
+});
+
+test('one address that starts too many sign-ins is told so on the page, keeps no record, and can finish what it began', async t => {
+  if (!connected) return t.skip('MongoDB is not reachable');
+  const counts = new Map(), { limit, windowSeconds } = AUTH_LIMITS.githubStart.ip;
+  assert.ok(limit < MAX_WAITING_FLOWS.state / 10 && windowSeconds >= 600, 'one address stays far below what everybody shares');
+  const limiter = { hit: async (key, max) => { const n = (counts.get(key) ?? 0) + 1; counts.set(key, n); return { allowed: n <= max }; } };
+  const a = await instance({ mayStart: githubStartAllowed(limiter) });
+  try {
+    const { cookie, state } = await a.start();
+    for (let i = 1; i < limit; i++) await limiter.hit([...counts.keys()][0], limit);
+    const before = await OAuthFlowModel.countDocuments(), refused = await a.call('/');
+    assert.equal(refused.status, 302); assert.equal(hashOf(refused).get('error'), 'busy');
+    assert.equal(await OAuthFlowModel.countDocuments(), before);
+    assert.ok(hashOf(await a.callback(state, cookie)).get('code'));
+  } finally { await a.close(); await OAuthFlowModel.deleteMany({}); }
 });
 
 test('the database holds no code, cookie, verifier or account that could be used', async t => {

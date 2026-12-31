@@ -22,5 +22,6 @@ const OAuthFlowSchema = new Schema<IOAuthFlowDocument>({
 }, { versionKey: false });
 // MongoDB removes what is over about once a minute; the store checks the time itself.
 OAuthFlowSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+OAuthFlowSchema.index({ kind: 1, expiresAt: 1 });
 
 export const OAuthFlowModel = mongoose.model<IOAuthFlowDocument>("OAuthFlow", OAuthFlowSchema);
