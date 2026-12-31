@@ -145,6 +145,32 @@ run("of many who apply at once one succeeds, and a newer proposal takes the plac
   assert.ok(rows.every(r => r.accepted && r.createdBy === USER && r.attempts === 1 && r.issues === 0));
 });
 
+run("two people who decide at once, on applying or on discarding, never both succeed, and the map follows the one who did", async () => {
+  const other = String(new mongoose.Types.ObjectId()), agree = ["replaces-manual", "unsupported-moves"];
+  const apply = (id, who) => ArchitectureService.applyRefinement(projectId, id, { snapshotId, acknowledge: agree }, who);
+  for (let i = 0; i < 24; i++) {
+    await given("manual", false);
+    const before = await stored();
+    use(byName(true));
+    const { id } = (await refine()).refinement, applies = i % 2 === 0;
+    const later = async () => { await new Promise(done => setTimeout(done, i / 2)); return applies ? apply(id, other) : ArchitectureService.discardRefinement(projectId, id, other); };
+    const tries = await Promise.allSettled([apply(id, USER), later()]), won = tries.findIndex(t => t.status === "fulfilled");
+    assert.equal(tries.filter(t => t.status === "fulfilled").length, 1, `round ${i}`);
+    const record = await ArchitectureRefinementModel.findById(id).lean(), used = applies || won === 0;
+    assert.deepEqual([record.status, String(record.decidedBy), await stored() !== before], [used ? "applied" : "discarded", [USER, other][won], used], `round ${i}`);
+  }
+});
+
+run("a proposal that finds the components changed while it is applied is given back, undecided", async t => {
+  await given("manual", false);
+  use(byName());
+  const { id } = (await refine()).refinement, real = ArchitectureMappingModel.findOneAndUpdate;
+  t.mock.method(ArchitectureMappingModel, "findOneAndUpdate", function (filter, ...rest) { return real.call(this, { ...filter, updatedAt: new Date(0) }, ...rest); }, { times: 1 });
+  await assert.rejects(ArchitectureService.applyRefinement(projectId, id, { snapshotId, acknowledge: ["replaces-manual"] }, USER), conflict("GROUPING_CHANGED"));
+  const record = await ArchitectureRefinementModel.findById(id).lean();
+  assert.deepEqual([record.status, record.decidedBy ?? null, record.decidedAt ?? null], ["pending", null, null]);
+});
+
 run("discarding changes nothing, a script applies at once, and a benchmark leaves no proposal", async () => {
   await given("manual", true);
   const before = await stored();

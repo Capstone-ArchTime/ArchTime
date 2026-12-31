@@ -431,14 +431,20 @@ export class ArchitectureService {
     const { requires } = await this.refinement(projectId, id);
     const agreed = Array.isArray(input.acknowledge) ? input.acknowledge : [];
     if (requires.some(need => !agreed.includes(need))) throw new DecisionConflictError("Applying this proposal needs your confirmation first.", "CONFIRMATION_REQUIRED", requires);
-    // Only the components it was compared with are replaced: of two people who decide at once, one is told that they changed.
+    // Of all who decide at once, apply or discard, the first takes the decision and the others are told that it was made.
+    const decision = { status: "applied" as const, decidedBy: userId, decidedAt: new Date() };
+    if (!await ArchitectureRefinementModel.findOneAndUpdate({ _id: r._id, status: "pending" }, { $set: decision }).lean()) throw new DecisionConflictError("This refinement does not wait for a decision.", "ALREADY_DECIDED");
+    const release = () => ArchitectureRefinementModel.updateOne({ _id: r._id, ...decision }, { $set: { status: "pending" }, $unset: { decidedBy: 1, decidedAt: 1 } });
+    // Only the components it was compared with are replaced; if they were changed in the meantime, the proposal is given back.
     const mapping = await ArchitectureMappingModel.findOneAndUpdate(
       { projectId, snapshotId: r.snapshotId, updatedAt: r.basedOn },
       { $set: { algorithmVersion: r.algorithmVersion, graphHash: r.graphHash, generator: "cluster+llm", options: r.options, components: r.components, receipt: r.receipt } },
       { new: true },
-    ).lean();
-    if (!mapping) throw new DecisionConflictError("The components of this snapshot were changed in the meantime.", "GROUPING_CHANGED");
-    await ArchitectureRefinementModel.updateOne({ _id: r._id }, { $set: { status: "applied", decidedBy: userId, decidedAt: new Date() } });
+    ).lean().catch(async error => { await release(); throw error; });
+    if (!mapping) {
+      await release();
+      throw new DecisionConflictError("The components of this snapshot were changed in the meantime.", "GROUPING_CHANGED");
+    }
     return this.payload(snapshot, graph!, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
   }
 
