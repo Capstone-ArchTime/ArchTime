@@ -154,6 +154,10 @@ export interface AIModelUsage {
   tokensLimit: number;
   /** Cost this month, at the prices set under AI Models. */
   costUsd: number;
+  /** Runs not in that cost, because their model has no price. */
+  unpricedRuns?: number;
+  /** Runs this month. */
+  runs?: number;
   requestsToday: number;
   /** Average model latency of this month's runs; the last health check when there were none. */
   avgLatencyMs: number;
@@ -166,6 +170,8 @@ export interface AIModelsHealthResponse {
     models: AIModelUsage[];
     defaultModel: string;
     totalCostUsd: number;
+    unpricedRuns?: number;
+    runs?: number;
     totalTokensUsed: number;
   };
 }
@@ -205,7 +211,7 @@ export async function getAIModelsHealth(signal?: AbortSignal): Promise<AIModelsH
     const u = monthBy.get(m.id);
     return {
       id: m.id, model: m.displayName, provider: m.provider,
-      tokensUsed: u?.totalTokens ?? 0, tokensLimit: 0, costUsd: u?.cost ?? 0,
+      tokensUsed: u?.totalTokens ?? 0, tokensLimit: 0, costUsd: u?.cost ?? 0, unpricedRuns: u?.unpricedRuns, runs: u?.runs,
       requestsToday: todayBy.get(m.id)?.runs ?? 0,
       avgLatencyMs: Math.round(u?.avgLatencyMs ?? m.health?.latencyMs ?? 0),
       status: HEALTH[m.health?.status ?? 'unknown'] ?? 'unknown',
@@ -217,7 +223,7 @@ export async function getAIModelsHealth(signal?: AbortSignal): Promise<AIModelsH
     const u = monthBy.get(`env:${list.serverConfig.model}`);
     models.push({
       id: null, model: list.serverConfig.model, provider: list.serverConfig.provider ?? '',
-      tokensUsed: u?.totalTokens ?? 0, tokensLimit: 0, costUsd: u?.cost ?? 0,
+      tokensUsed: u?.totalTokens ?? 0, tokensLimit: 0, costUsd: u?.cost ?? 0, unpricedRuns: u?.unpricedRuns, runs: u?.runs,
       requestsToday: todayBy.get(`env:${list.serverConfig.model}`)?.runs ?? 0,
       avgLatencyMs: Math.round(u?.avgLatencyMs ?? 0), status: 'unknown', lastChecked: '',
     });
@@ -228,6 +234,7 @@ export async function getAIModelsHealth(signal?: AbortSignal): Promise<AIModelsH
       models,
       defaultModel: defaultModel?.displayName ?? list.serverConfig.model ?? '',
       totalCostUsd: month.totals.cost ?? 0,
+      unpricedRuns: month.totals.unpricedRuns, runs: month.totals.runs,
       totalTokensUsed: month.totals.totalTokens ?? 0,
     },
   };

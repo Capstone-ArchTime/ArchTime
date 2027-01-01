@@ -29,4 +29,14 @@ export async function readPreview(projectId: string, fileId: string, signal: Abo
   return blob;
 }
 
+/** The server has nothing to turn Word files and decks into pages with: trying again cannot help, downloading does. */
+export const cannotPreview = (error: unknown): boolean => {
+  const e = error as { status?: number; reason?: string; raw?: string } | null;
+  return e?.status === 503 && (e.reason === 'no_converter' || !e.reason && /^Document preview is not available on this server\b/.test(e.raw ?? ''));
+};
+
 export class NotAPdf extends Error { constructor() { super('not a PDF'); this.name = 'NotAPdf'; } }
+
+/** What the reader says when the server already knows that the mentor cannot answer about documents here. */
+export const documentMentorProblem = (state: { available: boolean; reason: string | null } | null | undefined): 'mentorLocal' | 'mentorDown' | null =>
+  (state?.available !== false ? null : state.reason === 'local_model_required' ? 'mentorLocal' : 'mentorDown');

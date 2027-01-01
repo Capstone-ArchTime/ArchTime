@@ -2,6 +2,7 @@
 // neither loses nor repeats one. One session per account and workspace: nothing of one is ever read by another.
 
 import { ApiError, apiRequest } from '../api/client.ts';
+import { isAiUnavailable } from '../i18n/index.ts';
 import { askBody, askMentor, isElementFocus } from './ask-ai.ts';
 import type { AskAnswer, AskFocus } from './ask-ai.ts';
 import { fromStored, lastModel, readLabelCheck } from './chat-history.ts';
@@ -44,10 +45,10 @@ const server: MentorTransport = {
 };
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : '');
-/** When the same question may be asked again; undefined when the server refused the question itself (400, 402, 403, 404). */
+/** When the same question may be asked again; undefined when the server refused the question itself (400, 402, 403, 404) or its AI is not set up. */
 function retryAt(error: unknown): number | undefined {
   if (!(error instanceof ApiError)) return 0;
-  if (error.status !== 429 && error.status < 500) return undefined;
+  if (error.status !== 429 && error.status < 500 || isAiUnavailable(error)) return undefined;
   return error.retryAfter ? Date.now() + error.retryAfter * 1000 : 0;
 }
 /** The exchanges the server is told about. A question that got no answer is left out with its error, so turns stay in pairs. */

@@ -98,8 +98,11 @@ export async function apiDownload(path: string, options: RequestInit = {}, timeo
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       const code = typeof body?.error?.code === 'string' ? body.error.code : undefined;
-      const message = typeof body?.error?.message === 'string' ? localizeServerMessage(body.error.message, code) : response.status === 403 ? translate('err.noPermissionDownload') : translate('err.downloadFailed', { status: response.status });
-      throw new ApiError(message, response.status, typeof body?.error?.code === 'string' ? body.error.code : undefined);
+      const message = typeof body?.error?.message === 'string' ? localizeServerMessage(body.error.message, code, undefined, typeof body.error.reason === 'string' ? body.error.reason : undefined) : response.status === 403 ? translate('err.noPermissionDownload') : translate('err.downloadFailed', { status: response.status });
+      const problem = new ApiError(message, response.status, code, undefined, typeof body?.error?.message === 'string' ? body.error.message : undefined);
+      if (typeof body?.error?.reason === 'string') problem.reason = body.error.reason;
+      problem.retryAfter = retryAfterOf(response, body);
+      throw problem;
     }
     return { blob: await response.blob(), filename: downloadName(response.headers.get('Content-Disposition')) };
   } catch (error) {
@@ -123,7 +126,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, tim
         : (typeof body?.error === 'string' ? body.error : body?.message);
       // The server's sentence in the page language when there is a translation (see localizeServerMessage).
       const detail = typeof serverMsg === 'string' && serverMsg.trim()
-        ? localizeServerMessage(serverMsg, code)
+        ? localizeServerMessage(serverMsg, code, undefined, typeof body?.error?.reason === 'string' ? body.error.reason : undefined)
         : response.status === 403
           ? translate('err.noPermissionView')
           : response.status === 409

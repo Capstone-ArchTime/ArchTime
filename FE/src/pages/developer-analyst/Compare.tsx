@@ -27,7 +27,7 @@ import { readBy } from '@/features/extractor';
 import CompareDiagram, { GROUP_HEIGHT, GROUP_WIDTH } from '@/components/compare/CompareDiagram';
 import CompareFilesDrawer from '@/components/compare/CompareFilesDrawer';
 import { OTHER, buildCompareGraph, layoutCompareGraph, compareFiles } from '@/features/compare-graph';
-import { getComponentMatch } from '@/features/component-matching';
+import { getComponentMatch, revisionsWithoutComponents } from '@/features/component-matching';
 import { askedRevisions, compareModeFor, defaultPairFor, isNewer, newestFirst, releaseTag, revisionsFor, targetAfter } from '@/features/compare-revisions';
 import type { AskedPair, CompareMode } from '@/features/compare-revisions';
 import { withPair } from '@/features/compare-link';
@@ -60,7 +60,7 @@ const MSG = defineMessages({
   noReleases: 'Fewer than two tagged releases have been mined, so any two commits can be compared. Mine by tags (milestones) to compare releases.',
   releaseHint: 'Comparing two releases: what changed in the architecture first, then in the components; files are the detail.',
   fileDetails: 'File and folder detail', fileDetailsHint: 'Which folders, files and imports changed between the two versions.',
-  openArchitecture: 'Open this version\u2019s architecture to group its components', componentsTitle: 'Components',
+  componentsTitle: 'Components',
   versionsTitle: 'Architecture versions', versionsHint: '● confirmed by a project manager · ○ detected (a tag or a marked commit)',
   confirmVersion: 'Confirm this version', unconfirmVersion: 'Take the confirmation back', markMilestone: 'Mark the After commit as a milestone',
   unmarkMilestone: 'Unmark the After milestone', versionFailed: 'Could not update the version.', milestone: 'milestone',
@@ -99,7 +99,7 @@ const MSG = defineMessages({
   noReleases: 'Mới mine được dưới hai release có tag, nên đang so sánh giữa hai commit bất kỳ. Hãy mine theo tag (milestone) để so sánh theo release.',
   releaseHint: 'So sánh hai release: thay đổi kiến trúc trước, rồi đến thành phần; chi tiết theo tệp nằm ở cuối.',
   fileDetails: 'Chi tiết theo tệp và thư mục', fileDetailsHint: 'Thư mục, tệp và import nào đã thay đổi giữa hai phiên bản.',
-  openArchitecture: 'Mở kiến trúc của phiên bản này để gom thành phần', componentsTitle: 'Thành phần',
+  componentsTitle: 'Thành phần',
   versionsTitle: 'Các phiên bản kiến trúc', versionsHint: '● đã được quản lý dự án xác nhận · ○ phát hiện (tag hoặc commit được đánh dấu)',
   confirmVersion: 'Xác nhận phiên bản này', unconfirmVersion: 'Bỏ xác nhận', markMilestone: 'Đánh dấu commit Sau là milestone',
   unmarkMilestone: 'Bỏ đánh dấu milestone của commit Sau', versionFailed: 'Không cập nhật được phiên bản.', milestone: 'milestone',
@@ -156,7 +156,7 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
   useMentorPage({projectId:selectedProjectId,view:'compare',snapshotId:snapshotsLoaded && targetId || undefined});
   const [compareData, setCompareData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(false);
-  const [match, setMatch] = useState<{ result: ComponentMatchResult | null; error: string | null; loading: boolean; baseId: string; targetId: string } | null>(null);
+  const [match, setMatch] = useState<{ result: ComponentMatchResult | null; error: string | null; loading: boolean; baseId: string; targetId: string; missing?: string[] } | null>(null);
   // Releases when at least two tagged commits were mined (CF-07), else any commit.
   const [mode, setMode] = useState<CompareMode>('commit');
   const [releasesAvailable, setReleasesAvailable] = useState(false);
@@ -265,7 +265,10 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
     setMatch({ result: null, error: null, loading: true, baseId: base, targetId: target });
     getComponentMatch(projectId, base, target)
       .then(result => setMatch(cur => (cur && cur.baseId === base && cur.targetId === target ? { ...cur, result, loading: false } : cur)))
-      .catch(err => setMatch(cur => (cur && cur.baseId === base && cur.targetId === target ? { ...cur, error: err instanceof Error ? err.message : m('matchFailed'), loading: false } : cur)));
+      .catch(async err => {
+        const missing = await revisionsWithoutComponents(projectId, [base, target], err);
+        setMatch(cur => (cur && cur.baseId === base && cur.targetId === target ? { ...cur, error: err instanceof Error ? err.message : m('matchFailed'), missing, loading: false } : cur));
+      });
   };
 
   // The architecture of both versions, for the first answer: how the style and the layers changed.
@@ -599,8 +602,7 @@ const Compare: React.FC<{ onC4?: (base?: string, target?: string) => void; top?:
         {match && (
           <section aria-label={m('componentsTitle')} className="space-y-2">
             {match.result?.extraction?.comparable === false && <Alert type="warning" showIcon message={m('incompatibleMatch')} />}
-            <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} canReview={canManage} />
-            {match.error && selectedProjectId && <p className="text-xs"><Link className="text-[var(--at-link)] hover:underline" to={`/workspace/${encodeURIComponent(selectedProjectId)}#project=${encodeURIComponent(selectedProjectId)}&snapshot=${encodeURIComponent(match.targetId)}`}>{m('openArchitecture')}</Link></p>}
+            <ComponentMatchPanel projectId={selectedProjectId} baseId={match.baseId} targetId={match.targetId} result={match.result} error={match.error} loading={match.loading} missing={match.missing?.map(id => ({ id, name: shortOf(id) }))} canReview={canManage} />
           </section>
         )}
 

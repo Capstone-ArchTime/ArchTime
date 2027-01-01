@@ -12,7 +12,7 @@ import { canAccess } from '@/auth/permissions';
 import type { Role } from '@/auth/permissions';
 import { setSignInNotice } from '@/auth/session';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
-import { formatCost, formatTokens, getMyRuns } from '@/features/llm-api';
+import { formatCostTotal, formatTokens, getMyRuns } from '@/features/llm-api';
 import { ORGANIZATION_ROLE_LABELS, summarizeLearning } from '@/features/my-work';
 import { getMyPaths } from '@/features/onboarding-api';
 import { listOrganizations } from '@/features/organizations-api';
@@ -414,7 +414,7 @@ export default function Profile() {
 
       {tiles.includes('ai') && <Tile icon={<Gauge size={16} className={iconClass} />} title={m('aiUsage')} load={aiTotals}>{t => <>
         <p className="text-2xl font-bold">{m('runs', { count: t.runs })}</p>
-        <p className="text-xs text-[var(--at-muted)]">{m('usageLine', { tokens: formatTokens(t.totalTokens), cost: formatCost(t.cost) })}</p>
+        <p className="text-xs text-[var(--at-muted)]">{m('usageLine', { tokens: formatTokens(t.totalTokens), cost: formatCostTotal(t) })}</p>
         <TileLinks role={role} links={[['/ai-usage', m('seeDetails')]]} />
       </>}</Tile>}
     </div>}

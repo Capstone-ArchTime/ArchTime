@@ -5,6 +5,7 @@ import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { nestedPanel, pillLink, sectionTitle, statCard, statLabel } from './admin-ui';
 import { apiRequest } from '@/api/client';
 import { getAdminUsers, getAdminAuditLogs, getAIModelsHealth } from '@/features/admin-api';
+import { costTotal, formatCostTotal } from '@/features/llm-api';
 import type { AdminUser, AdminAuditLog, AIModelUsage } from '@/features/admin-api';
 import { attention, getServices, getSystemMetrics, type ServiceStatus, type SystemMetrics, type Usage } from '@/features/admin-system';
 import { formatDateTime, formatNumber } from '@/i18n/format';
@@ -18,9 +19,9 @@ const MSG = defineMessages({
   requests: '{n} requests today · {ms}ms avg', tokens: 'Tokens', cost: 'Cost', users: 'User overview', totalAccounts: 'Total accounts', active: 'Active', pending: 'Pending invitations', suspended: 'Suspended',
   notMeasured: 'Not measured', usedOf: '{used} of {total} GB used', process: 'ArchTime uses {mb} MB', jobLine: '{running} running · {queued} queued', jobFailed: '{n} failed so far', days: '{d} d {h} h', hours: '{h} h {min} min',
   version: 'Version {v}', commit: 'commit {c}', built: 'built {date}', versionUnknown: 'This server does not say which version it runs.', noAnswer: 'Could not load this part: {reason}',
-  database: 'Database', git: 'Git', email: 'Email', aiProviders: 'AI providers', notSetUp: 'not set up', quota: 'Usage and quotas', q_credits: 'AI credits this month, whole server', q_storage: 'Database size (MB)', quotaScope: 'Only what this server measures. Limits of the hosting provider are not known here.', quotaLine: '{used} of {limit}', quotaNoLimit: '{used} (no limit)', quotaResets: 'starts again {date}',
+  database: 'Database', git: 'Git', email: 'Email', aiProviders: 'AI providers', secrets: 'Saved keys and tokens', documentPreview: 'Word and PowerPoint preview', notSetUp: 'not set up', quota: 'Usage and quotas', q_credits: 'AI credits this month, whole server', q_storage: 'Database size (MB)', quotaScope: 'Only what this server measures. Limits of the hosting provider are not known here.', quotaLine: '{used} of {limit}', quotaNoLimit: '{used} (no limit)', quotaResets: 'starts again {date}',
   attention: 'Needs attention', a_database: 'The database answers badly or not at all. Check that it is running and that this server may connect to it.', a_git: 'Git does not work on this server, so no repository can be read. Check that it is installed.',
-  a_email: 'Email cannot be sent. New accounts and password resets wait for a code that will not arrive: check the mail settings of the server.', a_ai: 'An AI provider does not answer. Grouping by dependencies still works. Check its key and state under AI models.',
+  a_email: 'Email cannot be sent. New accounts and password resets wait for a code that will not arrive: check the mail settings of the server.', k_aiModels: 'AI models', k_gitTokens: 'repositories', k_organizationCredentials: 'organizations', k_jiraTokens: 'Jira', a_oldKeys: 'Some saved keys or tokens use an older encryption secret. They still work; keep that secret on the server until they are entered again.', a_secrets: 'Some saved keys or tokens (AI, Jira or repositories) can no longer be read. This happens when the encryption secret of the server changed: have it checked before anyone enters the keys again.', a_noDefault: 'No default AI model is chosen, so the mentor and other AI features cannot answer. Choose one under AI models.', a_ai: 'An AI provider does not answer. Grouping by dependencies still works. Check its key and state under AI models.',
   a_memory: 'Little memory is left. Let running jobs finish before starting a large one.', a_disk: 'Little disk space is left. New repositories may fail to copy: free some space first.', a_stalled: 'A job has stopped making progress. Open the jobs, stop it and start it again: finished batches are kept.',
   a_failed: 'Some jobs failed. Open the jobs to see why and which can be tried again.', a_quota: 'A quota is almost used up.', openJobs: 'Open jobs', openModels: 'Open AI models',
   recent: 'Recent activity', noRecent: 'No recent activity.', viewAll: 'View all activity →',
@@ -32,9 +33,9 @@ const MSG = defineMessages({
   requests: '{n} yêu cầu hôm nay · TB {ms}ms', tokens: 'Token', cost: 'Chi phí', users: 'Tổng quan người dùng', totalAccounts: 'Tổng tài khoản', active: 'Hoạt động', pending: 'Lời mời đang chờ', suspended: 'Tạm ngưng',
   notMeasured: 'Không đo được', usedOf: 'đã dùng {used} trên {total} GB', process: 'ArchTime dùng {mb} MB', jobLine: '{running} đang chạy · {queued} đang chờ', jobFailed: '{n} thất bại từ trước tới nay', days: '{d} ngày {h} giờ', hours: '{h} giờ {min} phút',
   version: 'Phiên bản {v}', commit: 'commit {c}', built: 'build {date}', versionUnknown: 'Máy chủ này không cho biết đang chạy phiên bản nào.', noAnswer: 'Không tải được phần này: {reason}',
-  database: 'Cơ sở dữ liệu', git: 'Git', email: 'Email', aiProviders: 'Nhà cung cấp AI', notSetUp: 'chưa cấu hình', quota: 'Mức dùng và hạn mức', q_credits: 'Credit AI tháng này, toàn máy chủ', q_storage: 'Dung lượng cơ sở dữ liệu (MB)', quotaScope: 'Chỉ gồm số máy chủ này đo được. Hạn mức của nhà cung cấp hạ tầng không biết được ở đây.', quotaLine: '{used} trên {limit}', quotaNoLimit: '{used} (không giới hạn)', quotaResets: 'tính lại từ {date}',
+  database: 'Cơ sở dữ liệu', git: 'Git', email: 'Email', aiProviders: 'Nhà cung cấp AI', secrets: 'Khoá và token đã lưu', documentPreview: 'Xem trước Word và PowerPoint', notSetUp: 'chưa cấu hình', quota: 'Mức dùng và hạn mức', q_credits: 'Credit AI tháng này, toàn máy chủ', q_storage: 'Dung lượng cơ sở dữ liệu (MB)', quotaScope: 'Chỉ gồm số máy chủ này đo được. Hạn mức của nhà cung cấp hạ tầng không biết được ở đây.', quotaLine: '{used} trên {limit}', quotaNoLimit: '{used} (không giới hạn)', quotaResets: 'tính lại từ {date}',
   attention: 'Cần xử lý', a_database: 'Cơ sở dữ liệu trả lời kém hoặc không trả lời. Hãy kiểm tra nó đang chạy và máy chủ này được phép kết nối.', a_git: 'Git không chạy được trên máy chủ này nên không đọc được repository nào. Hãy kiểm tra Git đã được cài.',
-  a_email: 'Không gửi được email. Tài khoản mới và việc đặt lại mật khẩu sẽ đợi một mã không tới: hãy kiểm tra cấu hình gửi thư của máy chủ.', a_ai: 'Có nhà cung cấp AI không trả lời. Nhóm theo phụ thuộc vẫn dùng được. Hãy kiểm tra khoá và tình trạng ở Mô hình AI.',
+  a_email: 'Không gửi được email. Tài khoản mới và việc đặt lại mật khẩu sẽ đợi một mã không tới: hãy kiểm tra cấu hình gửi thư của máy chủ.', k_aiModels: 'mô hình AI', k_gitTokens: 'repository', k_organizationCredentials: 'tổ chức', k_jiraTokens: 'Jira', a_oldKeys: 'Có khoá hoặc token đã lưu bằng khoá mã hoá cũ. Hiện vẫn dùng được; hãy giữ khoá cũ trên máy chủ cho tới khi nhập lại hết.', a_secrets: 'Có khoá hoặc token đã lưu (AI, Jira hoặc repository) không còn đọc được. Điều này xảy ra khi khoá mã hoá của máy chủ bị đổi: hãy kiểm tra khoá đó trước khi nhập lại từng khoá.', a_noDefault: 'Chưa chọn mô hình AI mặc định nên mentor và các tính năng AI khác chưa trả lời được. Hãy chọn một mô hình ở Mô hình AI.', a_ai: 'Có nhà cung cấp AI không trả lời. Nhóm theo phụ thuộc vẫn dùng được. Hãy kiểm tra khoá và tình trạng ở Mô hình AI.',
   a_memory: 'Bộ nhớ sắp hết. Hãy để các tác vụ đang chạy xong rồi mới bắt đầu tác vụ lớn.', a_disk: 'Ổ đĩa sắp đầy. Có thể không chép được repository mới: hãy giải phóng dung lượng trước.', a_stalled: 'Có tác vụ không còn tiến triển. Hãy mở danh sách tác vụ, dừng nó rồi chạy lại: các lô đã xong vẫn được giữ.',
   a_failed: 'Có tác vụ thất bại. Mở danh sách tác vụ để xem lý do và tác vụ nào chạy lại được.', a_quota: 'Có hạn mức sắp dùng hết.', openJobs: 'Mở tác vụ', openModels: 'Mở Mô hình AI',
   recent: 'Hoạt động gần đây', noRecent: 'Không có hoạt động gần đây.', viewAll: 'Xem mọi hoạt động →',
@@ -42,7 +43,8 @@ const MSG = defineMessages({
 type HealthWord = 'healthy' | 'degraded' | 'down' | 'unknown';
 const healthWord = (s: string) => (['healthy', 'degraded', 'down', 'unknown'].includes(s) ? translate(MSG, s as HealthWord) : s);
 
-const SERVICES = ['database', 'git', 'email', 'aiProviders'] as const;
+const KINDS = ['aiModels', 'gitTokens', 'organizationCredentials', 'jiraTokens'] as const;
+const SERVICES = ['database', 'git', 'email', 'aiProviders', 'secrets', 'documentPreview'] as const;
 const gb = (bytes: number) => formatNumber(bytes / 1024 ** 3, { maximumFractionDigits: 1 });
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : '');
 
@@ -68,7 +70,7 @@ export default function Dashboard() {
   const [logsLoading, setLogsLoading] = useState(true);
 
   const [aiModels, setAiModels] = useState<AIModelUsage[]>([]);
-  const [aiTotalCost, setAiTotalCost] = useState(0);
+  const [aiTotalCost, setAiTotalCost] = useState<{ cost: number; unpricedRuns?: number; runs?: number }>({ cost: 0 });
   const [aiTotalTokens, setAiTotalTokens] = useState(0);
   const [aiDefaultModel, setAiDefaultModel] = useState('');
   const [aiLoading, setAiLoading] = useState(true);
@@ -120,7 +122,7 @@ export default function Dashboard() {
     getAIModelsHealth(controller.signal)
       .then(res => {
         setAiModels(res.data.models);
-        setAiTotalCost(res.data.totalCostUsd);
+        setAiTotalCost({ cost: res.data.totalCostUsd, unpricedRuns: res.data.unpricedRuns, runs: res.data.runs });
         setAiTotalTokens(res.data.totalTokensUsed);
         setAiDefaultModel(res.data.defaultModel);
       })
@@ -142,6 +144,7 @@ export default function Dashboard() {
   const version = metrics?.version ?? health?.version, commit = metrics?.commit ?? health?.commit;
   const build = [version && m('version', { v: version }), commit && m('commit', { c: commit.slice(0, 8) }), metrics?.builtAt && m('built', { date: formatDateTime(metrics.builtAt) })].filter(Boolean).join(' · ');
   const urgent = attention(services, metrics);
+  const lostKeys = services.flatMap(s => s.unreadable ?? []).map(({ kind, count }) => { const own = KINDS.find(k => k === kind); return `${own ? m(`k_${own}`) : kind}: ${count}`; }).join(', ');
   const serviceName = (name: string) => { const own = SERVICES.find(s => s === name); return own ? m(own) : name; };
   const loadError = (reason: string | null) => reason !== null && <p role="alert" className="mb-3 text-sm text-[var(--at-danger)]">{m('noAnswer', { reason })}</p>;
 
@@ -175,9 +178,9 @@ export default function Dashboard() {
       {urgent.length > 0 && <section className={featurePanel} aria-labelledby="needs-attention">
         <h3 id="needs-attention" className={`${sectionTitle} mb-3`}>{m('attention')}</h3>
         <ul className="space-y-2 text-sm">{urgent.map(a => <li key={a} className="flex flex-wrap items-baseline gap-x-2">
-          <span>{m(`a_${a}`)}</span>
+          <span>{m(`a_${a}`)}{a === 'secrets' && lostKeys && ` (${lostKeys})`}</span>
           {(a === 'stalled' || a === 'failed') && <Link to="/system-administrator/mining-jobs" className="text-[var(--at-link)]">{m('openJobs')}</Link>}
-          {a === 'ai' && <Link to="/system-administrator/ai-models" className="text-[var(--at-link)]">{m('openModels')}</Link>}
+          {(a === 'ai' || a === 'noDefault') && <Link to="/system-administrator/ai-models" className="text-[var(--at-link)]">{m('openModels')}</Link>}
         </li>)}</ul>
       </section>}
 
@@ -251,7 +254,7 @@ export default function Dashboard() {
             <div className="grid gap-4 mb-6 sm:grid-cols-3">
               <div className={nestedPanel}>
                 <p className={statLabel}>{m('totalCost')}</p>
-                <p className="text-2xl font-bold text-[var(--at-link)] mt-2">${aiTotalCost.toFixed(aiTotalCost > 0 && aiTotalCost < 1 ? 4 : 2)}</p>
+                <p className="text-2xl font-bold text-[var(--at-link)] mt-2">{costTotal(aiTotalCost).value}</p>{costTotal(aiTotalCost).note && <p className="text-xs text-[var(--at-muted)]">{costTotal(aiTotalCost).note}</p>}
               </div>
               <div className={nestedPanel}>
                 <p className={statLabel}>{m('totalTokens')}</p>
@@ -281,7 +284,7 @@ export default function Dashboard() {
                     </div>
                     <div className="text-right">
                       <p className="text-[var(--at-muted)]">{m('cost')}</p>
-                      <p>${model.costUsd.toFixed(model.costUsd > 0 && model.costUsd < 1 ? 4 : 2)}</p>
+                      <p>{formatCostTotal({ cost: model.costUsd, unpricedRuns: model.unpricedRuns, runs: model.runs })}</p>
                     </div>
                     <Tag color={model.status === 'healthy' ? 'green' : model.status === 'degraded' ? 'gold' : model.status === 'down' ? 'red' : 'default'}>
                       {healthWord(model.status)}

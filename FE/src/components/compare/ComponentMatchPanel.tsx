@@ -13,6 +13,8 @@ import { defineMessages, useMessages } from '@/i18n/define';
 const MSG = defineMessages({
   split: 'Split', merged: 'Merged', restructured: 'Restructured', added: 'Added', removed: 'Removed', renamed: 'Renamed', kept: 'Kept',
   files: '({count} files)', files_one: '(1 file)', showFewer: 'Show fewer', showAll: 'Show all {n} files', became: 'became',
+  missing: 'Not grouped into components yet: {list}. Both revisions need components before they can be matched.', missingOpen: 'Open {name} to group its components',
+  missingAsk: 'Ask a project manager of this workspace to group them. The file comparison below does not need components.',
   evidence: 'Evidence: {count} shared files', evidence_one: 'Evidence: 1 shared file', title: 'Component Matching',
   intro: 'Which component became which. Components are matched through the files they share, not by name, so a component renamed by a new grouping is still recognised.',
   matching: 'Matching components…', openBase: 'Open base revision in workspace', openTarget: 'Open target revision in workspace', label: 'Component matching',
@@ -34,6 +36,8 @@ const MSG = defineMessages({
 }, {
   split: 'Tách', merged: 'Gộp', restructured: 'Tái cấu trúc', added: 'Thêm', removed: 'Xoá', renamed: 'Đổi tên', kept: 'Giữ nguyên',
   files: '({count} tệp)', showFewer: 'Thu gọn', showAll: 'Hiện cả {n} tệp', became: 'trở thành',
+  missing: 'Chưa được nhóm thành thành phần: {list}. Cả hai phiên bản cần có thành phần thì mới đối chiếu được.', missingOpen: 'Mở {name} để nhóm thành phần',
+  missingAsk: 'Hãy nhờ quản lý dự án của không gian làm việc này nhóm giúp. Phần so sánh tệp bên dưới không cần thành phần.',
   evidence: 'Bằng chứng: {count} tệp dùng chung', title: 'Đối chiếu thành phần',
   intro: 'Thành phần nào trở thành thành phần nào. Thành phần được đối chiếu qua các tệp dùng chung, không theo tên, nên thành phần bị đổi tên do cách nhóm mới vẫn được nhận ra.',
   matching: 'Đang đối chiếu thành phần…', openBase: 'Mở phiên bản gốc trong không gian làm việc', openTarget: 'Mở phiên bản đích trong không gian làm việc', label: 'Đối chiếu thành phần',
@@ -154,13 +158,15 @@ function Row({ row, review, onReview, regrouped }: { row: ChangeRow; review?: Ch
 
 const workspaceLink = (projectId: string, snapshotId: string) => `/workspace/${projectId}${serializeHash({ project: projectId, snapshot: snapshotId })}`;
 
-export default function ComponentMatchPanel({ projectId, baseId, targetId, result, error, loading, canReview = false }: {
+export default function ComponentMatchPanel({ projectId, baseId, targetId, result, error, loading, missing = [], canReview = false }: {
   projectId: string;
   baseId: string;
   targetId: string;
   result: ComponentMatchResult | null;
   error: string | null;
   loading: boolean;
+  /** The revisions without components, when that is the error: only these are opened from here. */
+  missing?: readonly { id: string; name: string }[];
   /** Managers confirm or reject detected changes (CF-07); everyone sees the decisions. */
   canReview?: boolean;
 }) {
@@ -214,10 +220,14 @@ export default function ComponentMatchPanel({ projectId, baseId, targetId, resul
       <section className="shrink-0">
         {header}
         <div className="bg-[var(--at-panel)] border border-[var(--at-warn)]/30 p-5 text-xs text-[var(--at-text)] space-y-3" role="status">
-          <div className="flex items-start gap-2"><AlertTriangle size={14} className="text-[var(--at-warn)] shrink-0 mt-0.5" /><span>{error}</span></div>
+          <div className="flex items-start gap-2"><AlertTriangle size={14} className="text-[var(--at-warn)] shrink-0 mt-0.5" /><span>{missing.length ? m('missing', { list: missing.map(s => s.name).join(m('and')) }) : error}</span></div>
+          {missing.length > 0 && !canReview && <p>{m('missingAsk')}</p>}
           <div className="flex flex-wrap gap-4">
-            <Link className="text-[var(--at-link)] hover:underline" to={workspaceLink(projectId, baseId)}>{m('openBase')}</Link>
-            <Link className="text-[var(--at-link)] hover:underline" to={workspaceLink(projectId, targetId)}>{m('openTarget')}</Link>
+            {missing.length ? canReview && missing.map(s => <Link key={s.id} className="text-[var(--at-link)] hover:underline" to={workspaceLink(projectId, s.id)}>{m('missingOpen', { name: s.name })}</Link>)
+              : baseId !== targetId && <>
+                <Link className="text-[var(--at-link)] hover:underline" to={workspaceLink(projectId, baseId)}>{m('openBase')}</Link>
+                <Link className="text-[var(--at-link)] hover:underline" to={workspaceLink(projectId, targetId)}>{m('openTarget')}</Link>
+              </>}
           </div>
         </div>
       </section>

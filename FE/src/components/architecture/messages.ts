@@ -23,7 +23,7 @@ export const ARCH = defineMessages({
   minimapLabel: 'Minimap: click or drag to move around the diagram', diagramLabel: 'Architecture diagram. Scroll to pan, Ctrl and scroll to zoom.',
   // AI model picker and run usage
   recommended: 'Recommended', default: 'Default', external: 'External', local: 'Local', score: 'Score {value}', fewRuns: ' (few runs)', success: '{pct} success', noRuns: 'No runs yet · ',
-  estimate: '~{tokens} tokens, ~{cost}', perMillion: '{in}/{out} per 1M in/out',
+  estimateUnpriced: '~{tokens} tokens, no price set', chooseModel: 'Choose an AI model', notUsable: 'cannot be used now', unpriced: 'no price set', estimate: '~{tokens} tokens, ~{cost}', perMillion: '{in}/{out} per 1M in/out',
   nameOnly: 'Here the model only names the components found by clustering.', whichModel: 'Which AI model groups and names the components.', aiModel: 'AI model',
   thanks: 'Thanks, this counts towards the model\'s score.', rateFailed: 'Could not save your rating.', usageFor: 'AI usage for this result',
   model: 'Model', input: 'Input', output: 'Output', total: 'Total', estimated: ' (estimated)', time: 'Time', cost: 'Cost', attempts: 'Attempts', useful: 'Useful?', yesUseful: 'Useful', notUseful: 'Not useful',
@@ -67,7 +67,7 @@ export const ARCH = defineMessages({
   issues: 'Vấn đề', nothingWrong: 'Không phát hiện vấn đề nào. Khớp với đồ thị import: {verified}.', issuesWhole: 'Vấn đề của toàn bản đồ', problems: 'Vấn đề', suggestions: 'Gợi ý',
   minimapLabel: 'Bản đồ thu nhỏ: bấm hoặc kéo để di chuyển quanh sơ đồ', diagramLabel: 'Sơ đồ kiến trúc. Cuộn để di chuyển, giữ Ctrl và cuộn để thu phóng.',
   recommended: 'Đề xuất', default: 'Mặc định', external: 'Bên ngoài', local: 'Cục bộ', score: 'Điểm {value}', fewRuns: ' (ít lượt chạy)', success: '{pct} thành công', noRuns: 'Chưa có lượt chạy · ',
-  estimate: '~{tokens} token, ~{cost}', perMillion: '{in}/{out} mỗi 1 triệu token vào/ra',
+  estimateUnpriced: '~{tokens} token, chưa nhập giá', chooseModel: 'Chọn mô hình AI', notUsable: 'hiện không dùng được', unpriced: 'chưa nhập giá', estimate: '~{tokens} token, ~{cost}', perMillion: '{in}/{out} mỗi 1 triệu token vào/ra',
   nameOnly: 'Ở đây mô hình chỉ đặt tên cho các thành phần tìm được bằng phân cụm.', whichModel: 'Mô hình AI dùng để nhóm và đặt tên các thành phần.', aiModel: 'Mô hình AI',
   thanks: 'Cảm ơn, đánh giá này được tính vào điểm của mô hình.', rateFailed: 'Không lưu được đánh giá của bạn.', usageFor: 'Mức dùng AI cho kết quả này',
   model: 'Mô hình', input: 'Vào', output: 'Ra', total: 'Tổng', estimated: ' (ước tính)', time: 'Thời gian', cost: 'Chi phí', attempts: 'Số lần thử', useful: 'Hữu ích?', yesUseful: 'Hữu ích', notUseful: 'Không hữu ích',

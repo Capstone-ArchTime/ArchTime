@@ -4,8 +4,8 @@ import type { ColumnsType } from 'antd/es/table';
 import { FlaskConical, Star } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import {
-  formatCompactTokens, formatCost, formatMs, formatPercent, formatTokens, getAdminModels, getBenchmark, getBenchmarks, getBenchmarkTargets, getLeaderboard,
-  getLlmUsage, healthColor, startBenchmark, statusColor, statusLabel, updateLlmSettings,
+  costTotal, formatCompactTokens, formatCost, formatCostTotal, formatMs, formatPercent, formatRunCost, formatTokens, getAdminModels, getBenchmark, getBenchmarks, getBenchmarkTargets, getLeaderboard,
+  getLlmUsage, healthColor, priceStateOf, startBenchmark, statusColor, statusLabel, updateLlmSettings,
 } from '@/features/llm-api';
 import type { AdminModel, BenchmarkDetail, BenchmarkSummary, BenchmarkTarget, Leaderboard, LeaderboardRow, ScorePreset, UsageReport, UsageRow } from '@/features/llm-api';
 import { drawingStats } from '@/features/llm-run-view';
@@ -96,7 +96,7 @@ function TokensByDay({ rows, days }: { rows: UsageRow[]; days: number }) {
         {series.map(s => {
           const total = s.row?.totalTokens ?? 0;
           return <Tooltip key={s.day} title={<div className="text-xs"><p className="font-medium">{formatDate(s.day)}</p>
-            {s.row ? <><p>{tx('inOut', { input: formatTokens(s.row.inputTokens), output: formatTokens(s.row.outputTokens) })}</p><p>{tx('runsCost', { runs: formatTokens(s.row.runs), cost: formatCost(s.row.cost) })}</p></> : <p>{tx('noRunsDay')}</p>}</div>}>
+            {s.row ? <><p>{tx('inOut', { input: formatTokens(s.row.inputTokens), output: formatTokens(s.row.outputTokens) })}</p><p>{tx('runsCost', { runs: formatTokens(s.row.runs), cost: formatCostTotal(s.row) })}</p></> : <p>{tx('noRunsDay')}</p>}</div>}>
             <div className="group flex h-full flex-1 items-end" role="img" aria-label={tx('dayTokens', { day: s.day, n: formatTokens(total) })}>
               <div className="w-full rounded-t-[4px] bg-[var(--at-accent)] group-hover:bg-[var(--at-link-hover)]" style={{ height: total ? `${Math.max(2, (total / max) * 100)}%` : 0 }} />
             </div>
@@ -112,7 +112,8 @@ function ScoreBar({ value }: { value: number }) {
   return <div className="flex items-center gap-2 min-w-32"><Progress percent={value} showInfo={false} size="small" strokeColor="var(--at-accent)" className="!m-0 flex-1" /><span className="text-sm w-10 text-right">{value.toFixed(1)}</span></div>;
 }
 
-const leaderboardColumns = (): ColumnsType<LeaderboardRow> => [
+/** `unpriced`: the models without a price, whose 0 is not a cost. */
+const leaderboardColumns = (unpriced: ReadonlySet<string>): ColumnsType<LeaderboardRow> => [
   { title: '#', width: 40, render: (_, __, i) => i + 1 },
   { title: tx('model'), render: (_, r) => <div>
     <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{r.displayName}</span>{r.recommended && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{tx('recommended')}</Tag>}{!r.enabled && <Tag>{tx('off')}</Tag>}{r.health !== 'unknown' && r.health !== 'up' && <Tag color={healthColor[r.health]}>{r.health}</Tag>}</div>
@@ -124,10 +125,12 @@ const leaderboardColumns = (): ColumnsType<LeaderboardRow> => [
   { title: <Tooltip title={tx('matchesTip')}>{tx('matches')}</Tooltip>, align: 'right', render: (_, r) => (typeof r.stats.agreementMean === 'number' ? formatPercent(Math.max(0, r.stats.agreementMean)) : '–') },
   { title: <Tooltip title={tx('stabilityTip')}>{tx('stability')}</Tooltip>, align: 'right', render: (_, r) => r.stats.n ? <Tooltip title={tx('stabilityDetail', { success: formatPercent(r.stats.successRate), first: formatPercent(r.stats.firstPassRate), errors: formatPercent(r.stats.providerErrorRate) })}>{formatPercent(r.components.stability)}</Tooltip> : '–' },
   { title: <Tooltip title={tx('latencyTip')}>{tx('latency')}</Tooltip>, align: 'right', render: (_, r) => r.stats.accepted ? <span className="text-xs">{formatMs(r.stats.latencyPer100)} <span className="text-[var(--at-muted)]">({formatMs(r.stats.latencyP95Ms)})</span></span> : '–' },
-  { title: <Tooltip title={tx('costTip')}>{tx('costSuccess')}</Tooltip>, align: 'right', render: (_, r) => !r.stats.n ? '–' : !r.stats.accepted ? <span className="text-[var(--at-danger)]">{tx('noSuccess')}</span> : formatCost(r.stats.costPerSuccess) },
+  { title: <Tooltip title={tx('costTip')}>{tx('costSuccess')}</Tooltip>, align: 'right', render: (_, r) => !r.stats.n ? '–' : !r.stats.accepted ? <span className="text-[var(--at-danger)]">{tx('noSuccess')}</span> : !r.stats.costPerSuccess && unpriced.has(r.id) ? costTotal({ unpricedRuns: 1 }).value : formatCost(r.stats.costPerSuccess) },
   { title: <Tooltip title={tx('tokensTip')}>{tx('tokens100')}</Tooltip>, align: 'right', render: (_, r) => r.stats.accepted ? formatCompactTokens(r.stats.tokensPer100) : '–' },
   { title: tx('runs'), align: 'right', render: (_, r) => r.stats.n },
 ];
+
+const unpricedIds = (models: AdminModel[]) => new Set(models.filter(m => priceStateOf(m) === 'unset').map(m => m.id));
 
 function Weights({ board }: { board: Leaderboard }) {
   const w = board.weights;
@@ -192,7 +195,7 @@ function BenchmarkPanel({ models }: { models: AdminModel[] }) {
       ]} />
     {open && <div className="border border-[var(--at-line)] bg-[var(--at-panel-2)] p-5 space-y-3">
       <div className="flex justify-between"><h4 className="text-base font-bold">{tx('benchResults')}</h4><Button size="small" onClick={() => setOpen(null)}>{tx('close')}</Button></div>
-      <Table<LeaderboardRow> rowKey="id" size="small" pagination={false} dataSource={open.leaderboard.rows} columns={leaderboardColumns()} scroll={{ x: 900 }} />
+      <Table<LeaderboardRow> rowKey="id" size="small" pagination={false} dataSource={open.leaderboard.rows} columns={leaderboardColumns(unpricedIds(models))} scroll={{ x: 900 }} />
       <Table rowKey="id" size="small" pagination={false} dataSource={open.runs} scroll={{ x: 900 }}
         columns={[
           { title: tx('model'), dataIndex: 'model' },
@@ -202,7 +205,7 @@ function BenchmarkPanel({ models }: { models: AdminModel[] }) {
           { title: tx('output'), align: 'right', render: (_, r) => formatTokens(r.usage?.outputTokens) },
           { title: tx('total'), align: 'right', render: (_, r) => formatTokens(r.usage?.totalTokens) },
           { title: tx('time'), align: 'right', render: (_, r) => formatMs(r.latencyMs) },
-          { title: tx('cost'), align: 'right', render: (_, r) => formatCost(r.cost?.amount) },
+          { title: tx('cost'), align: 'right', render: (_, r) => formatRunCost(r.cost) ?? costTotal({ unpricedRuns: 1 }).value },
         ]} />
     </div>}
   </div>;
@@ -256,7 +259,7 @@ export default function AiMetrics() {
     { title: m('outputTokens'), align: 'right', render: (_, r) => formatTokens(r.outputTokens) },
     { title: m('totalTokens'), align: 'right', render: (_, r) => <b>{formatTokens(r.totalTokens)}</b> },
     { title: <Tooltip title={m('avgTip')}>{m('avgTime')}</Tooltip>, align: 'right', render: (_, r) => r.drawAvgLatencyMs == null ? '–' : formatMs(r.drawAvgLatencyMs) },
-    { title: m('cost'), align: 'right', render: (_, r) => formatCost(r.cost) },
+    { title: m('cost'), align: 'right', render: (_, r) => formatCostTotal(r) },
   ];
 
   return <FeaturePage title={m('title')} description={m('intro')} demo={false}
@@ -266,7 +269,7 @@ export default function AiMetrics() {
       <Stat label={m('runs')} value={formatTokens(t?.runs ?? 0)} hint={runsHint(t)} />
       <Stat label={m('inputTokens')} value={formatCompactTokens(t?.inputTokens ?? 0)} />
       <Stat label={m('outputTokens')} value={formatCompactTokens(t?.outputTokens ?? 0)} />
-      <Stat label={m('cost')} value={formatCost(t?.cost ?? 0)} hint={m('atPrices')} />
+      <Stat label={m('cost')} value={costTotal(t).value} hint={costTotal(t).note ?? m('atPrices')} />
       <Stat label={m('avgDrawing')} value={t?.drawAvgLatencyMs == null ? '–' : formatMs(t.drawAvgLatencyMs)} />
     </div>
     <div className={featurePanel}>{daily && <TokensByDay rows={daily.rows} days={days} />}</div>
@@ -282,7 +285,7 @@ export default function AiMetrics() {
         </Space>
       </div>
       {board && <Weights board={board} />}
-      <Table<LeaderboardRow> rowKey="id" size="small" loading={loading} pagination={false} dataSource={board?.rows ?? []} columns={leaderboardColumns()} scroll={{ x: 1000 }}
+      <Table<LeaderboardRow> rowKey="id" size="small" loading={loading} pagination={false} dataSource={board?.rows ?? []} columns={leaderboardColumns(unpricedIds(models))} scroll={{ x: 1000 }}
         locale={{ emptyText: m('noModels') }} />
     </div>
 

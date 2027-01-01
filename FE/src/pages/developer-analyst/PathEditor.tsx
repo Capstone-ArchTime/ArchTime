@@ -60,7 +60,7 @@ const MSG = defineMessages({
   aiReplaceTitle: 'Replace the {n} steps with an AI-written draft?', aiMade: 'The AI ({model}) wrote {facts} FACT, {inferences} INFERENCE and {unknowns} UNKNOWN sentences and {questions} questions.',
   aiLegend: 'FACT: from the code facts. INFERENCE: a guess, check it. UNKNOWN: the facts do not say; ask the team. Edit or delete every sentence before you publish.',
   aiDropped: '{count} sentences or questions were left out because they named a file, commit or component this workspace does not have:', aiDropped_one: '1 sentence or question was left out because it named a file, commit or component this workspace does not have:',
-  aiFailed: 'The AI could not write the draft.', aiExternal: 'This model runs outside your organization\'s network.',
+  aiNoAnswer: 'The model gave no usable answer. Try again or choose another model.', aiFailed: 'The AI could not write the draft.', aiExternal: 'This model runs outside your organization\'s network.',
   inferences: '{count} sentences are INFERENCE or UNKNOWN', inferences_one: '1 sentence is INFERENCE or UNKNOWN', publishedVersion: ' · learners get {version}',
 }, {
   notInDiagram: '{id} (không còn trong sơ đồ)', notInWorkspace: '{id} (không còn trong không gian làm việc)', notInHistory: '{hash} (không còn trong lịch sử)',
@@ -100,7 +100,7 @@ const MSG = defineMessages({
   aiReplaceTitle: 'Thay {n} bước hiện có bằng bản nháp do AI viết?', aiMade: 'AI ({model}) đã viết {facts} câu FACT, {inferences} câu INFERENCE, {unknowns} câu UNKNOWN và {questions} câu hỏi.',
   aiLegend: 'FACT: lấy từ dữ kiện của mã nguồn. INFERENCE: suy luận, cần kiểm tra. UNKNOWN: dữ kiện không nói tới, hãy hỏi nhóm. Sửa hoặc xoá từng câu trước khi xuất bản.',
   aiDropped: 'Đã loại {count} câu hoặc câu hỏi vì nhắc tới tệp, commit hay thành phần mà không gian làm việc này không có:',
-  aiFailed: 'AI không viết được bản nháp.', aiExternal: 'Model này chạy ngoài mạng của tổ chức bạn.',
+  aiNoAnswer: 'Mô hình không đưa ra câu trả lời dùng được. Hãy thử lại hoặc chọn mô hình khác.', aiFailed: 'AI không viết được bản nháp.', aiExternal: 'Model này chạy ngoài mạng của tổ chức bạn.',
   inferences: '{count} câu là INFERENCE hoặc UNKNOWN', publishedVersion: ' · người học nhận {version}',
 });
 
@@ -328,7 +328,7 @@ export default function PathEditor() {
       setDrafted(made);
       setProblems(NONE);
     } catch (cause) {
-      message.error(cause instanceof ApiError && cause.status === 409 && /path prefix|mined architecture/.test(cause.message) ? m('draftNeedsDiagram') : cause instanceof Error && cause.message ? cause.message : m('aiFailed'));
+      message.error(cause instanceof ApiError && cause.status === 409 && /path prefix|mined architecture/.test(cause.message) ? m('draftNeedsDiagram') : cause instanceof ApiError && /no usable answer/.test(cause.raw ?? cause.message) ? m('aiNoAnswer') : cause instanceof Error && cause.message ? cause.message : m('aiFailed'));
     } finally {
       setWriting(false);
     }

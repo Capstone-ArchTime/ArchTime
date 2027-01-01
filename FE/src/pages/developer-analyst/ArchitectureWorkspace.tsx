@@ -13,6 +13,7 @@ import { readBack } from '@/components/layout/back-link';
 import ArchitectureSummary, { SummaryUnavailable } from '@/components/architecture/ArchitectureSummary';
 import ArchitectureViewer from '@/components/architecture/ArchitectureViewer';
 import SnapshotList from '@/components/architecture/SnapshotList';
+import ModelBar, { PICKER_IN_HEADER } from '@/components/architecture/ModelBar';
 import ModelPicker, { RunUsage } from '@/components/architecture/ModelPicker';
 import QualityPanel from '@/components/architecture/QualityPanel';
 import AccountMenu from '@/components/AccountMenu';
@@ -74,7 +75,7 @@ const MSG = defineMessages({
   offTimelineCount: 'Following the first-parent line of {branch}: {n} snapshots with components off that line are not followed here.',
   matchedFiles: 'Matched through the files each component holds. A split or merge needs files added, deleted or moved, as in Compare.',
   workspace: 'Workspace', pageTitle: '{title} · Architecture · ArchTime', sample: 'Sample · {label}',
-  refine: 'Refine with AI', group: 'Group with AI', aiUnavailable: 'AI refinement is not available', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
+  refine: 'Refine with AI', group: 'Group with AI', aiChoose: 'The default AI model cannot be used now. Choose another one from the list to go on. The map grouped by dependencies needs no AI.', aiUnavailable: 'AI refinement is not available: no AI model is ready on this server. Ask a system administrator. The map grouped by dependencies needs no AI.', sendsPaths: 'Sends file paths to {host} ({model}); asks first', usesLocal: 'Uses {model} on {host}; nothing leaves your network',
   architecture: 'Architecture', computed: 'Computed, not the canonical map. The canonical map is the component diagram a project manager confirms.',
   howMade: 'How these components were made', madeAi: 'Grouped by dependency clustering, then named and refined by an AI model. The answer passed checks of its structure, not of whether the grouping is right. Every arrow still comes from file dependencies.', madeManual: 'A person set these components.',
   madeCluster: 'Grouped by dependency clustering and named from folder names.', quality: 'Quality', sourceQuality: 'Source and quality', groupedOn: 'Grouped {date}', aboutSample: 'About this sample',
@@ -107,7 +108,7 @@ const MSG = defineMessages({
   offTimelineCount: 'Đang theo dòng first-parent của {branch}: {n} phiên bản có thành phần nằm ngoài dòng này không được theo dõi ở đây.',
   matchedFiles: 'Đối chiếu theo các tệp mỗi thành phần chứa. Tách hay gộp cần có tệp được thêm, xoá hoặc chuyển chỗ, như trong So sánh.',
   workspace: 'Không gian làm việc', pageTitle: '{title} · Kiến trúc · ArchTime', sample: 'Bản mẫu · {label}',
-  refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
+  refine: 'Tinh chỉnh bằng AI', group: 'Nhóm bằng AI', aiChoose: 'Mô hình AI mặc định hiện không dùng được. Hãy chọn mô hình khác trong danh sách để tiếp tục. Bản đồ nhóm theo phụ thuộc không cần AI.', aiUnavailable: 'Chưa dùng được tính năng tinh chỉnh bằng AI: máy chủ chưa có mô hình AI sẵn sàng. Hãy báo quản trị viên hệ thống. Bản đồ nhóm theo phụ thuộc không cần AI.', sendsPaths: 'Gửi đường dẫn tệp tới {host} ({model}); sẽ hỏi trước', usesLocal: 'Dùng {model} trên {host}; không có gì rời khỏi mạng của bạn',
   architecture: 'Kiến trúc', computed: 'Được tính tự động, chưa phải bản đồ chính thức. Bản đồ chính thức là sơ đồ thành phần do quản lý dự án xác nhận.',
   howMade: 'Các thành phần này được tạo thế nào', madeAi: 'Được nhóm bằng phân cụm phụ thuộc, sau đó mô hình AI đặt tên và tinh chỉnh. Câu trả lời đã qua bước kiểm tra cấu trúc, không phải kiểm tra cách nhóm có đúng hay không. Mọi mũi tên vẫn lấy từ phụ thuộc giữa các tệp.', madeManual: 'Một người đã đặt các thành phần này.',
   madeCluster: 'Được nhóm bằng phân cụm phụ thuộc và đặt tên theo tên thư mục.', quality: 'Chất lượng', sourceQuality: 'Nguồn và chất lượng', groupedOn: 'Nhóm lúc {date}', aboutSample: 'Về bản mẫu này',
@@ -454,15 +455,15 @@ export default function ArchitectureWorkspace() {
 
   /** `inMenu`: inside the Manage menu, where there is room for the model and the label at every width. */
   const aiControls = (inMenu = false) => {
-    const llm = payload?.llm;
-    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!llm?.enabled || busy || arch.outlook.blocked} loading={!!arch.refining} onClick={arch.refine}>
+    const { ready, mustChoose } = arch.access;
+    const button = <Button size="small" type="primary" icon={<Combine size={13} />} aria-label={payload?.status === 'ready' ? w('refine') : w('group')} disabled={!ready || busy || arch.outlook.blocked} loading={!!arch.refining} onClick={arch.refine}>
       <span className={inMenu ? '' : 'hidden xl:inline'}>{payload?.status === 'ready' ? w('refine') : w('group')}</span>
     </Button>;
-    if (!llm?.enabled) return <Tooltip title={llm?.reason ?? w('aiUnavailable')}><span>{button}</span></Tooltip>;
+    if (!ready && !mustChoose) return <Tooltip title={w('aiUnavailable')}><span>{button}</span></Tooltip>;
     const t = arch.target();
     return <>
-      <span className={inMenu ? 'inline-flex' : 'hidden lg:inline-flex'}><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} /></span>
-      <Tooltip title={arch.outlook.blocked ? <RefineOutlook outlook={arch.outlook} /> : [t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' }), outlookText(arch.outlook)].filter(Boolean).join(' ')}><span>{button}</span></Tooltip>
+      <span className={inMenu ? 'inline-flex max-w-full' : PICKER_IN_HEADER}><ModelPicker models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} mustChoose={mustChoose} /></span>
+      <Tooltip title={mustChoose ? w('aiChoose') : arch.outlook.blocked ? <RefineOutlook outlook={arch.outlook} /> : [t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' }), outlookText(arch.outlook)].filter(Boolean).join(' ')}><span>{button}</span></Tooltip>
     </>;
   };
 
@@ -476,8 +477,8 @@ export default function ArchitectureWorkspace() {
     <section className="space-y-1.5">
       <h3 className={sectionTitle}>{w('manageGrouping')}</h3>
       <div className="flex flex-wrap items-center gap-2">{aiControls(true)}</div>
-      {payload?.llm?.enabled && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
-      {payload?.llm?.enabled && <RefineOutlook outlook={arch.outlook} />}
+      {arch.access.ready && (() => { const t = arch.target(); return <p className="text-[var(--at-muted)]">{t.external ? w('sendsPaths', { host: t.host ?? '', model: t.model ?? '' }) : w('usesLocal', { host: t.host ?? '', model: t.model ?? '' })}</p>; })()}
+      {arch.access.mustChoose ? <p role="status" className="text-[var(--at-text)]">{w('aiChoose')}</p> : arch.access.ready && <RefineOutlook outlook={arch.outlook} />}
       <Button size="small" block icon={<RefreshCw size={13} />} loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('regenerate')}</Button>
       <p className="text-[var(--at-muted)]">{w('regenerateTip')}</p>
     </section>
@@ -573,6 +574,9 @@ export default function ArchitectureWorkspace() {
         </div>
       </header>}
 
+      {!focusMode && !c4Present && canMaintain && payload && payload.status !== 'ready' && (arch.access.ready || arch.access.mustChoose) &&
+        <ModelBar models={arch.models} value={arch.modelChoice} onChange={arch.setModelChoice} disabled={busy} mustChoose={arch.access.mustChoose} hint={w('aiChoose')} />}
+
       {!focusMode && !c4Present && levelTabs}
 
       {/* What is drawn stays named in full screen too, on one line (design 07 §2, UX-03). */}
@@ -626,7 +630,7 @@ export default function ArchitectureWorkspace() {
             </p>}
             <p className="mt-3 text-sm text-[var(--at-muted)]">{canMaintain ? w('groupHint') : w('notGrouped')}</p>
             {canMaintain && <Button type="primary" className="mt-6" loading={arch.generating} disabled={busy} onClick={() => arch.generate()}>{w('groupFiles')}</Button>}
-            {canMaintain && payload.llm?.enabled && <div className="mt-4 text-xs"><RefineOutlook outlook={arch.outlook} /></div>}
+            {canMaintain && (arch.access.ready || arch.access.mustChoose) && <div className="mt-4 text-xs">{arch.access.mustChoose ? <p role="status" className="max-xl:hidden">{w('aiChoose')}</p> : <RefineOutlook outlook={arch.outlook} />}</div>}
           </section>
         </div>}
         </>}

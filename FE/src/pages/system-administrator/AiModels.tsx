@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Activity, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react';
 import FindModelsModal from './FindModelsModal';
@@ -7,20 +7,29 @@ import type { FindModelsStart } from './FindModelsModal';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { statLabel, tablePanel } from './admin-ui';
 import {
-  createAdminModel, deleteAdminModel, formatCost, formatMs, formatTokens, getAdminModels, healthColor, setDefaultAdminModel, testAdminModel,
+  createAdminModel, deleteAdminModel, formatCost, formatMs, formatTokens, getAdminModels, formatCostTotal, healthColor, priceStateOf, setDefaultAdminModel, testAdminModel,
   testAllAdminModels, updateAdminModel, updateLlmSettings,
   PROVIDER_PRESETS,
 } from '@/features/llm-api';
 import type { AdminModel, AdminModelList, DataAccess, LlmProvider, ModelInput } from '@/features/llm-api';
 
+import { healthDetail, healthProblem, isOldCheck } from '@/features/model-health';
 import { formatDateTime } from '@/i18n/format';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
+  h_up: 'Answered', h_degraded: 'Slow or busy', h_down: 'Not working', h_unknown: 'Not checked', lastTest: 'Last checked {date}', oldTest: 'Old result: press Test to see whether it still answers.',
+  p_key: 'The saved API key can no longer be read. Use Edit to enter it again, then press Test. If Jira or repository connections stopped too, have the server\u2019s encryption secret checked first.',
+  p_auth: 'The provider refused the API key. Enter a valid one with Edit.', p_billing: 'The provider account has no credit left.', p_rate_limit: 'The provider is limiting requests. Wait, then test again.',
+  p_network: 'The server could not reach the provider. Check the base URL and the network.', p_timeout: 'The model did not answer in time.', p_request: 'The provider refused the request. Check the model id and the options.', p_other: 'The last check failed.',
+  oldKey: 'The API key was saved with an older encryption secret. It still works; enter it again with Edit before that secret is removed from the server.',
+  p_no_key: 'This model has no API key. Enter one with Edit.', p_config: 'This model needs a base URL and a model id. Complete them with Edit.',
+  markedFree: 'Marked as free', chargesNothing: 'The provider charges nothing for this model', freeTip: 'Only for a price of 0. Without this, 0 means that no price was entered yet.',
+  noPrice: 'No price set: runs count as $0', noPriceTitle: 'No price is set for: {names}', noPriceBody: 'Their runs are recorded as $0 and do not use up any AI credit. With Edit, enter the provider\u2019s price, or mark the model as free.',
   hintAnthropic: 'API key from console.anthropic.com. Base URL is optional.', hintGemini: 'API key from Google AI Studio. Base URL is optional.', selfHosted: 'OpenAI-compatible / self-hosted',
   hintOpenai: 'Ollama, vLLM, LM Studio, OpenAI… Base URL is required, e.g. http://localhost:11434/v1', loadFailed: 'Could not load the models.', updated: 'Model updated.', added: 'Model added. Use Test to check it answers.',
   saveFailed: 'Could not save the model.', actionFailed: 'The action failed.', tokens: ' · {n} tokens', answered: '{name} answered in {time}{usage}.', checkFailed: 'The check failed.', allAnswered: '{up} of {total} models answered normally.',
-  model: 'Model', default: 'Default', noHost: 'no host', external: 'External', local: 'Local', keyEnds: 'key …{last4}', noKey: 'no key', health: 'Health', checked: 'Checked {date}', notChecked: 'Not checked yet',
+  model: 'Model', default: 'Default', noHost: 'no host', external: 'External', local: 'Local', keyEnds: 'key …{last4}', noKey: 'no key', health: 'Health',
   price: 'Price / 1M tokens', priceValue: 'in {input} · out {output}', cache: ' · cache {cost}', last30: 'Last 30 days', usage: '{runs} runs · {tokens} tokens · {cost}', on: 'On', turn: 'Turn {name} {state}', off: 'off', onWord: 'on',
   turnedOn: 'Model turned on.', turnedOff: 'Model turned off.', usersPick: 'Users can pick', offer: 'Offer {name} to users', saved: 'Saved.', test: 'Test', findMoreTip: "List the other models this provider offers, reusing this model's key",
   findMore: 'Find more', nowDefault: '{name} is now the default.', makeDefault: 'Make default', edit: 'Edit {name}', removeTitle: 'Remove {name}?', removeBody: 'A model with recorded runs is turned off and hidden instead, so its history stays readable.',
@@ -36,10 +45,18 @@ const MSG = defineMessages({
   dataAccess: 'What the AI may read', dataAccessTip: 'Source code can only be allowed for a model on the server\'s own network; a model outside it reads file names, imports and commit messages only, whatever is set here.',
   accessMetadata: 'File names, imports and commits', accessSource: 'Also source code (local models only)', readsSource: 'Reads source code', readsMetadata: 'Names & imports only',
 }, {
+  h_up: 'Đã trả lời', h_degraded: 'Chậm hoặc bận', h_down: 'Không hoạt động', h_unknown: 'Chưa kiểm tra', lastTest: 'Kiểm tra lần cuối {date}', oldTest: 'Kết quả cũ: bấm Kiểm tra để biết mô hình còn trả lời không.',
+  p_key: 'Không còn đọc được API key đã lưu. Bấm Sửa để nhập lại key, rồi bấm Kiểm tra. Nếu kết nối Jira hoặc repository cũng hỏng, hãy nhờ kiểm tra khoá mã hoá của máy chủ trước.',
+  p_auth: 'Nhà cung cấp từ chối API key. Bấm Sửa để nhập key hợp lệ.', p_billing: 'Tài khoản ở nhà cung cấp đã hết tiền.', p_rate_limit: 'Nhà cung cấp đang giới hạn số yêu cầu. Hãy chờ rồi kiểm tra lại.',
+  p_network: 'Máy chủ không kết nối được tới nhà cung cấp. Hãy kiểm tra base URL và mạng.', p_timeout: 'Mô hình không trả lời kịp.', p_request: 'Nhà cung cấp từ chối yêu cầu. Hãy kiểm tra mã mô hình và các tuỳ chọn.', p_other: 'Lần kiểm tra cuối thất bại.',
+  oldKey: 'API key được lưu bằng khoá mã hoá cũ. Hiện vẫn dùng được; hãy bấm Sửa để nhập lại trước khi khoá cũ bị gỡ khỏi máy chủ.',
+  p_no_key: 'Mô hình này chưa có API key. Bấm Sửa để nhập.', p_config: 'Mô hình này thiếu base URL hoặc mã mô hình. Bấm Sửa để điền đủ.',
+  markedFree: 'Đã đánh dấu miễn phí', chargesNothing: 'Nhà cung cấp không tính tiền mô hình này', freeTip: 'Chỉ dùng khi giá là 0. Nếu không chọn, giá 0 nghĩa là chưa ai nhập giá.',
+  noPrice: 'Chưa nhập giá: lượt chạy tính $0', noPriceTitle: 'Chưa nhập giá cho: {names}', noPriceBody: 'Các lượt chạy được ghi là $0 và không trừ AI credit. Bấm Sửa để nhập giá của nhà cung cấp, hoặc đánh dấu mô hình là miễn phí.',
   hintAnthropic: 'API key lấy từ console.anthropic.com. Base URL không bắt buộc.', hintGemini: 'API key lấy từ Google AI Studio. Base URL không bắt buộc.', selfHosted: 'Tương thích OpenAI / tự host',
   hintOpenai: 'Ollama, vLLM, LM Studio, OpenAI… Bắt buộc có Base URL, vd. http://localhost:11434/v1', loadFailed: 'Không tải được các mô hình.', updated: 'Đã cập nhật mô hình.', added: 'Đã thêm mô hình. Hãy bấm Kiểm tra để xem nó có trả lời không.',
   saveFailed: 'Không lưu được mô hình.', actionFailed: 'Thao tác thất bại.', tokens: ' · {n} token', answered: '{name} trả lời sau {time}{usage}.', checkFailed: 'Kiểm tra thất bại.', allAnswered: '{up} / {total} mô hình trả lời bình thường.',
-  model: 'Mô hình', default: 'Mặc định', noHost: 'không có host', external: 'Bên ngoài', local: 'Nội bộ', keyEnds: 'key …{last4}', noKey: 'không có key', health: 'Tình trạng', checked: 'Kiểm tra lúc {date}', notChecked: 'Chưa kiểm tra',
+  model: 'Mô hình', default: 'Mặc định', noHost: 'không có host', external: 'Bên ngoài', local: 'Nội bộ', keyEnds: 'key …{last4}', noKey: 'không có key', health: 'Tình trạng',
   price: 'Giá / 1M token', priceValue: 'vào {input} · ra {output}', cache: ' · cache {cost}', last30: '30 ngày qua', usage: '{runs} lần chạy · {tokens} token · {cost}', on: 'Bật', turn: '{state} {name}', off: 'Tắt', onWord: 'Bật',
   turnedOn: 'Đã bật mô hình.', turnedOff: 'Đã tắt mô hình.', usersPick: 'Người dùng chọn được', offer: 'Cho người dùng chọn {name}', saved: 'Đã lưu.', test: 'Kiểm tra', findMoreTip: 'Liệt kê các mô hình khác của nhà cung cấp này, dùng lại key của mô hình này',
   findMore: 'Tìm thêm', nowDefault: '{name} giờ là mặc định.', makeDefault: 'Đặt làm mặc định', edit: 'Sửa {name}', removeTitle: 'Xoá {name}?', removeBody: 'Mô hình đã có lần chạy được ghi lại sẽ bị tắt và ẩn thay vì xoá, để lịch sử vẫn đọc được.',
@@ -64,7 +81,7 @@ const PROVIDERS: { value: LlmProvider; label: string; hint: 'hintAnthropic' | 'h
 
 type FormValues = {
   displayName: string; key?: string; provider: LlmProvider; model: string; baseUrl?: string; apiKey?: string;
-  inputPerMTok?: number; outputPerMTok?: number; cacheReadPerMTok?: number;
+  inputPerMTok?: number; outputPerMTok?: number; cacheReadPerMTok?: number; free?: boolean;
   effort?: 'low' | 'medium' | 'high'; maxTokens?: number; timeoutMs?: number; temperature?: number; jsonMode?: boolean; maxRequestTokens?: number;
   enabled: boolean; visibleToUsers: boolean; dataAccess?: DataAccess;
 };
@@ -72,7 +89,7 @@ type FormValues = {
 function toInput(v: FormValues, editing: AdminModel | null): ModelInput {
   const input: ModelInput = {
     displayName: v.displayName, provider: v.provider, model: v.model, baseUrl: v.baseUrl?.trim() || null,
-    pricing: { inputPerMTok: v.inputPerMTok ?? 0, outputPerMTok: v.outputPerMTok ?? 0, ...(v.cacheReadPerMTok !== undefined && v.cacheReadPerMTok !== null ? { cacheReadPerMTok: v.cacheReadPerMTok } : {}) },
+    pricing: { inputPerMTok: v.inputPerMTok ?? 0, outputPerMTok: v.outputPerMTok ?? 0, ...(v.cacheReadPerMTok !== undefined && v.cacheReadPerMTok !== null ? { cacheReadPerMTok: v.cacheReadPerMTok } : {}), ...(v.free && !v.inputPerMTok && !v.outputPerMTok ? { free: true } : {}) },
     options: { ...(v.effort ? { effort: v.effort } : {}), ...(v.maxTokens ? { maxTokens: v.maxTokens } : {}), ...(v.timeoutMs ? { timeoutMs: v.timeoutMs } : {}), ...(v.maxRequestTokens ? { maxRequestTokens: v.maxRequestTokens } : {}), ...(v.temperature !== undefined && v.temperature !== null ? { temperature: v.temperature } : {}), jsonMode: v.jsonMode !== false },
     enabled: v.enabled, visibleToUsers: v.visibleToUsers, dataAccess: v.dataAccess ?? 'metadata',
   };
@@ -86,10 +103,26 @@ function toInput(v: FormValues, editing: AdminModel | null): ModelInput {
 function fromModel(m: AdminModel): FormValues {
   return {
     displayName: m.displayName, key: m.key, provider: m.provider, model: m.model, baseUrl: m.baseUrl,
-    inputPerMTok: m.pricing?.inputPerMTok, outputPerMTok: m.pricing?.outputPerMTok, cacheReadPerMTok: m.pricing?.cacheReadPerMTok,
+    inputPerMTok: m.pricing?.inputPerMTok, outputPerMTok: m.pricing?.outputPerMTok, cacheReadPerMTok: m.pricing?.cacheReadPerMTok, free: m.pricing?.free === true,
     effort: m.options?.effort, maxTokens: m.options?.maxTokens, timeoutMs: m.options?.timeoutMs, maxRequestTokens: m.options?.maxRequestTokens, temperature: m.options?.temperature ?? undefined, jsonMode: m.options?.jsonMode !== false,
     enabled: m.enabled, visibleToUsers: m.visibleToUsers, dataAccess: m.dataAccess ?? 'metadata',
   };
+}
+
+/** The stored result of the last Test, with its date, and what to do when it went wrong. */
+function Health({ model }: { model: AdminModel }) {
+  const t = useMessages(MSG);
+  const status = model.health?.status ?? 'unknown', checkedAt = model.health?.checkedAt;
+  const check = { status, checkedAt, error: model.health?.lastError, errorKind: model.health?.lastErrorKind };
+  const problem = healthProblem(check), detail = healthDetail(check);
+  return <div className="max-w-64 text-xs text-[var(--at-muted)]" data-health={problem ?? status}>
+    <Tag color={healthColor[status]}>{t(`h_${status}`)}</Tag>{status !== 'down' && !!model.health?.latencyMs && formatMs(model.health.latencyMs)}
+    {checkedAt && <p>{t('lastTest', { date: formatDateTime(checkedAt) })}</p>}
+    {problem && <p className="text-[var(--at-text)]">{t(`p_${problem}`)}</p>}
+    {detail && <p className="break-words">{detail}</p>}
+    {model.keyState === 'older' && <p className="text-[var(--at-warn)]">{t('oldKey')}</p>}
+    {status === 'up' && isOldCheck(checkedAt) && <p className="text-[var(--at-warn)]">{t('oldTest')}</p>}
+  </div>;
 }
 
 /** Administrators add, price and switch models, choose the default and check that each one answers. */
@@ -105,7 +138,7 @@ export default function AiModels() {
   const [busy, setBusy] = useState<string | null>(null);
   const [form] = Form.useForm<FormValues>();
   const [finding, setFinding] = useState<FindModelsStart | null>(null);
-  const provider = Form.useWatch('provider', form);
+  const provider = Form.useWatch('provider', form), inputPrice = Form.useWatch('inputPerMTok', form), outputPrice = Form.useWatch('outputPerMTok', form);
   const t = useMessages(MSG);
 
   useEffect(() => {
@@ -152,7 +185,10 @@ export default function AiModels() {
       const r = await testAdminModel(m.id);
       const usage = r.usage ? t('tokens', { n: formatTokens(r.usage.inputTokens + r.usage.outputTokens) }) : '';
       if (r.status === 'up') message.success(t('answered', { name: m.displayName, time: formatMs(r.latencyMs), usage }));
-      else message.warning(`${m.displayName}: ${r.status}. ${r.error ?? ''}`);
+      else {
+        const problem = healthProblem(r), detail = healthDetail(r);
+        message.warning(`${m.displayName}: ${t(`h_${r.status}`)}. ${problem ? t(`p_${problem}`) : ''}${detail ? ` (${detail})` : ''}`);
+      }
       reload();
     } catch (cause) { message.error(cause instanceof Error ? cause.message : t('checkFailed')); }
     finally { setBusy(null); }
@@ -175,11 +211,9 @@ export default function AiModels() {
       <p className="at-caption text-[var(--at-muted)] font-mono">{m.provider} · {m.model}</p>
       <p className="at-caption text-[var(--at-muted)]">{m.host || t('noHost')} · <Tag className="!at-caption">{m.external ? t('external') : t('local')}</Tag><Tag className="!at-caption" color={m.effectiveAccess === 'source' ? 'green' : undefined}>{m.effectiveAccess === 'source' ? t('readsSource') : t('readsMetadata')}</Tag>{m.hasApiKey ? t('keyEnds', { last4: m.apiKeyLast4 ?? '' }) : t('noKey')}</p>
     </div> },
-    { title: t('health'), render: (_, m) => <Tooltip title={m.health?.lastError ?? (m.health?.checkedAt ? t('checked', { date: formatDateTime(m.health.checkedAt) }) : t('notChecked'))}>
-      <Tag color={healthColor[m.health?.status ?? 'unknown']}>{m.health?.status ?? 'unknown'}</Tag>{m.health?.latencyMs !== undefined && <span className="text-xs text-[var(--at-muted)]">{formatMs(m.health.latencyMs)}</span>}
-    </Tooltip> },
-    { title: t('price'), render: (_, m) => <span className="text-xs">{t('priceValue', { input: formatCost(m.pricing?.inputPerMTok), output: formatCost(m.pricing?.outputPerMTok) })}{m.pricing?.cacheReadPerMTok !== undefined ? t('cache', { cost: formatCost(m.pricing.cacheReadPerMTok) }) : ''}</span> },
-    { title: t('last30'), render: (_, m) => <span className="text-xs">{t('usage', { runs: formatTokens(m.usage30d.runs), tokens: formatTokens(m.usage30d.totalTokens), cost: formatCost(m.usage30d.cost) })}</span> },
+    { title: t('health'), width: 260, render: (_, m) => <Health model={m} /> },
+    { title: t('price'), render: (_, m) => priceStateOf(m) === 'unset' ? <span className="text-xs text-[var(--at-warn)]">{t('noPrice')}</span> : m.external && priceStateOf(m) === 'free' ? <span className="text-xs">{t('markedFree')}</span> : <span className="text-xs">{t('priceValue', { input: formatCost(m.pricing?.inputPerMTok), output: formatCost(m.pricing?.outputPerMTok) })}{m.pricing?.cacheReadPerMTok !== undefined ? t('cache', { cost: formatCost(m.pricing.cacheReadPerMTok) }) : ''}</span> },
+    { title: t('last30'), render: (_, m) => <span className="text-xs">{t('usage', { runs: formatTokens(m.usage30d.runs), tokens: formatTokens(m.usage30d.totalTokens), cost: formatCostTotal(m.usage30d) })}</span> },
     { title: t('on'), render: (_, m) => <Switch size="small" checked={m.enabled} loading={busy === m.id} aria-label={t('turn', { name: m.displayName, state: m.enabled ? t('off') : t('onWord') })} onChange={on => void act(m.id, () => updateAdminModel(m.id, { enabled: on }), on ? t('turnedOn') : t('turnedOff'))} /> },
     { title: t('usersPick'), render: (_, m) => <Switch size="small" checked={m.visibleToUsers} disabled={!m.enabled} aria-label={t('offer', { name: m.displayName })} onChange={on => void act(m.id, () => updateAdminModel(m.id, { visibleToUsers: on }), t('saved'))} /> },
     { title: '', align: 'right', render: (_, m) => <Space size={4} wrap>
@@ -193,6 +227,7 @@ export default function AiModels() {
     </Space> },
   ];
 
+  const unpriced = (list?.models ?? []).filter(m => m.enabled && priceStateOf(m) === 'unset');
   const hintKey = PROVIDERS.find(p => p.value === provider)?.hint;
   const hint = hintKey ? t(hintKey) : undefined;
   return <FeaturePage title={t('title')} description={t('intro')}
@@ -210,6 +245,7 @@ export default function AiModels() {
         onChange={on => void act('settings', () => updateLlmSettings({ allowUserModelChoice: on }), on ? t('canChoose') : t('alwaysDefault'))} />
       <div><p className="text-base font-bold">{t('letChoose')}</p><p className="text-xs text-[var(--at-muted)]">{t('offNote')}</p></div>
     </div>}
+    {unpriced.length > 0 && <Alert type="warning" showIcon title={t('noPriceTitle', { names: unpriced.map(m => m.displayName).join(', ') })} description={t('noPriceBody')} />}
     <div className={tablePanel}>
       <Table<AdminModel> rowKey="id" size="small" loading={loading} columns={columns} dataSource={list?.models ?? []} pagination={false} scroll={{ x: 1100 }} />
     </div>
@@ -237,6 +273,7 @@ export default function AiModels() {
           <Form.Item name="outputPerMTok" label={t('output')}><InputNumber min={0} step={0.1} className="!w-full" /></Form.Item>
           <Form.Item name="cacheReadPerMTok" label={t('cached')}><InputNumber min={0} step={0.01} className="!w-full" placeholder={t('equalsInput')} /></Form.Item>
         </div>
+        <Form.Item name="free" valuePropName="checked" extra={t('freeTip')}><Checkbox disabled={!!(inputPrice || outputPrice)}>{t('chargesNothing')}</Checkbox></Form.Item>
         <p className={`${statLabel} mt-2 mb-3`}>{t('options')}</p>
         <div className="grid gap-x-4 sm:grid-cols-3">
           {provider === 'anthropic' && <Form.Item name="effort" label={t('effort')}><Select allowClear placeholder="medium" options={['low', 'medium', 'high'].map(v => ({ value: v, label: v }))} /></Form.Item>}

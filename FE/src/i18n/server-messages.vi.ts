@@ -178,6 +178,22 @@ export const serverMessagesVi: Record<string, string> = {
   'Choose one of the answers.': 'Hãy chọn một đáp án.',
   'Answer the question to finish this step.': 'Hãy trả lời câu hỏi để hoàn thành bước này.',
 
+  // ── Saved tokens the server can no longer read ──
+  'The saved Jira token can no longer be read. Enter the API token again in the Jira connection.': 'Không còn đọc được token Jira đã lưu. Hãy nhập lại API token trong phần kết nối Jira.',
+  'The organization credential for this workspace can no longer be read. Ask an organization owner to replace its token.': 'Không còn đọc được thông tin truy cập của tổ chức cho không gian làm việc này. Hãy nhờ chủ tổ chức thay token.',
+  'The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. Ask a system administrator for help.': 'Không còn đọc được token repository đã lưu nên không tải được repository. Dữ liệu đã mining vẫn được giữ. Hãy nhờ quản trị viên hệ thống hỗ trợ.',
+  // ── The AI provider gave no answer: the same words for every feature ──
+  'The AI service is busy. Try again in a moment.': 'Dịch vụ AI đang bận. Hãy thử lại sau giây lát.',
+  'The AI service took too long to answer. Try again.': 'Dịch vụ AI trả lời quá lâu. Hãy thử lại.',
+  'The AI service could not finish its answer. Try again or choose another model.': 'Dịch vụ AI chưa trả lời xong thì dừng. Hãy thử lại hoặc chọn mô hình khác.',
+  'The AI service could not answer. Try again.': 'Dịch vụ AI không trả lời được. Hãy thử lại.',
+  // ── Document preview ──
+  'Document preview is not available on this server.': 'Máy chủ này chưa xem trước được tài liệu.',
+  'Document preview is not available on this server. You can still download the document.': 'Máy chủ này chưa xem trước được tài liệu. Bạn vẫn tải tài liệu về được.',
+  'Converting this document took too long. You can still download it.': 'Chuyển đổi tài liệu này mất quá nhiều thời gian. Bạn vẫn tải về được.',
+  'Too many documents are being prepared. Try again in a minute.': 'Đang có quá nhiều tài liệu được chuẩn bị. Hãy thử lại sau một phút.',
+  'This document could not be converted for preview. It may be damaged or protected by a password. You can still download it.': 'Không chuyển đổi được tài liệu này để xem trước. Tệp có thể bị hỏng hoặc được bảo vệ bằng mật khẩu. Bạn vẫn tải về được.',
+  'This document has macros, embedded objects, or content linked from elsewhere, so it is not opened for preview. You can still download it.': 'Tài liệu này có macro, đối tượng nhúng hoặc nội dung liên kết từ nơi khác nên không được mở để xem trước. Bạn vẫn tải về được.',
   // ── AI models, chat, tokens ──
   'Invalid model ID': 'Mã mô hình không hợp lệ.',
   'Turn the model on before making it the default.': 'Hãy bật mô hình trước khi đặt làm mặc định.',

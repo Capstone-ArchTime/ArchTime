@@ -32,7 +32,7 @@ export interface RefineReceipt {
   /** Summed over every attempt (failed ones were paid for too). Absent on results made before usage was recorded. */
   usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; reasoningTokens?: number; totalTokens: number; estimated?: boolean };
   latencyMs?: number;
-  cost?: { amount: number; currency: string };
+  cost?: { amount: number; currency: string; priced?: boolean };
   runId?: string;
   modelId?: string;
 }
