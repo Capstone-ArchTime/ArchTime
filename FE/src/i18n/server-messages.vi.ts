@@ -178,6 +178,37 @@ export const serverMessagesVi: Record<string, string> = {
   'Choose one of the answers.': 'Hãy chọn một đáp án.',
   'Answer the question to finish this step.': 'Hãy trả lời câu hỏi để hoàn thành bước này.',
 
+  // ── Saved tokens the server can no longer read ──
+  'The saved Jira token can no longer be read. Enter the API token again in the Jira connection.': 'Không còn đọc được token Jira đã lưu. Hãy nhập lại API token trong phần kết nối Jira.',
+  'The organization credential for this workspace can no longer be read. Ask an organization owner to replace its token.': 'Không còn đọc được thông tin truy cập của tổ chức cho không gian làm việc này. Hãy nhờ chủ tổ chức thay token.',
+  'The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. The owner of this workspace can replace the token on the workspace page.': 'Không còn đọc được token repository đã lưu nên không tải được repository. Dữ liệu đã mining vẫn được giữ. Chủ không gian làm việc có thể thay token ở trang không gian làm việc.',
+  'The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. Ask a system administrator for help.': 'Không còn đọc được token repository đã lưu nên không tải được repository. Dữ liệu đã mining vẫn được giữ. Hãy nhờ quản trị viên hệ thống hỗ trợ.',
+  'Only the owner of this workspace can replace its repository token.': 'Chỉ chủ không gian làm việc này mới thay được token repository.',
+  "This workspace belongs to an organization. Replace its credential on the organization's credentials page.": 'Không gian làm việc này thuộc một tổ chức. Hãy thay thông tin truy cập ở trang thông tin truy cập của tổ chức.',
+  'This workspace reads a public repository and needs no token.': 'Không gian làm việc này đọc repository công khai nên không cần token.',
+  "This repository's host is not on the server's list of trusted Git hosts, so the token was not sent there or saved.": 'Máy chủ của repository này không nằm trong danh sách máy chủ Git được tin cậy, nên token không được gửi tới đó và cũng không được lưu.',
+  'Enter the access token as the Git host shows it: 8 to 500 characters without spaces.': 'Nhập token đúng như máy chủ Git hiển thị: 8 đến 500 ký tự, không có khoảng trắng.',
+  'The Git host refused this token, or it may not read this repository. It was not saved, and the saved token was not changed.': 'Máy chủ Git từ chối token này, hoặc token không có quyền đọc repository này. Token mới chưa được lưu, token đã lưu vẫn giữ nguyên.',
+  'The Git host could not be reached, so this token could not be checked. It was not saved, and the saved token was not changed. Try again later.': 'Chưa liên lạc được với máy chủ Git nên chưa kiểm tra được token này. Token mới chưa được lưu, token đã lưu vẫn giữ nguyên. Hãy thử lại sau.',
+  'This workspace changed while the token was checked. Nothing was saved. Reload the page and try again.': 'Không gian làm việc này vừa thay đổi trong lúc kiểm tra token. Chưa lưu gì cả. Hãy tải lại trang rồi thử lại.',
+  // ── Learning documents and the AI model ──
+  'This document is not in the learning path you were given.': 'Tài liệu này không có trong lộ trình được giao cho bạn.',
+  'No AI model is set up on this server. Ask a system administrator to add one.': 'Máy chủ này chưa thiết lập mô hình AI nào. Hãy nhờ quản trị viên hệ thống thêm một mô hình.',
+  'The AI model cannot be used right now. Ask a system administrator to check the AI model settings.': 'Hiện chưa dùng được mô hình AI. Hãy nhờ quản trị viên hệ thống kiểm tra cài đặt mô hình AI.',
+  // ── The AI provider gave no answer: the same words for every feature ──
+  'The AI service is busy. Try again in a moment.': 'Dịch vụ AI đang bận. Hãy thử lại sau giây lát.',
+  'The AI service took too long to answer. Try again.': 'Dịch vụ AI trả lời quá lâu. Hãy thử lại.',
+  'The AI service could not finish its answer. Try again or choose another model.': 'Dịch vụ AI chưa trả lời xong thì dừng. Hãy thử lại hoặc chọn mô hình khác.',
+  'The AI service could not answer. Try again.': 'Dịch vụ AI không trả lời được. Hãy thử lại.',
+  // ── Document preview ──
+  'Document preview is not available on this server.': 'Máy chủ này chưa xem trước được tài liệu.',
+  'Document preview is not available on this server. You can still download the document.': 'Máy chủ này chưa xem trước được tài liệu. Bạn vẫn tải tài liệu về được.',
+  'Converting this document took too long. You can still download it.': 'Chuyển đổi tài liệu này mất quá nhiều thời gian. Bạn vẫn tải về được.',
+  'Many AI requests are starting at once. Try again in a moment.': 'Đang có nhiều yêu cầu AI cùng bắt đầu. Hãy thử lại sau giây lát.',
+  'This server is reading a repository and has no room for a preview right now. Try again in a few minutes. You can still download the document.': 'Máy chủ đang đọc một repository nên chưa đủ chỗ để tạo bản xem trước. Hãy thử lại sau ít phút. Bạn vẫn tải tài liệu về được.',
+  'Too many documents are being prepared. Try again in a minute.': 'Đang có quá nhiều tài liệu được chuẩn bị. Hãy thử lại sau một phút.',
+  'This document could not be converted for preview. It may be damaged or protected by a password. You can still download it.': 'Không chuyển đổi được tài liệu này để xem trước. Tệp có thể bị hỏng hoặc được bảo vệ bằng mật khẩu. Bạn vẫn tải về được.',
+  'This document has macros, embedded objects, or content linked from elsewhere, so it is not opened for preview. You can still download it.': 'Tài liệu này có macro, đối tượng nhúng hoặc nội dung liên kết từ nơi khác nên không được mở để xem trước. Bạn vẫn tải về được.',
   // ── AI models, chat, tokens ──
   'Invalid model ID': 'Mã mô hình không hợp lệ.',
   'Turn the model on before making it the default.': 'Hãy bật mô hình trước khi đặt làm mặc định.',
@@ -245,6 +276,7 @@ export const serverMessagesVi: Record<string, string> = {
  * its Vietnamese, where $1, $2… are the parts that vary. Tried in order after the exact sentences.
  */
 export const serverPatternsVi: [RegExp, string][] = [
+  [/^This model has no price yet, and (?:this organization|your personal space) has used the (\d+) runs a month allowed on such models\. .*$/s, 'Mô hình này chưa khai giá, và không gian này đã dùng hết $1 lượt mỗi tháng dành cho mô hình chưa có giá. Hãy nhờ quản trị viên hệ thống khai giá, hoặc chọn mô hình đã có giá.'],
   // ── Job progress ──
   [/^Batch (\d+)\/(\d+) - (\S+)$/, 'Đợt $1/$2 - $3'],
   [/^Batch (\d+)\/(\d+) saved$/, 'Đã lưu đợt $1/$2'],
@@ -270,6 +302,7 @@ export const serverPatternsVi: [RegExp, string][] = [
   [/^Invalid OTP code\. (\d+) tr(?:y|ies) left\.$/, 'Mã OTP không đúng. Còn $1 lần thử.'],
   [/^Cannot cancel a job that is already (\w+)\.$/, 'Không huỷ được việc đã ở trạng thái $1.'],
   [/^Give the reason for the suspension \((\d+)–(\d+) characters\): it is recorded in the audit log and shown to administrators\.$/, 'Hãy nêu lý do tạm ngưng ($1–$2 ký tự): lý do được ghi vào nhật ký kiểm toán và hiển thị cho quản trị viên.'],
+  [/^Too many requests\. Try again in (\d+) seconds?\.$/, 'Bạn thao tác quá nhanh. Hãy thử lại sau $1 giây.'],
   [/^A token expires after 1 to (\d+) days\.$/, 'Token hết hạn sau 1 đến $1 ngày.'],
   [/^This workspace already has (\d+) active tokens\. Revoke one you no longer use first\.$/, 'Không gian làm việc này đã có $1 token đang dùng. Hãy thu hồi một token không còn dùng trước.'],
   [/^"(.+)" is not a path inside the repository\.$/, '"$1" không phải đường dẫn bên trong repository.'],

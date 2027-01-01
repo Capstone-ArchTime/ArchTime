@@ -197,8 +197,22 @@ test('API keys are sealed with a fresh IV and only the last four characters stay
     assert.ok(!a.ciphertext.includes('sk-ant'));
     assert.equal(unseal(a), 'sk-ant-1234567890');
     process.env.LLM_SECRET_KEY = 'another-secret';
-    assert.throws(() => unseal(a), /could not be decrypted/);
+    assert.throws(() => unseal(a), /can no longer be read/);
   } finally {
     if (before === undefined) delete process.env.LLM_SECRET_KEY; else process.env.LLM_SECRET_KEY = before;
   }
+});
+
+test('a model whose price is not known is neither the cheapest nor the dearest: cost is left out and said to be unknown', () => {
+  const stats = cost => modelStats(Array.from({ length: 6 }, () => run({ cost })));
+  const priced = { id: 'priced', enabled: true, stats: stats(0.02) }, unpriced = { id: 'unpriced', enabled: true, priceUnset: true, stats: stats(null) };
+  const s = Object.fromEntries(scoreModels([priced, unpriced], SCORE_PRESETS.budget).map(x => [x.id, x]));
+  assert.equal(s.unpriced.components.cost, null);
+  assert.equal(s.unpriced.priceUnset, true);
+  assert.equal(s.priced.components.cost, 1, 'the only known cost is the best known one');
+  assert.equal(s.priced.recommended, true, 'alike otherwise, the one with a price goes first');
+  // A price entered later does not turn earlier runs without one into free ones.
+  const later = scoreModels([priced, { id: 'later', enabled: true, stats: stats(null) }], SCORE_PRESETS.budget).find(x => x.id === 'later');
+  assert.equal(later.components.cost, null);
+  assert.equal(modelStats([run({ cost: null }), run({ cost: 0.04 })]).costPerSuccess, 0.04, 'the average is over the runs that had a price');
 });

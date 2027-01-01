@@ -37,17 +37,18 @@ import {
 import { gitErrorCode, isRetryable, JobFailure, REMOTE_FAILURE, stallLimitMs, type JobErrorCode } from '../../domain/mining/jobFailure.js';
 import { forecast, paceOf, type MachineRoom, type MiningPace } from '../../domain/mining/miningForecast.js';
 import { diskSpace, freeMemoryBytes, toMb } from '../mining/machine.js';
-import { callRemote, remoteLimits, slowTransferConfig } from '../mining/remoteGit.js';
+import { callRemote, remoteLimits, slowTransferConfig, GIT_ENV_ALLOWED, gitSafeEnv } from '../mining/remoteGit.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
+import { heavyWork, smallMachine } from './heavyWork.js';
 import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
 import { timelineFromRevList, timelineUpdates, type Timeline } from '../../domain/mining/timeline.js';
 import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrganizationCredentialRepository.js';
 import { MongoProjectRepository } from '../repositories/MongoProjectRepository.js';
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
+import { ConflictError, CredentialUnreadableError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
 import '../../config/processGuards.js';
 import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel, type ExtractorVersion } from '../../config/method.js';
@@ -60,7 +61,6 @@ const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
 /** The jobs that clone, fetch or check out a repository. */
 const REPOSITORY_JOBS: ReadonlySet<string> = new Set([JobKind.SCAN, JobKind.MINE, JobKind.WATCH]);
-const SMALL_MACHINE_BYTES = 1024 ** 3;
 const OUT_OF_MEMORY_MESSAGE = 'This repository needs more memory than mining may use here. The commits mined so far are kept: mine again to go on from there.';
 // Trying again would end the same way.
 const NO_PROGRESS_MESSAGE = 'This repository needs more memory than mining may use here, and nothing new could be mined. The commits mined before are kept. Ask an administrator to give mining more memory.';
@@ -131,20 +131,13 @@ export function parseChangedFiles(out: string): { hash: string; date: Date; pare
   }).filter(c => c.hash);
 }
 
-// simple-git guards every GIT_* variable and the ones that make git run another program (EDITOR, PAGER, askpass...):
-// passed explicitly they reject the command unless allowed. The server's own (an IDE's GIT_ASKPASS, for instance) are
-// left out; only the two set here are allowed.
-const GIT_GUARDED_ENV = /^(git_.*|editor|visual|pager|prefix|ssh_askpass)$/i;
-const GIT_ENV_ALLOWED = ['GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT'];
 /** A failure as the job keeps it: the code and whether trying again may help. */
 const failureOf = (error: unknown): { errorCode: JobErrorCode; retryable: boolean } => {
   if (error instanceof JobFailure) return { errorCode: error.code, retryable: error.retryable };
+  if (error instanceof CredentialUnreadableError) return { errorCode: 'auth', retryable: false };
   const text = String((error as Error)?.message ?? error), code: JobErrorCode = gitErrorCode(text) === 'disk' ? 'disk' : 'other';
   return { errorCode: code, retryable: isRetryable(code) };
 };
-const gitSafeEnv = () => Object.fromEntries(
-  Object.entries(process.env).filter(([k, v]) => v !== undefined && !GIT_GUARDED_ENV.test(k)),
-) as Record<string, string>;
 
 /**
  * Batch mining. Jobs go through a small queue. The server gives each job that reads a repository a process of its own
@@ -426,15 +419,20 @@ export class MiningService {
   }
 
   private static pump() {
+    heavyWork.onFree = () => this.pump();
     while (this.running.size < this.maxConcurrent) {
       const roomForAnother = [...this.running].filter(id => this.repositoryJobs.has(id)).length < this.maxProcesses();
-      const next = this.queue.findIndex(id => roomForAnother || !this.repositoryJobs.has(id));
+      // On a small server a job also waits for the documents that are being converted (heavyWork.ts), which then calls pump.
+      const mayStart = roomForAnother && (!this.launch || !this.queue.some(id => this.repositoryJobs.has(id)) || heavyWork.mayMine());
+      const next = this.queue.findIndex(id => mayStart || !this.repositoryJobs.has(id));
       if (next < 0) return;
       const [jobId] = this.queue.splice(next, 1);
       this.running.add(jobId);
+      const ended = this.launch && this.repositoryJobs.has(jobId) ? heavyWork.begin("mining") : undefined;
       (this.launch && this.repositoryJobs.has(jobId) ? this.runApart(jobId, this.launch) : this.run(jobId))
         .catch(console.error)
         .finally(() => {
+          ended?.();
           this.running.delete(jobId);
           this.cancelled.delete(jobId);
           this.stalled.delete(jobId);
@@ -446,8 +444,7 @@ export class MiningService {
 
   /** How many repository jobs run at once: MINING_MAX_CONCURRENT, else one on a machine with less than 1 GB, where two would end each other. */
   private static maxProcesses(): number {
-    const memory = process.constrainedMemory?.() ?? 0;
-    return this.launch && !process.env.MINING_MAX_CONCURRENT && memory > 0 && memory < SMALL_MACHINE_BYTES ? 1 : this.maxConcurrent;
+    return this.launch && !process.env.MINING_MAX_CONCURRENT && smallMachine() ? 1 : this.maxConcurrent;
   }
 
   /** Runs a repository job in its own process and settles the job when that process ended without doing so. */

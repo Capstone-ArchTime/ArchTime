@@ -1,10 +1,12 @@
 import mongoose from "mongoose";
-import { LLM_DATA_ACCESS, LLM_PROVIDERS, type ILlmModel, type LlmDataAccess, type LlmProvider } from "../../../domain/entities/LlmModel.js";
+import { LLM_DATA_ACCESS, LLM_PROVIDERS, type ModelFault, type ILlmModel, type LlmDataAccess, type LlmProvider } from "../../../domain/entities/LlmModel.js";
 import type { ISystemSettingsRepository } from "../../../domain/interfaces/ISystemSettingsRepository.js";
 import type { ISnapshotRepository } from "../../../domain/interfaces/ISnapshotRepository.js";
-import type { ILlmModelRepository, LlmModelRecord } from "../../../domain/interfaces/ILlmModelRepository.js";
+import type { ILlmModelRepository, LlmModelEntry, LlmModelRecord } from "../../../domain/interfaces/ILlmModelRepository.js";
 import type { IAiCreditView, WorkspaceCredit } from "../../../domain/interfaces/IAiCreditView.js";
-import type { IAiModelRegistry } from "../../../domain/interfaces/IAiModelRegistry.js";
+import type { IAiModelRegistry, ModelProbeResult } from "../../../domain/interfaces/IAiModelRegistry.js";
+import type { IAiModelAccess } from "../../../domain/interfaces/IAiModelAccess.js";
+import { documentModel } from "./documentModel.js";
 import type { IAiModelCatalog } from "../../../domain/interfaces/IAiModelCatalog.js";
 import type { IAiRunLog, LeaderboardQuery } from "../../../domain/interfaces/IAiRunLog.js";
 import type { IAiBenchmarkTargets } from "../../../domain/interfaces/IAiBenchmarkTargets.js";
@@ -17,8 +19,8 @@ import { planRefinement, type RefinePlan } from "../../../domain/architecture/ll
 import type { SnapshotGraph } from "../../../domain/architecture/buildView.js";
 import { DEFAULT_REFINE_OPTIONS, type RefineOptions } from "../../../domain/architecture/llm/types.js";
 import { groupingAlgorithm } from "../../../config/method.js";
-import { runCost } from "../../../domain/architecture/llm/metrics.js";
-import { BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/AppError.js";
+import { priceState, runCost } from "../../../domain/architecture/llm/metrics.js";
+import { AiUnavailableError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
 import { loadProject } from "../projects/loadOwnedProject.js";
 import type { ProjectAccessPolicy } from "../../services/ProjectAccessPolicy.js";
 import { UserRole } from "../../../domain/entities/User.js";
@@ -44,6 +46,8 @@ export interface LlmDependencies {
   projects: IProjectLookup;
   mining: Pick<IMiningJobQueue, "startBenchmark">;
   credit?: IAiCreditView;
+  /** Picks the model a project's question goes to; tells whether the mentor can read learning documents here. */
+  access?: Pick<IAiModelAccess, "resolveForProject">;
 }
 
 /** Whether each model could regroup the snapshot's files or only name the groups, and why, by the rules of the run itself. */
@@ -112,20 +116,23 @@ export class UserLlmUseCases {
     // Without an organization's choice the system default stays the default even when it is not offered to users.
     const defaultModelId = defaultId && (rows.some(row => row.id === defaultId) || !policy) ? defaultId : null;
     const scores = new Map(board.rows.filter(r => r.modelId).map(r => [r.modelId as string, r]));
+    const priceOf = (row: LlmModelRecord) => priceState(row.pricing, !this.deps.registry.describe(row).external);
     const estimate = (row: LlmModelRecord) => {
       if (files === null) return null;
       const factor = Math.max(1, mode === "refine" ? files : Math.min(files, 25 * 15)) / 100;
       const usage = { inputTokens: Math.round(TYPICAL_TOKENS_PER_100_FILES.input * factor), outputTokens: Math.round(TYPICAL_TOKENS_PER_100_FILES.output * factor), cacheReadTokens: 0 };
       const measured = scores.get(row.id)?.stats;
       const tokens = measured && measured.n > 0 && measured.tokensPer100 > 0 ? Math.round(measured.tokensPer100 * factor) : usage.inputTokens + usage.outputTokens;
-      return { tokens, cost: runCost(usage, row.pricing), basedOnRuns: measured?.n ?? 0 };
+      // A price nobody entered is not a price of 0.
+      return { tokens, cost: priceOf(row) === "unset" ? null : runCost(usage, row.pricing), basedOnRuns: measured?.n ?? 0 };
     };
     const models = rows.map(row => {
       const id = row.id;
       const score = scores.get(id);
       return {
         id, key: row.key, displayName: row.displayName, provider: row.provider, model: row.model,
-        ...this.deps.registry.describe(row), dataAccess: this.deps.registry.access(row), pricing: row.pricing, health: row.health?.status ?? "unknown",
+        ...this.deps.registry.describe(row), dataAccess: this.deps.registry.access(row), pricing: row.pricing, priceState: priceOf(row),
+        available: !row.availability?.fault, health: row.availability?.fault ? "down" : row.health?.status ?? "unknown",
         isDefault: defaultModelId === id,
         recommended: score?.recommended ?? false,
         score: score && score.stats.n > 0 ? { value: score.score, confident: score.confident, runs: score.stats.n, successRate: score.stats.successRate, quality: score.components.quality } : null,
@@ -133,6 +140,7 @@ export class UserLlmUseCases {
       };
     });
     const env = this.deps.registry.serverCapability();
+    const serverDefault = env.enabled ? env : { ...env, reason: new AiUnavailableError("model_not_configured").message, reasonCode: "model_not_configured" as const };
     return {
       models,
       defaultModelId,
@@ -146,8 +154,21 @@ export class UserLlmUseCases {
       /** The AI credit the workspace runs on: its organization's or its owner's, whoever is looking. */
       credit,
       // Shown when no model is registered: what "default" means on this server.
-      serverDefault: models.length === 0 && !defaultModelId && !policy ? env : null,
+      serverDefault: models.length === 0 && !defaultModelId && !policy ? serverDefault : null,
+      /** Whether the mentor can answer about learning documents in this workspace: they only go to a model on this server. */
+      documentMentor: query.projectId && this.deps.access ? await this.documentMentor(String(query.projectId)) : null,
     };
+  }
+
+  private async documentMentor(projectId: string): Promise<{ available: boolean; reason: string | null }> {
+    try {
+      await documentModel(this.deps.access!, projectId);
+      return { available: true, reason: null };
+    } catch (error) {
+      if (error instanceof AiUnavailableError) return { available: false, reason: error.reason };
+      if (error instanceof ForbiddenError || error instanceof BadRequestError || error instanceof NotFoundError || (error as { reason?: string }).reason === "local_model_required") return { available: false, reason: "local_model_required" };
+      throw error;
+    }
   }
 
   async myRuns(userId: string, query: { projectId?: unknown; page?: unknown; limit?: unknown }) {
@@ -215,7 +236,12 @@ function modelPatch(input: Body, partial: boolean, seal: IAiModelRegistry["seal"
       outputPerMTok: number(p.outputPerMTok ?? 0, "pricing.outputPerMTok", { max: 10_000 }),
       ...(p.cacheReadPerMTok !== undefined && p.cacheReadPerMTok !== null && p.cacheReadPerMTok !== "" ? { cacheReadPerMTok: number(p.cacheReadPerMTok, "pricing.cacheReadPerMTok", { max: 10_000 }) } : {}),
       currency: "USD",
+      ...(p.free === true ? { free: true } : {}),
     };
+    if (p.free !== undefined && typeof p.free !== "boolean") throw new BadRequestError("pricing.free must be true or false.");
+    const price = set.pricing as ILlmModel["pricing"];
+    if (!price.free && price.inputPerMTok === 0 && price.outputPerMTok === 0 && (price.cacheReadPerMTok ?? 0) > 0) throw new BadRequestError("A price for cached input alone is not enough: enter the input and output prices too.");
+    if (price.free && (price.inputPerMTok > 0 || price.outputPerMTok > 0 || (price.cacheReadPerMTok ?? 0) > 0)) throw new BadRequestError("A model with a price cannot be marked as free.");
   }
   if (has("options")) {
     const o = asBody(input.options);
@@ -244,6 +270,12 @@ function modelPatch(input: Body, partial: boolean, seal: IAiModelRegistry["seal"
   return set;
 }
 
+const FAULT_TEXT: Record<ModelFault, string> = {
+  key_unreadable: "The stored API key can no longer be read. Enter it again.",
+  key_missing: "This model has no API key.",
+  configuration: "This model needs a base URL and a model name.",
+};
+
 /** Source code may only be shown to a model on the server's own network. */
 function assertAccessFits(registry: IAiModelRegistry, row: Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess">) {
   if (row.dataAccess === "source" && registry.access({ ...row, dataAccess: "source" }) !== "source") {
@@ -265,12 +297,21 @@ export class AdminLlmUseCases {
       models: rows.map(r => {
         const u = byModel.get(r.id);
         const access = { provider: r.provider, baseUrl: r.baseUrl, dataAccess: r.dataAccess ?? "metadata" as LlmDataAccess };
-        return { ...r.view, ...this.deps.registry.describe(r), dataAccess: r.dataAccess ?? "metadata", effectiveAccess: this.deps.registry.access(access), usage30d: { runs: u?.runs ?? 0, totalTokens: u?.totalTokens ?? 0, cost: u?.cost ?? 0, lastRunAt: u?.lastRunAt ?? null } };
+        return { ...r.view, ...this.deps.registry.describe(r), dataAccess: r.dataAccess ?? "metadata", effectiveAccess: this.deps.registry.access(access), ...this.state(r), usage30d: { runs: u?.runs ?? 0, unpricedRuns: u?.unpricedRuns ?? 0, totalTokens: u?.totalTokens ?? 0, cost: u?.cost ?? 0, lastRunAt: u?.lastRunAt ?? null } };
       }),
       defaultModelId: settings?.defaultModelId ?? rows.find(r => r.isDefault)?.id ?? null,
       allowUserModelChoice: settings?.allowUserModelChoice !== false,
       scoring: settings?.scoring ?? { preset: "balanced", windowDays: 30 },
       serverConfig: this.deps.registry.serverCapability(),
+    };
+  }
+
+  /** What the stored settings say now goes before what the last check said. */
+  private state(r: LlmModelEntry) {
+    const { fault, keyState } = r.availability;
+    return {
+      available: !fault, keyState, priceState: priceState(r.pricing, !this.deps.registry.describe(r).external),
+      ...(fault ? { health: { ...(r.health?.checkedAt ? { checkedAt: r.health.checkedAt } : {}), status: "down" as const, lastErrorKind: fault, lastError: FAULT_TEXT[fault] } } : {}),
     };
   }
 
@@ -303,6 +344,9 @@ export class AdminLlmUseCases {
     // Moving a model outside the network takes back its access to source code.
     else if (this.deps.registry.access(next) !== next.dataAccess) set.dataAccess = "metadata";
     if (set.key && await this.deps.models.keyTaken(set.key as string, id)) throw new ConflictError(`A model with key "${set.key}" already exists.`);
+    // What the last check said was about the old key, address or model.
+    const moved = (["provider", "baseUrl", "model"] as const).some(k => k in set && set[k] !== (current[k] || undefined));
+    if ("apiKey" in set || moved) set.health = { status: "unknown" };
     const unset: string[] = [];
     if ("baseUrl" in set && set.baseUrl === undefined) { delete set.baseUrl; unset.push("baseUrl"); }
     const updated = await this.deps.models.update(id, { ...set, updatedBy: adminId }, unset);
@@ -310,7 +354,7 @@ export class AdminLlmUseCases {
     // The default must stay usable: turning it off clears the choice (the server's configured model takes over).
     if (updated.isDefault && updated.enabled === false) await this.clearDefault();
     this.deps.registry.invalidate(id);
-    const changed = Object.keys(set).map(k => (k === "apiKey" ? "apiKey(replaced)" : k));
+    const changed = Object.keys(set).filter(k => k !== "health").map(k => (k === "apiKey" ? "apiKey(replaced)" : k));
     await this.audit.log({ action: AuditAction.LLM_MODEL_UPDATE, userId: adminId, targetType: "llm_model", targetId: id, details: { changed } });
     return updated.view;
   }
@@ -362,6 +406,7 @@ export class AdminLlmUseCases {
     if (!apiKey && typeof input.fromModelId === "string" && input.fromModelId) {
       const source = await this.deps.models.withSecret(objectId(input.fromModelId, "model ID"));
       if (!source) throw new NotFoundError("Model not found");
+      if (this.deps.registry.availability(source).keyState === "unreadable") throw new BadRequestError(FAULT_TEXT.key_unreadable);
       if (source.apiKey?.ciphertext) apiKey = this.deps.registry.unseal(source.apiKey);
     }
     // A provider that cannot be asked is a BadRequestError with its reason.
@@ -375,13 +420,14 @@ export class AdminLlmUseCases {
     objectId(id, "model ID");
     const row = await this.deps.models.withSecret(id);
     if (!row) throw new NotFoundError("Model not found");
-    let result;
+    let result: ModelProbeResult;
+    const fault = this.deps.registry.availability(row).fault;
     try {
-      result = await this.deps.registry.probe(row);
+      result = fault ? { status: "down", latencyMs: 0, usage: null, error: FAULT_TEXT[fault], errorKind: fault } : await this.deps.registry.probe(row);
     } catch (error) {
-      result = { status: "down" as const, latencyMs: 0, usage: null, error: error instanceof Error ? error.message : "Misconfigured" };
+      result = { status: "down" as const, latencyMs: 0, usage: null, error: error instanceof Error ? error.message : "Misconfigured", errorKind: "configuration" };
     }
-    const health = { status: result.status, checkedAt: new Date(), latencyMs: result.latencyMs, ...(result.error ? { lastError: result.error } : {}) };
+    const health = { status: result.status, checkedAt: new Date(), latencyMs: result.latencyMs, ...(result.error ? { lastError: result.error } : {}), ...(result.errorKind ? { lastErrorKind: result.errorKind } : {}) };
     // Replaces the whole object, so an earlier error does not linger after a successful check.
     await this.deps.models.setHealth(id, health);
     await this.audit.log({ action: AuditAction.LLM_MODEL_TEST, userId: adminId, targetType: "llm_model", targetId: id, details: { status: result.status, latencyMs: result.latencyMs } });

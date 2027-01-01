@@ -6,10 +6,11 @@ import type { ILlmModel, LlmDataAccess } from '../database/models/LlmModelModel.
 import { ProjectModel } from '../database/models/ProjectModel.js';
 import { OrganizationAiPolicyModel } from '../database/models/OrganizationAiPolicyModel.js';
 import { SystemSettingsModel } from '../database/models/SystemSettingsModel.js';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/AppError.js';
+import { AiUnavailableError, BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/AppError.js';
 import { createLlmClient, envClientConfig, getLlmRuntime, refineOptionsFromEnv, runtimeOverride } from './runtime.js';
 import type { LlmCapability, LlmRuntime } from './runtime.js';
-import { seal, unseal } from './secrets.js';
+import { seal, sealState, unseal } from './secrets.js';
+import type { ModelAvailability, ModelFault } from '../../domain/entities/LlmModel.js';
 import { isPrivateHost } from './ClaudeClient.js';
 import type { ResolvedModel } from '../../domain/architecture/llm/models.js';
 import type { ProjectModelPolicy } from '../../domain/architecture/llm/models.js';
@@ -52,8 +53,13 @@ function capabilityOf(row: ModelRow, client: LlmClient | null, reason?: string):
 const pricingOf = (row: ModelRow): Pricing => ({
   inputPerMTok: row.pricing?.inputPerMTok ?? 0, outputPerMTok: row.pricing?.outputPerMTok ?? 0,
   ...(row.pricing?.cacheReadPerMTok !== undefined && row.pricing?.cacheReadPerMTok !== null ? { cacheReadPerMTok: row.pricing.cacheReadPerMTok } : {}),
-  currency: row.pricing?.currency || 'USD',
+  currency: row.pricing?.currency || 'USD', ...(row.pricing?.free ? { free: true } : {}),
 });
+
+/** What is wrong with a model is told to administrators only; everybody else gets a sentence without settings or addresses. */
+const unavailable = (why: string) => { console.warn(`[llm] ${why}`); return new AiUnavailableError('model_unavailable'); };
+const notConfigured = (why?: string) => { if (why) console.warn(`[llm] ${why}`); return new AiUnavailableError('model_not_configured'); };
+const safeCapability = (c: LlmCapability, error = new AiUnavailableError('model_not_configured')): LlmCapability => c.enabled ? c : { ...c, reason: error.message, reasonCode: error.reason as LlmCapability['reasonCode'] };
 
 function fromEnv(runtime: LlmRuntime): ResolvedModel | null {
   if (!runtime.client) return null;
@@ -88,18 +94,18 @@ export class LlmModelRegistry {
       return this.fromRow(row, options);
     }
     const override = runtimeOverride();
-    if (override) { const r = fromEnv(override); if (r) return r; throw new BadRequestError(override.capability.reason ?? 'AI refinement is not configured on this server'); }
+    if (override) { const r = fromEnv(override); if (r) return r; throw notConfigured(override.capability.reason); }
     const row = await this.defaultRow();
     if (row) return this.fromRow(row, options);
     const env = getLlmRuntime();
     const resolved = fromEnv(env);
-    if (!resolved) throw new BadRequestError(env.capability.reason ?? 'AI refinement is not configured on this server');
+    if (!resolved) throw notConfigured(env.capability.reason);
     return resolved;
   }
 
   private static fromRow(row: ModelRow, options: LlmRuntime['options']): ResolvedModel {
     let client: LlmClient;
-    try { client = clientFor(row); } catch (error) { throw new BadRequestError(`The model "${row.displayName}" is misconfigured: ${error instanceof Error ? error.message : 'unknown error'}`); }
+    try { client = clientFor(row); } catch (error) { throw unavailable(`The model "${row.displayName}" cannot be used: ${error instanceof Error ? error.message : 'unknown error'}`); }
     const limit = row.options?.maxRequestTokens;
     return { client, options: { ...options, ...(limit ? { maxRequestTokens: limit } : {}) }, capability: capabilityOf(row, client), modelId: String(row._id), modelKey: row.key, pricing: pricingOf(row), access: this.access(row) };
   }
@@ -151,17 +157,53 @@ export class LlmModelRegistry {
     return resolved;
   }
 
+  /**
+   * The model a project uses when nobody chooses one (its organization's, else the system's), and whether a person may
+   * choose another that can be asked: a default that is out of order must not take the others with it. Never throws.
+   */
+  static async capabilityFor(projectId: string): Promise<LlmCapability> {
+    if (!dbReady() || runtimeOverride()) return this.capability();
+    try {
+      const [policy, settings, offered, system] = await Promise.all([
+        this.policyFor(projectId), SystemSettingsModel.findOne().select('allowUserModelChoice').lean(),
+        LlmModelModel.find({ enabled: true, visibleToUsers: true }).select(WITH_SECRET).lean() as unknown as Promise<ModelRow[]>, this.defaultRow(),
+      ]);
+      const rows = policy ? offered.filter(row => policy.allowed.includes(String(row._id))) : offered;
+      const choosable = settings?.allowUserModelChoice !== false && rows.some(row => !this.availability(row).fault);
+      if (!policy) return { ...await this.capability(), choosable };
+      const id = policy.defaultModelId ?? (system && policy.allowed.includes(String(system._id)) ? String(system._id) : policy.allowed[0]);
+      const row = rows.find(r => String(r._id) === id);
+      if (!row) return { enabled: false, provider: null, model: null, host: null, external: false, reason: new AiUnavailableError('model_unavailable').message, reasonCode: 'model_unavailable', choosable };
+      try { return { ...capabilityOf(row, clientFor(row)), choosable }; } catch { return { ...safeCapability(capabilityOf(row, null), new AiUnavailableError('model_unavailable')), choosable }; }
+    } catch { return this.capability(); }
+  }
+
   /** What the default model can do, for the architecture page. Never throws. */
   static async capability(): Promise<LlmCapability> {
     try {
       const override = runtimeOverride();
-      if (override) return override.capability;
+      if (override) return safeCapability(override.capability);
       const row = await this.defaultRow();
       if (row) {
-        try { return capabilityOf(row, clientFor(row)); } catch (error) { return capabilityOf(row, null, error instanceof Error ? error.message : 'Misconfigured'); }
+        try { return capabilityOf(row, clientFor(row)); } catch { return safeCapability(capabilityOf(row, null), new AiUnavailableError('model_unavailable')); }
       }
     } catch { /* fall back to the environment */ }
-    return getLlmRuntime().capability;
+    return safeCapability(getLlmRuntime().capability);
+  }
+
+  /**
+   * Whether a stored model can be asked, without asking it: its key can be read and its settings make a client. The row must
+   * be read WITH_SECRET; nothing of the key is given out.
+   */
+  static availability(row: Pick<ILlmModel, 'provider' | 'model' | 'baseUrl' | 'apiKey'>): ModelAvailability {
+    const keyState = row.apiKey?.ciphertext ? sealState(row.apiKey) : 'none';
+    const fault = (): ModelFault | null => {
+      if (keyState === 'unreadable') return 'key_unreadable';
+      if (keyState === 'none' && row.provider !== 'openai-compatible') return 'key_missing';
+      if (row.provider === 'openai-compatible' && (!row.baseUrl || !row.model)) return 'configuration';
+      return null;
+    };
+    return { fault: fault(), keyState };
   }
 
   /** Where a model's prompts go, worked out from its configuration without decrypting its key. */

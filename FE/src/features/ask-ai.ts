@@ -16,7 +16,19 @@ export interface AskFocus extends AskFocusPart {
   kind: AskFocusKind; to?: AskFocusPart; snapshotId?: string;
   /** The assigned path a learning step belongs to. */
   pathId?: string;
+  /** The uploaded document the question is about. The server finds its step, so `id` may then be empty. */
+  fileId?: string;
+  /** The person asked for every document of the learning path; without it only that one is read. */
+  scope?: 'path';
 }
+
+/** An open document as a focus: the same one from the reader, from its step and from an answer's source. */
+export const documentFocus = (document: { fileId: string; name: string; stepId?: string }, pathId: string): AskFocus =>
+  ({ kind: 'learning', id: document.stepId ?? '', name: document.name, pathId, fileId: document.fileId });
+
+/** Whether two focuses are about the same thing. */
+export const sameFocus = (a: AskFocus | null | undefined, b: AskFocus | null | undefined): boolean =>
+  (!a || !b ? !a && !b : a.fileId || b.fileId ? a.fileId === b.fileId : a.kind === b.kind && a.id === b.id && a.to?.id === b.to?.id);
 
 /** As the server accepts them (FOCUS_LIMITS in BE/src/domain/mentor/focus.ts). */
 export const FOCUS_FILE_LIMIT = 400;
@@ -33,7 +45,7 @@ export function focusLabel(focus: AskFocus): string {
 }
 
 type Language = 'en' | 'vi';
-const SUGGESTIONS: Record<AskFocusKind | 'workspace', Record<Language, string[]>> = {
+const SUGGESTIONS: Record<AskFocusKind | 'workspace' | 'document', Record<Language, string[]>> = {
   workspace: {
     en: ['Explain this architecture to someone new to the project.', 'Which parts should I read first, and why?', 'What changed most in the architecture recently?'],
     vi: ['Giải thích kiến trúc này cho người mới vào dự án.', 'Nên đọc phần nào trước, vì sao?', 'Gần đây kiến trúc thay đổi nhiều nhất ở đâu?'],
@@ -53,6 +65,10 @@ const SUGGESTIONS: Record<AskFocusKind | 'workspace', Record<Language, string[]>
   learning: {
     en: ['What should I take away from this step?', 'How does this step relate to the rest of the architecture?', 'Give me a hint, not the answer.'],
     vi: ['Cần nắm được gì từ bước này?', 'Bước này liên quan thế nào tới phần còn lại của kiến trúc?', 'Cho tôi một gợi ý, đừng cho đáp án.'],
+  },
+  document: {
+    en: ['What are the main points of {name}?', 'What should I remember after reading {name}?', 'Compare {name} with the other documents of this learning path.'],
+    vi: ['Các ý chính của {name} là gì?', 'Cần nhớ gì sau khi đọc {name}?', 'So sánh {name} với các tài liệu khác trong lộ trình này.'],
   },
   jira: {
     en: ['What did the commits of {name} change in the architecture?', 'Which components does {name} touch?', 'What should I check before continuing {name}?'],
@@ -105,6 +121,8 @@ export function quickExplain(view: AskView, focus: AskFocus | null, language: La
     const name = focusLabel(focus);
     const what = focus.kind === 'dependency'
       ? (language === 'vi' ? `Giải thích nhanh vì sao có phụ thuộc ${name}.` : `Quickly explain why ${name} exists.`)
+      : focus.fileId
+      ? (language === 'vi' ? `Tóm tắt nhanh tài liệu "${name}": nói về gì và các ý chính.` : `Quickly sum up the document "${name}": what it is about and its main points.`)
       : focus.kind === 'learning'
       ? (language === 'vi' ? `Tóm tắt nhanh bước học "${name}": cần hiểu điều gì. Nếu là câu hỏi, chỉ gợi ý, không nêu đáp án.` : `Quickly sum up the learning step "${name}": what to understand. If it is a question, give a hint, not the answer.`)
       : focus.kind === 'jira'
@@ -122,7 +140,7 @@ export function quickExplain(view: AskView, focus: AskFocus | null, language: La
 
 /** The questions the dock offers for the element in focus, or for the workspace as a whole. */
 export function suggestedQuestions(focus: AskFocus | null, language: Language): string[] {
-  const list = SUGGESTIONS[focus?.kind ?? 'workspace'][language];
+  const list = SUGGESTIONS[focus?.fileId ? 'document' : focus?.kind ?? 'workspace'][language];
   if (!focus) return list;
   const name = focus.kind === 'dependency' ? focus.name || focus.id : focusLabel(focus);
   return list.map(q => q.replaceAll('{name}', name).replaceAll('{to}', focus.to?.name ?? ''));
@@ -132,7 +150,11 @@ export function suggestedQuestions(focus: AskFocus | null, language: Language): 
 export function focusPayload(focus: AskFocus): Record<string, unknown> {
   // A record is looked up by the server from its id: besides its name, nothing the page knows about it is sent.
   if (!isElementFocus(focus)) {
-    return { kind: focus.kind, id: focus.id, ...(focus.name ? { name: focus.name } : {}), ...(focus.kind === 'learning' && focus.pathId ? { pathId: focus.pathId } : {}) };
+    const learning = focus.kind === 'learning';
+    return {
+      kind: focus.kind, ...(focus.id || !focus.fileId ? { id: focus.id } : {}), ...(focus.name ? { name: focus.name } : {}),
+      ...(learning && focus.pathId ? { pathId: focus.pathId } : {}), ...(learning && focus.fileId ? { fileId: focus.fileId } : {}), ...(learning && focus.fileId && focus.scope ? { scope: focus.scope } : {}),
+    };
   }
   const part = (p: AskFocusPart) => ({ id: p.id, name: p.name, ...(p.files?.length ? { files: p.files.slice(0, FOCUS_FILE_LIMIT) } : {}) });
   return {
@@ -145,12 +167,14 @@ export function focusPayload(focus: AskFocus): Record<string, unknown> {
 /** The focus of a saved message; null when there is none, or none this page knows. */
 export function readFocus(value: unknown): AskFocus | null {
   const v = value as Partial<AskFocus> | null;
-  if (!v || typeof v !== 'object' || typeof v.id !== 'string' || typeof v.kind !== 'string') return null;
+  if (!v || typeof v !== 'object' || typeof v.kind !== 'string') return null;
+  const fileId = v.kind === 'learning' && typeof v.fileId === 'string' && v.fileId ? v.fileId : undefined, id = typeof v.id === 'string' ? v.id : fileId ? '' : null;
+  if (id === null) return null;
   if (!ELEMENT_KINDS.includes(v.kind) && !RECORD_KINDS.includes(v.kind)) return null;
   const to = v.to && typeof v.to.id === 'string' ? { id: v.to.id, name: typeof v.to.name === 'string' ? v.to.name : v.to.id } : null;
   return {
-    kind: v.kind, id: v.id, name: typeof v.name === 'string' ? v.name : v.id, ...(to ? { to } : {}),
-    ...(typeof v.snapshotId === 'string' ? { snapshotId: v.snapshotId } : {}), ...(typeof v.pathId === 'string' ? { pathId: v.pathId } : {}),
+    kind: v.kind, id, name: typeof v.name === 'string' ? v.name : id, ...(to ? { to } : {}),
+    ...(typeof v.snapshotId === 'string' ? { snapshotId: v.snapshotId } : {}), ...(typeof v.pathId === 'string' ? { pathId: v.pathId } : {}), ...(fileId ? { fileId } : {}), ...(fileId && v.scope === 'path' ? { scope: 'path' as const } : {}),
   };
 }
 
@@ -162,12 +186,18 @@ export interface AskAnswer {
   labelCheck?: unknown;
   /** Newer servers name the documents behind the answer; read with readDocumentSources. */
   documentSources?: unknown;
+  /** And which document was read, or that the whole path was; read with readAnswerDocument. */
+  document?: unknown;
   conversation: { id: string; title: string } | null;
 }
 
-/** The body of one question: the conversation so far, where it is saved, the snapshot on the page and what is in focus. */
-export function askBody(turns: readonly AskTurn[], conversationId: string | null, focus: AskFocus | null, snapshotId?: string) {
-  return { messages: turns, ...(conversationId ? { conversationId } : {}), ...(snapshotId ? { snapshotId } : {}), ...(focus ? { focus: focusPayload(focus) } : {}) };
+/**
+ * The body of one question: the conversation so far, where it is saved, the snapshot on the page and what is in focus.
+ * `leavesDocument`: the conversation was about a document and this question is not. Without a word about it the server goes
+ * on with that document, so it is told.
+ */
+export function askBody(turns: readonly AskTurn[], conversationId: string | null, focus: AskFocus | null, snapshotId?: string, leavesDocument = false) {
+  return { messages: turns, ...(conversationId ? { conversationId } : {}), ...(snapshotId ? { snapshotId } : {}), ...(focus ? { focus: focusPayload(focus) } : leavesDocument ? { focus: null } : {}) };
 }
 
 export async function askMentor(projectId: string, body: ReturnType<typeof askBody>, signal?: AbortSignal): Promise<AskAnswer> {

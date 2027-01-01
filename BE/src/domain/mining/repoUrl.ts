@@ -27,6 +27,15 @@ function isPrivateHost(hostname: string): boolean {
   return !host.includes(".");
 }
 
+/** Where a new token may be sent: the large Git hosts, and those the administrator names in ARCHTIME_TRUSTED_GIT_HOSTS. */
+export function isTrustedGitHost(repoUrl: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  let url: URL;
+  try { url = new URL(repoUrl); } catch { return false; }
+  const named = (env.ARCHTIME_TRUSTED_GIT_HOSTS ?? "").split(/[\s,]+/).filter(Boolean).map(h => h.toLowerCase());
+  return (url.protocol === "https:" || url.protocol === "http:" && allowLocalRepos()) && !url.username && !url.password
+    && ["github.com", "gitlab.com", "bitbucket.org", ...named].includes(url.host.toLowerCase());
+}
+
 /** Resolves a host name to its addresses (node:dns/promises lookup with { all: true }, or a stub in tests). */
 export type HostLookup = (hostname: string) => Promise<Array<{ address: string }>>;
 

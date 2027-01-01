@@ -10,15 +10,24 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Readable } from "node:stream";
 import type { UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
-import { AppError, UnprocessableEntityError } from "../../shared/errors/AppError.js";
+import { ReasonedError, UnprocessableEntityError } from "../../shared/errors/AppError.js";
 import type { PreviewIndex } from "./documentSources.js";
+import { heavyWork, type HeavyWork } from "./heavyWork.js";
 
 type OfficeType = Exclude<UploadedMaterialType, "pdf">;
-export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number }
+export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number; /** LibreOffice at the same time; absent: 1. */ running?: number; /** What must not work beside it; absent: that of the server. */ heavy?: HeavyWork }
 
 /** Part of the cache key: raise it when the conversion changes. */
 const VERSION = 1;
-const RUNNING = 2, WAITING = 8;
+const WAITING = 8;
+const whole = (value: string | undefined, fallback: number, least: number, most: number) => { const n = Number(value); return value?.trim() && Number.isInteger(n) && n >= least ? Math.min(n, most) : fallback; };
+/**
+ * One conversion at a time unless the server says otherwise: LibreOffice takes some 200 to 300 MB, and two beside the
+ * server do not fit in the 512 MB of a small instance.
+ */
+export const previewsAtOnce = (env: NodeJS.ProcessEnv = process.env) => whole(env.ARCHTIME_PREVIEW_CONCURRENCY, 1, 1, 4);
+/** Memory for reading a file or its preview, in MB. */
+export const previewHeapMb = (env: NodeJS.ProcessEnv = process.env) => whole(env.ARCHTIME_PREVIEW_HEAP_MB, 256, 64, 2048);
 const JOB_LEFTOVER_MS = 60 * 60_000;
 
 /** ARCHTIME_SOFFICE, else the portable copy of this user, else an installed LibreOffice. */
@@ -34,7 +43,7 @@ export function findConverter(env: NodeJS.ProcessEnv = process.env): string | nu
   return [...portable, ...installed].find(file => existsSync(file)) ?? null;
 }
 
-const unavailable = (message: string) => new AppError(503, "SERVICE_UNAVAILABLE", message);
+const unavailable = (message: string, reason: "no_converter" | "timeout" | "busy") => new ReasonedError(503, "SERVICE_UNAVAILABLE", message, reason);
 const failed = () => new UnprocessableEntityError("This document could not be converted for preview. It may be damaged or protected by a password. You can still download it.");
 
 /** Settings of the throwaway profile: no macros, no active content, no linked files, and a proxy that leads nowhere. */
@@ -83,11 +92,11 @@ function convert(converter: string, type: OfficeType | "txt", job: string, timeo
     if (child.pid) children.add(child.pid);
     let late = false;
     const timer = setTimeout(() => { late = true; kill(child.pid); }, timeoutMs);
-    child.once("error", () => { clearTimeout(timer); if (child.pid) children.delete(child.pid); reject(unavailable("Document preview is not available on this server.")); });
+    child.once("error", () => { clearTimeout(timer); if (child.pid) children.delete(child.pid); reject(unavailable("Document preview is not available on this server. You can still download the document.", "no_converter")); });
     child.once("exit", code => {
       clearTimeout(timer);
       if (child.pid) children.delete(child.pid);
-      if (late) reject(unavailable("Converting this document took too long. You can still download it."));
+      if (late) reject(unavailable("Converting this document took too long. You can still download it.", "timeout"));
       else if (code) reject(failed());
       else resolve();
     });
@@ -98,7 +107,7 @@ function worker<T>(kind: "inspect" | "index", file: string, timeoutMs: number): 
   const source = import.meta.url.endsWith(".ts");
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(new URL(source ? "./previewWorker.ts" : "./previewWorker.js", import.meta.url)), [], {
-      execArgv: ["--max-old-space-size=1024", ...(source ? ["--import", "tsx"] : [])], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+      execArgv: [`--max-old-space-size=${previewHeapMb()}`, ...(source ? ["--import", "tsx"] : [])], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP },
     });
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -126,7 +135,8 @@ export class MaterialPreviews {
   private swept = false;
   private profile?: Promise<string | null>;
 
-  constructor(private readonly options: PreviewOptions) {}
+  constructor(private readonly options: PreviewOptions) { this.heavy = options.heavy ?? heavyWork; }
+  private readonly heavy: HeavyWork;
 
   private file(key: string, ending: "pdf" | "json") { return path.join(this.options.dir, `v${VERSION}-${key}.${ending}`); }
 
@@ -137,6 +147,51 @@ export class MaterialPreviews {
     const { size } = await handle.stat();
     await utimes(file, new Date(), new Date()).catch(() => {});
     return { size, stream: createReadStream("", { fd: handle }) };
+  }
+
+  private checked?: { until: number; result: Promise<"ready" | "failed"> };
+  /** Whether Word and PowerPoint files can be previewed here, proved by converting an empty text. Asked at most every ten minutes. */
+  check(): Promise<"ready" | "missing" | "failed" | "checking"> {
+    const converter = this.options.converter();
+    if (!converter) return Promise.resolve("missing");
+    // A small server that mines has no room for the try: it is made when mining is done. Nothing is known to be wrong.
+    if ((!this.checked || Date.now() > this.checked.until) && !this.heavy.mayConvert()) return Promise.resolve("checking");
+    if (!this.checked || Date.now() > this.checked.until) {
+      // The place is taken in the same breath as it was asked for, so that no mining job starts while the folder is swept.
+      const ended = this.heavy.begin("conversion");
+      const now: { until: number; result: Promise<"ready" | "failed"> } = { until: Date.now() + 10 * 60_000, result: this.sweep().then(() => this.tryConverter(converter)).then(ok => ok ? "ready" as const : "failed" as const, () => "failed" as const).finally(ended) };
+      // A busy moment can fail the try: it is made again soon, and not remembered like a success.
+      void now.result.then(result => { if (result === "failed") now.until = Date.now() + 60_000; });
+      this.checked = now;
+    }
+    return this.checked.result;
+  }
+
+  /** Waits for a place among the conversions. Whoever gets one gives it back with `leave`. */
+  private async enter(): Promise<void> {
+    if (this.running >= (this.options.running ?? 1)) await new Promise<void>(resolve => this.waiting.push(resolve));
+    else this.running++;
+  }
+  private leave(): void {
+    const next = this.waiting.shift();
+    if (next) next(); else this.running--;
+  }
+
+  /** In line with the documents: a probe must not start a second LibreOffice beside the one a reader waits for. */
+  private async tryConverter(converter: string): Promise<boolean> {
+    if (this.waiting.length >= WAITING) return false;
+    await this.enter();
+    try { return await this.convertsText(converter); } finally { this.leave(); }
+  }
+
+  private async convertsText(converter: string): Promise<boolean> {
+    const job = path.join(this.options.dir, "jobs", randomUUID());
+    try {
+      await newProfile(job);
+      await writeFile(path.join(job, "in.txt"), " ");
+      await convert(converter, "txt", job, 60_000);
+      return (await readFile(path.join(job, "out", "in.pdf"))).subarray(0, 5).toString("latin1") === "%PDF-";
+    } finally { await rm(job, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
   }
 
   /** Starts a conversion nobody waits for, so that the first reader does not have to. */
@@ -162,8 +217,10 @@ export class MaterialPreviews {
     if (await stat(file).then(s => s.size > 0, () => false)) return file;
     let job = this.jobs.get(key);
     if (!job) {
-      if (this.waiting.length >= WAITING) throw unavailable("Too many documents are being prepared. Try again in a minute.");
-      job = this.make(type, key, bytes).finally(() => this.jobs.delete(key));
+      if (this.waiting.length >= WAITING) throw unavailable("Too many documents are being prepared. Try again in a minute.", "busy");
+      if (this.options.converter() && !this.heavy.mayConvert()) throw unavailable("This server is reading a repository and has no room for a preview right now. Try again in a few minutes. You can still download the document.", "busy");
+      const ended = this.heavy.begin("conversion");
+      job = this.make(type, key, bytes).finally(() => { this.jobs.delete(key); ended(); });
       this.jobs.set(key, job);
     }
     return job;
@@ -171,9 +228,8 @@ export class MaterialPreviews {
 
   private async make(type: OfficeType, key: string, bytes: Buffer): Promise<string> {
     const converter = this.options.converter();
-    if (!converter) throw unavailable("Document preview is not available on this server. You can still download the document.");
-    if (this.running >= RUNNING) await new Promise<void>(resolve => this.waiting.push(resolve));
-    else this.running++;
+    if (!converter) throw unavailable("Document preview is not available on this server. You can still download the document.", "no_converter");
+    await this.enter();
     const job = path.join(this.options.dir, "jobs", randomUUID());
     try {
       await this.sweep();
@@ -192,8 +248,7 @@ export class MaterialPreviews {
       await rename(output, this.file(key, "pdf"));
       return this.file(key, "pdf");
     } finally {
-      const next = this.waiting.shift();
-      if (next) next(); else this.running--;
+      this.leave();
       await rm(job, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
     }
   }
@@ -243,5 +298,5 @@ export class MaterialPreviews {
 
 export const materialPreviews = new MaterialPreviews({
   dir: process.env.ARCHTIME_PREVIEW_DIR || path.join(tmpdir(), "archtime-previews"),
-  converter: findConverter, timeoutMs: 180_000, maxBytes: 1_000_000_000, maxAgeMs: 7 * 24 * 60 * 60_000,
+  converter: findConverter, timeoutMs: 180_000, maxBytes: 1_000_000_000, maxAgeMs: 7 * 24 * 60 * 60_000, running: previewsAtOnce(),
 });

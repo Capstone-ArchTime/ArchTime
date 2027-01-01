@@ -6,7 +6,9 @@ import { hx } from './helper-messages.ts';
 
 export type LlmProvider = 'anthropic' | 'gemini' | 'openai-compatible';
 export type HealthStatus = 'unknown' | 'up' | 'degraded' | 'down';
-export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string }
+export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string; /** An administrator said the provider charges nothing. */ free?: boolean }
+/** `unset`: nobody entered a price, so what a run costs is not known and takes no AI credit. That is not the same as free. */
+export type PriceState = 'set' | 'free' | 'unset';
 export interface Usage { inputTokens: number; outputTokens: number; cacheReadTokens?: number; reasoningTokens?: number; totalTokens: number; estimated?: boolean }
 
 /** What a model may be shown of a repository: file names, imports and commit messages, or also source code. */
@@ -15,7 +17,10 @@ export interface UserModelOption {
   id: string; key: string; displayName: string; provider: string; model: string; host: string; external: boolean; dataAccess?: DataAccess;
   pricing: Pricing; health: HealthStatus; isDefault: boolean; recommended: boolean;
   score: { value: number; confident: boolean; runs: number; successRate: number; quality: number } | null;
-  estimate: { tokens: number; cost: number; basedOnRuns: number } | null;
+  priceState?: PriceState;
+  /** False: the server cannot use this model until an administrator repairs it. Absent from older servers. */
+  available?: boolean;
+  estimate: { tokens: number; cost: number | null; basedOnRuns: number } | null;
   /** What a refinement with this model may do here, and why not more (features/architecture/refine-mode.ts reads both). */
   mode?: unknown; modeReason?: unknown;
 }
@@ -32,6 +37,8 @@ export interface UserModels {
   /** The AI credit of the space the project belongs to: the organization's own, or the person's. */
   credit?: unknown;
   serverDefault: { enabled: boolean; model: string | null; host: string | null; external: boolean } | null;
+  /** Whether the mentor can answer about learning documents in the project asked for; absent from older servers. */
+  documentMentor?: { available: boolean; reason: string | null } | null;
 }
 
 export interface RunQuality {
@@ -42,12 +49,12 @@ export interface RunQuality {
 export interface LlmRun {
   id: string; project: { id: string; name?: string }; snapshotId?: string; modelId: string | null; modelKey: string; provider: string; model: string;
   purpose: 'user' | 'benchmark'; mode: 'refine' | 'name-only' | 'chat' | 'identify' | 'path-draft'; filesSent: number; status: 'accepted' | 'fallback' | 'failed' | 'cancelled';
-  errorKind?: string; fallbackReason?: string; conversationId?: string; usage: Usage; latencyMs: number; wallMs: number; cost: { amount: number; currency: string };
+  errorKind?: string; fallbackReason?: string; conversationId?: string; usage: Usage; latencyMs: number; wallMs: number; cost: { amount: number; currency: string; priced?: boolean };
   /** Null for a mentor chat run: only drawing an architecture is scored. */
   quality: RunQuality | null; attempts: { n: number; ok: boolean; issueCodes: string[]; inputTokens: number; outputTokens: number; latencyMs: number; errorKind?: string }[];
   feedback: { rating: 0 | 1 } | null; createdAt: string;
 }
-export interface RunTotals { runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number }
+export interface RunTotals { runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; unpricedRuns?: number }
 export interface PageMeta { page: number; limit: number; total: number; totalPages: number }
 
 type Envelope<T> = { data?: T; meta?: PageMeta };
@@ -95,11 +102,13 @@ export interface AdminModel {
   hasApiKey: boolean; apiKeyLast4: string | null;
   options: { effort?: 'low' | 'medium' | 'high'; maxTokens?: number; temperature?: number | null; jsonMode?: boolean; timeoutMs?: number; maxRequestTokens?: number };
   pricing: Pricing; enabled: boolean; visibleToUsers: boolean; isDefault: boolean;
-  health: { status: HealthStatus; checkedAt?: string; latencyMs?: number; lastError?: string };
-  host: string; external: boolean;
+  health: { status: HealthStatus; checkedAt?: string; latencyMs?: number; lastError?: string; /** From a newer server; see features/model-health.ts. */ lastErrorKind?: string };
+  host: string; external: boolean; priceState?: PriceState; available?: boolean;
+  /** `older`: the key still opens, with an encryption secret used before. */
+  keyState?: 'none' | 'current' | 'older' | 'unreadable';
   /** What the administrator allowed, and what the model really gets (never source code outside the network). */
   dataAccess: DataAccess; effectiveAccess: DataAccess;
-  usage30d: { runs: number; totalTokens: number; cost: number; lastRunAt: string | null };
+  usage30d: { runs: number; totalTokens: number; cost: number; unpricedRuns?: number; lastRunAt: string | null };
   createdAt: string; updatedAt: string;
 }
 export interface AdminModelList {
@@ -146,7 +155,7 @@ export const updateAdminModel = async (id: string, input: Partial<ModelInput>) =
 export const deleteAdminModel = async (id: string) => data(await apiRequest<Envelope<{ deleted: boolean; archived: boolean }>>(`/admin/llm-models/${id}`, { method: 'DELETE' }), 'result');
 export const setDefaultAdminModel = async (id: string) => data(await apiRequest<Envelope<{ model: AdminModel }>>(`/admin/llm-models/${id}/default`, json('POST')), 'model').model;
 
-export interface HealthResult { status: HealthStatus; latencyMs: number; usage: Usage | null; error?: string; checkedAt: string }
+export interface HealthResult { status: HealthStatus; latencyMs: number; usage: Usage | null; error?: string; errorKind?: string; checkedAt: string }
 export const testAdminModel = async (id: string) => data(await apiRequest<Envelope<HealthResult>>(`/admin/llm-models/${id}/test`, json('POST')), 'health check');
 export const testAllAdminModels = async () => data(await apiRequest<Envelope<{ results: (HealthResult & { id: string })[] }>>('/admin/llm-models/test-all', json('POST')), 'health check').results;
 
@@ -156,7 +165,7 @@ export async function updateLlmSettings(patch: { allowUserModelChoice?: boolean;
 
 export type ScorePreset = 'balanced' | 'quality' | 'budget' | 'custom';
 export interface ScoreWeights { quality: number; stability: number; latency: number; cost: number; tokens: number }
-export interface UsageRow { key: unknown; runs: number; accepted: number; failed: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; avgLatencyMs: number; chatRuns: number; chatAccepted: number; drawAvgLatencyMs: number | null; user?: { id: string; name?: string; email?: string } }
+export interface UsageRow { key: unknown; runs: number; accepted: number; failed: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; unpricedRuns?: number; avgLatencyMs: number; chatRuns: number; chatAccepted: number; drawAvgLatencyMs: number | null; user?: { id: string; name?: string; email?: string } }
 export interface UsageReport { totals: Omit<UsageRow, 'key' | 'user'>; groupBy: 'day' | 'model' | 'user'; rows: UsageRow[] }
 export const getLlmUsage = async (params: { from?: string; to?: string; modelId?: string; userId?: string; groupBy?: 'day' | 'model' | 'user' }, signal?: AbortSignal) =>
   data(await apiRequest<Envelope<UsageReport>>(`/admin/llm-usage${query(params)}`, { signal }), 'usage report');
@@ -168,8 +177,17 @@ export interface ModelStats {
 }
 export interface LeaderboardRow {
   id: string; modelId: string | null; key: string; displayName: string; provider: string; model: string; enabled: boolean; health: HealthStatus;
-  stats: ModelStats; score: number; components: ScoreWeights; confident: boolean; eligible: boolean; reasons: string[]; recommended: boolean;
+  stats: ModelStats; score: number;
+  /** `cost` is null when it is not known, so the score is made of the other parts: no price was entered (`priceUnset`), or every run so far was made before it was. */
+  components: Omit<ScoreWeights, 'cost'> & { cost: number | null }; priceUnset?: boolean; confident: boolean; eligible: boolean; reasons: string[]; recommended: boolean;
 }
+/**
+ * What to say of a score whose cost is not known: that it is `left out` for want of a price, that there is `no data` yet for
+ * a price entered since, or that an older server `counted` the unknown cost as the lowest one, and then its recommendation
+ * rests on nothing. Null when the cost is known.
+ */
+export const unpricedScore = (row: Pick<LeaderboardRow, 'id' | 'priceUnset'> & { components: { cost: number | null } }, unpriced: ReadonlySet<string>): 'left out' | 'no data' | 'counted' | null =>
+  (row.priceUnset ? 'left out' : row.components.cost === null ? 'no data' : unpriced.has(row.id) ? 'counted' : null);
 export interface Leaderboard { windowDays: number; mode: string | null; purpose: string; preset: ScorePreset; weights: ScoreWeights; rows: LeaderboardRow[]; recommendedModelId: string | null }
 export const getLeaderboard = async (params: { mode?: string; windowDays?: number; purpose?: string; preset?: string }, signal?: AbortSignal) =>
   data(await apiRequest<Envelope<Leaderboard>>(`/admin/llm-models/leaderboard${query(params)}`, { signal }), 'leaderboard');
@@ -193,10 +211,27 @@ export const formatTokens = (n: number | undefined | null) => (typeof n === 'num
 export const formatCompactTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(Math.round(n)));
 export function formatCost(amount: number | undefined | null, currency = 'USD') {
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return '–';
-  if (amount === 0) return 'Free';
+  // Nothing was charged at the prices entered; that does not make the provider free.
+  if (amount === 0) return currency === 'USD' ? '$0' : `${currency} 0`;
   const digits = amount < 0.01 ? 4 : amount < 1 ? 3 : 2;
   return `${currency === 'USD' ? '$' : `${currency} `}${amount.toFixed(digits)}`;
 }
+/** The server's word, else the same rule for an older one: 0 and 0 is free only on the server's own network or when an administrator said so. */
+export const priceStateOf = (m: { pricing?: Partial<Pricing> | null; external: boolean; priceState?: PriceState }): PriceState =>
+  m.priceState ?? (m.pricing?.inputPerMTok || m.pricing?.outputPerMTok ? 'set' : m.pricing?.free || !m.external ? 'free' : 'unset');
+/** The cost of one run; null when its model had no price, so that an unknown cost is not shown as 0. */
+export const formatRunCost = (cost: { amount: number; currency: string; priced?: boolean } | null | undefined): string | null => (cost?.priced === false ? null : formatCost(cost?.amount, cost?.currency));
+/**
+ * The cost of several runs. `unpricedRuns` are those of models without a price: what they cost is not in the sum, so a sum
+ * without any other run is not known rather than nothing. Older servers do not count them, and the sum is shown as it is.
+ */
+export function costTotal(t: { runs?: number; cost?: number; currency?: string; unpricedRuns?: number } | null | undefined): { value: string; note?: string } {
+  const cost = t?.cost ?? 0, count = t?.unpricedRuns ?? 0, value = formatCost(cost, t?.currency);
+  if (count <= 0) return { value };
+  return { value: cost > 0 || count < (t?.runs ?? count) ? value : hx('noPrice'), note: hx('unpricedRuns', { count }) };
+}
+/** The same on one line. */
+export const formatCostTotal = (t: Parameters<typeof costTotal>[0]): string => { const { value, note } = costTotal(t); return note ? `${value} (${note})` : value; };
 export const formatMs = (ms: number | undefined | null) => (typeof ms !== 'number' || !Number.isFinite(ms) ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`);
 export const formatPercent = (x: number | undefined | null) => (typeof x === 'number' && Number.isFinite(x) ? `${Math.round(x * 100)}%` : '–');
 export const healthColor: Record<HealthStatus, string> = { up: 'green', degraded: 'orange', down: 'red', unknown: 'default' };

@@ -7,9 +7,10 @@ import { formatDateTime } from '@/i18n/format';
 /** Under the refine button: what the AI may do here and why, or that there is no credit and what works without it. */
 export default function RefineOutlook({ outlook }: { outlook: Outlook }) {
   const m = useMessages(OUTLOOK);
-  const { credit, blocked } = outlook, text = outlookText(outlook);
+  const { credit, blocked, unavailable } = outlook, text = outlookText(outlook);
   // A workspace runs on its owner's credit. The server tells how much is left only to those who may see that plan.
   const others = credit?.owner === 'personal' && credit.remainingPercent === undefined;
+  if (unavailable) return <p role="status" className="text-[var(--at-text)]">{m('unavailable')} {m('still')}</p>;
   if (blocked && credit) return <p role="status" className="text-[var(--at-text)]">
     {m(others ? 'owner' : credit.owner)} {credit.resetsAt && m('resets', { date: formatDateTime(credit.resetsAt) })} {m('still')} {(credit.owner === 'personal' ? !others : credit.organizationId) && <Link to={credit.organizationId ? `/billing?organizationId=${encodeURIComponent(credit.organizationId)}` : '/billing'} className="text-[var(--at-link)] underline">{m('plans')}</Link>}
   </p>;

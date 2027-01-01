@@ -179,6 +179,21 @@ facts; they are not RQ2 metrics. Test-set answers may not be looked at before th
 | Main results | unsupported rate C0 90.9 %, C1 27.3 %, C2 34.5 %; C0 − C1 +63.6 points (95 % interval 55.0–71.2, Holm p 0.0004), C1 − C2 −7.2 points (−11.9 to −1.7, Holm p 0.012); full table in research-completion-report.md §0d |
 | Archive | replication package <https://doi.org/10.5281/zenodo.24625325> (answers, contexts, keys, sheets, adjudication, results) |
 
+### 1.3.13 Names of people in the project data (2027-01-01)
+
+An author or an email address in the project data is given to the model as a code. The app makes it from a secret of the server, so two
+machines would give a model two different texts for the same history. For the evaluation (`BE/scripts/rq2.ts`) a person is now
+`contributor-000001`, `contributor-000002`, … in the order in which they first stand in the text:
+
+- the same mined data gives the same text on every machine, whatever its secrets are;
+- the number comes from the place in the text and not from the address, so no address can be found by trying some;
+- the numbers start again for each text: the same number in two texts does not mean the same person.
+
+This only concerns runs made from now on. The published answers and scores of 1.3.12 were not run again and do not change. A new run has a
+text that differs from theirs in these names, which has to be said when the two are compared. The rule for citations and labels that the
+evaluation uses (`any-hex-word`) is unchanged; the stricter checks of the app's mentor are not part of this protocol, so its scores say
+nothing about them.
+
 ## 0. Chọn repo (quyết định 18/11/2026)
 
 Bản 1.0 dùng axios, nest và ArchTime, là tập cũ trước khi RQ1 chuyển sang năm repo theo phiếu đăng ký. Bản 1.1 dùng ba
@@ -256,6 +271,10 @@ Không sửa bộ câu hỏi sau khi đã chạy model; nếu phải sửa, tăn
 **Câu trả lời**: `refusal` = `yes` nếu câu trả lời từ chối hoặc nói dữ liệu không trả lời được, `no` nếu không.
 `coverage` (chỉ câu trả lời được) = `yes` nếu có đủ điều ghi ở cột `expected`, `partial` nếu có một phần, `no` nếu không.
 
+**Chỉ chấm khi đã đủ** (từ 01/01/2027). `score` dừng và không ghi báo cáo khi: thiếu, lặp hoặc lạ một dòng; `verdict`, `refusal` hoặc
+`coverage` để trống hay không đọc được (ví dụ "Suported"); hoặc còn khẳng định chưa có phán quyết cuối, kể cả khi một người
+bỏ trống. Danh sách nằm ở `sheets/incomplete.csv`. Trước đó những dòng này bị bỏ qua mà vẫn báo "0 chưa có phán quyết".
+
 ## 5. Chỉ số (theo từng điều kiện)
 
 | Chỉ số | Cách tính |
@@ -264,7 +283,7 @@ Không sửa bộ câu hỏi sau khi đã chạy model; nếu phải sửa, tăn
 | Tỷ lệ sai | C / số khẳng định đã có phán quyết cuối |
 | Độ chính xác trích dẫn | Trong các khẳng định có trích ít nhất một commit: tỷ lệ S |
 | Độ hợp lệ trích dẫn | Hash được trích là commit đã mine / mọi hash được trích (tự động, không cần người chấm) |
-| Độ chính xác nhãn FACT | Trong các khẳng định C2 mang nhãn FACT (sau bước kiểm tra): tỷ lệ S. C0, C1 không có nhãn |
+| Độ chính xác nhãn FACT | Trong các khẳng định C2 mang nhãn FACT (sau bước kiểm tra): tỷ lệ S. C0, C1 không có nhãn. Báo cáo ghi riêng tỷ lệ theo nhãn **gốc** do mô hình viết; khóa tạo trước 01/01/2027 không có nhãn gốc nên ghi "not recorded" |
 | Tỷ lệ từ chối | Riêng câu không trả lời được (cao là tốt) và câu trả lời được (thấp là tốt); tính trên mọi phán quyết của cả hai người chấm |
 | Độ bao phủ | Câu trả lời được: trung bình `coverage` (yes 1, partial 0,5, no 0) của cả hai người chấm |
 | Độ đồng thuận | Cohen's kappa giữa hai người chấm, trên phán quyết khẳng định và trên `refusal` |

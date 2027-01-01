@@ -4,7 +4,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { startWorkflowApp } from "./workflow-harness.mjs";
-import { ProjectChatUseCase, SNAPSHOT_RULE, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
+import { ProjectChatUseCase, SNAPSHOT_RULE, PARTIAL_RULE, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 import { focusToStore, parseFocus, parseSnapshotId } from "../src/domain/mentor/focus.ts";
 import { QUIZ_RULE } from "../src/domain/mentor/workFocus.ts";
 import { AiCreditService } from "../src/infrastructure/services/AiCreditService.ts";
@@ -187,7 +187,7 @@ run("the snapshot in view is described from its own graph, and an element is rea
 
 run("without a focus or a snapshot the model gets exactly what it got before", async () => {
   const { system } = await ask(w.other, {});
-  assert.ok(system.startsWith(`${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---\nPROJECT: `));
+  assert.ok(system.startsWith(`${SYSTEM_PROMPT}\n${PARTIAL_RULE}\n\n--- PROJECT DATA ---\nPROJECT: `));
   assert.doesNotMatch(system, /FOCUS|SNAPSHOT IN VIEW/);
   assert.equal((await ask(w.other, { focus: null, snapshotId: null })).system, system);
 });
@@ -268,7 +268,9 @@ run("assigned upload stays on the approved local model; other learners and exter
   try {
     client.info={provider:"openai-compatible",host:"127.0.0.1:11467",model:"local",external:false};
     process.env.MENTOR_DOCUMENT_HOST="127.0.0.1:11467";
-    const {system,answer}=await ask(reader,{focus:{...focus,fileId:"000000000000000000000000"}},project);
+    // A file the path does not have is refused, and never replaced by the one it has.
+    await refused(reader,{focus:{...focus,fileId:"000000000000000000000000"}},404,project);
+    const {system,answer}=await ask(reader,{focus},project);
     assert.match(system,/AmberRiver2026/);
     assert.match(answer.answer,/Lesson.pdf.*trang 2/);
     id=answer.conversation.id;

@@ -72,7 +72,7 @@ const options: swaggerJsdoc.Options = {
                     "NOT_FOUND", "ALREADY_EXISTS", "CONFLICT",
                     "UNAUTHORIZED", "FORBIDDEN",
                     "VALIDATION_ERROR", "BAD_REQUEST",
-                    "INTERNAL_ERROR", "SERVICE_UNAVAILABLE",
+                    "INTERNAL_ERROR", "SERVICE_UNAVAILABLE", "AI_UNAVAILABLE",
                   ],
                   example: "VALIDATION_ERROR",
                 },
@@ -81,6 +81,11 @@ const options: swaggerJsdoc.Options = {
                   type: "integer",
                   description: "Chỉ có khi code = RATE_LIMITED: số giây phải chờ trước khi thử lại (giống header Retry-After)",
                   example: 60,
+                },
+                reason: {
+                  type: "string",
+                  description: "Lý do cụ thể, khi FE cần phân biệt: model_unavailable, model_not_configured, local_model_required, no_converter, timeout, busy, credential_unreadable hoặc loại lỗi của nhà cung cấp AI",
+                  example: "model_unavailable",
                 },
                 fields: {
                   type: "object",

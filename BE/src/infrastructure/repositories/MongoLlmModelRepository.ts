@@ -1,19 +1,20 @@
-import type { ILlmModel, LlmProvider } from "../../domain/entities/LlmModel.js";
+import type { ILlmModel, LlmProvider, ModelAvailability } from "../../domain/entities/LlmModel.js";
 import type { ILlmModelRepository, LlmModelEntry, LlmModelRecord } from "../../domain/interfaces/ILlmModelRepository.js";
 import { LlmModelModel, WITH_SECRET } from "../database/models/LlmModelModel.js";
+import { LlmModelRegistry } from "../llm/registry.js";
 
 const record = (row: Record<string, unknown>): LlmModelRecord => ({ ...(row as unknown as ILlmModel), id: String(row._id) });
 const view = (doc: { toJSON(): unknown }) => doc.toJSON() as Record<string, unknown>;
 
 export class MongoLlmModelRepository implements ILlmModelRepository {
   async listAll(): Promise<LlmModelEntry[]> {
-    const docs = await LlmModelModel.find().sort({ createdAt: 1 });
-    return docs.map(doc => ({ id: doc.id, view: view(doc), provider: doc.provider, baseUrl: doc.baseUrl, dataAccess: doc.dataAccess, isDefault: doc.isDefault }));
+    const docs = await LlmModelModel.find().select(WITH_SECRET).sort({ createdAt: 1 });
+    return docs.map(doc => ({ id: doc.id, view: view(doc), provider: doc.provider, baseUrl: doc.baseUrl, dataAccess: doc.dataAccess, isDefault: doc.isDefault, pricing: doc.pricing, health: doc.health, availability: LlmModelRegistry.availability(doc) }));
   }
 
-  async listOffered(): Promise<LlmModelRecord[]> {
-    const rows = await LlmModelModel.find({ enabled: true, visibleToUsers: true }).sort({ displayName: 1 }).lean();
-    return rows.map(row => record(row as unknown as Record<string, unknown>));
+  async listOffered(): Promise<(LlmModelRecord & { availability: ModelAvailability })[]> {
+    const rows = await LlmModelModel.find({ enabled: true, visibleToUsers: true }).select(WITH_SECRET).sort({ displayName: 1 }).lean();
+    return rows.map(({ apiKey, ...row }) => ({ ...record(row as unknown as Record<string, unknown>), availability: LlmModelRegistry.availability({ ...row, apiKey }) }));
   }
 
   async withSecret(id: string): Promise<LlmModelRecord | null> {
@@ -39,8 +40,8 @@ export class MongoLlmModelRepository implements ILlmModelRepository {
     return doc ? view(doc) : null;
   }
 
-  async accessOf(id: string): Promise<Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess"> | null> {
-    return LlmModelModel.findById(id).select({ provider: 1, baseUrl: 1, dataAccess: 1 }).lean();
+  async accessOf(id: string): Promise<Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess" | "model"> | null> {
+    return LlmModelModel.findById(id).select({ provider: 1, baseUrl: 1, dataAccess: 1, model: 1 }).lean();
   }
 
   async update(id: string, set: Record<string, unknown>, unset: string[]): Promise<{ view: Record<string, unknown>; isDefault: boolean; enabled: boolean } | null> {

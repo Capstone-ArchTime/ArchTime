@@ -5,7 +5,7 @@ import { apiRequest } from '../api/client.ts';
 
 export type ServiceState = 'healthy' | 'degraded' | 'down' | 'unknown';
 /** `configured: false`: the service was never set up here, which is a choice and not a failure. */
-export interface ServiceStatus { name: string; status: ServiceState; latencyMs?: number; configured?: boolean; errorCode?: string }
+export interface ServiceStatus { name: string; status: ServiceState; latencyMs?: number; configured?: boolean; errorCode?: string; /** Saved keys and tokens nobody can read any more, by kind. */ unreadable?: { kind: string; count: number }[] }
 export interface Usage { used: number; total: number }
 export interface JobIssue { kind: string; count: number; projectId?: string; projectName?: string; errorCode?: string; retryable?: boolean }
 export interface QuotaUse { kind: string; used: number; limit: number | null; resetsAt?: string }
@@ -35,7 +35,9 @@ export function parseServices(raw: unknown): ServiceStatus[] {
     const details = obj(s.details), configured = s.configured ?? details.configured, unchecked = num(details.unchecked), models = num(details.enabledModels);
     // AI models that were never tried are not known to work, whatever the server's summary says.
     const untried = !!unchecked && models !== undefined && unchecked >= models;
-    return [known<ServiceStatus>({ name, status: untried && s.status === 'healthy' ? 'unknown' : stateOf(s.status), latencyMs: num(s.latencyMs ?? s.latency), configured: typeof configured === 'boolean' ? configured : undefined, errorCode: str(s.errorCode) })];
+    // An agent token that cannot be shown again still works.
+    const unreadable = list(details.kinds).flatMap(k => { const kind = str(k.kind), count = num(k.unreadable); return kind && kind !== 'agentTokens' && count ? [{ kind, count }] : []; });
+    return [known<ServiceStatus>({ unreadable: unreadable.length ? unreadable : undefined, name, status: untried && s.status === 'healthy' ? 'unknown' : stateOf(s.status), latencyMs: num(s.latencyMs ?? s.latency), configured: typeof configured === 'boolean' ? configured : undefined, errorCode: str(s.errorCode) })];
   });
 }
 
@@ -59,18 +61,22 @@ export function parseMetrics(raw: unknown): SystemMetrics {
 export const getServices = async (signal?: AbortSignal) => parseServices((await apiRequest<{ data?: unknown }>('/admin/services/status', { signal })).data);
 export const getSystemMetrics = async (signal?: AbortSignal) => parseMetrics((await apiRequest<{ data?: unknown }>('/admin/metrics', { signal })).data);
 
-export type Attention = 'database' | 'git' | 'email' | 'ai' | 'memory' | 'disk' | 'stalled' | 'failed' | 'quota';
+export type Attention = 'database' | 'secrets' | 'noDefault' | 'git' | 'email' | 'ai' | 'memory' | 'disk' | 'stalled' | 'failed' | 'quota' | 'oldKeys';
 /** A large disk that is nine tenths full may still have plenty of room for repositories. */
 const LOW_DISK_BYTES = 10 * 1024 ** 3;
+/** Models are registered, but none is the one that answers. */
+const NO_DEFAULT = 'no_default_model';
 /** What an administrator should do something about, most urgent first. A service that was never set up is no alarm. */
 export function attention(services: ServiceStatus[], metrics: SystemMetrics | null): Attention[] {
   const bad = (name: string) => services.some(s => s.name === name && (s.status === 'down' || s.status === 'degraded') && s.configured !== false);
+  const coded = (name: string, code: string) => services.some(s => s.name === name && s.errorCode === code);
   const over = (u: Usage | undefined, limit: number) => !!u && u.used / u.total >= limit;
   const disk = metrics?.disk, lowDisk = over(disk, 0.9) && !!disk && disk.total - disk.used < LOW_DISK_BYTES;
   const issue = (kind: string) => !!metrics?.jobIssues.some(i => i.kind === kind);
   const found: [Attention, boolean][] = [
     ['database', bad('database')], ['disk', lowDisk], ['memory', over(metrics?.memory, 0.9)], ['stalled', issue('stalled')], ['git', bad('git')],
-    ['email', bad('email')], ['ai', bad('aiProviders')], ['failed', issue('failed')], ['quota', !!metrics?.quota.some(q => q.limit !== null && q.limit > 0 && q.used / q.limit >= 0.9)],
+    ['email', bad('email')], ['secrets', coded('secrets', 'secrets_unreadable')], ['ai', bad('aiProviders') && !coded('aiProviders', 'price_unset') && !coded('aiProviders', NO_DEFAULT)], ['noDefault', coded('aiProviders', NO_DEFAULT)], ['failed', issue('failed')], ['quota', !!metrics?.quota.some(q => q.limit !== null && q.limit > 0 && q.used / q.limit >= 0.9)],
+    ['oldKeys', coded('secrets', 'secrets_old_key')],
   ];
   return found.flatMap(([a, yes]) => (yes ? [a] : []));
 }

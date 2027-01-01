@@ -114,7 +114,7 @@ test("recordChat stores the run and returns its id and cost", async t => {
   let stored;
   t.mock.method(LlmRunModel, "create", async run => { stored = run; return { _id: "run-1" }; });
   const saved = await LlmRunService.recordChat({ ...base, conversationId: CONVERSATION });
-  assert.deepEqual(saved, { id: "run-1", cost: { amount: 0.004, currency: "USD" } });
+  assert.deepEqual(saved, { id: "run-1", cost: { amount: 0.004, currency: "USD", priced: true } });
   assert.equal(stored.mode, "chat");
 });
 
@@ -215,6 +215,7 @@ const ask = (useCase, extra = {}) => useCase.execute({ project, userId: `chat-us
 function chatSetup(t, { complete, historyAppend } = {}) {
   t.mock.method(SnapshotModel, "find", () => query(snapshots));
   t.mock.method(SnapshotModel, "countDocuments", async () => 1);
+  t.mock.method(SnapshotModel, "aggregate", async () => []);
   t.mock.method(SnapshotModel, "findOne", () => query(null));
   t.mock.method(EvidenceModel, "find", () => query(evidences));
   t.mock.method(EvidenceModel, "countDocuments", async () => 1);
@@ -315,6 +316,7 @@ test("a run log that fails does not hide the provider's error either", async t =
 test("no run is logged when no model could be asked", async t => {
   t.mock.method(SnapshotModel, "find", () => query(snapshots));
   t.mock.method(SnapshotModel, "countDocuments", async () => 1);
+  t.mock.method(SnapshotModel, "aggregate", async () => []);
   t.mock.method(SnapshotModel, "findOne", () => query(null));
   t.mock.method(EvidenceModel, "find", () => query(evidences));
   t.mock.method(EvidenceModel, "countDocuments", async () => 1);

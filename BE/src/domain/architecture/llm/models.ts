@@ -13,7 +13,11 @@ export interface LlmCapability {
   host: string | null;
   /** Prompts (file paths and imports only) leave this machine or network. */
   external: boolean;
+  /** Why it is off, in words anybody may read, and as a code. */
   reason?: string;
+  reasonCode?: "model_unavailable" | "model_not_configured";
+  /** A person may choose another model that can be asked, also when this one cannot. */
+  choosable?: boolean;
   /** Registry id of the model this describes; null for the one configured through environment variables. */
   modelId?: string | null;
   displayName?: string | null;
@@ -49,7 +53,7 @@ export interface RefinePreview {
   sourceCode: false;
   model: { id: string | null; name: string; provider: string; host: string; external: boolean } | null;
   /** Why it would not run at all. */
-  blocked: { code: "AI_CREDIT_EXHAUSTED" | "MODEL_NOT_ALLOWED" | "NO_MODEL" | "NO_FILES"; message: string } | null;
+  blocked: { code: "AI_CREDIT_EXHAUSTED" | "AI_UNPRICED_LIMIT" | "MODEL_NOT_ALLOWED" | "MODEL_UNAVAILABLE" | "NO_MODEL" | "NO_FILES"; message: string } | null;
 }
 
 /** One request to a model that answers a question (the mentor, or an AI reading of a snapshot), as it is accounted. */

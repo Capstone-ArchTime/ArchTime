@@ -86,18 +86,43 @@ const ERROR_CODE_KEYS: Partial<Record<string, MessageKey>> = {
 };
 
 /**
- * A message the server sent, in the page language. English pages show it unchanged. Vietnamese pages use the
+ * Sentences about the server's own set-up, which name its settings or tell a person nothing they can act on, and what is
+ * said instead in either language. A newer server sends the code; the wording is for one that does not.
+ */
+const SETUP_PROBLEMS: readonly [code: string | null, wording: RegExp, key: MessageKey][] = [
+  ['AI_UNAVAILABLE', /^The model ".*" is misconfigured:|\b(?:LLM|ANTHROPIC|GEMINI)_[A-Z_]*[A-Z]\b.*(?:is not set|are required)|^Unknown LLM_PROVIDER/s, 'err.aiUnavailable'],
+  [null, /could not be decrypted|\b(?:LLM_SECRET_KEY|JWT_SECRET)\b/, 'err.storedKey'],
+  [null, /^Tài liệu học chỉ dùng với mô hình cục bộ|^Vision requires an approved local endpoint/, 'err.documentLocal'],
+  // Sent in Vietnamese whatever the language of the page.
+  [null, /^Không đọc được nội dung\. Kiểm tra tệp/, 'err.documentUnreadable'],
+  [null, /^Đang nhận dạng bản scan dài/, 'err.documentScanning'],
+  [null, /^Máy chủ đang đọc nhiều tài liệu/, 'err.documentQueue'],
+  [null, /^Câu hỏi này cần mô hình thị giác cục bộ/, 'err.documentVision'],
+  [null, /^This server lets the mentor use a model on this computer only/, 'err.mentorLocal'],
+];
+/** What a newer server says the problem is (error.reason), where that alone decides what to say. */
+const SETUP_REASONS: Record<string, MessageKey> = { local_model_required: 'err.documentLocal', model_unavailable: 'err.aiUnavailable', model_not_configured: 'err.aiUnavailable', document_reader_failed: 'err.documentReader', document_unreadable: 'err.documentUnreadable' };
+const setupProblem = (text: string, code?: string, reason?: string): MessageKey | undefined => (reason && Object.hasOwn(SETUP_REASONS, reason) ? SETUP_REASONS[reason] : undefined) ??
+  SETUP_PROBLEMS.find(([known, wording]) => (!!code && known === code) || wording.test(text))?.[2];
+
+/** Whether an error says the AI itself is not set up, so that asking again cannot help. */
+export const isAiUnavailable = (error: { code?: string; raw?: string; reason?: string }): boolean => setupProblem(error.raw ?? '', error.code, error.reason) === 'err.aiUnavailable';
+
+/**
+ * A message the server sent, in the page language. English pages show it unchanged, except what is about the server's set-up. Vietnamese pages use the
  * translation of that exact sentence, else the meaning of its code when the code says it all, else the sentence as sent
  * (sentences built at run time, with a name or number in them, have no translation).
  */
-export function localizeServerMessage(text: string, code?: string, language: Language = current): string {
-  if (language === 'en' || !text) return text;
+export function localizeServerMessage(text: string, code?: string, language: Language = current, reason?: string): string {
+  if (!text) return text;
   const trimmed = text.trim();
+  const inJob = /^Failed:\s*(.+)$/s.exec(trimmed), setup = setupProblem(inJob ? inJob[1] : trimmed, code, reason);
+  if (setup) return `${inJob ? translate('job.failedPrefix', undefined, language) : ''}${translate(setup, undefined, language)}`;
+  if (language === 'en') return text;
   const exact = serverMessagesVi?.[trimmed];
   if (exact) return exact;
   // A job that failed reports "Failed: <the error>": the error is translated on its own.
-  const failed = /^Failed:\s*(.+)$/s.exec(trimmed);
-  if (failed) return `${translate('job.failedPrefix', undefined, language)}${localizeServerMessage(failed[1], undefined, language)}`;
+  if (inJob) return `${translate('job.failedPrefix', undefined, language)}${localizeServerMessage(inJob[1], undefined, language)}`;
   for (const [pattern, replacement] of serverPatternsVi) if (pattern.test(trimmed)) return trimmed.replace(pattern, replacement);
   const key = code ? ERROR_CODE_KEYS[code] : undefined;
   return key ? translate(key, undefined, language) : text;

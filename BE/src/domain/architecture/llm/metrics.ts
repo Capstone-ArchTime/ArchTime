@@ -93,7 +93,19 @@ export function runQuality(input: RunQualityInput): RunQuality {
   };
 }
 
-export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string }
+export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string; /** An administrator says the provider charges nothing. */ free?: boolean }
+
+/**
+ * Whether a model's price is known. 0 / 0 is what a model has before anybody enters a price, so it only means "free" when an
+ * administrator said so or the model runs on the server's own network; otherwise the price is "unset" and never shown as free.
+ */
+export type PriceState = 'set' | 'free' | 'unset';
+export function priceState(pricing: Partial<Pricing> | null | undefined, local: boolean): PriceState {
+  if ((pricing?.inputPerMTok ?? 0) > 0 || (pricing?.outputPerMTok ?? 0) > 0) return 'set';
+  // A price for cached input alone says that the provider charges, not what: it is no free model, wherever it runs.
+  if ((pricing?.cacheReadPerMTok ?? 0) > 0) return 'unset';
+  return pricing?.free === true || local ? 'free' : 'unset';
+}
 
 /** Cached input is billed at the cache-read price when one is set, otherwise as normal input. */
 export function runCost(usage: Pick<UsageTotals, 'inputTokens' | 'outputTokens' | 'cacheReadTokens'>, pricing: Pricing | null | undefined): number {
@@ -118,7 +130,8 @@ export interface RunSample {
   quality: number;
   latencyMs: number;
   totalTokens: number;
-  cost: number;
+  /** null: the model had no price then. */
+  cost: number | null;
   /** Quality v2 parts of the run, when measured (0..1; agreement and stability are ARI, can dip below 0). */
   grounding?: number;
   agreement?: number;
@@ -139,6 +152,8 @@ export interface ModelStats {
   latencyCV: number;
   /** Total cost divided by accepted runs (what one usable result costs). Infinity when nothing was accepted but money was spent. */
   costPerSuccess: number;
+  /** Some run that says what a result costs had a price. */
+  costKnown: boolean;
   totalCost: number;
   totalTokens: number;
   /** Means over accepted runs that measured them; null when none did. */
@@ -174,7 +189,9 @@ export function modelStats(runs: RunSample[]): ModelStats {
   const lat100 = latencies.map(r => per100(r.latencyMs, r.filesSent));
   const latMean = mean(lat100);
   const latSd = Math.sqrt(mean(lat100.map(x => (x - latMean) ** 2)));
-  const totalCost = rs.reduce((s, r) => s + r.cost, 0);
+  // Only runs whose price was known say what a result costs.
+  const priced = rs.filter(r => r.cost !== null), paidFor = accepted.filter(r => r.cost !== null);
+  const totalCost = priced.reduce((s, r) => s + r.cost!, 0);
   return {
     n,
     accepted: accepted.length,
@@ -186,7 +203,8 @@ export function modelStats(runs: RunSample[]): ModelStats {
     tokensPer100: median(accepted.filter(r => r.totalTokens > 0).map(r => per100(r.totalTokens, r.filesSent))),
     latencyP95Ms: percentile(latencies.map(r => r.latencyMs), 95),
     latencyCV: latMean > 0 ? latSd / latMean : 0,
-    costPerSuccess: accepted.length ? totalCost / accepted.length : totalCost > 0 ? Infinity : 0,
+    costPerSuccess: paidFor.length ? totalCost / paidFor.length : totalCost > 0 ? Infinity : 0,
+    costKnown: paidFor.length > 0 || totalCost > 0,
     totalCost: round(totalCost, 6),
     totalTokens: rs.reduce((s, r) => s + r.totalTokens, 0),
     groundingMean: meanOf(accepted, r => r.grounding),
@@ -227,13 +245,17 @@ export interface ModelCandidate {
   stats: ModelStats;
   enabled: boolean;
   health?: 'unknown' | 'up' | 'degraded' | 'down';
+  /** Nobody entered what the model costs: its recorded cost of 0 says nothing. */
+  priceUnset?: boolean;
 }
 
 export interface ModelScore {
   id: string;
   /** 0..100 */
   score: number;
-  components: { quality: number; stability: number; latency: number; cost: number; tokens: number };
+  components: { quality: number; stability: number; latency: number; /** null: the price is not known. */ cost: number | null; tokens: number };
+  /** The cost is left out of the score, which is then out of the other parts. */
+  priceUnset?: boolean;
   confident: boolean;
   eligible: boolean;
   /** Why a model is not eligible for recommendation. */
@@ -244,7 +266,8 @@ export interface ModelScore {
 /**
  * Scores models against each other. Quality and stability are absolute; latency, cost and tokens are relative to the best
  * model in the set (1 for the best). Models with few runs are pulled towards the average of all runs (Bayesian shrinkage)
- * so one lucky run cannot top the table.
+ * so one lucky run cannot top the table. A model without a price has no cost to compare: it is neither the cheapest nor the
+ * dearest, its score is made of the other parts, and it is not recommended over a model whose price is known.
  */
 export function scoreModels(candidates: ModelCandidate[], weights: ScoreWeights = SCORE_PRESETS.balanced, { minRuns = MIN_RUNS_ELIGIBLE } = {}): ModelScore[] {
   const withRuns = candidates.filter(c => c.stats.n > 0);
@@ -254,16 +277,18 @@ export function scoreModels(candidates: ModelCandidate[], weights: ScoreWeights 
     success: totalRuns ? withRuns.reduce((s, c) => s + c.stats.successRate * c.stats.n, 0) / totalRuns : 0,
   };
   const shrink = (value: number, n: number, p: number) => (n * value + PRIOR_WEIGHT * p) / (n + PRIOR_WEIGHT);
+  const costPer = (s: ModelStats) => s.costPerSuccess;
   // Only models that produced something set the bar for speed, cost and tokens.
   const best = (pick: (s: ModelStats) => number) => {
-    const xs = withRuns.filter(c => c.stats.accepted > 0).map(c => pick(c.stats)).filter(x => Number.isFinite(x) && x > 0);
+    const xs = withRuns.filter(c => c.stats.accepted > 0 && !((c.priceUnset || !c.stats.costKnown) && pick === costPer)).map(c => pick(c.stats)).filter(x => Number.isFinite(x) && x > 0);
     return xs.length ? Math.min(...xs) : 0;
   };
-  const bestLatency = best(s => s.latencyPer100), bestTokens = best(s => s.tokensPer100), bestCost = best(s => s.costPerSuccess);
+  const bestLatency = best(s => s.latencyPer100), bestTokens = best(s => s.tokensPer100), bestCost = best(costPer);
   const relative = (value: number, top: number) => (!Number.isFinite(value) ? 0 : value <= 0 ? 1 : top > 0 ? clamp01(top / value) : 1);
 
   const scored = candidates.map((c): ModelScore => {
-    const s = c.stats;
+    const s = c.stats, unset = c.priceUnset ? { priceUnset: true } : {};
+    const unknown = !!c.priceUnset || (s.accepted > 0 && !s.costKnown);
     const reasons: string[] = [];
     if (!c.enabled) reasons.push('disabled');
     if (c.health === 'down') reasons.push('health check failing');
@@ -271,24 +296,26 @@ export function scoreModels(candidates: ModelCandidate[], weights: ScoreWeights 
     const success = shrink(s.successRate, s.n, prior.success);
     if (s.n >= minRuns && success < 0.5) reasons.push(`success rate ${Math.round(s.successRate * 100)}%`);
     if (s.n === 0) {
-      return { id: c.id, score: 0, components: { quality: 0, stability: 0, latency: 0, cost: 0, tokens: 0 }, confident: false, eligible: false, reasons, recommended: false };
+      return { id: c.id, score: 0, components: { quality: 0, stability: 0, latency: 0, cost: c.priceUnset ? null : 0, tokens: 0 }, ...unset, confident: false, eligible: false, reasons, recommended: false };
     }
     const produced = s.accepted > 0;
     const components = {
       quality: clamp01(shrink(s.qualityMean, s.n, prior.quality)),
       stability: stability({ ...s, successRate: success }),
       latency: produced ? relative(s.latencyPer100, bestLatency) : 0,
-      cost: produced ? relative(s.costPerSuccess, bestCost) : 0,
+      cost: unknown ? null : produced ? relative(s.costPerSuccess, bestCost) : 0,
       tokens: produced ? relative(s.tokensPer100, bestTokens) : 0,
     };
-    const score = 100 * (weights.quality * components.quality + weights.stability * components.stability + weights.latency * components.latency
-      + weights.cost * components.cost + weights.tokens * components.tokens);
+    // Without a cost the other weights make up the whole.
+    const weighed = components.cost === null ? 1 - weights.cost : 1;
+    const score = weighed <= 0 ? 0 : 100 / weighed * (weights.quality * components.quality + weights.stability * components.stability + weights.latency * components.latency
+      + weights.cost * (components.cost ?? 0) + weights.tokens * components.tokens);
     return {
-      id: c.id, score: round(score, 1), components: mapValues(components, v => round(v, 3)),
+      id: c.id, score: round(score, 1), components: { ...mapValues({ ...components, cost: components.cost ?? 0 }, v => round(v, 3)), cost: components.cost === null ? null : round(components.cost, 3) }, ...unset,
       confident: s.n >= MIN_RUNS_CONFIDENT, eligible: reasons.length === 0, reasons, recommended: false,
     };
   });
-  const top = scored.filter(s => s.eligible).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))[0];
+  const top = scored.filter(s => s.eligible).sort((a, b) => Number(!!a.priceUnset) - Number(!!b.priceUnset) || b.score - a.score || a.id.localeCompare(b.id))[0];
   if (top) top.recommended = true;
   return scored;
 }

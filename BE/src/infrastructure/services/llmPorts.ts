@@ -1,7 +1,7 @@
 import type { IAiModelRegistry } from "../../domain/interfaces/IAiModelRegistry.js";
 import type { BenchmarkRun, IAiRunLog } from "../../domain/interfaces/IAiRunLog.js";
 import { BadRequestError } from "../../shared/errors/AppError.js";
-import { LlmRunModel } from "../database/models/LlmRunModel.js";
+import { LlmRunModel, UNPRICED_RUN } from "../database/models/LlmRunModel.js";
 import { discoverModels, DiscoveryError } from "../llm/discover.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { getLlmRuntime, refineOptionsFromEnv } from "../llm/runtime.js";
@@ -28,9 +28,9 @@ export const aiRunLog: IAiRunLog = {
   async usageByModelSince(since) {
     const rows = await LlmRunModel.aggregate([
       { $match: { createdAt: { $gte: since } } },
-      { $group: { _id: "$modelId", runs: { $sum: 1 }, totalTokens: { $sum: "$usage.totalTokens" }, cost: { $sum: "$cost.amount" }, lastRunAt: { $max: "$createdAt" } } },
+      { $group: { _id: "$modelId", runs: { $sum: 1 }, totalTokens: { $sum: "$usage.totalTokens" }, cost: { $sum: "$cost.amount" }, unpricedRuns: { $sum: { $cond: [UNPRICED_RUN, 1, 0] } }, lastRunAt: { $max: "$createdAt" } } },
     ]);
-    return rows.map(u => ({ modelId: String(u._id), runs: u.runs, totalTokens: u.totalTokens, cost: u.cost, lastRunAt: u.lastRunAt ?? null }));
+    return rows.map(u => ({ modelId: String(u._id), runs: u.runs, totalTokens: u.totalTokens, cost: u.cost, unpricedRuns: u.unpricedRuns, lastRunAt: u.lastRunAt ?? null }));
   },
   async hasRuns(modelId) {
     return Boolean(await LlmRunModel.exists({ modelId }));
@@ -56,6 +56,7 @@ export const aiRunLog: IAiRunLog = {
 export const aiModelRegistry: IAiModelRegistry = {
   describe: (row) => LlmModelRegistry.describe(row),
   access: (row) => LlmModelRegistry.access(row),
+  availability: (row) => LlmModelRegistry.availability(row),
   invalidate: (id) => LlmModelRegistry.invalidate(id),
   policyFor: (projectId) => LlmModelRegistry.policyFor(projectId),
   serverCapability: () => getLlmRuntime().capability,
@@ -79,6 +80,7 @@ export function llmDependencies() {
   return {
     models: new MongoLlmModelRepository(), catalog: new MongoAiModelCatalog(), registry: aiModelRegistry, runs: aiRunLog,
     benchmarks: new MongoAiBenchmarkTargets(), snapshots: new MongoSnapshotRepository(), projects: new MongoProjectLookup(), mining: miningJobQueue,
+    access: { resolveForProject: (projectId: string, modelId?: string | null, options?: Parameters<typeof LlmModelRegistry.resolveForProject>[2]) => LlmModelRegistry.resolveForProject(projectId, modelId, options) },
     credit: { forProject: (projectId: string, viewerId: string) => AiCreditService.viewFor(projectId, viewerId) },
   };
 }

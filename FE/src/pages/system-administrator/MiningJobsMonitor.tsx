@@ -9,6 +9,7 @@ import type { MiningJob } from '@/features/mining-jobs';
 import { usePagination } from '@/hooks/usePagination';
 import PaginationBar from '@/components/PaginationBar';
 import { getAIModelsHealth, setDefaultAIModel } from '@/features/admin-api';
+import { formatCostTotal } from '@/features/llm-api';
 import type { AIModelUsage } from '@/features/admin-api';
 import { providerDot, sectionTitle } from './admin-ui';
 import { formatDateTime } from '@/i18n/format';
@@ -148,7 +149,7 @@ export default function MiningJobsMonitor() {
             </div>
             <div className="text-xs text-[var(--at-muted)] space-y-1">
               <p>{m('tokens', { used: `${(model.tokensUsed / 1000).toFixed(1)}K${model.tokensLimit > 0 ? ` / ${(model.tokensLimit / 1000000).toFixed(0)}M` : ''}` })}</p>
-              <p>{m('cost', { cost: `$${model.costUsd.toFixed(model.costUsd > 0 && model.costUsd < 1 ? 4 : 2)}` })}</p>
+              <p>{m('cost', { cost: formatCostTotal({ cost: model.costUsd, unpricedRuns: model.unpricedRuns, runs: model.runs }) })}</p>
               <p>{m('latency', { ms: model.avgLatencyMs })}</p>
             </div>
           </button>

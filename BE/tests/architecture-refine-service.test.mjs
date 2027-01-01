@@ -72,8 +72,8 @@ test('without a configured model the capability says so and refining is refused'
   setLlmRuntime({ client: null, options: {}, capability: { enabled: false, provider: null, model: null, host: null, external: false, reason: 'No AI provider is configured on this server.' } });
   const missing = await ArchitectureService.get(PROJECT);
   assert.equal(missing.llm.enabled, false);
-  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).refine(PROJECT, OWNER, {}), /No AI provider is configured/);
-  await assert.rejects(ArchitectureService.refine(PROJECT, undefined), /No AI provider is configured/);
+  await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).refine(PROJECT, OWNER, {}), /No AI model is set up/);
+  await assert.rejects(ArchitectureService.refine(PROJECT, undefined), /No AI model is set up/);
   assert.equal(jobs.length, 0);
 });
 
@@ -158,7 +158,7 @@ test('every refinement is recorded with its tokens, latency and quality, and the
   assert.equal(receipt.attempts.length, 2);
   assert.ok(receipt.attempts.every(a => a.usage && a.latencyMs >= 0));
   assert.equal(receipt.runId, 'run1');
-  assert.deepEqual(receipt.cost, { amount: 0, currency: 'USD' }, 'the environment model has no price');
+  assert.deepEqual(receipt.cost, { amount: 0, currency: 'USD', priced: true }, 'a model on the server\'s own network is free');
   const [run] = runs;
   assert.equal(run.userId, OWNER);
   assert.equal(run.jobId, 'job-x');

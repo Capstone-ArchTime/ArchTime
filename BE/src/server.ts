@@ -7,9 +7,12 @@ import { LlmModelRegistry } from "./infrastructure/llm/registry.js";
 import { MongoUserRepository } from "./infrastructure/repositories/MongoUserRepository.js";
 import { MongoProjectRepository } from "./infrastructure/repositories/MongoProjectRepository.js";
 import { billingGatewayReport, billingUseCases, repositoryWatcher } from "./container.js";
+import { unpricedLimit } from "./infrastructure/services/AiCreditService.js";
 import { watchIntervalMinutes } from "./infrastructure/services/RepositoryWatcher.js";
 
 async function start(): Promise<void> {
+  // A mistyped limit stops the start, before anything is touched: found later, it would fail every question to such a model.
+  unpricedLimit();
   await connectDb();
   const migrated = await MongoUserRepository.migrateLegacyRoles();
   if (migrated) console.log(`Moved ${migrated} account(s) from the retired project-maintainer system role to user`);

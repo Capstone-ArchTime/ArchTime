@@ -7,6 +7,9 @@ export const inVietnamese = (text: string) => /[à-ỹđ]/u.test(text.normalize(
 
 /** An answer that says the document does not have it, and gives nothing. */
 export const refuses = (text: string) => !/(?<![\p{L}\p{N}_-])\d/u.test(text) && /(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,2}(?:có|nêu|cung\s+cấp|đề\s+cập|tìm\s+thấy|được|trong|ghi|nói)(?!\p{L})|\b(?:not|n['’]t|no)\b/iu.test(text.normalize("NFC"));
+const ABSENT = /(?<!\p{L})(?:không|chưa)\s+(?:có|thấy|tìm\s+thấy|nêu)\s+(?:\p{L}+\s+)?thông\s+tin(?!\p{L})|(?:tài\s+liệu|trích\s+đoạn|đoạn\s+trích|văn\s+bản)[^.]{0,40}(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,2}(?:có|nêu|nói|đề\s+cập|cung\s+cấp|ghi|chứa)(?!\p{L})|(?<!\p{L})(?:không|chưa)\s+(?:\p{L}+\s+){0,4}trong\s+(?:\p{L}+\s+){0,2}(?:tài\s+liệu|đoạn\s+trích|trích\s+đoạn)|\b(?:extracts?|documents?|text)\b[^.]{0,30}\b(?:does|do|did|is|are)(?:\s+not|n['’]t)\b|\bnot\s+(?:\w+\s+){0,4}in\s+the\s+(?:\w+\s+)?(?:extracts?|documents?)\b/iu;
+/** Whether an answer says somewhere that the document does not give what was asked. */
+export const saysAbsent = (text: string) => ABSENT.test(text.normalize("NFC"));
 /** A small model copies "not in the extract" from its instructions, whatever the language of the question. */
 export const plainRefusal = (text: string, vietnamese: boolean) =>
   vietnamese && /^\W*(?:(?:the\s+answer|it|this)\s+is\s+)?(?:not|không(?:\s+có)?)\s+(?:in|trong)\s+(?:the\s+)?extracts?\W*$/iu.test(text) ? "Tài liệu không nêu thông tin này." : text;

@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
 import {askedColumns} from "./documentConditions.js";
+import {asksOverview,questionOf} from "../../domain/mentor/documentFollowUp.js";
 import {INSTRUCTION,overlap,rank,terms} from "./documentSearch.js";
 import {isTotalOf,numbersIn,placesIn,same} from "./numberPlaces.js";
 import {compact,placeOf,rulesOf,sourcesOf,type CitedPart,type Section,type SourceFile} from "./documentSources.js";
@@ -200,10 +201,16 @@ export async function retrieve(files:Material[],question:string,projectId:string
     return order.map(({c,score})=>({c,score,q}));
   });
   const selected=new Map<Passage,string>();
-  for(const list of results)if(list.length)selected.set(list[0].c,list[0].q);
+  // files[0] is the document the person has open. A question about documents as wholes reads how each begins, the open one first.
+  const whole=asksOverview(questionOf(question));
+  if(whole)for(let doc=0;doc<Math.min(files.length,4);doc++){const first=chunks.find(c=>c.doc===doc);if(first)selected.set(first,queries.at(-1)!);}
+  // Otherwise the open one has a place when it says anything about the question, before the others take them all.
+  const open=files.length>1 && !whole ? results.flatMap(list=>list.filter(h=>h.c.doc===0 && h.score>0).slice(0,1)).sort((a,b)=>b.score-a.score)[0] : undefined;
+  if(open)selected.set(open.c,open.q);
+  if(!whole)for(const list of results)if(list.length)selected.set(list[0].c,list[0].q);
   // Then the next best of each question in turn: three passages for one question, four for several. A small model
   // loses the right line among more.
-  const most=queries.length>1 ? 4 : 3;
+  const most=whole ? 0 : queries.length>1 ? 4 : 3;
   for(let round=0;round<3;round++)for(const list of results){
     if(selected.size>=most)break;
     const next=list.slice(1,6).filter(h=>!selected.has(h.c) && h.score>0 && h.score>=list[0].score*0.6);

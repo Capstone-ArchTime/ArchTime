@@ -170,9 +170,9 @@ test("a question that leans on the one before gets the last turns about the same
   assert.ok(!leansOn("Tỷ lệ mảnh nứt khi không có lớp lót là bao nhiêu phần trăm?"));
   const turn = (n, focus, tail = "\n\nLưu ý: x.\n\n📄 Tài liệu · K.docx") => [{ role: "user", content: `q${n}`, focus }, { role: "assistant", content: `a${n}${tail}` }];
   const path = { kind: "learning", pathId: "p1" };
-  const past = pastTurns([...turn(1, path), ...turn(2, path), ...turn(3, { kind: "learning", pathId: "p2" }), ...turn(4, undefined, ""), ...turn(5, path)], "p1", "📄 Tài liệu · ");
+  const past = pastTurns([...turn(1, path), ...turn(2, path), ...turn(3, { kind: "learning", pathId: "p2" }), ...turn(4, undefined, ""), ...turn(5, path)], { pathId: "p1" }, "📄 Tài liệu · ");
   assert.deepEqual(past.map(t => t.content), ["q2", "a2", "q5", "a5"]);
-  assert.deepEqual(pastTurns([], "p1", "📄"), []);
+  assert.deepEqual(pastTurns([], { pathId: "p1" }, "📄"), []);
 });
 
 const SHOP = table(

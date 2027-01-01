@@ -29,8 +29,10 @@ This holds for the two sites of today as well.
 - [ ] **A backup of the database**, and the commit that runs now written down (`GET /api/health`).
 - [ ] **Nothing to migrate.** The collection `architecture_refinements` and the index `{kind, expiresAt}` of the sign-in steps are made at
       the first start. The database user needs the right to create them.
-- [ ] **Secrets unchanged:** `JWT_SECRET`, `LLM_SECRET_KEY` and `OTP_PEPPER`. Another `LLM_SECRET_KEY` makes the stored AI keys unreadable.
-- [ ] **After it:** `GET /api/health` and `/version.json` name the commit; sign in by e-mail and with GitHub; open a workspace; run
+- [ ] **Secrets unchanged:** `JWT_SECRET`, `LLM_SECRET_KEY` and `OTP_PEPPER`. Another `LLM_SECRET_KEY` makes the stored AI keys, Git
+      tokens and Jira tokens unreadable, unless the old one is named too: [secret-recovery.md](secret-recovery.md).
+- [ ] **After it:** `GET /api/health/ready` answers 200; `GET /api/health` and `/version.json` name the commit; *System health* shows no
+      key that cannot be read; sign in by e-mail and with GitHub; open a workspace; run
       *Refine with AI* on a test workspace, look at the proposal and discard it; ask the mentor.
 
 **Going back:** deploy the earlier commit of both. It does not read the proposals, and the stored components are in the form it knows.
@@ -120,3 +122,6 @@ Settings: `VITE_API_URL=/api` for the build of the site; `CORS_ORIGIN=https://ap
 `GET /api/health` gives `version` and `commit`; the site gives `/version.json`. Render and Vercel provide the commit by
 themselves (`RENDER_GIT_COMMIT`, `VERCEL_GIT_COMMIT_SHA`); elsewhere set `ARCHTIME_COMMIT` for the build and for the server.
 `null` means that nobody told, not that something is wrong.
+
+`GET /api/health` says that the process answers, also without a database. `GET /api/health/ready` answers 503 until the
+database does; use it where a host waits for a new version before it sends visitors there.

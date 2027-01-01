@@ -177,11 +177,11 @@ test("the headers of a file leave before its first bytes", async t => {
 
 test("an answer names its places, the same in the reply and in the history", async t => {
   if (h.unavailable) return t.skip(h.unavailable);
-  const ask = async (step, content, conversationId) => ok(await h.call(w.learner.token, "POST", `/projects/${w.project}/chat`, { conversationId, messages: [{ role: "user", content }], focus: { kind: "learning", id: w.path.steps[step].id, pathId: w.path.id } }));
+  const ask = async (step, content, conversationId, scope) => ok(await h.call(w.learner.token, "POST", `/projects/${w.project}/chat`, { conversationId, messages: [{ role: "user", content }], focus: { kind: "learning", id: w.path.steps[step].id, pathId: w.path.id, ...(scope ? { scope } : {}) } }));
   reply = "KEST-58";
   const question = "Mã kiểm tra khi Billing nhận sự kiện trùng là gì? Ghi nguyên mã.";
   // Asked from the other file's step: the place is still in the file that has the code.
-  const first = await ask(1, question);
+  const first = await ask(1, question, undefined, "path");
   assert.match(first.answer, /📄 Tài liệu · Quy trình\.docx · đoạn 3/);
   assert.deepEqual(first.documentSources, [{ fileId: w.docx.fileId, name: "Quy trình.docx", type: "docx", ref: "đoạn 3", quote: REVIEW[2] }], "no preview yet, so no page");
   if (converter) {
@@ -196,4 +196,17 @@ test("an answer names its places, the same in the reply and in the history", asy
   const { conversation } = ok(await h.call(w.learner.token, "GET", `/projects/${w.project}/chat/conversations/${first.conversation.id}`));
   assert.deepEqual(conversation.messages.map(m => m.documentSources), [undefined, first.documentSources, undefined, second.documentSources]);
   assert.equal((await h.call(w.owner.token, "GET", `/projects/${w.project}/chat/conversations/${first.conversation.id}`)).status, 404);
+});
+
+test("one conversion at a time unless the server says otherwise, and the probe waits in the same line", async () => {
+  const { previewsAtOnce, previewHeapMb } = await import("../src/infrastructure/services/materialPreview.ts");
+  assert.deepEqual([undefined, "", "0", "x", "2", "99"].map(v => previewsAtOnce({ ARCHTIME_PREVIEW_CONCURRENCY: v })), [1, 1, 1, 1, 2, 4]);
+  assert.deepEqual([undefined, "10", "512"].map(v => previewHeapMb({ ARCHTIME_PREVIEW_HEAP_MB: v })), [256, 256, 512]);
+  let now = 0, most = 0;
+  const dir2 = path.join(dir, "line"), previews = new MaterialPreviews({ dir: dir2, converter: () => "x", timeoutMs: 1, maxBytes: 1, maxAgeMs: 1 });
+  previews.convertsText = async () => { most = Math.max(most, ++now); await new Promise(r => setTimeout(r, 30)); now--; return true; };
+  const busy = previews.enter().then(() => { now++; most = Math.max(most, now); setTimeout(() => { now--; previews.leave(); }, 60); });
+  await busy;
+  assert.equal(await previews.check(), "ready");
+  assert.equal(most, 1, "no second LibreOffice beside the first");
 });

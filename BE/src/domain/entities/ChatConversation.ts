@@ -1,3 +1,4 @@
+import type { LabelCheck } from "../mentor/claimLabels.js";
 import type { ChatFocus } from "../mentor/focus.js";
 
 /**
@@ -46,6 +47,9 @@ export interface DocumentSource {
   rect?: DocumentRect;
 }
 
+/** The learning document an answer was read from, and whether the other documents of the path were searched too. */
+export interface AnsweredDocument { fileId: string; name: string; scope: "open" | "path" }
+
 /** One message of a saved Project Chat conversation. Assistant messages keep the citations so the page can show them again. */
 export interface IChatMessage {
   role: "user" | "assistant";
@@ -54,9 +58,10 @@ export interface IChatMessage {
   model?: { name: string; host: string; external: boolean };
   usage?: { inputTokens: number; outputTokens: number };
   /** Assistant messages: FACT claims downgraded and citations removed by the check in domain/mentor/claimLabels.ts. */
-  labelCheck?: { downgraded: number; removedCitations: string[]; labels: Record<string, number> };
+  labelCheck?: LabelCheck;
   /** Assistant messages about learning documents: the places the answer came from. */
   documentSources?: DocumentSource[];
+  document?: AnsweredDocument;
   /** User messages: what the question was asked about, and the snapshot that was in view, when the page sent them. */
   focus?: ChatFocus;
   snapshotId?: string;

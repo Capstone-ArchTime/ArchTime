@@ -69,7 +69,7 @@ test('the app gets 1.4; the research script asks for 1.3 by name, and its prefli
   assert.equal((await mentorProjectData(project, source(), { env: {} })).context.version, '1.4');
   assert.equal(RQ2_CONTEXT_VERSION, '1.3');
   const script = fs.readFileSync(new URL('../scripts/rq2.ts', import.meta.url), 'utf8');
-  assert.deepEqual(script.match(/mentorProjectData\(.*?\)/g), ['mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION })']);
+  assert.deepEqual(script.match(/mentorProjectData\(.*?\)/g), ['mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION, names: people.name })']);
   assert.equal(mentorData.contextVersion, undefined, 'the research source names no version of its own');
   const context = { text: await textOf('1.4'), sha: 'x', version: '1.4', withheld: false };
   const problems = preflightProblems({ repo: 'r', questionsFile: null, runs: 3, model: { id: 'm' }, project: { found: true, snapshots: 1, evidences: 1 }, context, existing: [], mentorPrompt: '', approvedProtocol: '1.3' });
@@ -124,7 +124,7 @@ test('each number names its kind of file, and both kinds stand side by side for 
   assert.match(lineOf(text, '- [MODULE EXTRACTION]'), /\(9 changed files, \+2\/-0 dependencies; files: /);
   assert.match(text, /^- `1111111` v1\.0\.0 2026-01-05: 12 analyzable files \(16 source files\), 2 components, grouping cluster\+llm$/m);
   assert.match(text, /^- `2222222` v2\.0\.0 2026-03-05: 16 analyzable files \(20 source files\), 3 components, grouping cluster\+llm$/m);
-  assert.match(text, /^- `2222222` 2026-03-05 by bob: \+30\/-4 dependencies, snapshot of 20 source files "release 2"$/m);
+  assert.match(text, /^- `2222222` 2026-03-05 by contributor-[0-9a-f]{6}: \+30\/-4 dependencies, snapshot of 20 source files "release 2"$/m);
   assert.match(text, /^FILES IN THIS BLOCK: /m);
   assert.match(text, /^CHANGE EVIDENCE \(commits of every branch, newest first; showing 2 of 12\):$/m);
   assert.doesNotMatch(await textOf('1.3'), /source files|analyzable|changed files|every branch/);

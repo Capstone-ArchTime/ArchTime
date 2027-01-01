@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { focusContext, parseFocus } from "../src/domain/mentor/focus.ts";
-import { FOCUS_RULE, ProjectChatUseCase, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
+import { FOCUS_RULE, PARTIAL_RULE, ProjectChatUseCase, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 import { BadRequestError } from "../src/shared/errors/AppError.ts";
 
 // A small snapshot: api imports core twice and db once; core imports db; web imports api.
@@ -125,15 +125,15 @@ test("a question with a focus gives the model the FOCUS block and the rule to an
   await ask(useCase, "focus-1", { focus: { kind: "file", id: "a.ts" } });
   assert.deepEqual(described, [{ kind: "file", id: "a.ts" }]);
   const system = sent[0][0].content;
-  assert.ok(system.startsWith(`${SYSTEM_PROMPT}\n${FOCUS_RULE}\n\n--- PROJECT DATA ---`));
-  assert.match(system, /\n\nFOCUS \(the user asked[^\n]*\nKind: file\n--- END PROJECT DATA ---$/);
+  assert.ok(system.startsWith(`${SYSTEM_PROMPT}\n${PARTIAL_RULE}\n${FOCUS_RULE}\n\n--- PROJECT DATA ---`));
+  assert.match(system, /\n\nFOCUS \(the user asked[^\n]*\nKind: file\n--- END PROJECT DATA ---\n\nAnswer the question now\./);
 });
 
-test("a question without a focus keeps exactly the mentor's instructions, as the RQ2 evaluation runs them", async () => {
+test("a question without a focus keeps exactly the mentor's instructions: those of the RQ2 evaluation and the product's own rule", async () => {
   const { useCase, sent, described } = mentor({ focus: async () => { throw new Error("must not be read"); } });
   await ask(useCase, "focus-2");
   assert.equal(described.length, 0);
-  assert.ok(sent[0][0].content.startsWith(`${SYSTEM_PROMPT}\n\n--- PROJECT DATA ---`));
+  assert.ok(sent[0][0].content.startsWith(`${SYSTEM_PROMPT}\n${PARTIAL_RULE}\n\n--- PROJECT DATA ---`));
   assert.doesNotMatch(sent[0][0].content, /FOCUS/);
 });
 

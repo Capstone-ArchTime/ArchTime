@@ -19,6 +19,8 @@ export interface AiModelHealthRow {
   provider: string;
   isDefault?: boolean;
   health?: { status?: string; latencyMs?: number } | null;
+  /** Nobody entered a price: its use is not counted as AI credit. */
+  priceUnset?: boolean;
 }
 
 /** The AI models the administrator offers to users (enabled and visible), and what the server can use. */

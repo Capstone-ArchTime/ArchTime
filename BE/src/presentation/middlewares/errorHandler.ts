@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { AiProviderError, AppError, BusyError, DecisionConflictError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
+import { AppError, BusyError, DecisionConflictError, ReasonedError, TooManyRequestsError, ValidationError } from "../../shared/errors/AppError.js";
 import type { ErrorResponse } from "../../shared/utils/apiResponse.js";
 
 export function errorHandler(
@@ -36,7 +36,7 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof AiProviderError) {
+  if (err instanceof ReasonedError) {
     const body: ErrorResponse = {
       success: false,
       error: { code: err.code, message: err.message, reason: err.reason, ...(err.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: err.retryAfterSeconds }) },

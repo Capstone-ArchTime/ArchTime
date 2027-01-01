@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.ts';
+import { ApiError, apiRequest } from '../api/client.ts';
 import { defineMessages, message } from '../i18n/define.ts';
 import type { Params } from '../i18n/index.ts';
 import type { Staleness } from './architecture/grouping-state.ts';
@@ -57,6 +57,19 @@ export async function getComponentMatch(projectId: string, baseId: string, targe
   const data = body?.data;
   if (!data?.matching || !Array.isArray(data.matching.changes) || !data.before || !data.after) throw new Error('The server returned an invalid component matching.');
   return data;
+}
+
+const architectureStatus = async (projectId: string, snapshotId: string): Promise<{ status?: string }> =>
+  (await apiRequest<{ data?: { status?: string } }>(`/projects/${encodeURIComponent(projectId)}/architecture?snapshotId=${encodeURIComponent(snapshotId)}`)).data ?? {};
+
+/**
+ * Which of the two revisions have no components yet, when that is why they could not be matched; empty for any other
+ * problem. The server names only the first one it meets, so both are asked about.
+ */
+export async function revisionsWithoutComponents(projectId: string, ids: readonly string[], error: unknown, load = architectureStatus): Promise<string[]> {
+  if (!(error instanceof ApiError) || error.status !== 400 || !/has no components yet/.test(error.raw ?? '')) return [];
+  const missing = await Promise.all(ids.map(id => load(projectId, id).then(a => a.status === 'missing', () => false)));
+  return ids.filter((_, i) => missing[i]);
 }
 
 export const CHANGE_KINDS: readonly ChangeKind[] = ['split', 'merged', 'restructured', 'added', 'removed', 'renamed', 'kept'];

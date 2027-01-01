@@ -1,6 +1,6 @@
 import { MENTOR_CONTEXT_VERSION, type ChatEvidence, type ChatSnapshot, type MentorContextVersion } from "../../application/use-cases/llm/ProjectChatContext.js";
 import type {
-  ChatRunLog, ChatSources, MentorDataSource, MentorMappedSnapshot, MentorSnapshotGraph, MinedCommitLookup, ViewerQuestionCount,
+  ChatRunLog, ChatSources, MinedCommit, MentorDataSource, MentorMappedSnapshot, MentorSnapshotGraph, MinedCommitLookup, ViewerQuestionCount,
 } from "../../application/use-cases/llm/ProjectChatUseCase.js";
 import type { ContextComponent, TopChange } from "../../domain/mentor/architectureContext.js";
 import { ArchitectureMappingModel } from "../database/models/ArchitectureMappingModel.js";
@@ -118,6 +118,24 @@ export const productMentorData: MentorDataSource = {
     const counted = await SnapshotModel.exists({ ...filter, resolvedAdded: { $type: "number" } });
     return counted ? { basis: "resolved", changes: await resolvedTopChanges(filter, limit) } : { basis: "raw", changes: await rawTopChanges(filter, limit) };
   },
+  async changeHistory(projectId, limit) {
+    const { filter, sort } = await historyQuery(projectId), back = Object.fromEntries(Object.keys(sort).map(k => [k, 1 as const]));
+    const resolved = await SnapshotModel.countDocuments({ ...filter, resolvedAdded: { $type: "number" } }) > 0;
+    const [a, r] = resolved ? ["resolvedAdded", "resolvedRemoved"] : ["depAdded", "depRemoved"];
+    const changed = { ...filter, $or: [{ [a]: { $gt: 0 } }, { [r]: { $gt: 0 } }] }, removed = { ...filter, [r]: { $gt: 0 } };
+    type Row = { hash: string; date: Date; title?: string; files?: number } & Record<string, number | null | undefined>;
+    const pick = (q: Record<string, unknown>, by: Record<string, 1 | -1>, n: number) => SnapshotModel.find(q).sort(by).limit(n).select(`hash date title files ${a} ${r}`).lean<Row[]>();
+    const total = await SnapshotModel.countDocuments(changed);
+    const [newest, oldest, lastRemoval, head, start, largest, removing] = await Promise.all([
+      pick(changed, sort, limit), pick(changed, back, 1), pick(removed, sort, 1), pick(filter, sort, 1), pick(filter, back, 1),
+      total ? (resolved ? resolvedTopChanges : rawTopChanges)(filter, 1) : [], SnapshotModel.countDocuments(removed),
+    ]);
+    const of = (x?: Row) => (x ? { hash: x.hash, date: x.date, title: x.title, files: x.files, added: x[a] ?? 0, removed: x[r] ?? 0 } : null), [top] = largest;
+    return {
+      basis: resolved ? "resolved" : "raw", total, removing, newest: newest.map(x => of(x)!), oldest: of(oldest[0]), lastRemoval: of(lastRemoval[0]), head: of(head[0]), start: of(start[0]),
+      largest: top ? { hash: top.hash, date: top.date, title: top.title, added: top.depAdded, removed: top.depRemoved } : null,
+    };
+  },
   // A commit the question names keeps its data whatever its branch (the lists above follow the default branch).
   async namedSnapshots(projectId, shortHashes) {
     if (!shortHashes.length) return [];
@@ -131,7 +149,7 @@ export const minedCommits: MinedCommitLookup = {
   async among(projectId, hashes) {
     if (!hashes.length) return [];
     const shorts = [...new Set(hashes.map(h => h.slice(0, 7)))];
-    return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash").lean<{ hash: string; fullHash?: string }[]>();
+    return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash date title author depAdded depRemoved resolvedAdded resolvedRemoved files").lean<MinedCommit[]>();
   },
 };
 
@@ -147,6 +165,9 @@ export const chatSources: ChatSources = {
   data: productMentorData,
   focus: chatFocusSource,
   snapshot: snapshotViewSource,
-  credits: { assertAvailable: (projectId) => AiCreditService.assertAvailable(projectId) },
+  credits: {
+    assertAvailable: (projectId) => AiCreditService.assertAvailable(projectId),
+    holdRun: (projectId, model) => AiCreditService.holdRun(projectId, model),
+  },
   models: aiModelAccess,
 };

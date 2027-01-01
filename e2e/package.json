@@ -5,6 +5,7 @@
   "scripts": {
     "test": "playwright test",
     "test:map": "playwright test -c playwright.map.config.ts",
+    "test:documents": "playwright test -c playwright.documents.config.ts",
     "report": "playwright show-report"
   },
   "devDependencies": {

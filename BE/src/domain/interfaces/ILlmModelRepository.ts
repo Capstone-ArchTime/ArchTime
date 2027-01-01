@@ -1,4 +1,4 @@
-import type { ILlmModel, LlmDataAccess, LlmProvider } from "../entities/LlmModel.js";
+import type { ILlmModel, LlmDataAccess, LlmProvider, ModelAvailability } from "../entities/LlmModel.js";
 
 /** A stored model with its id. Read with the encrypted API key only where noted. */
 export type LlmModelRecord = ILlmModel & { id: string };
@@ -11,6 +11,10 @@ export interface LlmModelEntry {
   baseUrl?: string;
   dataAccess?: LlmDataAccess;
   isDefault: boolean;
+  pricing?: ILlmModel["pricing"];
+  health?: ILlmModel["health"];
+  /** Whether it can be asked at all, from its stored settings. */
+  availability: ModelAvailability;
 }
 
 /** The AI models an administrator registers. Every method that returns a `view` returns it without the API key. */
@@ -18,7 +22,7 @@ export interface ILlmModelRepository {
   /** Every model, oldest first. */
   listAll(): Promise<LlmModelEntry[]>;
   /** The models offered to users (enabled and visible), by display name. */
-  listOffered(): Promise<LlmModelRecord[]>;
+  listOffered(): Promise<(LlmModelRecord & { availability: ModelAvailability })[]>;
   /** One model with its encrypted API key, or null. */
   withSecret(id: string): Promise<LlmModelRecord | null>;
   /** Whether another model (not `exceptId`) already has this key. */
@@ -27,7 +31,7 @@ export interface ILlmModelRepository {
   create(fields: Record<string, unknown>): Promise<{ id: string; view: Record<string, unknown> }>;
   view(id: string): Promise<Record<string, unknown> | null>;
   /** What deciding what the model may read needs. */
-  accessOf(id: string): Promise<Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess"> | null>;
+  accessOf(id: string): Promise<Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess" | "model"> | null>;
   /** Sets and unsets fields, validated; null when there is no such model. */
   update(id: string, set: Record<string, unknown>, unset: string[]): Promise<{ view: Record<string, unknown>; isDefault: boolean; enabled: boolean } | null>;
   summary(id: string): Promise<{ key: string; isDefault: boolean; enabled: boolean } | null>;

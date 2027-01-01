@@ -15,6 +15,8 @@ import { notifyFindings, notifyMessage } from '@/features/conformance';
 import { Link } from 'react-router-dom';
 import { Loader2, Mail } from 'lucide-react';
 import { Details } from './PageHeader';
+import RepositoryTokenModal from './RepositoryTokenModal';
+import { getWorkspace } from '@/features/workspace-summary';
 import { localizeStage, translateOr } from '@/i18n';
 import { defineMessages, message as translate, useMessages } from '@/i18n/define';
 
@@ -49,7 +51,7 @@ const MSG = defineMessages({
   lost: 'The connection to the server is interrupted', lostBody: 'What you see may be out of date. A job that was started keeps running on the server; this page asks again every few seconds.',
   startedAnyway: 'The answer was lost on the way, but the job did start.', notStarted: 'The job was not started. You can try again.',
   help_network: 'The server could not reach the repository. Check the connection, then start again: what was finished is kept.', help_timeout: 'It took too long. Start again: what was finished is kept.',
-  help_auth: 'The repository refused access. Check the access token in the workspace settings.', help_not_found: 'The repository was not found. Check its address and that the token may read it.',
+  help_auth: 'The repository refused access. The owner of a personal workspace can replace its Git token; in an organization, an owner replaces the credential.', replaceToken: 'Replace Git token', help_not_found: 'The repository was not found. Check its address and that the token may read it.',
   help_disk: 'The server has too little disk space. Ask an administrator to free some, then start again.', help_memory: 'The server ran out of memory. Mine a smaller range, or wait until other jobs end.',
   help_stalled: 'It stopped making progress. Start again: what was finished is kept.', help_interrupted: 'The server restarted while it ran. Start again: what was finished is kept.',
 }, {
@@ -81,7 +83,7 @@ const MSG = defineMessages({
   lost: 'Kết nối tới máy chủ đang bị gián đoạn', lostBody: 'Thông tin đang hiện có thể đã cũ. Tác vụ đã bắt đầu vẫn chạy trên máy chủ; trang này tự hỏi lại sau mỗi vài giây.',
   startedAnyway: 'Phản hồi bị mất trên đường, nhưng tác vụ đã bắt đầu.', notStarted: 'Tác vụ chưa bắt đầu. Bạn có thể thử lại.',
   help_network: 'Máy chủ không kết nối được tới repository. Hãy kiểm tra mạng rồi chạy lại: phần đã xong vẫn được giữ.', help_timeout: 'Tác vụ chạy quá lâu. Hãy chạy lại: phần đã xong vẫn được giữ.',
-  help_auth: 'Repository từ chối truy cập. Hãy kiểm tra token truy cập trong cài đặt workspace.', help_not_found: 'Không tìm thấy repository. Hãy kiểm tra địa chỉ và quyền đọc của token.',
+  help_auth: 'Repository từ chối truy cập. Chủ không gian cá nhân có thể thay token Git; trong tổ chức, chủ tổ chức thay thông tin truy cập.', replaceToken: 'Thay token Git', help_not_found: 'Không tìm thấy repository. Hãy kiểm tra địa chỉ và quyền đọc của token.',
   help_disk: 'Máy chủ còn quá ít ổ đĩa. Hãy nhờ quản trị viên giải phóng rồi chạy lại.', help_memory: 'Máy chủ hết bộ nhớ. Hãy mining khoảng nhỏ hơn, hoặc đợi tác vụ khác xong.',
   help_stalled: 'Tác vụ không còn tiến triển. Hãy chạy lại: phần đã xong vẫn được giữ.', help_interrupted: 'Máy chủ khởi động lại khi tác vụ đang chạy. Hãy chạy lại: phần đã xong vẫn được giữ.',
 });
@@ -98,6 +100,8 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
   const [result, setResult] = useState<{ key: string; estimate?: MiningEstimate; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mailing, setMailing] = useState(false);
+  const [canReplace, setCanReplace] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const wasActive = useRef(false);
   const [aiModels, setAiModels] = useState<AIModelConfig[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('');
@@ -233,6 +237,14 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
     start(commits, () => startMining(project.id, { mode: 'milestones', milestonesOnly: true, model: selectedModel }), m('releasesOnlyStarted'));
   }
   const failureHelp = (code: string | undefined) => { const known = HELP.find(c => c === code); return known ? m(`help_${known}`) : null; };
+  // Only who may replace the token is told that there is one.
+  const refused = !active && overview?.lastJob?.status === 'failed' && overview.lastJob.errorCode === 'auth';
+  useEffect(() => {
+    if (!refused) { setCanReplace(false); return; }
+    const controller = new AbortController();
+    getWorkspace(project.id, controller.signal).then(w => { if (!controller.signal.aborted) setCanReplace(!!w.repositoryToken?.canReplace); }).catch(() => { /* No button then. */ });
+    return () => controller.abort();
+  }, [refused, project.id]);
   const left = active && seen?.id === active.id ? secondsLeft(active, seen, now) : null;
 
   const fullyMined = overview?.remaining === 0;
@@ -242,6 +254,7 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
   // The stage often repeats the batch line ("Batch 1/1 - 56a9111"); only a different stage (cloning, saving…) is shown.
   const stageNote = active && !(active.kind === 'mine' && /^batch\b/i.test(active.stage)) ? localizeStage(active.stage) : '';
   return <Modal open={open} onCancel={onClose} footer={null} width={760} title={m('title', { name: project.name })} destroyOnHidden>
+    {tokenOpen && <RepositoryTokenModal project={project} onClose={() => setTokenOpen(false)} />}
     {!overview && !error && <div role="status" className="p-10 text-center"><Spin /></div>}
     {error && <Alert type={overview ? 'warning' : 'error'} showIcon title={overview ? m('lost') : error} description={overview ? <>{error} {m('lostBody')}</> : undefined} action={<Button onClick={() => refresh()}>{m('retry')}</Button>} className="mb-4" />}
     {overview && <div className="space-y-6">
@@ -283,7 +296,7 @@ export default function MiningPanel({ project, open, onClose, onChanged }: { pro
       {!active && overview.lastJob && ['failed', 'cancelled'].includes(overview.lastJob.status) &&
         <Alert type={overview.lastJob.status === 'failed' ? 'error' : 'warning'} showIcon
           title={overview.lastJob.status === 'failed' ? m('lastFailed') : m('lastStopped')}
-          description={<>{overview.lastJob.error ?? m('keptCount', { processed: overview.lastJob.processed, total: overview.lastJob.total })}{failureHelp(overview.lastJob.errorCode) && <span className="mt-1 block">{failureHelp(overview.lastJob.errorCode)}</span>}</>} />}
+          description={<>{overview.lastJob.error ?? m('keptCount', { processed: overview.lastJob.processed, total: overview.lastJob.total })}{failureHelp(overview.lastJob.errorCode) && <span className="mt-1 block">{failureHelp(overview.lastJob.errorCode)}</span>}{canReplace && <Button size="small" className="mt-2" onClick={() => setTokenOpen(true)}>{m('replaceToken')}</Button>}</>} />}
 
       {!hasHistory && !active && <div><Button type="primary" loading={busy} onClick={() => run(() => startScan(project.id), m('scanStarted'))}>{m('scan')}</Button>
         <p className="text-xs text-[var(--at-muted)] mt-2">{m('scanHint')}</p></div>}

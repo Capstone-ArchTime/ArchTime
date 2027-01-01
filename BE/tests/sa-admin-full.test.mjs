@@ -440,7 +440,8 @@ test("GetAdminServicesStatusUseCase: reports services health and config", async 
   // Nothing here may depend on the machine: no database connection and no AI models in the registry. Without the stub the
   // model lookup waits ten seconds for a connection that never comes.
   const originalFind = LlmModelModel.find;
-  LlmModelModel.find = () => ({ lean: async () => [] });
+  const none = { select: () => none, lean: async () => [] };
+  LlmModelModel.find = () => none;
   try {
     const status = await new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()).execute();
 

@@ -9,12 +9,14 @@ import { myRoleOf, peopleToAsk } from '@/features/people-to-ask';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { backTo } from '@/components/layout/back-link';
 import MiningPanel from '@/components/MiningPanel';
+import RepositoryTokenModal from '@/components/RepositoryTokenModal';
 import RepositoryOverview from '@/components/RepositoryOverview';
 import { translateOr } from '@/i18n';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
+  tokenUnreadable: 'The saved Git token can no longer be read, so new commits cannot be fetched. What was mined is kept.', tokenMissing: 'No Git token is saved for this private repository, so it cannot be fetched.', replaceToken: 'Replace Git token', enterToken: 'Enter Git token',
   loadFailed: 'Could not load this workspace.', details: 'Workspace details', choose: 'Choose a workspace',
   chooseBody: 'Open a workspace from the list to see its repository, mining progress and recent structural changes.', goWorkspaces: 'Go to workspaces',
   tryAgain: 'Try again', loading: 'Loading workspace', workspaces: 'Workspaces', noDescription: 'No description was given when this workspace was created.',
@@ -29,6 +31,7 @@ const MSG = defineMessages({
   role_member: 'Member: you can read everything here and ask the AI; changes go through a project manager.', role_viewer: 'Viewer: you can read this workspace.',
   askWho: 'Questions about this workspace', askHint: 'Project managers here also write the learning paths.', noOne: 'No other project manager has joined yet.', andMore: 'and {count} more',
 }, {
+  tokenUnreadable: 'Không còn đọc được token Git đã lưu nên không tải được commit mới. Dữ liệu đã mining vẫn còn.', tokenMissing: 'Repository riêng tư này chưa có token Git nên không tải được.', replaceToken: 'Thay token Git', enterToken: 'Nhập token Git',
   loadFailed: 'Không tải được không gian làm việc này.', details: 'Chi tiết không gian làm việc', choose: 'Chọn không gian làm việc',
   chooseBody: 'Mở một không gian làm việc trong danh sách để xem repository, tiến độ mining và các thay đổi cấu trúc gần đây.', goWorkspaces: 'Tới danh sách',
   tryAgain: 'Thử lại', loading: 'Đang tải không gian làm việc', workspaces: 'Không gian làm việc', noDescription: 'Không gian làm việc này chưa có mô tả.',
@@ -43,7 +46,7 @@ const MSG = defineMessages({
   role_member: 'Thành viên: bạn đọc được mọi thứ ở đây và hỏi AI; thay đổi đi qua quản lý dự án.', role_viewer: 'Người xem: bạn đọc được không gian làm việc này.',
   askWho: 'Hỏi về không gian làm việc này', askHint: 'Quản lý dự án ở đây cũng là người soạn lộ trình học.', noOne: 'Chưa có quản lý dự án nào khác tham gia.', andMore: 'và {count} người khác',
 });
-import { Box, GitCommit, Clock, Layers, ArrowRight, SearchCode, Loader2, ExternalLink, FolderGit2 } from 'lucide-react';
+import { Box, GitCommit, Clock, Layers, ArrowRight, SearchCode, Loader2, ExternalLink, FolderGit2, KeyRound } from 'lucide-react';
 import { getMiningOverview, type MiningOverview } from '@/features/mining-api';
 import SuitabilityBadge, { SuitabilityDetails } from '@/components/architecture/SuitabilityBadge';
 import { getSnapshotPage, getWorkspace, nextStep, STATUS_LABELS, structuralChanges, type SnapshotRow, type Workspace } from '@/features/workspace-summary';
@@ -98,6 +101,7 @@ const ProjectDetail: React.FC = () => {
   const error = failure && failure.id === projectId ? failure.message : null;
   // Scanning and mining open here, on the workspace itself, instead of sending the person back to the list to find it.
   const [miningOpen, setMiningOpen] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
 
   const load = useCallback((id: string, signal?: AbortSignal) => {
     // The mining overview and commits are extras: a workspace whose history cannot be read still shows its own fields.
@@ -170,6 +174,11 @@ const ProjectDetail: React.FC = () => {
                     {w.repoUrl} <ExternalLink size={12} aria-hidden="true" />
                   </a>
                 )}
+                {w.repositoryToken && (w.repositoryToken.canReplace || w.repositoryToken.state !== 'ok') && <div className="mt-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  {w.repositoryToken.state !== 'ok' && <p role="status" className="text-[var(--at-warn)]">{m(w.repositoryToken.state === 'unreadable' ? 'tokenUnreadable' : 'tokenMissing')}</p>}
+                  {w.repositoryToken.canReplace && <button type="button" aria-haspopup="dialog" onClick={() => setTokenOpen(true)} className="inline-flex items-center gap-1.5 text-[var(--at-link)] hover:underline">
+                    <KeyRound size={12} aria-hidden="true" />{m(w.repositoryToken.state === 'missing' ? 'enterToken' : 'replaceToken')}</button>}
+                </div>}
               </div>
             </div>
 
@@ -269,6 +278,7 @@ const ProjectDetail: React.FC = () => {
         )}
       </div>
       {miningOpen && w && <MiningPanel project={{ id: projectId, name: w.name }} open onClose={() => setMiningOpen(false)} onChanged={() => load(projectId)} />}
+      {tokenOpen && w && <RepositoryTokenModal project={{ id: projectId, name: w.name }} onClose={() => setTokenOpen(false)} onSaved={() => load(projectId)} />}
     </DashboardLayout>
   );
 };

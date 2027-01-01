@@ -232,6 +232,10 @@ test("without AI credit the model is never asked; an unusable answer is still re
   const broken = stubService(t, { replies: ["nope", "still nope"] });
   await assert.rejects(OnboardingProseService.write(PROJECT, "mentor", { language: "vi" }), /no usable answer/);
   assert.equal(broken.runs[0].status, "failed");
+  t.mock.restoreAll();
+
+  stubService(t, { replies: [new LlmError("auth", "account 77 at internal.host")] });
+  await assert.rejects(OnboardingProseService.write(PROJECT, "mentor", { language: "en" }), e => e.statusCode === 503 && e.code === "AI_UNAVAILABLE" && !/77|internal/.test(e.message));
 });
 
 test("the facts sent are the draft's components in its order, with their decisions, dependencies and the commits a sentence may name", () => {

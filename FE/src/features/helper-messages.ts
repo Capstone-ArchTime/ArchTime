@@ -8,11 +8,18 @@ import type { Params } from '../i18n/index.ts';
 export const HELPER_TEXT = defineMessages({
   // llm-api / llm-run-view
   accepted: 'Accepted', fallback: 'Fell back', failed: 'Failed', cancelled: 'Cancelled', answered: 'Answered', chatRun: 'AI Insights chat', identifyRun: 'AI reading of the architecture', pathDraftRun: 'AI-written learning path draft', namesOnly: 'names only',
+  noPrice: 'no price set', unpricedRuns: '{count} runs have no price', unpricedRuns_one: '1 run has no price',
   // chat-history
   downgraded: '{count} claims were marked FACT without citing a mined commit, so they now read INFERENCE',
   downgraded_one: '1 claim was marked FACT without citing a mined commit, so it now reads INFERENCE',
   removed: "{count} cited commits are not in this workspace's mined history and were removed ({list})",
   removed_one: "1 cited commit is not in this workspace's mined history and was removed ({list})",
+  mismatched: '{count} claims marked FACT do not agree with the commit they cite, or cannot be checked against it, so they now read INFERENCE', mismatched_one: '1 claim marked FACT does not agree with the commit it cites, or cannot be checked against it, so it now reads INFERENCE',
+  general: '{count} claims are about the whole history, which the cited commits alone cannot prove, so none of them is FACT', general_one: '1 claim is about the whole history, which the cited commits alone cannot prove, so it is not FACT',
+  reasons: '{count} claims marked FACT gave a reason the commits do not state, so they now read INFERENCE', reasons_one: '1 claim marked FACT gave a reason the commits do not state, so it now reads INFERENCE',
+  verified: 'ArchTime, not the model, added FACT to {count} points after comparing only numbers and dates with the commit; what else they say was not checked', verified_one: 'ArchTime, not the model, added FACT to 1 point after comparing only its numbers and date with the commit; what else it says was not checked',
+  inherited: '{count} claims keep FACT because the line above their list cites the commit', inherited_one: '1 claim keeps FACT because the line above its list cites the commit',
+  unlabelled: '{count} points have no label, so treat them as unchecked', unlabelled_one: '1 point has no label, so treat it as unchecked',
   checked: 'Checked by ArchTime: {parts}.', today: 'Today {time}',
   // unread-findings
   inOne: ' in {name}', inMany: ' in {n} workspaces', unread: 'You have {count} new conformance findings{where} to review.', unread_one: 'You have 1 new conformance finding{where} to review.',
@@ -56,8 +63,15 @@ export const HELPER_TEXT = defineMessages({
   notMaintainer: 'You do not manage this workspace (any more). Reload the page to see the workspaces you manage now.',
 }, {
   accepted: 'Được chấp nhận', fallback: 'Dùng phương án dự phòng', failed: 'Thất bại', cancelled: 'Đã huỷ', answered: 'Đã trả lời', chatRun: 'Trò chuyện Phân tích AI', identifyRun: 'AI nhận diện kiến trúc', pathDraftRun: 'AI viết bản nháp lộ trình học', namesOnly: 'chỉ đặt tên',
+  noPrice: 'chưa nhập giá', unpricedRuns: '{count} lần chạy chưa có giá',
   downgraded: '{count} khẳng định được gắn FACT mà không dẫn commit đã mining, nên giờ được ghi là INFERENCE',
   removed: '{count} commit được dẫn không có trong lịch sử đã mining của không gian làm việc này và đã bị bỏ ({list})',
+  mismatched: '{count} khẳng định gắn FACT trái với commit được dẫn, hoặc không đối chiếu được với commit đó, nên giờ được ghi là INFERENCE',
+  general: '{count} khẳng định nói về toàn bộ lịch sử, riêng các commit được dẫn không chứng minh được, nên không được ghi là FACT',
+  reasons: '{count} khẳng định gắn FACT nêu lý do mà commit không ghi, nên giờ được ghi là INFERENCE',
+  verified: 'ArchTime, không phải mô hình, đã thêm FACT cho {count} ý sau khi chỉ so số và ngày với commit; phần còn lại của các ý này chưa được kiểm tra',
+  inherited: '{count} khẳng định giữ nhãn FACT vì câu dẫn phía trên danh sách có nêu commit',
+  unlabelled: '{count} ý không có nhãn, hãy coi như chưa được kiểm tra',
   checked: 'ArchTime đã kiểm tra: {parts}.', today: 'Hôm nay {time}',
   inOne: ' trong {name}', inMany: ' trong {n} không gian làm việc', unread: 'Bạn có {count} phát hiện tuân thủ mới{where} cần xem.',
   preparing: 'Đang chuẩn bị', batch: 'Đợt {index}/{count} · {processed}/{total} commit',

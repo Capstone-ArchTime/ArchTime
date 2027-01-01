@@ -43,7 +43,7 @@ async function path(who, projectId, materials, learners) {
   ok(await h.call(who.token, "POST", `/projects/${projectId}/onboarding-paths/${path.id}/assignments`, { userIds: learners.map(l => l.id) }));
   return path;
 }
-const chat = (who, projectId, pathId, stepId, content) => h.call(who.token, "POST", `/projects/${projectId}/chat`, { messages: [{ role: "user", content }], focus: { kind: "learning", id: stepId, pathId } });
+const chat = (who, projectId, pathId, stepId, content, more = {}) => h.call(who.token, "POST", `/projects/${projectId}/chat`, { messages: [{ role: "user", content }], focus: { kind: "learning", id: stepId, pathId, ...more } });
 
 before(async () => {
   embedServer = createServer(async (req, res) => {
@@ -161,7 +161,7 @@ test("vectors are asked for on this machine only", async () => {
 test("over HTTP: the learner's own path is searched from any of its steps, and the exact paragraph is cited", async t => {
   if (h.unavailable) return t.skip(h.unavailable);
   for (const step of w.mine.steps) {
-    const { answer } = ok(await chat(w.learner, w.project, w.mine.id, step.id, ASK_CODE));
+    const { answer } = ok(await chat(w.learner, w.project, w.mine.id, step.id, ASK_CODE, { scope: "path" }));
     assert.match(answer, /Review\.docx · đoạn 3 · Hybrid RAG$/);
     const given = JSON.stringify(sent.at(-1));
     assert.match(given, /KEST-58/);
@@ -186,7 +186,7 @@ test("over HTTP: one file gets its own instructions and complete names; several 
     const one = ok(await chat(w.learner, w.project, w.one.id, w.one.steps[0].id, "Sự kiện tên gì?"));
     assert.match(one.answer, /^Sự kiện là RoomBookedV2\.\n\n📄 Tài liệu · Rooms\.docx · đoạn 1$/);
     assert.ok(sent.at(-1)[0].content.startsWith(ONE_DOCUMENT_PROMPT));
-    const several = ok(await chat(w.learner, w.project, w.mine.id, w.mine.steps[0].id, ASK_CODE));
+    const several = ok(await chat(w.learner, w.project, w.mine.id, w.mine.steps[0].id, ASK_CODE, { scope: "path" }));
     assert.match(several.answer, /^Sự kiện là RoomBooked\.\n/);
     assert.match(sent.at(-1)[0].content, /They may come from multiple files\./);
   } finally { reply = saved; }

@@ -2,11 +2,27 @@
 // neither loses nor repeats one. One session per account and workspace: nothing of one is ever read by another.
 
 import { ApiError, apiRequest } from '../api/client.ts';
-import { askBody, askMentor, isElementFocus } from './ask-ai.ts';
+import { isAiUnavailable } from '../i18n/index.ts';
+import { askBody, askMentor, documentFocus, isElementFocus } from './ask-ai.ts';
 import type { AskAnswer, AskFocus } from './ask-ai.ts';
-import { fromStored, lastModel, readLabelCheck } from './chat-history.ts';
+import { fromStored, hasDocument, lastDocument, lastModel, nameDocuments, readLabelCheck } from './chat-history.ts';
 import type { ChatMessage, ChatModelNote } from './chat-history.ts';
-import { readDocumentSources } from './document-sources.ts';
+import { readAnswerDocument, readDocumentSources } from './document-sources.ts';
+
+/**
+ * The document open in the reader. A question asked beside it is about it, and only once its learning path is known: the
+ * mentor reads documents through the path they were assigned in.
+ */
+export interface ReadingDocument {
+  fileId: string; name: string;
+  /** `none`: in no learning path of this person. `failed`: that could not be checked. */
+  state: 'finding' | 'ready' | 'none' | 'failed';
+  focus: AskFocus | null;
+  /** How many documents the path has, when that is known. */
+  documents?: number;
+  /** The person chose not to ask about it. */
+  off: boolean;
+}
 
 export interface MentorSession {
   messages: ChatMessage[];
@@ -22,6 +38,9 @@ export interface MentorSession {
   notice: string;
   /** What the next question is about, and the page (its path) it was chosen on. */
   focus: { value: AskFocus; page: string } | null;
+  reading: ReadingDocument | null;
+  /** The person took what the conversation is about out of the next question. */
+  dropped: boolean;
   /** The snapshot the page shows; `off` once the person took it out of the question. */
   snapshot: { id: string; label: string; page: string; off: boolean } | null;
   /** Goes up each time an exchange is saved, so a list of saved chats knows to read itself again. */
@@ -29,8 +48,16 @@ export interface MentorSession {
 }
 
 export const EMPTY_SESSION: MentorSession = Object.freeze({
-  messages: [], conversationId: null, input: '', busy: false, opening: false, model: null, notice: '', focus: null, snapshot: null, saves: 0,
+  messages: [], conversationId: null, input: '', busy: false, opening: false, model: null, notice: '', focus: null, reading: null, dropped: false, snapshot: null, saves: 0,
 }) as MentorSession;
+
+/** The open document cannot be asked about (yet): a question would go to the mentor of the whole workspace instead, so none is sent. */
+export const documentPending = (s: MentorSession): boolean => !!s.reading && !s.reading.off && s.reading.state !== 'ready';
+/** What the next question is about: the open document, else what was chosen on the page, else the document the conversation is about. */
+export function questionFocus(s: MentorSession): AskFocus | null {
+  if (s.reading && !s.reading.off) return s.reading.state === 'ready' ? s.reading.focus : null;
+  return s.focus?.value ?? (s.dropped ? null : lastDocument(s.messages));
+}
 
 export interface MentorTransport {
   ask(projectId: string, body: ReturnType<typeof askBody>, signal: AbortSignal): Promise<AskAnswer>;
@@ -44,10 +71,10 @@ const server: MentorTransport = {
 };
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : '');
-/** When the same question may be asked again; undefined when the server refused the question itself (400, 402, 403, 404). */
+/** When the same question may be asked again; undefined when the server refused the question itself (400, 402, 403, 404) or its AI is not set up. */
 function retryAt(error: unknown): number | undefined {
   if (!(error instanceof ApiError)) return 0;
-  if (error.status !== 429 && error.status < 500) return undefined;
+  if (error.status !== 429 && error.status < 500 || isAiUnavailable(error)) return undefined;
   return error.retryAfter ? Date.now() + error.retryAfter * 1000 : 0;
 }
 /** The exchanges the server is told about. A question that got no answer is left out with its error, so turns stay in pairs. */
@@ -55,7 +82,7 @@ const answered = (messages: readonly ChatMessage[]) => messages.filter((m, i) =>
 
 export function createMentorStore(transport: MentorTransport = server) {
   let account: string | null = null;
-  let project = '';
+  let project = '', route = '';
   let counter = 0;
   const sessions = new Map<string, MentorSession>();
   const requests = new Map<string, AbortController>();
@@ -98,16 +125,16 @@ export function createMentorStore(transport: MentorTransport = server) {
     patch(projectId, { messages, busy: true, notice: '', ...change });
     const controller = begin(projectId);
     try {
-      const res = await transport.ask(projectId, askBody(turns, s.conversationId, asked.focus ?? null, asked.snapshotId), controller.signal);
+      const res = await transport.ask(projectId, askBody(turns, s.conversationId, asked.focus ?? null, asked.snapshotId, !asked.focus && hasDocument(s.messages)), controller.signal);
       if (controller.signal.aborted) return;
-      const now = get(projectId), documentSources = readDocumentSources(res.documentSources);
+      const now = get(projectId), documentSources = readDocumentSources(res.documentSources), document = readAnswerDocument(res.document);
       patch(projectId, {
         busy: false, model: res.model ?? now.model, conversationId: res.conversation?.id ?? now.conversationId, saves: now.saves + (res.conversation ? 1 : 0),
-        messages: [...now.messages, {
+        messages: nameDocuments([...now.messages, {
           id: nextId('assistant'), role: 'assistant', content: res.answer, timestamp: new Date(), evidence: res.evidence,
           labelCheck: readLabelCheck(res.labelCheck), unsaved: !res.conversation,
-          ...(documentSources.length ? { documentSources } : {}),
-        }],
+          ...(documentSources.length ? { documentSources } : {}), ...(document ? { document } : {}),
+        }]),
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -137,7 +164,7 @@ export function createMentorStore(transport: MentorTransport = server) {
      */
     setRoute(projectId: string, path: string, fullScreen = false) {
       if (project && project !== projectId) cancel(project);
-      project = projectId;
+      project = projectId; route = path;
       for (const [id, s] of sessions) {
         if (fullScreen && id === projectId) continue;
         const focus = s.focus?.page === path ? s.focus : null, snapshot = s.snapshot?.page === path ? s.snapshot : null;
@@ -160,7 +187,34 @@ export function createMentorStore(transport: MentorTransport = server) {
 
     setFocus(projectId: string, page: string, focus: AskFocus | null) {
       const snapshotId = focus && isElementFocus(focus) ? focus.snapshotId ?? get(projectId).snapshot?.id : undefined;
-      patch(projectId, { focus: focus ? { value: { ...focus, ...(snapshotId ? { snapshotId } : {}) }, page } : null });
+      patch(projectId, { focus: focus ? { value: { ...focus, ...(snapshotId ? { snapshotId } : {}) }, page } : null, ...(focus ? { dropped: false } : {}) });
+    },
+    /** The next question is about the workspace as a whole, whatever is chosen, open or talked about. */
+    dropFocus(projectId: string) {
+      const { reading } = get(projectId);
+      patch(projectId, { focus: null, dropped: true, reading: reading && { ...reading, off: true } });
+    },
+    /** The document now open in the reader, with the path it is in once that is known; null when the reader closes. */
+    setReading(projectId: string, document: { fileId: string; name: string; stepId?: string } | null, state: ReadingDocument['state'] = 'none', pathId?: string, documents?: number) {
+      const now = get(projectId).reading, same = now?.fileId === document?.fileId ? now : null;
+      if (!document) { if (now) patch(projectId, { reading: null }); return; }
+      const ready = state === 'ready' && !!pathId;
+      patch(projectId, { reading: {
+        fileId: document.fileId, name: document.name, state: state === 'ready' && !ready ? 'none' : state, focus: ready ? { ...documentFocus(document, pathId), ...(same?.focus?.scope ? { scope: same.focus.scope } : {}) } : null,
+        ...(documents ? { documents } : {}), off: !!same?.off,
+      } });
+    },
+    /** Whether the next questions may be answered from every document of the learning path, or from the one they are about only. */
+    setWholePath(projectId: string, whole: boolean) {
+      const s = get(projectId), now = questionFocus(s);
+      if (!now?.fileId) return;
+      const { scope: _, ...rest } = now, value: AskFocus = whole ? { ...rest, scope: 'path' } : rest;
+      patch(projectId, s.reading && !s.reading.off ? { reading: { ...s.reading, focus: value } } : { focus: { value, page: s.focus?.page ?? route } });
+    },
+    /** Questions are about the open document again. */
+    askReading(projectId: string) {
+      const { reading } = get(projectId);
+      if (reading?.off) patch(projectId, { reading: { ...reading, off: false }, dropped: false });
     },
     setInput(projectId: string, input: string) { patch(projectId, { input }); },
 
@@ -174,16 +228,17 @@ export function createMentorStore(transport: MentorTransport = server) {
 
     async send(projectId: string, text: string, shown?: string): Promise<void> {
       const question = text.trim(), s = get(projectId);
-      if (!account || !projectId || !question || s.busy || s.opening) return;
+      if (!account || !projectId || !question || s.busy || s.opening || documentPending(s)) return;
       const snapshotId = s.snapshot && !s.snapshot.off ? s.snapshot.id : undefined;
-      const kept = s.focus?.value ?? null;
+      const kept = questionFocus(s);
       // Taken out of the question, the snapshot goes with the element too: the server then reads its newest one.
       const focus = kept && s.snapshot?.off ? { ...kept, snapshotId: undefined } : kept;
       const asked: ChatMessage = {
         id: nextId('user'), role: 'user', content: question, timestamp: new Date(),
         ...(shown ? { shown } : {}), ...(focus ? { focus } : {}), ...(snapshotId ? { snapshotId } : {}),
       };
-      await ask(projectId, asked, shown ? {} : { input: '' });
+      // A document asked about stays what the questions are about when the reader closes.
+      await ask(projectId, asked, { ...(shown ? {} : { input: '' }), ...(kept?.fileId ? { focus: { value: kept, page: route }, dropped: false } : {}) });
     },
 
     /** Asks the last question again after it failed, about the same thing as then. */
@@ -202,7 +257,7 @@ export function createMentorStore(transport: MentorTransport = server) {
       try {
         const stored = await transport.load(projectId, conversationId, controller.signal);
         if (controller.signal.aborted) return false;
-        patch(projectId, { opening: false, conversationId, focus:null, input:'', messages: fromStored(stored, nextId), model: lastModel(stored) });
+        patch(projectId, { opening: false, conversationId, focus:null, dropped:false, input:'', messages: fromStored(stored, nextId), model: lastModel(stored) });
         return true;
       } catch (error) {
         if (!controller.signal.aborted) patch(projectId, { opening: false, notice: reason(error) || 'error' });

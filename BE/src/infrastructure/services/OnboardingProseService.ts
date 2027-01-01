@@ -3,8 +3,9 @@ import type { DraftLanguage } from "../../domain/onboarding/draft.js";
 import type { OnboardingAiDraft } from "../../domain/onboarding/guideView.js";
 import { applyProse, writeProse, type ProseFacts } from "../../domain/onboarding/prose.js";
 import { LlmModelRegistry } from "../llm/registry.js";
-import { AiCreditService } from "./AiCreditService.js";
+import { AiCreditService, type Release } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
+import { aiFailure } from "../../application/services/aiFailure.js";
 import { OnboardingGuideService } from "./OnboardingGuideService.js";
 
 /** Drafts being written, so a second click does not ask the same model the same thing while the first is running. */
@@ -27,7 +28,9 @@ export class OnboardingProseService {
 
     if (running.has(projectId)) throw new ConflictError("The AI is already writing a draft for this workspace; wait for it to finish.");
     running.add(projectId);
+    let release: Release | undefined;
     try {
+      release = await AiCreditService.holdRun(projectId, model);
       const started = Date.now();
       const result = await writeProse({ client: model.client, facts: prose, language: input.language, signal: input.signal });
       const last = result.attempts.at(-1);
@@ -36,6 +39,7 @@ export class OnboardingProseService {
         status: result.accepted ? "accepted" : "failed", ...(last?.errorKind ? { errorKind: last.errorKind } : {}),
         usage: { ...result.usage }, latencyMs: result.latencyMs, wallMs: Date.now() - started,
       });
+      if (!result.accepted && last?.errorKind) throw aiFailure(last.errorKind, { detail: result.failure });
       if (!result.accepted || !result.value) throw new BadRequestError(`The model gave no usable answer: ${result.failure ?? "unknown reason"}`);
       const modelName = model.capability.displayName ?? model.client.info.model;
       const names = new Map(facts.components.map(c => [c.id, c.name]));
@@ -52,6 +56,7 @@ export class OnboardingProseService {
       };
     } finally {
       running.delete(projectId);
+      await release?.();
     }
   }
 }

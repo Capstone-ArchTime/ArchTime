@@ -16,6 +16,9 @@
  *   npm run rq2 -- sheet [--seed <text>]                         blind sheets for the annotators + the keys
  *   npm run rq2 -- score --a <name> --b <name>                   agreement, adjudication list, report.md, metrics.csv
  *                                                                (rates with 95% CI and C0-C1, C1-C2 differences, Holm)
+ *                                                                Stops without a report while a row is missing, doubled or
+ *                                                                unknown, a verdict, refusal or coverage is empty or cannot
+ *                                                                be read (sheets/incomplete.csv), or a claim is pending
  *   any command: --out <dir>                                     output folder (default rq2-results)
  *
  * Output in <out>: answers/<repo>.<question>.<condition>.json (run 1) and <repo>.<question>.<condition>.r<n>.json (runs
@@ -40,8 +43,9 @@ import { LlmModelRegistry } from "../src/infrastructure/llm/registry.js";
 import { mentorProjectData, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.js";
 import { mentorData } from "../src/infrastructure/services/projectChatSources.js";
 import { citedHashes, minedCommitMatcher } from "../src/domain/mentor/claimLabels.js";
+import { contributorsInOrder } from "../src/domain/mentor/contributors.js";
 import {
-  agreementOf, answerFileName, answerIdOf, buildSheets, comparisonsOf, CONDITIONS, finalVerdicts, fingerprint, messagesFor, metricsOf, mixedRuns, parseCsv,
+  agreementOf, pendingClaims, sheetProblems, answerFileName, answerIdOf, buildSheets, comparisonsOf, CONDITIONS, finalVerdicts, fingerprint, messagesFor, metricsOf, mixedRuns, parseCsv,
   postProcess, promptVersionOf, renderReport, RQ2_CITATION_RULE, toCsv,
   type AnswerKey, type ClaimKey, type Condition, type FailedAnswer, type Question, type RecordedAnswer,
 } from "../src/domain/evaluation/rq2.js";
@@ -121,7 +125,11 @@ async function preflight(a: Args) {
   const doc = await ProjectModel.findById(a.project).lean<{ _id: unknown; name: string; description?: string; repoUrl: string }>();
   const project = doc ? { id: String(doc._id), name: doc.name, description: doc.description, repoUrl: doc.repoUrl } : null;
   // The protocol's own version of the project data, not the app's default, which has moved on (1.4).
-  const data = project ? await mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION }) : null;
+  // People are numbered by their place in it, not named with this server's key: the same history gives the same text, and so the same
+  // fingerprint, on every machine (docs/rq2-protocol.md, 1.3.13).
+  const people = contributorsInOrder();
+  const data = project ? await mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION, names: people.name }) : null;
+  if (data) data.context.text = people.settle(data.context.text);
   let model: { id: string } | { error: string };
   let resolved: Awaited<ReturnType<typeof LlmModelRegistry.resolve>> | null = null;
   try {
@@ -251,15 +259,31 @@ function score(a: Args) {
   const claimKey = readJson<ClaimKey[]>(path.join(a.out, "keys", "claims.json"));
   const answerKey = readJson<AnswerKey[]>(path.join(a.out, "keys", "answers.json"));
 
+  // No rate is given for a part of the claims: the first scoring reported 2 of 4 claims with "pending: 0".
+  const problems = sheetProblems({
+    claimKey, answerKey, adjudicated,
+    claims: [{ name: `claims.${a.a}.csv`, rows: claimsA }, { name: `claims.${a.b}.csv`, rows: claimsB }],
+    answers: [{ name: `answers.${a.a}.csv`, rows: answersA }, { name: `answers.${a.b}.csv`, rows: answersB }],
+  });
+  const incomplete = path.join(dir, "incomplete.csv");
+  const stop = (why: string): never => { throw new Error(`${why} No report was written${fs.existsSync(path.join(a.out, "report.md")) ? "; report.md in this folder is from an earlier scoring" : ""}.`); };
+  if (problems.length) {
+    writeText(incomplete, toCsv(problems, ["sheet", "id", "problem"]));
+    for (const p of problems.slice(0, 20)) console.error(`  ${p.sheet} ${p.id}: ${p.problem}`);
+    stop(`${problems.length} problem(s) in the sheets, all listed in ${incomplete}.`);
+  }
+  fs.rmSync(incomplete, { force: true });
+
   const agreement = agreementOf(claimsA, claimsB, answersA, answersB);
   const verdicts = finalVerdicts(claimsA, claimsB, adjudicated);
-  const pending = agreement.disagreements.filter(id => !verdicts.has(id));
+  const pending = pendingClaims(claimKey, verdicts);
   if (pending.length) {
     const byId = new Map(claimsA.map(r => [r.claim_id, r]));
     const bById = new Map(claimsB.map(r => [r.claim_id, r]));
     writeText(path.join(dir, "claims.adjudicate.csv"), toCsv(pending.map(id => ({
       claim_id: id, claim: byId.get(id)?.claim ?? "", citations: byId.get(id)?.citations ?? "", [`verdict_${a.a}`]: byId.get(id)?.verdict ?? "", [`verdict_${a.b}`]: bById.get(id)?.verdict ?? "", verdict: "",
     })), ["claim_id", "claim", "citations", `verdict_${a.a}`, `verdict_${a.b}`, "verdict"]));
+    stop(`${pending.length} claims need adjudication: fill sheets/claims.adjudicate.csv and save it as claims.adjudicated.csv, then score again.`);
   }
   const metrics = metricsOf({ claimKey, verdicts, answerKey, answerSheets: [answersA, answersB] });
   const comparisons = comparisonsOf({ claimKey, verdicts });
@@ -271,7 +295,6 @@ function score(a: Args) {
   writeText(path.join(a.out, "metrics.csv"), toCsv(metrics.map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v === null ? "" : String(v)]))) as Record<string, string>[],
     Object.keys(metrics[0]) as string[]));
   console.log(report);
-  if (pending.length) console.log(`${pending.length} claims need adjudication: fill sheets/claims.adjudicate.csv and save it as claims.adjudicated.csv, then score again.`);
 }
 
 async function main() {

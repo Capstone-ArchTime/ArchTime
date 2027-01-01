@@ -321,6 +321,41 @@ export function createProjectRouter(
 
   /**
    * @swagger
+   * /api/projects/{id}/repository-token:
+   *   put:
+   *     tags: [Projects]
+   *     summary: Nhập lại token Git của dự án cá nhân private (chỉ chủ dự án)
+   *     description: Server dùng token đọc danh sách nhánh của đúng kho đã đăng ký trước khi lưu. Mọi lỗi đều giữ nguyên token cũ. Không phản hồi nào chứa token.
+   *     security:
+   *       - BearerAuth: []
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string } }
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [token]
+   *             properties:
+   *               token: { type: string, format: password, minLength: 8, maxLength: 500 }
+   *     responses:
+   *       200:
+   *         description: "{ saved: true, verified: true }"
+   *       400:
+   *         description: "reason token_format (sai dạng) hoặc token_refused (máy chủ Git từ chối)"
+   *       403:
+   *         $ref: '#/components/responses/Forbidden'
+   *       409:
+   *         description: "reason organization_project, public_repository, untrusted_host hoặc changed"
+   *       503:
+   *         description: "reason host_unreachable: chưa kiểm được nên chưa lưu"
+   */
+  // "metadata": the use case tells an owner of an organization why not, and everybody else who can see the project that it is the owner's.
+  router.put("/:id/repository-token", checkRole("metadata"), projectController.replaceRepositoryToken);
+
+  /**
+   * @swagger
    * /api/projects/{id}/scan:
    *   post:
    *     tags: [Projects]
@@ -940,6 +975,7 @@ export function createProjectRouter(
    *       phụ thuộc giữa chúng, cùng Folder view (FACT) dựng từ cây thư mục. Dùng được cả khi chưa nhóm component.
    *       Đây là gợi ý của sản phẩm, không phải kết quả nghiên cứu; không thay đổi phương pháp đã đóng băng.
    *     tags: [Architecture]
+   *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
    *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }

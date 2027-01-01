@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, DatePicker, Empty, Skeleton, Table } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { featurePanel } from '@/components/FeaturePage';
+import { costTotal } from '@/features/llm-api';
 import { getAiCost } from '@/features/organizations-api';
 import type { AiCostReport, Organization } from '@/features/organizations-api';
 import { formatNumber } from '@/i18n/format';
@@ -28,7 +29,7 @@ export default function AiCostTab({ organization }: { organization: Organization
     return () => controller.abort();
   }, [organization.id, range, attempt]);
 
-  const money = (amount: number, currency: string) => `${amount.toFixed(4)} ${currency}`;
+  const money = (r: { runs: number; cost: number; currency: string; unpricedRuns?: number }) => { const { value, note } = costTotal(r), sum = r.cost > 0 || (r.unpricedRuns ?? 0) < Math.max(r.runs, 1) ? `${r.cost.toFixed(4)} ${r.currency}` : value; return note ? `${sum} (${note})` : sum; };
   const tokens = (n: number) => formatNumber(n);
 
   return (
@@ -49,7 +50,7 @@ export default function AiCostTab({ organization }: { organization: Organization
                 { title: m('runs'), dataIndex: 'runs', align: 'right' },
                 { title: m('inputTokens'), dataIndex: 'inputTokens', align: 'right', render: tokens },
                 { title: m('outputTokens'), dataIndex: 'outputTokens', align: 'right', render: tokens },
-                { title: m('cost'), key: 'cost', align: 'right', render: (_, r) => money(r.cost, r.currency) },
+                { title: m('cost'), key: 'cost', align: 'right', render: (_, r) => money(r) },
               ]}
               summary={() => (
                 <Table.Summary.Row>
@@ -57,7 +58,7 @@ export default function AiCostTab({ organization }: { organization: Organization
                   <Table.Summary.Cell index={1} align="right">{report.total.runs}</Table.Summary.Cell>
                   <Table.Summary.Cell index={2} align="right">{tokens(report.total.inputTokens)}</Table.Summary.Cell>
                   <Table.Summary.Cell index={3} align="right">{tokens(report.total.outputTokens)}</Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right"><b>{money(report.total.cost, report.total.currency)}</b></Table.Summary.Cell>
+                  <Table.Summary.Cell index={4} align="right"><b>{money(report.total)}</b></Table.Summary.Cell>
                 </Table.Summary.Row>
               )}
             />

@@ -20,6 +20,9 @@ const API = `http://localhost:${process.env.E2E_BE_PORT ?? 4100}/api`;
 const openMining = async (page: Page) => { await page.goto('/projects'); await page.getByRole('button', { name: /mining/i }).first().click(); };
 const history = (more: object) => (d: any) => { Object.assign(d, { history: { totalCommits: 1300, firstCommitDate: '2025-01-01T00:00:00Z', lastCommitDate: '2026-11-01T00:00:00Z', monthly: [{ month: '2026-11', commits: 1300 }] }, remaining: 1299, activeJob: null }, more); };
 
+// The pages ask again every few seconds: an answer still being changed when a test ends is no failure of it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 /** A small mined workspace of its own: grouping its files must not change the seeded one, which other tests read. */
 async function ownWorkspace() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archtime-e2e-ops-'));

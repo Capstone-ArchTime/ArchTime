@@ -41,7 +41,7 @@ import { groupingState } from "./groupingState.js";
 import type { GroupingStep } from "../../domain/mentor/architectureContext.js";
 import { baselineStatusOf, sameExtraction, type BaselineStatus } from "../../domain/mining/baseline.js";
 import { refineOptionsFromEnv } from "../llm/runtime.js";
-import { AppError, BadRequestError, DecisionConflictError, NotFoundError } from "../../shared/errors/AppError.js";
+import { AiUnavailableError, AppError, BadRequestError, DecisionConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 import type {
   ArchitecturePayload, ArchitectureOverviewPayload, MatchedSide, ArchitectureMatchPayload, ArchitecturePackagesPayload, ArchitectureLineagePayload, ArchitectureEvaluationPayload, SnapshotSummary, ArchitectureImpactBase, EvidenceImpactPayload, CommitImpact, CommitImpactsPayload, ArchitectureOptions, EvaluationOptions,
 } from "../../domain/architecture/payloads.js";
@@ -181,7 +181,7 @@ export class ArchitectureService {
   public static async get(projectId: string, snapshotId?: string): Promise<ArchitecturePayload> {
     const snapshot = await this.pickSnapshot(projectId, snapshotId);
     const mapping = await ArchitectureMappingModel.findOne({ projectId, snapshotId: String(snapshot._id) }).lean();
-    const llm = await LlmModelRegistry.capability();
+    const llm = await LlmModelRegistry.capabilityFor(projectId);
     const timeline = await this.timelineOf(projectId, snapshotId, snapshot);
     if (!mapping) return { status: "missing", snapshot: this.summary(snapshot), view: null, validation: null, mapping: null, refinement: await this.latestRefinement(projectId, String(snapshot._id)), llm, ...timeline };
     return { ...await this.payload(snapshot, this.toGraph(snapshot), mapping, llm, await this.qualityContext(projectId, snapshot, mapping)), ...timeline };
@@ -246,7 +246,7 @@ export class ArchitectureService {
   public static async generate(projectId: string, snapshotId?: string, options: ArchitectureOptions = {}): Promise<ArchitecturePayload> {
     const { snapshot, graph, minComponents, maxComponents, components } = await this.prepare(projectId, snapshotId, options);
     const mapping = await this.store(projectId, snapshot, graph, { generator: "cluster-only", options: { minComponents, maxComponents }, components, receipt: null });
-    return this.payload(snapshot, graph, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
+    return this.payload(snapshot, graph, mapping, await LlmModelRegistry.capabilityFor(projectId), await this.qualityContext(projectId, snapshot, mapping));
   }
 
   /** What refine() would do with this snapshot and model, by the same rules and the same request; no model is asked. */
@@ -257,12 +257,12 @@ export class ArchitectureService {
       resolved = await LlmModelRegistry.resolveForProject(projectId, modelId, { forUser: true });
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
-      blocked = { code: error.statusCode === 403 ? "MODEL_NOT_ALLOWED" : "NO_MODEL", message: error.message };
+      blocked = { code: error.statusCode === 403 ? "MODEL_NOT_ALLOWED" : error instanceof AiUnavailableError && error.reason === "model_unavailable" ? "MODEL_UNAVAILABLE" : "NO_MODEL", message: error.message };
     }
     if (!blocked) {
-      try { await AiCreditService.assertAvailable(projectId); } catch (error) {
-        if (!(error instanceof AppError) || error.code !== "AI_CREDIT_EXHAUSTED") throw error;
-        blocked = { code: "AI_CREDIT_EXHAUSTED", message: error.message };
+      try { await AiCreditService.assertAvailable(projectId); if (resolved) await AiCreditService.assertPriced(projectId, resolved); } catch (error) {
+        if (!(error instanceof AppError) || error.code !== "AI_CREDIT_EXHAUSTED" && error.code !== "AI_UNPRICED_LIMIT") throw error;
+        blocked = { code: error.code, message: error.message };
       }
     }
     const options = { ...DEFAULT_REFINE_OPTIONS, ...(resolved?.options ?? refineOptionsFromEnv()) };
@@ -304,6 +304,17 @@ export class ArchitectureService {
     const resolved = (context.purpose ?? "user") === "user"
       ? await LlmModelRegistry.resolveForProject(projectId, context.modelId, { forUser: false })
       : await LlmModelRegistry.resolve(context.modelId);
+    const release = (context.purpose ?? "user") === "user" ? await AiCreditService.holdRun(projectId, resolved) : null;
+    try { return await this.refineWith(resolved, projectId, snapshotId, hooks, options, context); }
+    finally { await release?.(); }
+  }
+
+  /** The run itself, on a model that was chosen and may be asked. */
+  private static async refineWith(
+    resolved: ResolvedModel, projectId: string, snapshotId: string | undefined,
+    hooks: { onProgress?: (stage: string, progress: number) => void | Promise<void>; isCancelled?: () => boolean; signal?: AbortSignal },
+    options: ArchitectureOptions, context: RefineRunContext,
+  ): Promise<RefinedPayload> {
     const started = Date.now();
     await hooks.onProgress?.("Grouping files by their dependencies", 5);
     const { snapshot, graph, minComponents, maxComponents, components: initial } = await this.prepare(projectId, snapshotId, options);
@@ -445,7 +456,7 @@ export class ArchitectureService {
       await release();
       throw new DecisionConflictError("The components of this snapshot were changed in the meantime.", "GROUPING_CHANGED");
     }
-    return this.payload(snapshot, graph!, mapping, await LlmModelRegistry.capability(), await this.qualityContext(projectId, snapshot, mapping));
+    return this.payload(snapshot, graph!, mapping, await LlmModelRegistry.capabilityFor(projectId), await this.qualityContext(projectId, snapshot, mapping));
   }
 
   /** Keeps the stored components and closes the proposal. */

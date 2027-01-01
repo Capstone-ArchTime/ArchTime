@@ -129,6 +129,7 @@ function chatSetup(t, { historyOverrides = {}, reply = "[FACT] `a1b2c3d` split b
   const evidences = [{ commit: "a1b2c3d", changeTitle: "Extract billing", type: "MODULE SPLIT", date: "2026-03-01T00:00:00Z", files: 12, summary: "Billing moved out", depsAdded: 4, depsRemoved: 1, sourceFiles: ["core/Billing.java"] }];
   t.mock.method(SnapshotModel, "find", () => query(snapshots));
   t.mock.method(SnapshotModel, "countDocuments", async () => 1);
+  t.mock.method(SnapshotModel, "aggregate", async () => []);
   t.mock.method(SnapshotModel, "findOne", () => query(null));
   t.mock.method(EvidenceModel, "find", () => query(evidences));
   t.mock.method(EvidenceModel, "countDocuments", async () => 1);

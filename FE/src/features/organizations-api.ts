@@ -213,13 +213,13 @@ export function ownerCandidates(members: OrganizationMember[], project: Organiza
 
 // ── AI cost per workspace (owners, UC-30) ──
 
-export type AiCostRow = { projectId: string; projectName: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string };
+export type AiCostRow = { projectId: string; projectName: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string; unpricedRuns?: number };
 export type AiCostReport = { projects: AiCostRow[]; total: Omit<AiCostRow, 'projectId' | 'projectName'> };
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const toCost = (r: any): Omit<AiCostRow, 'projectId' | 'projectName'> => ({
   runs: num(r?.runs), inputTokens: num(r?.inputTokens), outputTokens: num(r?.outputTokens), totalTokens: num(r?.totalTokens),
-  cost: num(r?.cost), currency: str(r?.currency) || 'USD',
+  cost: num(r?.cost), currency: str(r?.currency) || 'USD', ...(num(r?.unpricedRuns) > 0 ? { unpricedRuns: num(r.unpricedRuns) } : {}),
 });
 
 /** `from` and `to` are days (YYYY-MM-DD); both are optional and inclusive. */

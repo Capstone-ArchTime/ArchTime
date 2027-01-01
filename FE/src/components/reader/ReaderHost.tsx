@@ -2,7 +2,9 @@ import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'r
 import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { setFilesOwner } from '@/features/reader-files';
+import { mentorStore } from '@/features/mentor-store';
 import { readerStore } from '@/features/reader-store';
+import { useDocumentPath } from './use-document-path';
 import { useReaderRequest } from './use-reader-request';
 import { useMessages } from '@/i18n/define';
 import { READER_MSG } from './messages';
@@ -39,6 +41,12 @@ export default function ReaderHost({ userId, waiting, projectId, pathname, split
   const open = !!request && !!userId && request.projectId === projectId;
   useEffect(() => { if (request && !open && !waiting) readerStore.close(); }, [request, open, waiting]);
 
+  // What is asked beside the document is about it: the mentor knows which one before the reader itself has loaded.
+  const place = useDocumentPath(open ? request : null);
+  const { fileId, name } = request?.document ?? {}, { state, pathId, stepId } = place, documents = place.siblings.length;
+  useLayoutEffect(() => { if (open && fileId) mentorStore.setReading(projectId, { fileId, name: name ?? '', stepId }, state, pathId, documents); }, [open, projectId, fileId, name, stepId, state, pathId, documents]);
+  useLayoutEffect(() => (open ? () => mentorStore.setReading(projectId, null) : undefined), [open, projectId]);
+
   // Closing gives the keyboard back to what opened the document.
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -50,7 +58,7 @@ export default function ReaderHost({ userId, waiting, projectId, pathname, split
   if (!open) return null;
   return <Guard>
     <Suspense fallback={split ? null : <Message><p role="status" className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{m('loading')}</p></Message>}>
-      <DocumentReader request={request} userId={userId} split={split} />
+      <DocumentReader request={request} userId={userId} split={split} place={place} />
     </Suspense>
   </Guard>;
 }

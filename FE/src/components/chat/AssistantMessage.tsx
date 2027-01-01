@@ -11,6 +11,7 @@ import {
   countedItems, depsLabel, evidenceHref, parseAnswer, toggleDetail,
   type AnswerSegment, type ChatEvidence, type CitedItem, type EvidenceDetail,
 } from '@/features/chat-answer';
+import type { AskFocus } from '@/features/ask-ai';
 import type { DocumentSource } from '@/features/document-sources';
 import { formatDate } from '@/i18n/format';
 import { defineMessages, message } from '@/i18n/define';
@@ -174,10 +175,10 @@ function DetailPanel({ id, innerRef, detail, evidence, items, projectId, onPick,
   );
 }
 
-interface Props { content: string; evidence?: ChatEvidence | null; sources?: readonly DocumentSource[]; projectId: string }
+interface Props { content: string; evidence?: ChatEvidence | null; sources?: readonly DocumentSource[]; asked?: AskFocus; projectId: string }
 
 /** An answer from the assistant: labels as badges, and cited commits, files and dependencies that open what is behind them. */
-export default function AssistantMessage({ content, evidence, sources, projectId }: Props) {
+export default function AssistantMessage({ content, evidence, sources, asked, projectId }: Props) {
   const keepBack = useKeepBack();
   const items = evidence?.items ?? [];
   const interactive = items.length > 0;
@@ -261,7 +262,7 @@ export default function AssistantMessage({ content, evidence, sources, projectId
         })}
       </div>
 
-      {sources && <SourceChips projectId={projectId} sources={sources} />}
+      {sources && <SourceChips projectId={projectId} sources={sources} asked={asked} />}
 
       {evidence && (
         <div className="mt-4 pt-4 border-t border-[var(--at-line)]">

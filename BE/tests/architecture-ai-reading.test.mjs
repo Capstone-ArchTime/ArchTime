@@ -228,6 +228,12 @@ test('a local model\'s reading is verified, stored per snapshot and accounted as
   assert.equal(runs.at(-1).status, 'accepted');
   assert.equal(runs.at(-1).snapshotId, SNAP);
 
+  const { LlmError } = await import('../src/domain/architecture/llm/types.ts');
+  for (const [kind, status, code] of [['auth', 503, 'AI_UNAVAILABLE'], ['truncated', 502, 'SERVICE_UNAVAILABLE']]) {
+    runtime(false, async () => { throw new LlmError(kind, 'account 77 at internal.host'); });
+    await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, {}),
+      e => e.statusCode === status && e.code === code && e.reason === kind && !/77|internal/.test(e.message));
+  }
   runtime(false, async () => 'no idea');
   await assert.rejects(new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()).readWithAi(PROJECT, OWNER, {}), /no usable answer/);
   assert.equal(runs.at(-1).status, 'failed');

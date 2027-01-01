@@ -11,7 +11,7 @@ import { getUserModels, selectedModel } from '@/features/llm-api';
 import type { UserModels } from '@/features/llm-api';
 import type { RefinementDetail } from './refine-proposal';
 import { ApiError } from '@/api/client';
-import { refineOutlook } from './refine-mode';
+import { aiAccess, refineOutlook } from './refine-mode';
 import { outlookText } from './refine-words';
 import { localizeStage } from '@/i18n';
 import { defineMessages, message as text, useMessages } from '@/i18n/define';
@@ -193,9 +193,10 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
 
   /** What the AI may do with this snapshot and the chosen model, and whether the workspace has credit for it. */
   const outlook = refineOutlook(models, selectedModel(models, modelChoice));
+  const access = aiAccess(models, selectedModel(models, modelChoice), !!payload?.llm?.enabled);
 
   function refine() {
-    if (!payload?.llm?.enabled || outlook.blocked) return;
+    if (!access.ready || outlook.blocked) return;
     const t = target();
     // Names only is less than the button promises: said before it runs, also when nothing leaves this network.
     if (!t.external && outlook.mode === 'name-only') {
@@ -242,7 +243,7 @@ export function useProjectArchitecture(projectId: string | undefined, snapshotPa
     snapshots: snapshots && snapshots.projectId === projectId ? snapshots.rows : [],
     /** Whether the workspace has a mined snapshot; null while the list loads or when it could not be read. */
     mined: snapshots && snapshots.projectId === projectId && !snapshots.failed ? snapshots.rows.length > 0 : null,
-    models, modelChoice, setModelChoice, target, outlook,
+    models, modelChoice, setModelChoice, target, outlook, access,
     refining, refine, stopRefine, refinement, refinementFailed, reviewing, setReviewing, deciding, decide, generating, generate,
   };
 }

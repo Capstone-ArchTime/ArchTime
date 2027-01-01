@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import { getProjects } from '@/features/project-data';
 import type { ProjectSummary } from '@/features/project-data';
-import { formatCost, formatMs, formatPercent, formatTokens, getMyRuns, statusColor, statusLabel } from '@/features/llm-api';
+import { costTotal, formatMs, formatRunCost, formatPercent, formatTokens, getMyRuns, statusColor, statusLabel } from '@/features/llm-api';
 import type { LlmRun, PageMeta, RunTotals } from '@/features/llm-api';
 import { hasQuality, resultLabel, runKindNote } from '@/features/llm-run-view';
 import { formatDateTime } from '@/i18n/format';
@@ -13,7 +13,7 @@ import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
   loadFailed: 'Could not load your AI usage.', when: 'When', workspace: 'Workspace', deleted: 'Deleted workspace', model: 'Model', input: 'Input tokens', output: 'Output tokens', total: 'Total tokens',
-  estimated: 'The provider did not report usage; estimated from text length.', time: 'Time', cost: 'Cost', result: 'Result', failed: 'Failed: {kind}', quality: 'Quality',
+  estimated: 'The provider did not report usage; estimated from text length.', time: 'Time', cost: 'Cost', noPrice: 'no price set', result: 'Result', failed: 'Failed: {kind}', quality: 'Quality',
   qualityOnly: 'Quality is only scored when a model draws an architecture.', notScored: 'Not scored: quality is only scored when a model draws an architecture.',
   qualityTip: 'Attempts {attempts} · validity {v} · cohesion {m} · roles {r}', qualityMore: ' · grounded names {g} · no cycles {c} · layering {l} · balance {bal}', qualityRef: ' · matches reference {a}',
   title: 'AI Usage', description: 'Your AI runs: model, tokens, time and cost.',
@@ -24,7 +24,7 @@ const MSG = defineMessages({
   rejected: 'rejected ({codes})', noAnswer: 'no answer',
 }, {
   loadFailed: 'Không tải được mức dùng AI của bạn.', when: 'Thời điểm', workspace: 'Không gian làm việc', deleted: 'Không gian làm việc đã xoá', model: 'Mô hình', input: 'Token vào', output: 'Token ra', total: 'Tổng token',
-  estimated: 'Nhà cung cấp không báo mức dùng; ước tính theo độ dài văn bản.', time: 'Thời gian', cost: 'Chi phí', result: 'Kết quả', failed: 'Thất bại: {kind}', quality: 'Chất lượng',
+  estimated: 'Nhà cung cấp không báo mức dùng; ước tính theo độ dài văn bản.', time: 'Thời gian', cost: 'Chi phí', noPrice: 'chưa nhập giá', result: 'Kết quả', failed: 'Thất bại: {kind}', quality: 'Chất lượng',
   qualityOnly: 'Chất lượng chỉ được chấm khi mô hình vẽ kiến trúc.', notScored: 'Không chấm: chất lượng chỉ được chấm khi mô hình vẽ kiến trúc.',
   qualityTip: 'Số lần thử {attempts} · hợp lệ {v} · gắn kết {m} · vai trò {r}', qualityMore: ' · tên có căn cứ {g} · không có vòng {c} · phân tầng {l} · cân bằng {bal}', qualityRef: ' · khớp tham chiếu {a}',
   title: 'Mức dùng AI', description: 'Các lần chạy AI của bạn: mô hình, token, thời gian và chi phí.',
@@ -75,7 +75,7 @@ export default function AiUsage() {
     { title: m('output'), align: 'right', render: (_, r) => <span className="font-mono">{formatTokens(r.usage.outputTokens)}</span> },
     { title: m('total'), align: 'right', render: (_, r) => <Tooltip title={r.usage.estimated ? m('estimated') : undefined}><span className="font-mono font-semibold">{formatTokens(r.usage.totalTokens)}{r.usage.estimated ? '*' : ''}</span></Tooltip> },
     { title: m('time'), align: 'right', render: (_, r) => formatMs(r.latencyMs) },
-    { title: m('cost'), align: 'right', render: (_, r) => formatCost(r.cost?.amount, r.cost?.currency) },
+    { title: m('cost'), align: 'right', render: (_, r) => formatRunCost(r.cost) ?? <span className="text-[var(--at-muted)]">{m('noPrice')}</span> },
     { title: m('result'), render: (_, r) => <Tooltip title={r.fallbackReason ?? (r.status === 'failed' && r.errorKind ? m('failed', { kind: r.errorKind.replace(/_/g, ' ') }) : undefined)}><Tag color={statusColor[r.status]}>{resultLabel(r, statusLabel)}</Tag></Tooltip> },
     { title: m('quality'), align: 'right', render: (_, r) => !hasQuality(r) ? <Tooltip title={m('qualityOnly')}><span><span aria-hidden="true">–</span><span className="sr-only">{m('notScored')}</span></span></Tooltip> : <Tooltip title={`${m('qualityTip', { attempts: r.quality.attemptsUsed, v: formatPercent(r.quality.V), m: formatPercent(r.quality.M), r: formatPercent(r.quality.R) })}${r.quality.G !== undefined ? m('qualityMore', { g: formatPercent(r.quality.G), c: formatPercent(r.quality.C), l: formatPercent(r.quality.L), bal: formatPercent(r.quality.Bal) }) : ''}${r.quality.agreement !== undefined ? m('qualityRef', { a: formatPercent(Math.max(0, r.quality.agreement)) }) : ''}`}>{r.status === 'accepted' ? formatPercent(r.quality.score) : '–'}</Tooltip> },
   ];
@@ -93,7 +93,7 @@ export default function AiUsage() {
       <Stat label={m('input')} value={formatTokens(t?.inputTokens ?? 0)} />
       <Stat label={m('output')} value={formatTokens(t?.outputTokens ?? 0)} />
       <Stat label={m('total')} value={formatTokens(t?.totalTokens ?? 0)} />
-      <Stat label={m('cost')} value={formatCost(t?.cost ?? 0)} hint={m('atPrices')} />
+      <Stat label={m('cost')} value={costTotal(t).value} hint={costTotal(t).note ?? m('atPrices')} />
     </div>
     <div className={featurePanel}>
       {!loading && result && !result.runs.length ? <Empty description={<span>{m.rich('empty', { refine: <b key="r">{m('refine')}</b>, map: <Link key="m" to="/architecture">{m('map')}</Link>, insights: <Link key="i" to="/insights">{m('insights')}</Link> })}</span>} /> :

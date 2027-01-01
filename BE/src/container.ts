@@ -4,8 +4,10 @@ import { BillingUseCases, type PaymentGateway } from "./application/use-cases/bi
 import type { Gateway } from "./domain/billing/billing.js";
 import { MomoGateway, PayosGateway, SimulatorGateway, VnpayGateway } from "./infrastructure/billing/gateways.js";
 import { MongoOrderStore, mongoAccountStore, mongoSettingsStore } from "./infrastructure/repositories/MongoBillingStores.js";
-import { AiCreditService, invitationTtlMs } from "./infrastructure/services/AiCreditService.js";
-import { BillingController } from "./presentation/controllers/BillingController.js";import { ViewerAccessUseCase } from "./application/use-cases/projects/ViewerAccessUseCase.js";
+import { AiCreditService, invitationTtlMs, unpricedLimit } from "./infrastructure/services/AiCreditService.js";
+import { BillingController } from "./presentation/controllers/BillingController.js";import { RepositoryTokenUseCase } from "./application/use-cases/projects/RepositoryTokenUseCase.js";
+import { checkRepositoryToken } from "./infrastructure/mining/repositoryToken.js";
+import { ViewerAccessUseCase } from "./application/use-cases/projects/ViewerAccessUseCase.js";
 import { env } from "./config/env.js";
 
 // ── Infrastructure ──
@@ -106,6 +108,7 @@ export const projectRepository = new MongoProjectRepository();
 import { MongoProjectLookup } from "./infrastructure/repositories/MongoProjectLookup.js";
 import { architectureDependencies } from "./infrastructure/services/architecturePorts.js";
 import { llmDependencies } from "./infrastructure/services/llmPorts.js";
+import { StoredSecrets } from "./infrastructure/services/StoredSecrets.js";
 
 import { MongoAiModelCatalog } from "./infrastructure/repositories/MongoAiModelCatalog.js";
 
@@ -221,6 +224,8 @@ if (env.billingSimulator) billingGateways.simulator = new SimulatorGateway(webUr
 export const billingUseCases = new BillingUseCases({
   orders: new MongoOrderStore(), accounts: mongoAccountStore, settings: mongoSettingsStore, gateways: billingGateways,
   usedThisMonth: (space, now) => AiCreditService.usedThisMonth(space, now),
+  unpricedThisMonth: (space, now) => AiCreditService.unpricedThisMonth(space, now),
+  unpricedLimit,
   usage: space => AiCreditService.usage(space),
   billingContacts: async space => {
     const ids = space.kind === "personal" ? [space.userId]
@@ -376,6 +381,11 @@ export const projectController = new ProjectController(
   new MiningWorkflowUseCase(projectLookup, miningJobQueue, miningJobs, projectAccessPolicy),
   new ArchitectureUseCase(systemSettings, architectureDependencies()),
   new ViewerAccessUseCase(projectRepository),
+  new RepositoryTokenUseCase({
+    tokens: { state: id => projectRepository.tokenState(id), replace: (project, token) => projectRepository.replaceToken(project, token) },
+    check: checkRepositoryToken,
+    audit: entry => AuditService.log({ ...entry, targetType: "project" }),
+  }),
 );
 
 // ── Workspace ──
@@ -484,7 +494,7 @@ export const adminSettingsController = new AdminSettingsController(
 
 export const adminMetricsController = new AdminMetricsController(
   new GetAdminMetricsUseCase(new MongoPlatformStatsQuery(), () => diskSpace(process.cwd()), () => ({ totalBytes: memoryBytes(), freeBytes: freeMemoryBytes() })),
-  new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()),
+  new GetAdminServicesStatusUseCase(new MongoAiModelCatalog(), new StoredSecrets(), materialPreviews),
   new GetAdminLogsUseCase(auditLogs),
 );
 
@@ -547,8 +557,9 @@ const conformanceRepository = new MongoConformanceRepository();
 const explainModel = async (projectId: string, userId: string) => {
   await AiCreditService.assertAvailable(projectId);
   const resolved = await LlmModelRegistry.resolveForProject(projectId);
+  const release = await AiCreditService.holdRun(projectId, resolved);
   return {
-    client: resolved.client,
+    client: resolved.client, release,
     record: async (run: { usage: LlmUsage | null; status: "accepted" | "failed"; errorKind?: string; latencyMs: number; wallMs: number }) => {
       await LlmRunService.recordChat({ projectId, userId, model: resolved, ...run });
     },

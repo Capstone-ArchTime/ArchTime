@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Download, FileWarning, Loader2, Maximize, MessageCircleQuestionMark, Minimize, Minus, MoveHorizontal, Plus, Quote, Search as SearchIcon, X } from 'lucide-react';
-import { useAskAi, useMentorPanel } from '@/features/ask-ai-context';
-import { downloadMaterial, getLearnerPath, getMyPaths } from '@/features/onboarding-api';
-import { NotAPdf, readPreview } from '@/features/reader-files';
+import { useAskAi, useMentorPanel, useMentorSession } from '@/features/ask-ai-context';
+import { mentorStore } from '@/features/mentor-store';
+import { downloadMaterial } from '@/features/onboarding-api';
+import { NotAPdf, cannotPreview, readPreview } from '@/features/reader-files';
 import { rememberPage, rememberedPage } from '@/features/reader-memory';
-import { pathDocuments, readerStore } from '@/features/reader-store';
+import { readerStore } from '@/features/reader-store';
 import type { ReaderDocument, ReaderRequest } from '@/features/reader-store';
 import { useMessages } from '@/i18n/define';
+import { getUserModels } from '@/features/llm-api';
+import { documentMentorProblem } from '@/features/reader-files';
 import DocumentIcon from './DocumentIcon';
 import type { Mark } from './PdfPage';
 import PdfPages from './PdfPages';
@@ -15,6 +18,7 @@ import type { PagesHandle } from './PdfPages';
 import { READER_MSG } from './messages';
 import { openPdf } from './pdf';
 import type { PdfFile } from './pdf';
+import type { DocumentPath } from './use-document-path';
 import { PASSAGE, usePassage } from './use-passage';
 import { useSearch } from './use-search';
 import './reader.css';
@@ -28,7 +32,7 @@ function Tool({ label, onClick, disabled, pressed, className = '', children }: {
   return <button type="button" title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={`${tool} ${className}`}>{children}</button>;
 }
 
-type Loaded = { key: string; file: PdfFile } | { key: string; error: 'notPdf' | 'damaged' | 'locked' | { message: string } };
+type Loaded = { key: string; file: PdfFile } | { key: string; error: 'notPdf' | 'damaged' | 'locked' | 'noPreview' | { message: string } };
 
 /** The document as pages, fetched with the person's own session. */
 function usePdf(projectId: string, fileId: string, attempt: number): { file: PdfFile | null; error: Extract<Loaded, { error: unknown }>['error'] | null } {
@@ -43,7 +47,7 @@ function usePdf(projectId: string, fileId: string, attempt: number): { file: Pdf
     }).catch((cause: unknown) => {
       if (controller.signal.aborted) return;
       const name = cause instanceof Error ? cause.name : '';
-      setLoaded({ key, error: cause instanceof NotAPdf ? 'notPdf' : name === 'PasswordException' ? 'locked' : name === 'InvalidPDFException' || name === 'FormatError' ? 'damaged' : { message: cause instanceof Error ? cause.message : '' } });
+      setLoaded({ key, error: cause instanceof NotAPdf ? 'notPdf' : cannotPreview(cause) ? 'noPreview' : name === 'PasswordException' ? 'locked' : name === 'InvalidPDFException' || name === 'FormatError' ? 'damaged' : { message: cause instanceof Error ? cause.message : '' } });
     });
     return () => { controller.abort(); open?.close(); };
   }, [key, projectId, fileId]);
@@ -51,38 +55,35 @@ function usePdf(projectId: string, fileId: string, attempt: number): { file: Pdf
   return { file: now && 'file' in now ? now.file : null, error: now && 'error' in now ? now.error : null };
 }
 
-/** The documents of the learning path this one is in. The page that opened it may know them; else the person's own paths tell. */
-function useSiblings({ projectId, document: { fileId }, siblings, pathId }: ReaderRequest): readonly ReaderDocument[] {
-  const known = siblings?.some(d => d.fileId === fileId) ? siblings : null;
-  const [asked, setAsked] = useState<{ projectId: string; list: readonly ReaderDocument[] } | null>(null);
-  const told = asked?.projectId === projectId && asked.list.some(d => d.fileId === fileId) ? asked.list : null;
-  const need = !known && !told;
+/** Why the mentor cannot answer about documents in this workspace, known before anyone asks. Null when it can, or when the server does not say. */
+function useDocumentMentorProblem(projectId: string, wanted: boolean) {
+  const [told, setTold] = useState<{ projectId: string; problem: ReturnType<typeof documentMentorProblem> } | null>(null);
   useEffect(() => {
-    if (!need) return;
+    if (!wanted) return;
     const controller = new AbortController();
-    void (async () => {
-      const mine = (await getMyPaths(controller.signal)).filter(p => p.projectId === projectId);
-      mine.sort((a, b) => Number(b.pathId === pathId) - Number(a.pathId === pathId));
-      for (const p of mine.slice(0, 12)) {
-        const list = pathDocuments((await getLearnerPath(projectId, p.pathId, controller.signal)).path.steps);
-        if (controller.signal.aborted) return;
-        if (list.some(d => d.fileId === fileId)) { setAsked({ projectId, list }); return; }
-      }
-    })().catch(() => { /* Someone without paths here still reads this document. */ });
+    getUserModels(projectId, undefined, controller.signal).then(models => { if (!controller.signal.aborted) setTold({ projectId, problem: documentMentorProblem(models.documentMentor) }); })
+      .catch(() => { /* Not known: the mentor itself says so when asked. */ });
     return () => controller.abort();
-  }, [need, projectId, fileId, pathId]);
-  return known ?? told ?? [];
+  }, [projectId, wanted]);
+  return wanted && told?.projectId === projectId ? told.problem : null;
 }
 
 /** A PDF, Word file or deck of the workspace, read here: beside the AI mentor, at the page left last time or at the place an answer names. */
-export default function DocumentReader({ request, userId, split }: { request: ReaderRequest; userId: string; split: boolean }) {
+export default function DocumentReader({ request, userId, split, place: { siblings, pathId, state: inPath } }: { request: ReaderRequest; userId: string; split: boolean; place: DocumentPath }) {
   const m = useMessages(READER_MSG);
   const { projectId, document: doc, source, turn } = request;
   const askAi = useAskAi(), panel = useMentorPanel();
   const root = useRef<HTMLElement>(null), pages = useRef<PagesHandle>(null), finder = useRef<HTMLInputElement>(null);
   const [attempt, setAttempt] = useState(0);
   const { file, error } = usePdf(projectId, doc.fileId, attempt);
-  const siblings = useSiblings(request);
+  const mentorOff = useDocumentMentorProblem(projectId, !!askAi);
+  const reading = useMentorSession(projectId).reading, bound = inPath === 'ready' && reading?.fileId === doc.fileId && reading.state === 'ready';
+  // The conversation beside the document says this itself.
+  const unasked = askAi && !split && !panel?.open && !mentorOff && (inPath === 'none' || inPath === 'failed') ? inPath : null;
+  // On a phone both take the whole screen. The conversation lies over the document only once it was asked for from here; a
+  // source opened in the conversation (another turn) brings the document to the front again.
+  const [askedAt, setAskedAt] = useState(0), under = !!panel?.open && askedAt === turn;
+  const askHere = () => { mentorStore.askReading(projectId); panel?.setMode('chat'); setAskedAt(turn); if (!panel?.open) askAi?.toggle(); };
   const { passage, marks: passageMarks } = usePassage(file, source, turn);
 
   /** Where this document opens; another source in it scrolls there later. */
@@ -184,7 +185,7 @@ export default function DocumentReader({ request, userId, split }: { request: Re
     if (typed && Number.isInteger(n) && file) pages.current?.goTo(Math.min(Math.max(n, 1), file.pages));
     setTyped(null);
   };
-  const openSibling = (next: ReaderDocument) => { if (next.fileId !== doc.fileId) readerStore.open({ projectId, document: next, siblings, pathId: request.pathId }); };
+  const openSibling = (next: ReaderDocument) => { if (next.fileId !== doc.fileId) readerStore.open({ projectId, document: next, siblings, pathId }); };
 
   async function download() {
     setDownloading(true); setNotice('');
@@ -212,7 +213,7 @@ export default function DocumentReader({ request, userId, split }: { request: Re
 
   const place = full && !document.fullscreenElement ? 'fixed inset-0 z-[1001]'
     : split ? 'fixed inset-0 z-[1000] lg:sticky lg:inset-auto lg:top-0 lg:z-auto lg:h-dvh lg:w-[52%] lg:shrink-0 lg:border-l lg:border-[var(--at-line)]'
-      : `fixed inset-0 z-[1000] md:z-[990] ${panel?.open ? 'md:right-[360px] xl:right-[380px]' : ''}`;
+      : `fixed inset-0 ${under ? 'z-[990]' : 'z-[1000] md:z-[990]'} ${panel?.open ? 'md:right-[360px] xl:right-[380px]' : ''}`;
 
   return <section ref={root} role="dialog" aria-label={`${m('title')}: ${doc.name}`} tabIndex={-1} onKeyDown={onKeyDown} data-reader={doc.fileId} data-passage={passage?.state}
     className={`${place} flex min-w-0 flex-col bg-[var(--at-chrome)] text-[var(--at-text)] outline-none`}>
@@ -220,12 +221,15 @@ export default function DocumentReader({ request, userId, split }: { request: Re
       <DocumentIcon type={doc.type} size={16} />
       <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--at-text-strong)]" title={doc.name}>{doc.name}</h2>
       <span className="hidden rounded border border-[var(--at-line)] px-1.5 at-caption uppercase text-[var(--at-muted)] sm:inline">{doc.type}</span>
-      {!split && askAi && !panel?.open && !full && <button type="button" title={m('askTip')} onClick={askAi.toggle}
-        className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--at-fill)] px-3 text-xs font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)] md:flex"><MessageCircleQuestionMark size={14} aria-hidden="true" />{m('ask')}</button>}
+      {!split && askAi && !full && <button type="button" aria-label={m('ask')} title={mentorOff || unasked ? undefined : m(bound ? 'askTip' : 'askFinding')} disabled={!!mentorOff || !bound} aria-describedby={mentorOff ? 'reader-mentor-off' : unasked ? 'reader-unasked' : undefined} onClick={askHere}
+        className={`${panel?.open ? 'md:hidden' : ''} flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--at-fill)] text-xs font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:px-3`}><MessageCircleQuestionMark size={14} aria-hidden="true" /><span className="hidden md:inline">{m('ask')}</span></button>}
       <Tool label={m('download')} onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}</Tool>
       <Tool label={m(full ? 'leaveFull' : 'full')} onClick={toggleFull}>{full ? <Minimize size={16} /> : <Maximize size={16} />}</Tool>
       <Tool label={m('close')} onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); readerStore.close(); }}><X size={17} /></Tool>
     </header>
+    {mentorOff && <p id="reader-mentor-off" role="note" className="shrink-0 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5 text-xs text-[var(--at-muted)]">{m(mentorOff)}</p>}
+    {unasked && <p id="reader-unasked" role="note" className="shrink-0 border-b border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-1.5 text-xs text-[var(--at-muted)]">{m(unasked === 'none' ? 'notInPath' : 'pathFailed')}
+      {unasked === 'failed' && <> <button type="button" onClick={() => readerStore.again()} className="text-[var(--at-link)] underline">{m('retry')}</button></>}</p>}
 
     {siblings.length > 1 && <nav aria-label={m('documents')} className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--at-line)] px-2 py-1.5 [scrollbar-width:thin]">
       {siblings.map(d => {
@@ -277,11 +281,11 @@ export default function DocumentReader({ request, userId, split }: { request: Re
     {file ? <PdfPages key={doc.fileId} ref={pages} file={file} start={Math.min(start, file.pages)} zoom={zoom} marks={marks} seek={seek} label={m('pages', { name: doc.name })} pageLabel={n => m('page', { n })} pageFailed={m('pageFailed')} onPage={onPage} onScale={setScale} />
       : error ? <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--at-panel-2)] p-6 text-center">
         <FileWarning size={30} aria-hidden="true" className="text-[var(--at-warn)]" />
-        <p className="font-semibold text-[var(--at-text-strong)]">{m('failed')}</p>
+        <p className="font-semibold text-[var(--at-text-strong)]">{error === 'noPreview' ? m('noPreviewTitle', { type: doc.type.toUpperCase() }) : m('failed')}</p>
         <p className="max-w-md text-sm text-[var(--at-muted)]">{typeof error === 'string' ? m(error) : error.message}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <button type="button" onClick={() => setAttempt(a => a + 1)} className="h-9 rounded-lg bg-[var(--at-fill)] px-4 text-sm font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">{m('retry')}</button>
-          <button type="button" onClick={() => void download()} disabled={downloading} className="flex h-9 items-center gap-2 rounded-lg border border-[var(--at-line)] px-4 text-sm hover:bg-[var(--at-hover)]"><Download size={14} aria-hidden="true" />{m('download')}</button>
+          {error !== 'noPreview' && <button type="button" onClick={() => setAttempt(a => a + 1)} className="h-9 rounded-lg bg-[var(--at-fill)] px-4 text-sm font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]">{m('retry')}</button>}
+          <button type="button" onClick={() => void download()} disabled={downloading} className={`flex h-9 items-center gap-2 rounded-lg px-4 text-sm ${error === 'noPreview' ? 'bg-[var(--at-fill)] font-semibold text-[var(--at-on-fill)] hover:bg-[var(--at-fill-hover)]' : 'border border-[var(--at-line)] hover:bg-[var(--at-hover)]'}`}><Download size={14} aria-hidden="true" />{m('download')}</button>
         </div>
       </div>
         : <div className="flex flex-1 flex-col items-center gap-4 overflow-hidden bg-[var(--at-panel-2)] p-6">

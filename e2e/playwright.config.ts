@@ -13,8 +13,9 @@ import { defineConfig, devices } from '@playwright/test';
 const BE_PORT = Number(process.env.E2E_BE_PORT ?? 4100);
 const FE_PORT = Number(process.env.E2E_FE_PORT ?? 5174);
 const MONGODB_URI = process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/archtime_e2e';
-const FE_DIST = path.join(import.meta.dirname, '.fe-dist');
-export const SEED_FILE = path.join(import.meta.dirname, '.seed.json');
+// Two of the configurations can run at once with their own ports, database, build and seed.
+const FE_DIST = process.env.E2E_FE_DIST ?? path.join(import.meta.dirname, '.fe-dist');
+export const SEED_FILE = process.env.E2E_SEED_FILE ?? path.join(import.meta.dirname, '.seed.json');
 /** Where the back end sends its e-mail: a mailbox the tests open on this computer (tests/mailbox.ts), never a real server. */
 export const SMTP_PORT = Number(process.env.E2E_SMTP_PORT ?? 2526);
 /** GitHub's stand-in for the sign-in tests, on this computer (tests/fake-github.ts); the server never talks to the real one. */

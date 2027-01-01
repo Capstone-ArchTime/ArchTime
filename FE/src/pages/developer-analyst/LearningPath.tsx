@@ -1,4 +1,6 @@
 import AskMentorButton from '@/components/ask/AskMentorButton';
+import { documentFocus } from '@/features/ask-ai';
+import type { AskFocus } from '@/features/ask-ai';
 import { mentorStore } from '@/features/mentor-store';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -240,6 +242,10 @@ export default function LearningPath() {
     </div>;
   }
 
+  /** An uploaded document is asked about as in the reader: by its file. */
+  const stepFocus = (step: LearnerStep): AskFocus => (step.material?.source === 'upload' && step.material.fileId
+    ? documentFocus({ fileId: step.material.fileId, name: step.material.name || step.title, stepId: step.id }, pathId) : { kind: 'learning', id: step.id, name: step.title, pathId });
+
   function details(step: LearnerStep) {
     if (step.kind === 'material') return <div className={reference}><MaterialView projectId={projectId} material={step.material} siblings={pathDocuments(path.steps)} pathId={pathId} /></div>;
     const hash = step.revision.commit ? step.revision.commit.slice(0, 7) : '';
@@ -416,7 +422,7 @@ export default function LearningPath() {
             {related(step)}
             <div className="flex flex-wrap items-start justify-between gap-3">
               {action(step)}
-              <AskMentorButton label={m('askMentor')} focus={{kind:'learning',id:step.id,name:step.title,pathId}} question={mentorQuestion(subject(step))} />
+              <AskMentorButton label={m('askMentor')} focus={stepFocus(step)} question={mentorQuestion(subject(step))} />
             </div>
           </div>,
         };
