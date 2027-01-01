@@ -66,6 +66,8 @@ export interface BillingDeps {
   gateways: Partial<Record<Gateway, PaymentGateway>>;
   /** AI cost (USD) spent this month by the space. */
   usedThisMonth(space: SpaceRef, now: Date): Promise<number>;
+  /** This month's AI runs with a model nobody entered a price for: they take no credit. */
+  unpricedThisMonth?(space: SpaceRef, now: Date): Promise<number>;
   /** What the space uses now: personal workspaces, or organization members (active and invited). */
   usage(space: SpaceRef): Promise<{ workspaces: number; members: number }>;
   /** Throws ForbiddenError unless the user owns the organization. */
@@ -104,11 +106,11 @@ export class BillingUseCases {
   async overview(space: SpaceRef, userId: string) {
     const now = this.d.now();
     const key = spaceKeyOf(space);
-    const [settings, account, used, usage] = await Promise.all([this.d.settings.get(), this.d.accounts.get(key), this.d.usedThisMonth(space, now), this.d.usage(space)]);
+    const [settings, account, used, usage, unpricedRuns] = await Promise.all([this.d.settings.get(), this.d.accounts.get(key), this.d.usedThisMonth(space, now), this.d.usage(space), this.d.unpricedThisMonth?.(space, now) ?? 0]);
     const canBuy = space.kind === "personal" ? space.userId === userId : await this.isOwner(space.organizationId, userId);
     return {
       space, canBuy,
-      credit: creditStatus(settings, space, account, used, now), period: account?.period ?? null,
+      credit: { ...creditStatus(settings, space, account, used, now), unpricedRuns }, period: account?.period ?? null,
       // A paid plan that has ended: the page offers to renew it (and only then).
       ended: account && account.plan !== "free" && account.validUntil && account.validUntil.getTime() <= now.getTime()
         ? { plan: account.plan, seats: account.seats, endedAt: account.validUntil, period: account.period ?? "month" } : null,

@@ -114,7 +114,7 @@ test("recordChat stores the run and returns its id and cost", async t => {
   let stored;
   t.mock.method(LlmRunModel, "create", async run => { stored = run; return { _id: "run-1" }; });
   const saved = await LlmRunService.recordChat({ ...base, conversationId: CONVERSATION });
-  assert.deepEqual(saved, { id: "run-1", cost: { amount: 0.004, currency: "USD" } });
+  assert.deepEqual(saved, { id: "run-1", cost: { amount: 0.004, currency: "USD", priced: true } });
   assert.equal(stored.mode, "chat");
 });
 

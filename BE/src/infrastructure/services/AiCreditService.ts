@@ -5,7 +5,7 @@ import {
 } from "../../domain/billing/billing.js";
 import { randomUUID } from "node:crypto";
 import { BillingSettingsModel, SeatLockModel, SpaceAccountModel } from "../database/models/BillingModels.js";
-import { LlmRunModel } from "../database/models/LlmRunModel.js";
+import { LlmRunModel, UNPRICED_RUN } from "../database/models/LlmRunModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { OrganizationMemberModel } from "../database/models/OrganizationMemberModel.js";
 import type { WorkspaceCredit } from "../../domain/interfaces/IAiCreditView.js";
@@ -125,16 +125,23 @@ export class AiCreditService {
     return p.organizationId ? { kind: "organization", organizationId: String(p.organizationId) } : { kind: "personal", userId: String(p.userId) };
   }
 
+  /** The recorded AI runs a space pays for, as a filter. */
+  private static async runsOf(space: SpaceRef): Promise<Record<string, unknown>> {
+    if (space.kind === "organization") return { organizationId: space.organizationId };
+    const own = await ProjectModel.find({ userId: space.userId, ...personalFilter }).select("_id").lean<{ _id: unknown }[]>();
+    return { projectId: { $in: own.map(p => String(p._id)) }, ...personalFilter };
+  }
+
+  /** This month's runs that used a model without a price: they took no credit, because what they cost is not known. */
+  static async unpricedThisMonth(space: SpaceRef, now: Date = new Date()): Promise<number> {
+    if (!connected()) return 0;
+    return LlmRunModel.countDocuments({ purpose: "user", createdAt: { $gte: monthStart(now) }, $expr: UNPRICED_RUN, ...await this.runsOf(space) });
+  }
+
   /** AI cost (USD) of the space's runs since the start of the month (Vietnam time). Benchmarks are not charged. */
   static async usedThisMonth(space: SpaceRef, now: Date = new Date()): Promise<number> {
     if (!connected()) return 0;
-    let scope: Record<string, unknown>;
-    if (space.kind === "organization") {
-      scope = { organizationId: space.organizationId };
-    } else {
-      const own = await ProjectModel.find({ userId: space.userId, ...personalFilter }).select("_id").lean<{ _id: unknown }[]>();
-      scope = { projectId: { $in: own.map(p => String(p._id)) }, ...personalFilter };
-    }
+    const scope = await this.runsOf(space);
     const rows = await LlmRunModel.aggregate<{ cost: number }>([
       { $match: { purpose: "user", createdAt: { $gte: monthStart(now) }, ...scope } },
       { $group: { _id: null, cost: { $sum: { $ifNull: ["$cost.amount", 0] } } } },

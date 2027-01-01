@@ -34,7 +34,8 @@ export interface ILlmRun {
   usage: UsageTotals;
   latencyMs: number;
   wallMs: number;
-  cost: { amount: number; currency: string; pricing?: { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number } };
+  /** `priced` false: nobody entered a price for the model, so the amount is 0 because it is unknown. Absent on older runs. */
+  cost: { amount: number; currency: string; priced?: boolean; pricing?: { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number } };
   /** Absent for chat runs. */
   quality?: {
     score: number; pass: number; V: number; M: number; R: number; E: number; B: number;
@@ -100,3 +101,18 @@ LlmRunSchema.index({ organizationId: 1, createdAt: -1 });
 LlmRunSchema.index({ benchmarkId: 1 });
 
 export const LlmRunModel: Model<ILlmRun> = mongoose.model<ILlmRun>("LlmRun", LlmRunSchema);
+
+/**
+ * Whether a stored run used a model nobody entered a price for, as an aggregation expression. Runs from before `priced` was
+ * kept count when their provider is outside the server and their price was 0 / 0, which is what "not entered" looked like.
+ */
+export const UNPRICED_RUN = { $and: [
+  { $gt: [{ $ifNull: ["$usage.totalTokens", 0] }, 0] },
+  { $or: [
+    { $eq: ["$cost.priced", false] },
+    { $and: [
+      { $eq: [{ $type: "$cost.priced" }, "missing"] }, { $in: ["$provider", ["gemini", "anthropic"]] },
+      { $lte: [{ $add: [{ $ifNull: ["$cost.pricing.inputPerMTok", 0] }, { $ifNull: ["$cost.pricing.outputPerMTok", 0] }] }, 0] },
+    ] },
+  ] },
+] };

@@ -106,6 +106,7 @@ export const projectRepository = new MongoProjectRepository();
 import { MongoProjectLookup } from "./infrastructure/repositories/MongoProjectLookup.js";
 import { architectureDependencies } from "./infrastructure/services/architecturePorts.js";
 import { llmDependencies } from "./infrastructure/services/llmPorts.js";
+import { StoredSecrets } from "./infrastructure/services/StoredSecrets.js";
 
 import { MongoAiModelCatalog } from "./infrastructure/repositories/MongoAiModelCatalog.js";
 
@@ -221,6 +222,7 @@ if (env.billingSimulator) billingGateways.simulator = new SimulatorGateway(webUr
 export const billingUseCases = new BillingUseCases({
   orders: new MongoOrderStore(), accounts: mongoAccountStore, settings: mongoSettingsStore, gateways: billingGateways,
   usedThisMonth: (space, now) => AiCreditService.usedThisMonth(space, now),
+  unpricedThisMonth: (space, now) => AiCreditService.unpricedThisMonth(space, now),
   usage: space => AiCreditService.usage(space),
   billingContacts: async space => {
     const ids = space.kind === "personal" ? [space.userId]
@@ -484,7 +486,7 @@ export const adminSettingsController = new AdminSettingsController(
 
 export const adminMetricsController = new AdminMetricsController(
   new GetAdminMetricsUseCase(new MongoPlatformStatsQuery(), () => diskSpace(process.cwd()), () => ({ totalBytes: memoryBytes(), freeBytes: freeMemoryBytes() })),
-  new GetAdminServicesStatusUseCase(new MongoAiModelCatalog()),
+  new GetAdminServicesStatusUseCase(new MongoAiModelCatalog(), new StoredSecrets(), materialPreviews),
   new GetAdminLogsUseCase(auditLogs),
 );
 

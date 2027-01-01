@@ -50,6 +50,9 @@ export function refineOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Part
   };
 }
 
+/** Gemini 3 always reasons, and its reasoning counts towards max_tokens. Other models keep the room they were given. */
+const ALWAYS_REASONS = /^(?:models\/)?gemini-[3-9]/i;
+
 /** Builds a client, or explains (as a thrown Error) why the configuration cannot work. */
 export function createLlmClient(c: LlmClientConfig): LlmClient {
   if (c.provider === 'anthropic') {
@@ -62,6 +65,7 @@ export function createLlmClient(c: LlmClientConfig): LlmClient {
     return new OpenAiCompatibleClient({
       baseUrl: c.baseUrl || 'https://generativelanguage.googleapis.com/v1beta/openai', model: c.model || 'gemini-3.6-flash', apiKey: c.apiKey,
       timeoutMs: c.timeoutMs, jsonMode: c.jsonMode !== false, providerName: 'gemini', temperature: c.temperature === undefined ? null : c.temperature, maxTokens: c.maxTokens ?? 16000,
+      ...(ALWAYS_REASONS.test(c.model || '') ? { thinkingRoom: 4096 } : {}),
     });
   }
   if (c.provider === 'openai-compatible') {

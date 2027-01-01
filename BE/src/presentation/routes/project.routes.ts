@@ -940,6 +940,7 @@ export function createProjectRouter(
    *       phụ thuộc giữa chúng, cùng Folder view (FACT) dựng từ cây thư mục. Dùng được cả khi chưa nhóm component.
    *       Đây là gợi ý của sản phẩm, không phải kết quả nghiên cứu; không thay đổi phương pháp đã đóng băng.
    *     tags: [Architecture]
+   *     security: [{ BearerAuth: [] }]
    *     parameters:
    *       - { in: path, name: id, required: true, schema: { type: string } }
    *       - { in: query, name: snapshotId, schema: { type: string }, description: "Mặc định: snapshot mới nhất" }

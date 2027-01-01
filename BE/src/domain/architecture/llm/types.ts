@@ -174,7 +174,8 @@ export interface RefineReceipt {
   /** Set once the run is recorded (see LlmRunModel). */
   runId?: string;
   modelId?: string;
-  cost?: { amount: number; currency: string };
+  /** `priced` false: nobody entered the model's price, so an amount of 0 does not mean free. */
+  cost?: { amount: number; currency: string; priced?: boolean };
 }
 
 export function sumUsage(attempts: { usage?: LlmUsage }[]): UsageTotals {

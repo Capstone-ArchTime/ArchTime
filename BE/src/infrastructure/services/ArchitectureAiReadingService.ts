@@ -8,6 +8,7 @@ import { identifyWithAi } from "../../domain/architecture/llm/identifyAi.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { AiCreditService } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
+import { aiFailure } from "../../application/services/aiFailure.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
 
 const MAX_FILES = 20_000;
@@ -69,6 +70,7 @@ export class ArchitectureAiReadingService {
         status: result.accepted ? "accepted" : "failed", ...(last?.errorKind ? { errorKind: last.errorKind } : {}),
         usage: { ...result.usage }, latencyMs: result.latencyMs, wallMs: Date.now() - started,
       });
+      if (!result.accepted && last?.errorKind) throw aiFailure(last.errorKind, { detail: result.failure });
       if (!result.accepted) throw new BadRequestError(`The model gave no usable answer: ${result.failure ?? "unknown reason"}`);
       const doc = await ArchitectureAiReadingModel.findOneAndUpdate(
         { projectId, snapshotId: String(snapshot._id) },

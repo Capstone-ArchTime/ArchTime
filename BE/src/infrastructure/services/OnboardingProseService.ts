@@ -5,6 +5,7 @@ import { applyProse, writeProse, type ProseFacts } from "../../domain/onboarding
 import { LlmModelRegistry } from "../llm/registry.js";
 import { AiCreditService } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
+import { aiFailure } from "../../application/services/aiFailure.js";
 import { OnboardingGuideService } from "./OnboardingGuideService.js";
 
 /** Drafts being written, so a second click does not ask the same model the same thing while the first is running. */
@@ -36,6 +37,7 @@ export class OnboardingProseService {
         status: result.accepted ? "accepted" : "failed", ...(last?.errorKind ? { errorKind: last.errorKind } : {}),
         usage: { ...result.usage }, latencyMs: result.latencyMs, wallMs: Date.now() - started,
       });
+      if (!result.accepted && last?.errorKind) throw aiFailure(last.errorKind, { detail: result.failure });
       if (!result.accepted || !result.value) throw new BadRequestError(`The model gave no usable answer: ${result.failure ?? "unknown reason"}`);
       const modelName = model.capability.displayName ?? model.client.info.model;
       const names = new Map(facts.components.map(c => [c.id, c.name]));

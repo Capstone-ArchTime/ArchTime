@@ -42,6 +42,7 @@ export type ErrorCode =
   | "PLAN_LIMIT_REACHED"
   | "GATEWAY_UNAVAILABLE"
   | "GATEWAY_ERROR"
+  | "AI_UNAVAILABLE" // no AI model can answer until an administrator does something; `reason` says what kind of problem (HTTP 503)
   | "INTERNAL_ERROR"
   | "SERVICE_UNAVAILABLE";
 
@@ -58,11 +59,28 @@ export class AppError extends Error {
   }
 }
 
-/** The AI provider gave no answer. `reason` says why (LlmErrorKind), so the page can tell a full quota from a slow network. */
-export class AiProviderError extends AppError {
+/** An error whose `reason` the page acts on: what to say, and whether trying again can help. The message is safe for everybody. */
+export class ReasonedError extends AppError {
   constructor(statusCode: number, code: ErrorCode, message: string, public readonly reason: string, public readonly retryAfterSeconds?: number) {
     super(statusCode, code, message);
   }
+}
+
+/** The AI provider gave no answer. `reason` says why (LlmErrorKind), so the page can tell a full quota from a slow network. */
+export class AiProviderError extends ReasonedError {}
+
+/** No AI model can be asked until an administrator does something. What exactly is wrong is for the log and the admin pages. */
+export class AiUnavailableError extends ReasonedError {
+  constructor(reason: "model_unavailable" | "model_not_configured") {
+    super(503, "AI_UNAVAILABLE", reason === "model_not_configured"
+      ? "No AI model is set up on this server. Ask a system administrator to add one."
+      : "The AI model cannot be used right now. Ask a system administrator to check the AI model settings.", reason);
+  }
+}
+
+/** A stored token that the server can no longer decrypt: it has to be entered again. */
+export class CredentialUnreadableError extends ReasonedError {
+  constructor(message: string) { super(409, "CONFLICT", message, "credential_unreadable"); }
 }
 
 /** A decision that does not fit what is stored now. `reason` says how, `requires` what the person has to agree to first. */

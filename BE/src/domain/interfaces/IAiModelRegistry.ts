@@ -1,6 +1,6 @@
 import type { LlmUsage, RefineOptions } from "../architecture/llm/types.js";
 import type { LlmCapability, LlmDataAccess, ProjectModelPolicy } from "../architecture/llm/models.js";
-import type { ILlmModel, LlmHealthStatus } from "../entities/LlmModel.js";
+import type { ILlmModel, LlmHealthStatus, ModelAvailability } from "../entities/LlmModel.js";
 import type { LlmModelRecord } from "./ILlmModelRepository.js";
 
 /** The outcome of a tiny request to a model. */
@@ -30,6 +30,8 @@ export interface IAiModelRegistry {
   describe(row: Pick<ILlmModel, "provider" | "baseUrl">): { host: string; external: boolean };
   /** What a model may read: source code only when allowed and on the server's own network. */
   access(row: Pick<ILlmModel, "provider" | "baseUrl" | "dataAccess">): LlmDataAccess;
+  /** Whether the stored settings can work at all, without asking the model. Needs the row with its encrypted key. */
+  availability(row: Pick<ILlmModel, "provider" | "model" | "baseUrl" | "apiKey">): ModelAvailability;
   /** Forgets cached clients after a model changed. */
   invalidate(id?: string): void;
   /** The model policy of the organization owning a project, or null. */

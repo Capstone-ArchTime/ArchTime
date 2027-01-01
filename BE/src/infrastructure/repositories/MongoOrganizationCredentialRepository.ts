@@ -2,7 +2,8 @@ import mongoose from "mongoose";
 import type { CredentialProvider, IOrganizationCredential } from "../../domain/entities/Organization.js";
 import type { IOrganizationCredentialRepository } from "../../domain/interfaces/IOrganizationRepository.js";
 import { OrganizationCredentialModel } from "../database/models/OrganizationCredentialModel.js";
-import { seal, unseal } from "../llm/secrets.js";
+import { CredentialUnreadableError } from "../../shared/errors/AppError.js";
+import { seal, SecretUnreadableError, unseal } from "../llm/secrets.js";
 
 const validId = (id: string) => mongoose.isValidObjectId(id);
 
@@ -64,6 +65,9 @@ export class MongoOrganizationCredentialRepository implements IOrganizationCrede
     const doc = await OrganizationCredentialModel.findByIdAndUpdate(credentialId, { $set: { lastUsedAt: new Date() } })
       .select("+secret").lean();
     if (!doc?.secret?.ciphertext) return null;
-    return unseal(doc.secret);
+    try { return unseal(doc.secret); } catch (error) {
+      if (!(error instanceof SecretUnreadableError)) throw error;
+      throw new CredentialUnreadableError("The organization credential for this workspace can no longer be read. Ask an organization owner to replace its token.");
+    }
   }
 }

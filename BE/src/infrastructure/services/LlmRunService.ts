@@ -5,9 +5,9 @@ import type { ValidationResult } from "../../domain/architecture/types.js";
 import type { ViewAssessment } from "../../domain/architecture/quality.js";
 import { issueCount } from "../../domain/architecture/llm/types.js";
 import type { LlmUsage, RefineReceipt, UsageTotals } from "../../domain/architecture/llm/types.js";
-import { modelStats, modularity, normalizeWeights, runCost, runQuality, SCORE_PRESETS, scoreModels } from "../../domain/architecture/llm/metrics.js";
+import { modelStats, modularity, normalizeWeights, priceState, runCost, runQuality, SCORE_PRESETS, scoreModels } from "../../domain/architecture/llm/metrics.js";
 import type { ModelCandidate, ModelStats, Pricing, RunSample, RunStatus, ScorePreset, ScoreWeights } from "../../domain/architecture/llm/metrics.js";
-import { LlmRunModel } from "../database/models/LlmRunModel.js";
+import { LlmRunModel, UNPRICED_RUN } from "../database/models/LlmRunModel.js";
 import type { ILlmRun } from "../database/models/LlmRunModel.js";
 import { LlmModelModel } from "../database/models/LlmModelModel.js";
 import { SystemSettingsModel } from "../database/models/SystemSettingsModel.js";
@@ -38,8 +38,9 @@ export interface RecordRunInput {
 }
 
 /** What a run cost at the model's price, with the price itself so a later change of price does not rewrite history. */
-const costOf = (usage: UsageTotals, pricing: Pricing | null | undefined): ILlmRun["cost"] => ({
-  amount: runCost(usage, pricing), currency: pricing?.currency ?? "USD",
+const costOf = (usage: UsageTotals, pricing: Pricing | null | undefined, external: boolean): ILlmRun["cost"] => ({
+  // A part of a price (cached input only) gives no amount: it would pass for the whole.
+  ...(priceState(pricing, !external) === "unset" ? { amount: 0, priced: false } : { amount: runCost(usage, pricing), priced: true }), currency: pricing?.currency ?? "USD",
   ...(pricing ? { pricing: { inputPerMTok: pricing.inputPerMTok, outputPerMTok: pricing.outputPerMTok, ...(pricing.cacheReadPerMTok !== undefined ? { cacheReadPerMTok: pricing.cacheReadPerMTok } : {}) } } : {}),
 });
 
@@ -50,6 +51,8 @@ export function statusOf(receipt: RefineReceipt): RunStatus {
   if (receipt.fallbackReason === "cancelled") return "cancelled";
   return "fallback";
 }
+
+const unpricedRuns = { $sum: { $cond: [UNPRICED_RUN, 1, 0] } };
 
 /** Builds the stored record for a finished refinement: usage, cost and the quality signals (see metrics.ts). */
 export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
@@ -87,7 +90,7 @@ export function buildRun(input: RecordRunInput): Omit<ILlmRun, "createdAt"> {
       inputTokens: a.usage?.inputTokens ?? 0, outputTokens: a.usage?.outputTokens ?? 0, latencyMs: a.latencyMs ?? 0, ...(a.errorKind ? { errorKind: a.errorKind } : {}),
     })),
     usage, latencyMs: receipt.latencyMs ?? 0, wallMs: input.wallMs,
-    cost: costOf(usage, pricing),
+    cost: costOf(usage, pricing, input.model.client?.info.external ?? true),
     quality: {
       ...quality, errors, warnings, modularity: round(mod), baselineModularity: round(baseline),
       ...(receipt.movedRatio !== undefined ? { movedRatio: receipt.movedRatio } : {}), attemptsUsed, components: input.components.length,
@@ -121,7 +124,7 @@ export function buildChatRun(input: RecordChatRunInput): Omit<ILlmRun, "createdA
     purpose: "user", mode: input.mode ?? "chat", filesSent: 0, status: input.status, ...errorKind,
     attempts: [{ n: 1, ok: accepted, issueCodes: [], inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, latencyMs: input.latencyMs, ...errorKind }],
     usage, latencyMs: input.latencyMs, wallMs: input.wallMs,
-    cost: costOf(usage, input.model.pricing),
+    cost: costOf(usage, input.model.pricing, info.external),
   };
 }
 
@@ -140,6 +143,25 @@ const toSample = (r: Pick<ILlmRun, "status" | "errorKind" | "quality" | "filesSe
 
 export type { LeaderboardQuery };
 
+/**
+ * What a real request showed about a model: an answer proves that it works, a refused key or an empty account that it does
+ * not. Anything else (a limit, a slow network, a refusal) can be over in a moment and is left to the administrator's check.
+ */
+async function noteHealth(run: Pick<ILlmRun, "modelId" | "status" | "errorKind" | "latencyMs">): Promise<void> {
+  // Like the accounting, it never waits for a connection and never fails what it is told about.
+  if (!run.modelId || !mongoose.isValidObjectId(run.modelId) || mongoose.connection.readyState !== 1) return;
+  try {
+    const at = { "health.checkedAt": new Date() };
+    if (run.status === "accepted") {
+      await LlmModelModel.updateOne({ _id: run.modelId, $or: [{ "health.status": { $ne: "up" } }, { "health.checkedAt": { $not: { $gt: new Date(Date.now() - 3_600_000) } } }] }, { $set: { ...at, "health.status": "up" }, $unset: { "health.lastError": 1, "health.lastErrorKind": 1, "health.latencyMs": 1 } }, { timestamps: false });
+    } else if (run.errorKind === "auth" || run.errorKind === "billing") {
+      await LlmModelModel.updateOne({ _id: run.modelId }, { $set: { ...at, "health.status": "down", "health.lastErrorKind": run.errorKind, "health.lastError": run.errorKind === "auth" ? "The provider refused the API key." : "The provider account has no credit left." } }, { timestamps: false });
+    }
+  } catch (error) {
+    console.warn(`[llm] could not update the state of model ${run.modelId}:`, error instanceof Error ? error.message : error);
+  }
+}
+
 /** The organization owning a project now; the run is charged to it (UC-30). */
 async function owningOrganization(projectId: string): Promise<string | null> {
   // Accounting never waits on, or fails because of, this lookup: without a connection the run is simply not attributed.
@@ -152,16 +174,17 @@ async function owningOrganization(projectId: string): Promise<string | null> {
   }
 }
 
-export interface OrganizationCostRow { projectId: string; projectName: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string }
+export interface OrganizationCostRow { projectId: string; projectName: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string; /** Runs without a price: not in `cost`. */ unpricedRuns: number }
 
 export class LlmRunService {
   /** Stores the run. Accounting must never break a refinement, so a failure is logged and null returned. */
-  static async record(input: RecordRunInput): Promise<{ id: string; cost: { amount: number; currency: string } } | null> {
+  static async record(input: RecordRunInput): Promise<{ id: string; cost: { amount: number; currency: string; priced: boolean } } | null> {
     try {
       const run = buildRun(input);
       const doc = await LlmRunModel.create({ ...run, organizationId: await owningOrganization(input.projectId) });
       if (run.purpose === "user") await AiCreditService.charge(input.projectId, run.cost.amount);
-      return { id: String(doc._id ?? (doc as any).id), cost: { amount: run.cost.amount, currency: run.cost.currency } };
+      await noteHealth(run);
+      return { id: String(doc._id ?? (doc as any).id), cost: { amount: run.cost.amount, currency: run.cost.currency, priced: run.cost.priced !== false } };
     } catch (error) {
       console.warn(`[llm] could not record a run for project ${input.projectId}:`, error instanceof Error ? error.message : error);
       return null;
@@ -169,12 +192,13 @@ export class LlmRunService {
   }
 
   /** Stores one question to the mentor. Like record(), it must never break what it accounts for: a failure is logged and null returned. */
-  static async recordChat(input: RecordChatRunInput): Promise<{ id: string; cost: { amount: number; currency: string } } | null> {
+  static async recordChat(input: RecordChatRunInput): Promise<{ id: string; cost: { amount: number; currency: string; priced: boolean } } | null> {
     try {
       const run = buildChatRun(input);
       const doc = await LlmRunModel.create({ ...run, organizationId: await owningOrganization(input.projectId) });
       await AiCreditService.charge(input.projectId, run.cost.amount);
-      return { id: String(doc._id ?? (doc as any).id), cost: { amount: run.cost.amount, currency: run.cost.currency } };
+      await noteHealth(run);
+      return { id: String(doc._id ?? (doc as any).id), cost: { amount: run.cost.amount, currency: run.cost.currency, priced: run.cost.priced !== false } };
     } catch (error) {
       console.warn(`[llm] could not record a chat run for project ${input.projectId}:`, error instanceof Error ? error.message : error);
       return null;
@@ -196,12 +220,12 @@ export class LlmRunService {
       $or: [{ organizationId }, { organizationId: { $in: [null, undefined] }, projectId: { $in: owned } }],
       ...(Object.keys(createdAt).length ? { createdAt } : {}),
     };
-    const rows = await LlmRunModel.aggregate<{ _id: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string }>([
+    const rows = await LlmRunModel.aggregate<{ _id: string; runs: number; inputTokens: number; outputTokens: number; totalTokens: number; cost: number; currency: string; unpricedRuns: number }>([
       { $match: match },
       { $group: {
         _id: "$projectId", runs: { $sum: 1 },
         inputTokens: { $sum: { $ifNull: ["$usage.inputTokens", 0] } }, outputTokens: { $sum: { $ifNull: ["$usage.outputTokens", 0] } },
-        totalTokens: { $sum: { $ifNull: ["$usage.totalTokens", 0] } }, cost: { $sum: { $ifNull: ["$cost.amount", 0] } }, currency: { $first: "$cost.currency" },
+        totalTokens: { $sum: { $ifNull: ["$usage.totalTokens", 0] } }, cost: { $sum: { $ifNull: ["$cost.amount", 0] } }, currency: { $first: "$cost.currency" }, unpricedRuns,
       } },
       { $sort: { cost: -1, totalTokens: -1 } },
     ]);
@@ -209,12 +233,12 @@ export class LlmRunService {
     const round = (x: number) => Math.round(x * 1e6) / 1e6;
     const list = rows.map(r => ({
       projectId: String(r._id), projectName: names.get(String(r._id)) ?? "(moved or deleted workspace)", runs: r.runs,
-      inputTokens: r.inputTokens, outputTokens: r.outputTokens, totalTokens: r.totalTokens, cost: round(r.cost), currency: r.currency ?? "USD",
+      inputTokens: r.inputTokens, outputTokens: r.outputTokens, totalTokens: r.totalTokens, cost: round(r.cost), currency: r.currency ?? "USD", unpricedRuns: r.unpricedRuns,
     }));
-    const sum = (k: "runs" | "inputTokens" | "outputTokens" | "totalTokens" | "cost") => list.reduce((s, r) => s + r[k], 0);
+    const sum = (k: "runs" | "inputTokens" | "outputTokens" | "totalTokens" | "cost" | "unpricedRuns") => list.reduce((s, r) => s + r[k], 0);
     return {
       projects: list,
-      total: { runs: sum("runs"), inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), totalTokens: sum("totalTokens"), cost: round(sum("cost")), currency: list[0]?.currency ?? "USD" },
+      total: { runs: sum("runs"), inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), totalTokens: sum("totalTokens"), cost: round(sum("cost")), unpricedRuns: sum("unpricedRuns"), currency: list[0]?.currency ?? "USD" },
     };
   }
 
@@ -237,13 +261,13 @@ export class LlmRunService {
       LlmRunModel.countDocuments(filter),
       LlmRunModel.aggregate([{ $match: filter }, { $group: {
         _id: null, runs: { $sum: 1 }, inputTokens: { $sum: "$usage.inputTokens" }, outputTokens: { $sum: "$usage.outputTokens" },
-        totalTokens: { $sum: "$usage.totalTokens" }, cost: { $sum: "$cost.amount" },
+        totalTokens: { $sum: "$usage.totalTokens" }, cost: { $sum: "$cost.amount" }, unpricedRuns,
       } }]),
     ]);
-    const t = totals[0] ?? { runs: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 };
+    const t = totals[0] ?? { runs: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0, unpricedRuns: 0 };
     return {
       runs: runs.map(present),
-      totals: { runs: t.runs, inputTokens: t.inputTokens, outputTokens: t.outputTokens, totalTokens: t.totalTokens, cost: Math.round(t.cost * 1e6) / 1e6 },
+      totals: { runs: t.runs, inputTokens: t.inputTokens, outputTokens: t.outputTokens, totalTokens: t.totalTokens, cost: Math.round(t.cost * 1e6) / 1e6, unpricedRuns: t.unpricedRuns ?? 0 },
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -267,7 +291,7 @@ export class LlmRunService {
       accepted: { $sum: { $cond: [{ $eq: ["$status", "accepted"] }, 1, 0] } },
       failed: { $sum: { $cond: [{ $in: ["$status", ["failed", "fallback"]] }, 1, 0] } },
       inputTokens: { $sum: "$usage.inputTokens" }, outputTokens: { $sum: "$usage.outputTokens" }, totalTokens: { $sum: "$usage.totalTokens" },
-      cost: { $sum: "$cost.amount" }, avgLatencyMs: { $avg: "$latencyMs" },
+      cost: { $sum: "$cost.amount" }, unpricedRuns, avgLatencyMs: { $avg: "$latencyMs" },
       // Questions asked in AI Insights belong in the ledger above (runs, tokens, cost) but not in how reliable or how fast
       // drawing an architecture is: these let a reader take them out. $avg skips the nulls.
       chatRuns: { $sum: { $cond: [{ $eq: ["$mode", "chat"] }, 1, 0] } },
@@ -288,7 +312,7 @@ export class LlmRunService {
       const byId = new Map(users.map(u => [String(u._id), u]));
       rows = rows.map(r => ({ ...r, user: byId.get(String(r.key)) ? { id: String(r.key), name: byId.get(String(r.key))!.name, email: byId.get(String(r.key))!.email } : { id: String(r.key) } }));
     }
-    const t = totals[0] ?? { runs: 0, accepted: 0, failed: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0, avgLatencyMs: 0, chatRuns: 0, chatAccepted: 0, drawAvgLatencyMs: null };
+    const t = totals[0] ?? { runs: 0, accepted: 0, failed: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0, unpricedRuns: 0, avgLatencyMs: 0, chatRuns: 0, chatAccepted: 0, drawAvgLatencyMs: null };
     delete (t as any)._id;
     return { totals: t, groupBy: query.groupBy ?? "day", rows };
   }

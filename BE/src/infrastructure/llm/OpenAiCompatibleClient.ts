@@ -15,6 +15,11 @@ export interface OpenAiCompatibleConfig {
   temperature?: number | null;
   /** Output budget; models that reason before answering need room for both. Default 8000. */
   maxTokens?: number;
+  /**
+   * Added to the room a caller asks for. A model that always reasons first spends its budget on that too: with room for a
+   * short answer only, it is cut off after a few words.
+   */
+  thinkingRoom?: number;
 }
 
 /**
@@ -97,7 +102,7 @@ export class OpenAiCompatibleClient implements LlmClient {
             ]};
           }), ...(silent ? [NO_THINKING] : [])], ...(silent ? { reasoning_effort: 'none' } : {}),
           ...(this.config.temperature === null ? {} : { temperature: Math.max(this.config.temperature ?? 0, options.temperature ?? 0) }),
-          max_tokens: options.maxTokens ?? this.config.maxTokens ?? 8000,
+          max_tokens: options.maxTokens === undefined ? this.config.maxTokens ?? 8000 : options.maxTokens + (this.config.thinkingRoom ?? 0),
           ...responseFormat(format, options.schema),
         }),
         signal,
@@ -128,14 +133,16 @@ function responseFormat(format: Format, schema: Record<string, unknown> | undefi
 
 /** Chat-completions `usage`; servers that leave it out (some local ones) get an estimate. */
 function usageOf(usage: unknown, messages: LlmMessage[], text: string): LlmUsage {
-  const u = (usage ?? {}) as { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown }; completion_tokens_details?: { reasoning_tokens?: unknown } };
+  const u = (usage ?? {}) as { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown }; completion_tokens_details?: { reasoning_tokens?: unknown } };
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   if (typeof u.prompt_tokens !== 'number' || typeof u.completion_tokens !== 'number') {
     return { inputTokens: estimateTokens(messages.map(m => m.content).join('\n')), outputTokens: estimateTokens(text), estimated: true };
   }
+  // Some servers leave the reasoning out of completion_tokens, and only the total shows it. It is charged as output, so it counts as output.
+  const unseen = Math.max(0, n(u.total_tokens) - n(u.prompt_tokens) - n(u.completion_tokens));
   return {
-    inputTokens: n(u.prompt_tokens), outputTokens: n(u.completion_tokens),
-    cacheReadTokens: n(u.prompt_tokens_details?.cached_tokens), reasoningTokens: n(u.completion_tokens_details?.reasoning_tokens), estimated: false,
+    inputTokens: n(u.prompt_tokens), outputTokens: n(u.completion_tokens) + unseen,
+    cacheReadTokens: n(u.prompt_tokens_details?.cached_tokens), reasoningTokens: Math.max(unseen, n(u.completion_tokens_details?.reasoning_tokens)), estimated: false,
   };
 }
 

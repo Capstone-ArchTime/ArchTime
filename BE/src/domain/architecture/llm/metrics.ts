@@ -93,7 +93,19 @@ export function runQuality(input: RunQualityInput): RunQuality {
   };
 }
 
-export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string }
+export interface Pricing { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number; currency: string; /** An administrator says the provider charges nothing. */ free?: boolean }
+
+/**
+ * Whether a model's price is known. 0 / 0 is what a model has before anybody enters a price, so it only means "free" when an
+ * administrator said so or the model runs on the server's own network; otherwise the price is "unset" and never shown as free.
+ */
+export type PriceState = 'set' | 'free' | 'unset';
+export function priceState(pricing: Partial<Pricing> | null | undefined, local: boolean): PriceState {
+  if ((pricing?.inputPerMTok ?? 0) > 0 || (pricing?.outputPerMTok ?? 0) > 0) return 'set';
+  // A price for cached input alone says that the provider charges, not what: it is no free model, wherever it runs.
+  if ((pricing?.cacheReadPerMTok ?? 0) > 0) return 'unset';
+  return pricing?.free === true || local ? 'free' : 'unset';
+}
 
 /** Cached input is billed at the cache-read price when one is set, otherwise as normal input. */
 export function runCost(usage: Pick<UsageTotals, 'inputTokens' | 'outputTokens' | 'cacheReadTokens'>, pricing: Pricing | null | undefined): number {

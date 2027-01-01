@@ -6,7 +6,7 @@
 // Only metadata goes to the model: component names, file paths, import counts, hotspot counts, decision titles and the
 // titles of confirmed commits. No source code.
 
-import { LlmError, type LlmClient, type LlmMessage, type LlmUsage } from "../architecture/llm/types.js";
+import { LlmError, type LlmClient, type LlmErrorKind, type LlmMessage, type LlmUsage } from "../architecture/llm/types.js";
 import type { DraftLanguage, DraftStepOut, PathDraftOut } from "./draft.js";
 import { DRAFT_MAX_STEPS } from "./draft.js";
 
@@ -247,7 +247,7 @@ function checkQuestion(raw: unknown, componentId: string, known: Known, dropped:
 export interface ProseRun {
   accepted: boolean;
   value?: VerifiedProse;
-  attempts: { issues: ProseIssue[]; errorKind?: string }[];
+  attempts: { issues: ProseIssue[]; errorKind?: LlmErrorKind }[];
   usage: LlmUsage & { totalTokens: number };
   latencyMs: number;
   failure?: string;

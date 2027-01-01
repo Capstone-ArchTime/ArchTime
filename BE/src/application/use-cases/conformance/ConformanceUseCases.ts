@@ -15,6 +15,7 @@ import { confirmationOf } from "../../../domain/architecture/canonical.js";
 import { LlmError } from "../../../domain/architecture/llm/types.js";
 import type { LlmClient, LlmUsage } from "../../../domain/architecture/llm/types.js";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../../shared/errors/AppError.js";
+import { aiFailure } from "../../services/aiFailure.js";
 import { inTurn } from "../../../shared/utils/serial.js";
 
 // Conformance check (RF-08, UC-40, UC-41, SDD §3.15): compares every mined snapshot after the baseline of the confirmed
@@ -759,9 +760,7 @@ export class ExplainFindingUseCase {
       )).trim();
     } catch (error) {
       await model.record({ usage: sum(usages), status: "failed", errorKind: error instanceof LlmError ? error.kind : "other", latencyMs, wallMs: Math.round(performance.now() - started) }).catch(() => undefined);
-      throw error instanceof LlmError
-        ? new AppError(error.kind === "rate_limit" ? 429 : 503, error.kind === "rate_limit" ? "RATE_LIMITED" : "SERVICE_UNAVAILABLE", `The AI service could not explain this finding: ${error.message}`)
-        : error;
+      throw error instanceof LlmError ? aiFailure(error.kind, { retryAfterMs: error.retryAfterMs, detail: error.message }) : error;
     }
     await model.record({ usage: sum(usages), status: "accepted", latencyMs, wallMs: Math.round(performance.now() - started) }).catch(() => undefined);
     if (!text) throw new AppError(502, "SERVICE_UNAVAILABLE", "The AI service returned an empty explanation. Try again.");

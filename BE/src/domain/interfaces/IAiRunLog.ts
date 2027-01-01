@@ -35,7 +35,7 @@ export interface AiLeaderboard {
 export interface AiUsageReport { totals: unknown; groupBy: string; rows: unknown[] }
 
 /** One model's runs over a period. */
-export interface ModelUsage { modelId: string; runs: number; totalTokens: number; cost: number; lastRunAt: Date | null }
+export interface ModelUsage { modelId: string; runs: number; totalTokens: number; cost: number; /** Runs without a price: not in `cost`. */ unpricedRuns?: number; lastRunAt: Date | null }
 
 /** A past benchmark: several models asked the same thing about one snapshot. */
 export interface BenchmarkSummary { id: string; projectId: string; snapshotId: string; startedAt: Date; runs: number; models: string[]; jobId?: string }

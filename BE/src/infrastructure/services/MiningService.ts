@@ -47,7 +47,7 @@ import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrga
 import { MongoProjectRepository } from '../repositories/MongoProjectRepository.js';
 import { allowLocalRepos, assertPublicRepoAddress, validateRepoUrl } from '../../domain/mining/repoUrl.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { ConflictError, NotFoundError } from '../../shared/errors/AppError.js';
+import { ConflictError, CredentialUnreadableError, NotFoundError } from '../../shared/errors/AppError.js';
 import { edgeKey, extractDependencies, type Graph, type GraphEdge, type GraphNode } from './DependencyExtractor.js';
 import '../../config/processGuards.js';
 import { evidenceBasis, extractorLabel, extractorVersion, type EvidenceBasis, type ExtractorLabel, type ExtractorVersion } from '../../config/method.js';
@@ -139,6 +139,7 @@ const GIT_ENV_ALLOWED = ['GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT'];
 /** A failure as the job keeps it: the code and whether trying again may help. */
 const failureOf = (error: unknown): { errorCode: JobErrorCode; retryable: boolean } => {
   if (error instanceof JobFailure) return { errorCode: error.code, retryable: error.retryable };
+  if (error instanceof CredentialUnreadableError) return { errorCode: 'auth', retryable: false };
   const text = String((error as Error)?.message ?? error), code: JobErrorCode = gitErrorCode(text) === 'disk' ? 'disk' : 'other';
   return { errorCode: code, retryable: isRetryable(code) };
 };

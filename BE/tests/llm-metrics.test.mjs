@@ -197,7 +197,7 @@ test('API keys are sealed with a fresh IV and only the last four characters stay
     assert.ok(!a.ciphertext.includes('sk-ant'));
     assert.equal(unseal(a), 'sk-ant-1234567890');
     process.env.LLM_SECRET_KEY = 'another-secret';
-    assert.throws(() => unseal(a), /could not be decrypted/);
+    assert.throws(() => unseal(a), /can no longer be read/);
   } finally {
     if (before === undefined) delete process.env.LLM_SECRET_KEY; else process.env.LLM_SECRET_KEY = before;
   }

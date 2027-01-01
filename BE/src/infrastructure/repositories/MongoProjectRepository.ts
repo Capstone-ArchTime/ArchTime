@@ -14,7 +14,8 @@ import { ApprovalRequestModel } from "../database/models/ApprovalRequestModel.js
 import { ProjectReportModel } from "../database/models/ProjectReportModel.js";
 import { ProjectInvitationModel } from "../database/models/ProjectInvitationModel.js";
 import { MongoMaterialStore } from "./MongoMaterialStore.js";
-import { seal, unseal } from "../llm/secrets.js";
+import { CredentialUnreadableError } from "../../shared/errors/AppError.js";
+import { seal, SecretUnreadableError, unseal } from "../llm/secrets.js";
 
 /** The stored form of a repository token: AES-256-GCM, without the last four characters seal() also returns. */
 function sealToken(plain: string) {
@@ -95,7 +96,12 @@ export class MongoProjectRepository implements IProjectRepository {
   async resolveToken(projectId: string): Promise<string | undefined> {
     if (!mongoose.isValidObjectId(projectId)) return undefined;
     const doc = await ProjectModel.findById(projectId).select("+tokenSecret +token").lean();
-    if (doc?.tokenSecret?.ciphertext) return unseal(doc.tokenSecret);
+    if (doc?.tokenSecret?.ciphertext) {
+      try { return unseal(doc.tokenSecret); } catch (error) {
+        if (!(error instanceof SecretUnreadableError)) throw error;
+        throw new CredentialUnreadableError("The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. Ask a system administrator for help.");
+      }
+    }
     // Saved before RF-17 and not yet encrypted by encryptLegacyTokens.
     return doc?.token || undefined;
   }

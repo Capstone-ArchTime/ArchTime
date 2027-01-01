@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Readable } from "node:stream";
 import type { UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
-import { AppError, UnprocessableEntityError } from "../../shared/errors/AppError.js";
+import { ReasonedError, UnprocessableEntityError } from "../../shared/errors/AppError.js";
 import type { PreviewIndex } from "./documentSources.js";
 
 type OfficeType = Exclude<UploadedMaterialType, "pdf">;
@@ -34,7 +34,7 @@ export function findConverter(env: NodeJS.ProcessEnv = process.env): string | nu
   return [...portable, ...installed].find(file => existsSync(file)) ?? null;
 }
 
-const unavailable = (message: string) => new AppError(503, "SERVICE_UNAVAILABLE", message);
+const unavailable = (message: string, reason: "no_converter" | "timeout" | "busy") => new ReasonedError(503, "SERVICE_UNAVAILABLE", message, reason);
 const failed = () => new UnprocessableEntityError("This document could not be converted for preview. It may be damaged or protected by a password. You can still download it.");
 
 /** Settings of the throwaway profile: no macros, no active content, no linked files, and a proxy that leads nowhere. */
@@ -83,11 +83,11 @@ function convert(converter: string, type: OfficeType | "txt", job: string, timeo
     if (child.pid) children.add(child.pid);
     let late = false;
     const timer = setTimeout(() => { late = true; kill(child.pid); }, timeoutMs);
-    child.once("error", () => { clearTimeout(timer); if (child.pid) children.delete(child.pid); reject(unavailable("Document preview is not available on this server.")); });
+    child.once("error", () => { clearTimeout(timer); if (child.pid) children.delete(child.pid); reject(unavailable("Document preview is not available on this server. You can still download the document.", "no_converter")); });
     child.once("exit", code => {
       clearTimeout(timer);
       if (child.pid) children.delete(child.pid);
-      if (late) reject(unavailable("Converting this document took too long. You can still download it."));
+      if (late) reject(unavailable("Converting this document took too long. You can still download it.", "timeout"));
       else if (code) reject(failed());
       else resolve();
     });
@@ -139,6 +139,30 @@ export class MaterialPreviews {
     return { size, stream: createReadStream("", { fd: handle }) };
   }
 
+  private checked?: { until: number; result: Promise<"ready" | "failed"> };
+  /** Whether Word and PowerPoint files can be previewed here, proved by converting an empty text. Asked at most every ten minutes. */
+  check(): Promise<"ready" | "missing" | "failed"> {
+    const converter = this.options.converter();
+    if (!converter) return Promise.resolve("missing");
+    if (!this.checked || Date.now() > this.checked.until) {
+      const now: { until: number; result: Promise<"ready" | "failed"> } = { until: Date.now() + 10 * 60_000, result: this.sweep().then(() => this.tryConverter(converter)).then(ok => ok ? "ready" as const : "failed" as const, () => "failed" as const) };
+      // A busy moment can fail the try: it is made again soon, and not remembered like a success.
+      void now.result.then(result => { if (result === "failed") now.until = Date.now() + 60_000; });
+      this.checked = now;
+    }
+    return this.checked.result;
+  }
+
+  private async tryConverter(converter: string): Promise<boolean> {
+    const job = path.join(this.options.dir, "jobs", randomUUID());
+    try {
+      await newProfile(job);
+      await writeFile(path.join(job, "in.txt"), " ");
+      await convert(converter, "txt", job, 60_000);
+      return (await readFile(path.join(job, "out", "in.pdf"))).subarray(0, 5).toString("latin1") === "%PDF-";
+    } finally { await rm(job, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
+  }
+
   /** Starts a conversion nobody waits for, so that the first reader does not have to. */
   warm(type: UploadedMaterialType, bytes: Buffer): void {
     if (type === "pdf" || process.env.ARCHTIME_PREVIEW_WARM === "0" || !this.options.converter()) return;
@@ -162,7 +186,7 @@ export class MaterialPreviews {
     if (await stat(file).then(s => s.size > 0, () => false)) return file;
     let job = this.jobs.get(key);
     if (!job) {
-      if (this.waiting.length >= WAITING) throw unavailable("Too many documents are being prepared. Try again in a minute.");
+      if (this.waiting.length >= WAITING) throw unavailable("Too many documents are being prepared. Try again in a minute.", "busy");
       job = this.make(type, key, bytes).finally(() => this.jobs.delete(key));
       this.jobs.set(key, job);
     }
@@ -171,7 +195,7 @@ export class MaterialPreviews {
 
   private async make(type: OfficeType, key: string, bytes: Buffer): Promise<string> {
     const converter = this.options.converter();
-    if (!converter) throw unavailable("Document preview is not available on this server. You can still download the document.");
+    if (!converter) throw unavailable("Document preview is not available on this server. You can still download the document.", "no_converter");
     if (this.running >= RUNNING) await new Promise<void>(resolve => this.waiting.push(resolve));
     else this.running++;
     const job = path.join(this.options.dir, "jobs", randomUUID());

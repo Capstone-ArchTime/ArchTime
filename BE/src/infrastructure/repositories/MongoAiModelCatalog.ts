@@ -1,5 +1,6 @@
 import type { AiModelHealthRow, IAiModelCatalog, OfferedAiModel } from "../../domain/interfaces/IAiModelCatalog.js";
-import { LlmModelModel } from "../database/models/LlmModelModel.js";
+import { priceState } from "../../domain/architecture/llm/metrics.js";
+import { LlmModelModel, WITH_SECRET } from "../database/models/LlmModelModel.js";
 import { LlmModelRegistry } from "../llm/registry.js";
 import { getLlmRuntime } from "../llm/runtime.js";
 
@@ -25,7 +26,13 @@ export class MongoAiModelCatalog implements IAiModelCatalog {
   }
 
   async enabledWithHealth(): Promise<AiModelHealthRow[]> {
-    return LlmModelModel.find({ enabled: true }, { displayName: 1, provider: 1, isDefault: 1, health: 1 }).lean();
+    const [rows, defaultId] = await Promise.all([LlmModelModel.find({ enabled: true }).select(WITH_SECRET).lean(), this.systemDefaultId()]);
+    return rows.map(row => ({
+      displayName: row.displayName, provider: row.provider, isDefault: String(row._id) === defaultId,
+      // A model whose key cannot be read is down now, whatever its last check said.
+      health: LlmModelRegistry.availability(row).fault ? { status: "down" } : row.health,
+      priceUnset: priceState(row.pricing, !LlmModelRegistry.describe(row).external) === "unset",
+    }));
   }
 
   environmentModel(): { enabled: boolean; model: string | null } {
