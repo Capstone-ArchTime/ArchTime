@@ -265,6 +265,19 @@ export function enforceClaimLabels(given: string, isValid: (hash: string) => boo
 }
 
 /**
+ * An answer that picks a commit for a part of the history nobody here can check. Its words stay. A right record is no proof that it is
+ * the commit that was asked for, so no FACT stays in it. `picked`: whether it names a commit as an answer at all, and not under UNKNOWN.
+ */
+export function unprovenScope(checked: { text: string; check: LabelCheck }): { text: string; check: LabelCheck; picked: boolean } {
+  const { text, check } = checked, facts = check.labels.FACT;
+  const picked = text.split("\n").some(line => !line.includes("[UNKNOWN]") && citedHashes(line, "names-apart").length > 0);
+  return {
+    picked, text: text.replace(/\[FACT\]/g, "[INFERENCE]"),
+    check: { ...check, labels: { ...check.labels, FACT: 0, INFERENCE: check.labels.INFERENCE + facts }, mismatched: (check.mismatched ?? 0) + facts },
+  };
+}
+
+/**
  * A matcher over the project's mined commits. A citation is valid when it is a prefix of a mined commit's full hash;
  * old snapshots kept only 7 characters, so for those the first 7 must agree.
  */

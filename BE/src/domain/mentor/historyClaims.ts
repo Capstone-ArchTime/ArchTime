@@ -58,7 +58,7 @@ const REMOVAL = /\bremov\w*|\bdrop\w*|(?<!\p{L})(?:xóa|xoá|bỏ|gỡ)(?!\p{L})
 // it is one of these. Whatever else it says, in any language, may narrow it, and then it is left alone.
 const WHOLE_SCOPE = new RegExp([
   // The thing asked about.
-  "(?:system(?:['’]s)?\\s+)?architectur(?:e|al|ally)", "structur(?:e|al|ally)", "(?:source\\s+)?file\\s+(?:dependenc(?:y|ies)|imports?)", "dependenc(?:y|ies)", "imports?",
+  "(?:system(?:['’]s)?\\s+)?architectur(?:e|al|ally)", "structur(?:e|al|ally)", "(?:source\\s+)?file\\s+(?:dependenc(?:y|ies)|imports?)", "dependenc(?:y|ies)", "imports?", "between\\s+(?:the\\s+)?(?:source\\s+)?files",
   "chang(?:e|es|ed|ing)", "refactor(?:s|ed|ing|ings)?", "most\\s+recent(?:ly)?", "latest", "newest", "last", "first", "earliest", "oldest", "final", "initial", "very", "time", "largest", "biggest", "greatest", "most", "single", "overall", "by\\s+far", "by\\s+size",
   "commits?", "happen(?:ed|s)?", "occur(?:red|s)?", "ma(?:de|ke)", "took\\s+place", "ever", "so\\s+far", "(?:the\\s+)?dates?\\s+of", "mined",
   // The whole of it, in so many words.
@@ -167,6 +167,15 @@ export function settledByHistory(claim: string, hash: string, h: ChangeHistory):
   const most = h.largest;
   return !!most && (is(most) || h.newest.some(c => is(c) && c.added + c.removed === most.added + most.removed));
 }
+
+/**
+ * Whether a question asks to pick a commit: the latest, first or largest change, or "which commit". What a commit holds is in its
+ * record; that it is the one of the module, person or time that was asked about is not. "The newest commit" itself is known.
+ */
+export const asksToPick = (question: string): boolean => {
+  const text = unquoted(normal(question));
+  return !OF_COMMIT.test(text) && (namesExtreme(text) || /\bwhich\s+(?:\w+\s+){0,2}(?:commits?|changes?)\b|(?<!\p{L})(?:commit|thay\s+đổi)\s+nào(?!\p{L})/iu.test(text));
+};
 
 /** The change a sentence gives as the latest, first or largest when the data has another one; null when it is right or not such a claim. */
 export function wrongChange(sentence: string, h: ChangeHistory): WrongChange | null {

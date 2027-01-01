@@ -17,7 +17,7 @@ import {
   shortHash, type ChatCitations, type ChatEvidence, type ChatSnapshot, type ChatStructure, type NamedCommit,
 } from "./ProjectChatContext.js";
 import { ChatHistoryUseCases, parseConversationId } from "./ChatHistoryUseCases.js";
-import { citedHashes, enforceClaimLabels, minedCommitMatcher, type CitationRule, type CommitFacts, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
+import { citedHashes, enforceClaimLabels, minedCommitMatcher, unprovenScope, type CitationRule, type CommitFacts, type LabelCheck } from "../../../domain/mentor/claimLabels.js";
 import {
   assembleMentorContext, buildArchitectureContext, DEFAULT_ARCHITECTURE_CONTEXT, pickMilestones,
   type ArchitectureContext, type ContextComponent, type ContextMilestone, type GroupingStep, type TopChange,
@@ -27,7 +27,7 @@ import { fileDependencies, type SnapshotGraph } from "../../../domain/architectu
 import { asksForPicture, inVietnamese, numberFormat, onlyNumbers, plainRefusal, refuses, saysAbsent } from "../../../domain/mentor/answerFormat.js";
 import { asksOverview, DOCUMENT_REF, pastTurns, searchedWith, searchesPath, type PastTurn } from "../../../domain/mentor/documentFollowUp.js";
 import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
-import { asksWhy, changeCorrection, changesByDate, completeBare, correctChanges, landmark, missedChange, questionScope, rightChange, statedReasons, whyRule, withoutGuessedReasons, wrongChanges, type ChangeHistory } from "../../../domain/mentor/historyClaims.js";
+import { asksToPick, asksWhy, changeCorrection, changesByDate, completeBare, correctChanges, landmark, missedChange, questionScope, rightChange, statedReasons, whyRule, withoutGuessedReasons, wrongChanges, type ChangeHistory } from "../../../domain/mentor/historyClaims.js";
 import { correction, readRules, ruleGuidance, SECOND_TRY_TOKENS, type DocumentRule } from "../../../domain/mentor/documentRules.js";
 import { focusToStore, isWorkFocus, parseFocus, parseSnapshotId, type ElementFocus, type FocusContext, type WorkFocus } from "../../../domain/mentor/focus.js";
 
@@ -765,8 +765,11 @@ export class ProjectChatUseCase {
     // When that is not certain, the answer stays as it is and the change of the whole history is put beside it, as a landmark.
     const scope = document || !changes || focused || inView ? "part" : questionScope(question ?? "");
     const certain = scope === "whole" && turns.every(t => t.role !== "user" || questionScope(t.content) === "whole");
+    // Whether the commit an answer picks was shown to be the one asked for: of a part of the history the server knows none.
+    let scopeShown = document || !changes || inView || !asksToPick(question ?? "") || (!focused && scope !== "part");
     if (changes && scope !== "part" && !certain) {
       const beside = wrongChanges(answer, changes)[0] ?? missedChange(question ?? "", answer, changes, false);
+      if (beside) scopeShown = false;
       if (beside) notice += `\n\n${withoutEmails(landmark(beside, changes, vi), name)}`;
     }
     if (changes && certain) {
@@ -800,7 +803,12 @@ export class ProjectChatUseCase {
     }
     const used = usedTokens();
     // One switch for both: a source that asks for the older data (ARCHTIME_METHOD=v1) gets the citation check of then too.
-    const checked = await this.checkLabels(projectId, document ? answer.trim() : withoutEmails(answer.trim(), name), context.version === "1.4" ? "names-apart" : "any-hex-word", name, changes);
+    let checked = await this.checkLabels(projectId, document ? answer.trim() : withoutEmails(answer.trim(), name), context.version === "1.4" ? "names-apart" : "any-hex-word", name, changes);
+    if (!scopeShown && context.version === "1.4") {
+      const open = unprovenScope(checked);
+      checked = open;
+      if (open.picked) notice += `\n\n${vi ? "Lưu ý: ArchTime chưa xác minh được commit nêu trên thuộc đúng phạm vi bạn hỏi. Dữ liệu đúng của một commit không chứng minh nó là đáp án. Hãy mở commit để kiểm tra." : "Note: ArchTime could not verify that the commit above belongs to the part of the project you asked about. Right data of a commit does not show that it is the answer. Open the commit to check."}`;
+    }
     if (checked.check.general && !document && snapshotTotal > snapshots.length) {
       notice += `\n\n${vi ? `Lưu ý: Mentor chỉ thấy ${snapshots.length} trong ${snapshotTotal} commit của dự án, nên ý nói về toàn bộ lịch sử ở trên chưa được kiểm chứng.` : `Note: the mentor sees only ${snapshots.length} of the project's ${snapshotTotal} commits, so what is said above about the whole history is not verified.`}`;
     }
