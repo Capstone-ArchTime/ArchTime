@@ -27,7 +27,7 @@ import { fileDependencies, type SnapshotGraph } from "../../../domain/architectu
 import { asksForPicture, inVietnamese, numberFormat, onlyNumbers, plainRefusal, refuses, saysAbsent } from "../../../domain/mentor/answerFormat.js";
 import { asksOverview, DOCUMENT_REF, pastTurns, searchedWith, searchesPath, type PastTurn } from "../../../domain/mentor/documentFollowUp.js";
 import { MENTOR_CONTEXT_VERSION, type CountBasis, type MentorContextVersion } from "./ProjectChatContext.js";
-import { asksWhy, changeCorrection, changesByDate, completeBare, correctChanges, missedChange, rightChange, statedReasons, whyRule, withoutGuessedReasons, wrongChanges, type ChangeHistory } from "../../../domain/mentor/historyClaims.js";
+import { asksWhy, changeCorrection, changesByDate, completeBare, correctChanges, landmark, missedChange, questionScope, rightChange, statedReasons, whyRule, withoutGuessedReasons, wrongChanges, type ChangeHistory } from "../../../domain/mentor/historyClaims.js";
 import { correction, readRules, ruleGuidance, SECOND_TRY_TOKENS, type DocumentRule } from "../../../domain/mentor/documentRules.js";
 import { focusToStore, isWorkFocus, parseFocus, parseSnapshotId, type ElementFocus, type FocusContext, type WorkFocus } from "../../../domain/mentor/focus.js";
 
@@ -171,10 +171,10 @@ function anonymousSource(data: MentorDataSource, name: Namer, addresses: boolean
 export async function mentorProjectData(
   project: Pick<IProject, "id" | "name" | "description" | "repoUrl">,
   source: MentorDataSource,
-  options: { version?: MentorContextVersion; env?: Record<string, string | undefined>; question?: string } = {},
+  options: { version?: MentorContextVersion; env?: Record<string, string | undefined>; question?: string; /** How a person is named; the app names them with its own key, an evaluation in the order of the text (contributorsInOrder). */ names?: Namer } = {},
 ) {
   const version = options.version ?? source.contextVersion ?? MENTOR_CONTEXT_VERSION;
-  const name = contributorNames(project.id), data = anonymousSource(source, name, version !== "1.4");
+  const name = options.names ?? contributorNames(project.id), data = anonymousSource(source, name, version !== "1.4");
   const projectId = project.id;
   const [snapshots, snapshotTotal, evidences, evidenceTotal, latest] = await Promise.all([
     data.recentSnapshots(projectId, CHAT_LIMITS.snapshots),
@@ -392,7 +392,7 @@ export interface ChatSources {
   snapshot?: SnapshotDescriber;
   work?: WorkFocusDescriber;
   /** FE-17: fails when the project's space has no AI credit left. */
-  credits: { assertAvailable(projectId: string): Promise<void>; /** Fails when the space used up its runs on models without a price. */ assertPriced?(projectId: string, model: Awaited<ReturnType<IAiModelAccess["resolveForProject"]>>): Promise<void> };
+  credits: { assertAvailable(projectId: string): Promise<void>; /** Takes a place for a run on a model without a price, or fails when none is left; what it returns gives the place back. */ holdRun?(projectId: string, model: Awaited<ReturnType<IAiModelAccess["resolveForProject"]>>): Promise<() => Promise<void>> };
   models: Pick<IAiModelAccess, "resolveForProject">;
 }
 
@@ -400,6 +400,19 @@ export interface ChatSources {
 function lastDocument(messages: readonly Pick<IChatMessage, "role" | "content" | "focus">[]): WorkFocus | null {
   const at = messages.map(m => m.role).lastIndexOf("user"), focus = messages[at]?.focus;
   return focus && isWorkFocus(focus) && focus.kind === "learning" && messages[at + 1]?.content.includes(DOCUMENT_REF) ? focus : null;
+}
+
+export interface ProjectQuestion { project: IProject; userId: string; messages: unknown; conversationId?: unknown; viewer?: boolean; focus?: unknown; snapshotId?: unknown; /** Members of the project, not viewers: who may see its tasks. */ canSeeTasks?: boolean; /** Aborted when the person stops waiting. */ signal?: AbortSignal }
+
+/** What one question used, filled in while it is answered and settled once at its end, however it ends. */
+interface QuestionAccount {
+  /** One entry for each provider request that got an answer. */
+  usages: LlmUsage[];
+  /** The record to write, from the moment the model is asked. */
+  run?: () => Omit<RecordChatRunInput, "status">;
+  /** Why the provider gave no answer. */
+  errorKind?: string;
+  release?: () => Promise<void>;
 }
 
 /** How long the user may be kept waiting for the accounting record; a slower write carries on in the background. */
@@ -422,7 +435,7 @@ export class ProjectChatUseCase {
     if (scope.ai && items.length) {
       await this.sources.credits.assertAvailable(projectId);
       const resolved = await this.sources.models.resolveForProject(projectId);
-      await this.sources.credits.assertPriced?.(projectId, resolved);
+      const release = await this.sources.credits.holdRun?.(projectId, resolved);
       const started = performance.now();
       const usages: LlmUsage[] = [];
       let latencyMs = 0;
@@ -443,7 +456,7 @@ export class ProjectChatUseCase {
         const wallMs = Math.round(performance.now()-started);
         await this.logRun({projectId,userId:input.userId,model:resolved,snapshotId:scope.snapshotId,
           status:failure?'failed':'accepted',errorKind:failure,latencyMs:latencyMs||wallMs,wallMs,
-          usage:usages.length ? sumUsage(usages.map(usage=>({usage}))) : null});
+          usage:usages.length ? sumUsage(usages.map(usage=>({usage}))) : null},release);
       }
     }
     if (!scope.ai && items.length > records.length) limitations.push(scope.vi ? 'Hiện tối đa 8 trích dẫn.' : 'Showing up to 8 citations.');
@@ -460,10 +473,11 @@ export class ProjectChatUseCase {
   ) {}
 
   /** Applies the FACT / citation rules (domain/mentor/claimLabels.ts) against the project's mined commits. */
-  private async checkLabels(projectId: string, answer: string, rule: CitationRule): Promise<{ text: string; check: LabelCheck }> {
+  private async checkLabels(projectId: string, answer: string, rule: CitationRule, name: Namer, history?: ChangeHistory | null): Promise<{ text: string; check: LabelCheck }> {
     const cited = citedHashes(answer, rule);
-    const known = cited.length ? await this.commits.among(projectId, cited) : [];
-    const result = enforceClaimLabels(answer, minedCommitMatcher(known), rule, known);
+    // A title or an author is compared as the model was given it.
+    const known = cited.length ? (await this.commits.among(projectId, cited)).map(c => anonymous(c, name)) : [];
+    const result = enforceClaimLabels(answer, minedCommitMatcher(known), rule, known, history);
     if (result.check.downgraded || result.check.removedCitations.length) {
       console.info(`[mentor] project ${projectId}: ${result.check.downgraded} FACT without a valid citation downgraded to INFERENCE; removed citations: ${result.check.removedCitations.join(", ") || "none"}`);
     }
@@ -474,11 +488,13 @@ export class ProjectChatUseCase {
    * Accounting must never decide whether the user gets an answer, or which error: a log that fails is only reported, and a
    * log that is slow is not waited for beyond a few seconds (the write carries on in the background).
    */
-  private async logRun(input: RecordChatRunInput): Promise<void> {
+  private async logRun(input: RecordChatRunInput, release?: () => Promise<void>): Promise<void> {
+    // The place of the run is given back when it is recorded, also when that takes longer than anyone waits here.
+    const recorded = (async () => { try { await this.runs.record(input); } finally { await release?.(); } })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        this.runs.record(input),
+        recorded,
         new Promise<void>(resolve => {
           timer = setTimeout(() => { console.warn("Project chat: logging the run is slow; the user is not kept waiting for it."); resolve(); }, RUN_LOG_WAIT_MS);
         }),
@@ -535,7 +551,19 @@ export class ProjectChatUseCase {
     throttle(input.userId);
   }
 
-  async execute(input: { project: IProject; userId: string; messages: unknown; conversationId?: unknown; viewer?: boolean; focus?: unknown; snapshotId?: unknown; /** Members of the project, not viewers: who may see its tasks. */ canSeeTasks?: boolean; /** Aborted when the person stops waiting. */ signal?: AbortSignal }): Promise<ProjectChatResult> {
+  async execute(input: ProjectQuestion): Promise<ProjectChatResult> {
+    const account: QuestionAccount = { usages: [] };
+    try { return await this.answer(input, account); }
+    finally {
+      // In one place, so that it happens once. What the provider answered is paid for, also when the person left meanwhile or shaping
+      // the reply failed. Nothing is recorded for somebody who left before any answer came.
+      const left = !!input.signal?.aborted;
+      if (account.run && (!left || account.usages.length)) await this.logRun({ ...account.run(), ...(account.errorKind && !left ? { status: "failed", errorKind: account.errorKind } : { status: "accepted" }) }, account.release);
+      else await account.release?.();
+    }
+  }
+
+  private async answer(input: ProjectQuestion, account: QuestionAccount): Promise<ProjectChatResult> {
     const askedAt = new Date();
     const { signal } = input;
     const stopIfCancelled = () => { if (signal?.aborted) throw new CancelledError(); };
@@ -574,7 +602,7 @@ export class ProjectChatUseCase {
     const fromDocument = asked?.document || turns.some(protectedTurn) || saved.some(protectedTurn);
     let resolved = fromDocument ? await documentModel(this.sources.models, projectId) : await this.sources.models.resolveForProject(projectId);
     assertLocal(resolved.client.info);
-    await this.sources.credits.assertPriced?.(projectId, resolved);
+    account.release = await this.sources.credits.holdRun?.(projectId, resolved);
     // A model that sees one question alone cannot tell what "and the other one?" is about.
     const past: PastTurn[] = asked?.document && work?.kind === "learning"
       ? pastTurns(saved, { pathId: work.pathId ?? "", fileId: asked.file?.fileId, stepId: asked.file?.stepId }, DOCUMENT_REF) : [];
@@ -626,13 +654,18 @@ export class ProjectChatUseCase {
     ];
 
     // One answer can take more than one provider request (a retry, a dropped option) and each one that got through is billed.
-    const usages: LlmUsage[] = [];
+    const { usages } = account;
     let providerMs = 0;
+    let wallMs: number | undefined;
     let answer: string;
     const started = performance.now();
     const usedTokens = (): LlmUsage | null => (usages.length ? sumUsage(usages.map(usage => ({ usage }))) : null);
-    // A run is logged from here on: the model is being asked, so it costs something whether or not it answers.
-    const run = (wallMs: number) => ({ projectId, userId: input.userId, model: resolved, usage: usedTokens(), latencyMs: providerMs > 0 ? providerMs : wallMs, wallMs });
+    let conversation: ProjectChatResult["conversation"] = null;
+    // A run is logged from here on (execute): the model is being asked, so it costs something whether or not it answers.
+    account.run = () => {
+      const wall = wallMs ?? Math.round(performance.now() - started);
+      return { projectId, userId: input.userId, model: resolved, usage: usedTokens(), latencyMs: providerMs > 0 ? providerMs : wall, wallMs: wall, conversationId: conversation?.id ?? conversationId };
+    };
     const complete = (model: typeof resolved, asked: LlmMessage[], maxTokens: number) => model.client.complete(asked, { maxTokens, plain: true, signal, onUsage: (u, ms) => { usages.push(u); providerMs += ms; } });
     let looked = visual;
     /** The same question to the text model, on what OCR read. */
@@ -648,10 +681,10 @@ export class ProjectChatUseCase {
       }
     } catch (error) {
       stopIfCancelled();
-      await this.logRun({ ...run(Math.round(performance.now() - started)), conversationId, status: "failed", errorKind: error instanceof LlmError ? error.kind : "other" });
+      account.errorKind = error instanceof LlmError ? error.kind : "other";
       throw toAppError(error);
     }
-    const wallMs = Math.round(performance.now() - started);
+    wallMs = Math.round(performance.now() - started);
     // The label of an extract copied with its name: its paragraph numbers are no numbers of the answer. The app gives the place.
     if (whole) answer = answer.replace(/\[([^[\]\n]+?) · (?:đoạn|trang|slide|hình)[^[\]\n]*\]/gu, "$1");
     // OCR is no authority on spelling, so what a vision model read stays as it is.
@@ -726,79 +759,86 @@ export class ProjectChatUseCase {
     if (document) answer = plainRefusal(answer, vi);
 
     const { info } = resolved.client;
-    let conversation: ProjectChatResult["conversation"] = null;
-    try {
-      // Which change came last is settled by the data: asked once more with it, and what is still wrong gives way to it.
-      if (!document && changes) {
-        // A conversation can go on about one commit, so what was asked is read from a question that stands alone.
-        const problems = (text: string) => { const list = wrongChanges(text, changes), missed = turns.length === 1 && !focused && !inView ? missedChange(question ?? "", text, changes) : null; return list.length || !missed ? list : [missed]; };
-        const wrong = problems(answer);
-        if (wrong.length) {
-          try {
-            const again = await complete(resolved, [...messages, { role: "assistant", content: answer }, { role: "user", content: changeCorrection(wrong, changes) }], 2000);
-            if (again.trim() && !problems(again).length) answer = again;
-          } catch (error) { console.warn("[mentor] the second try about a change failed:", error instanceof Error ? error.message : "error"); }
-          stopIfCancelled();
-          const left = problems(answer);
-          if (left.length) {
-            answer = correctChanges(answer, changes, vi);
-            const missed = problems(answer)[0];
-            if (missed) answer = `${rightChange(missed, changes, vi)}\n${answer}`;
-            notice += `\n\n${vi ? "Lưu ý: mô hình nêu sai commit cho câu hỏi về thời điểm hoặc quy mô. ArchTime đã thay bằng dữ liệu đã mine." : "Note: the model named the wrong commit for when or how large a change was. ArchTime replaced it with the mined data."}`;
-          }
-        }
-      }
-      if (!document && changes) answer = completeBare(answer, [...changes.newest, ...[changes.oldest, changes.largest, changes.lastRemoval, changes.head].flatMap(c => c ?? [])], changes.basis, vi);
-      if (why) {
-        const told = withoutGuessedReasons(answer, stated, vi);
-        answer = told.text;
-        if (told.removed) notice += `\n\n${vi ? "Lưu ý: ArchTime đã bỏ phần suy đoán lý do, vì dữ liệu không có bằng chứng cho phần đó." : "Note: ArchTime took out what the model guessed about the reason, because the data holds no evidence of it."}`;
-      }
-      const used = usedTokens();
-      // One switch for both: a source that asks for the older data (ARCHTIME_METHOD=v1) gets the citation check of then too.
-      const checked = await this.checkLabels(projectId, document ? answer.trim() : withoutEmails(answer.trim(), name), context.version === "1.4" ? "names-apart" : "any-hex-word");
-      if (checked.check.general && !document && snapshotTotal > snapshots.length) {
-        notice += `\n\n${vi ? `Lưu ý: Mentor chỉ thấy ${snapshots.length} trong ${snapshotTotal} commit của dự án, nên ý nói về toàn bộ lịch sử ở trên chưa được kiểm chứng.` : `Note: the mentor sees only ${snapshots.length} of the project's ${snapshotTotal} commits, so what is said above about the whole history is not verified.`}`;
-      }
-      let documentSources: DocumentSource[] = [];
-      // The answer is paid for and has its labels: a place that cannot be worked out must not take it away.
-      try { documentSources = document?.sources?.(checked.text) ?? []; }
-      catch (error) { console.error("Project chat: the document sources could not be located.", error); }
-      // A small model can put a fact under the name of the wrong file. The places below come from the extracts, so they are right.
-      if (whole && documentSources.length) {
-        const from = new Set(documentSources.map(s => s.name)), wrong = (asked?.file?.names ?? []).filter(n => checked.text.includes(n) && !from.has(n));
-        if (wrong.length) {
-          documentNotes.push(vi ? `Lưu ý: câu trả lời nhắc tới ${wrong.join(", ")}, nhưng nội dung khớp với ${[...from].join(", ")}. Hãy tin nguồn ghi bên dưới.` : `Note: the answer names ${wrong.join(", ")}, but what it says matches ${[...from].join(", ")}. Go by the source below.`);
-          notice += `\n\n${documentNotes.at(-1)}`;
-        }
-      }
-      const result = {
-        answer: document ? checked.text+notice+"\n\n"+DOCUMENT_REF+document.source(checked.text)+(looked?" + Vision":"") : checked.text+notice,
-        // Built from the checked text, so a removed citation shows no evidence either.
-        evidence: citedEvidence(checked.text, [...evidences, ...cited.flatMap(c => c.evidences)], [...snapshots, ...cited.flatMap(c => c.snapshots)], { counts }),
-        model: { name: info.model, host: info.host, external: info.external },
-        usage: used ? { inputTokens: used.inputTokens, outputTokens: used.outputTokens } : null,
-        labelCheck: checked.check,
-        ...(documentSources.length ? { documentSources } : {}),
-        ...(documentNotes.length ? { documentNotes } : {}),
-        ...(document && asked?.file ? { document: { fileId: asked.file.fileId, name: asked.file.name, scope: whole ? "path" as const : "open" as const } } : {}),
-      };
-      stopIfCancelled();
-
-      // The answer is already paid for: a history that cannot be written must not take it away. The page is told it was not saved.
-      try {
-        conversation = await this.history.append({
-          conversationId, projectId, userId: input.userId, question: turns[turns.length - 1].content, askedAt,
-          answer: { content: result.answer, evidence: result.evidence, model: result.model, usage: result.usage, labelCheck: result.labelCheck, documentSources, ...(result.document ? { document: result.document } : {}) },
-          ...(focus ? { focus: focusToStore(asked?.file && focus.kind === "learning" ? { ...focus, id: asked.file.stepId, fileId: asked.file.fileId } : focus, asked?.file?.name ?? asked?.name) } : {}), ...(snapshotId ? { snapshotId } : {}),
-        });
-      } catch (error) {
-        console.error("Project chat: the conversation could not be saved.", error);
-      }
-      return { ...result, conversation };
-    } finally {
-      // Logged even if shaping the reply fails: the model answered, and that was paid for. Not when nobody waited for it.
-      if (!signal?.aborted) await this.logRun({ ...run(wallMs), conversationId: conversation?.id ?? conversationId, status: "accepted" });
+    // Which change came last is settled by the data: asked once more with it, and what is still wrong gives way to it.
+    // Only when all that was asked is for certain about the whole history: a right answer about a module, a person or a year
+    // names another commit, and is left as it is, without a second question and without a note.
+    // When that is not certain, the answer stays as it is and the change of the whole history is put beside it, as a landmark.
+    const scope = document || !changes || focused || inView ? "part" : questionScope(question ?? "");
+    const certain = scope === "whole" && turns.every(t => t.role !== "user" || questionScope(t.content) === "whole");
+    if (changes && scope !== "part" && !certain) {
+      const beside = wrongChanges(answer, changes)[0] ?? missedChange(question ?? "", answer, changes, false);
+      if (beside) notice += `\n\n${withoutEmails(landmark(beside, changes, vi), name)}`;
     }
+    if (changes && certain) {
+      // A conversation can go on about one commit, so what was asked is read from a question that stands alone.
+      const problems = (text: string) => { const list = wrongChanges(text, changes), missed = turns.length === 1 ? missedChange(question ?? "", text, changes) : null; return list.length || !missed ? list : [missed]; };
+      const wrong = problems(answer);
+      if (wrong.length) {
+        try {
+          const again = await complete(resolved, [...messages, { role: "assistant", content: answer }, { role: "user", content: changeCorrection(wrong, changes) }], 2000);
+          if (again.trim() && !problems(again).length) answer = again;
+        } catch (error) { console.warn("[mentor] the second try about a change failed:", error instanceof Error ? error.message : "error"); }
+        stopIfCancelled();
+        const left = problems(answer);
+        if (left.length) {
+          // It named another commit as that change, or it spoke of something else, such as a part: only the first is wrong.
+          const named = wrongChanges(answer, changes).length > 0;
+          answer = correctChanges(answer, changes, vi);
+          const missed = problems(answer)[0];
+          if (missed) answer = `${rightChange(missed, changes, vi)}\n${answer}`;
+          notice += `\n\n${named
+            ? vi ? "Lưu ý: mô hình nêu sai commit cho câu hỏi về thời điểm hoặc quy mô. ArchTime đã thay bằng dữ liệu đã mine." : "Note: the model named the wrong commit for when or how large a change was. ArchTime replaced it with the mined data."
+            : vi ? "Lưu ý: câu trả lời của mô hình không nêu thay đổi đó trên toàn bộ lịch sử, hoặc chỉ nói về một phần. ArchTime đã thêm dòng đầu từ dữ liệu đã mine." : "Note: the model's answer does not name that change for the whole history, or speaks of only a part of it. ArchTime added the first line from the mined data."}`;
+        }
+      }
+    }
+    if (!document && changes) answer = completeBare(answer, [...changes.newest, ...[changes.oldest, changes.largest, changes.lastRemoval, changes.head].flatMap(c => c ?? [])], changes.basis, vi);
+    if (why) {
+      const told = withoutGuessedReasons(answer, stated, vi);
+      answer = told.text;
+      if (told.removed) notice += `\n\n${vi ? "Lưu ý: ArchTime đã bỏ phần suy đoán lý do, vì dữ liệu không có bằng chứng cho phần đó." : "Note: ArchTime took out what the model guessed about the reason, because the data holds no evidence of it."}`;
+    }
+    const used = usedTokens();
+    // One switch for both: a source that asks for the older data (ARCHTIME_METHOD=v1) gets the citation check of then too.
+    const checked = await this.checkLabels(projectId, document ? answer.trim() : withoutEmails(answer.trim(), name), context.version === "1.4" ? "names-apart" : "any-hex-word", name, changes);
+    if (checked.check.general && !document && snapshotTotal > snapshots.length) {
+      notice += `\n\n${vi ? `Lưu ý: Mentor chỉ thấy ${snapshots.length} trong ${snapshotTotal} commit của dự án, nên ý nói về toàn bộ lịch sử ở trên chưa được kiểm chứng.` : `Note: the mentor sees only ${snapshots.length} of the project's ${snapshotTotal} commits, so what is said above about the whole history is not verified.`}`;
+    }
+    let documentSources: DocumentSource[] = [];
+    // The answer is paid for and has its labels: a place that cannot be worked out must not take it away.
+    try { documentSources = document?.sources?.(checked.text) ?? []; }
+    catch (error) { console.error("Project chat: the document sources could not be located.", error); }
+    // A small model can put a fact under the name of the wrong file. The places below come from the extracts, so they are right.
+    if (whole && documentSources.length) {
+      const from = new Set(documentSources.map(s => s.name)), wrong = (asked?.file?.names ?? []).filter(n => checked.text.includes(n) && !from.has(n));
+      if (wrong.length) {
+        documentNotes.push(vi ? `Lưu ý: câu trả lời nhắc tới ${wrong.join(", ")}, nhưng nội dung khớp với ${[...from].join(", ")}. Hãy tin nguồn ghi bên dưới.` : `Note: the answer names ${wrong.join(", ")}, but what it says matches ${[...from].join(", ")}. Go by the source below.`);
+        notice += `\n\n${documentNotes.at(-1)}`;
+      }
+    }
+    const result = {
+      answer: document ? checked.text+notice+"\n\n"+DOCUMENT_REF+document.source(checked.text)+(looked?" + Vision":"") : checked.text+notice,
+      // Built from the checked text, so a removed citation shows no evidence either.
+      evidence: citedEvidence(checked.text, [...evidences, ...cited.flatMap(c => c.evidences)], [...snapshots, ...cited.flatMap(c => c.snapshots)], { counts }),
+      model: { name: info.model, host: info.host, external: info.external },
+      usage: used ? { inputTokens: used.inputTokens, outputTokens: used.outputTokens } : null,
+      labelCheck: checked.check,
+      ...(documentSources.length ? { documentSources } : {}),
+      ...(documentNotes.length ? { documentNotes } : {}),
+      ...(document && asked?.file ? { document: { fileId: asked.file.fileId, name: asked.file.name, scope: whole ? "path" as const : "open" as const } } : {}),
+    };
+    stopIfCancelled();
+
+    // The answer is already paid for: a history that cannot be written must not take it away. The page is told it was not saved.
+    try {
+      conversation = await this.history.append({
+        conversationId, projectId, userId: input.userId, question: turns[turns.length - 1].content, askedAt,
+        answer: { content: result.answer, evidence: result.evidence, model: result.model, usage: result.usage, labelCheck: result.labelCheck, documentSources, ...(result.document ? { document: result.document } : {}) },
+        ...(focus ? { focus: focusToStore(asked?.file && focus.kind === "learning" ? { ...focus, id: asked.file.stepId, fileId: asked.file.fileId } : focus, asked?.file?.name ?? asked?.name) } : {}), ...(snapshotId ? { snapshotId } : {}),
+      });
+    } catch (error) {
+      console.error("Project chat: the conversation could not be saved.", error);
+    }
+    return { ...result, conversation };
   }
 }

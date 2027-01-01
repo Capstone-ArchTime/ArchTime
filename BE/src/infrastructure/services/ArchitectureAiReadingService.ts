@@ -6,7 +6,7 @@ import type { SnapshotGraph } from "../../domain/architecture/buildView.js";
 import { identifyArchitecture } from "../../domain/architecture/identify.js";
 import { identifyWithAi } from "../../domain/architecture/llm/identifyAi.js";
 import { LlmModelRegistry } from "../llm/registry.js";
-import { AiCreditService } from "./AiCreditService.js";
+import { AiCreditService, type Release } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { aiFailure } from "../../application/services/aiFailure.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors/AppError.js";
@@ -47,7 +47,6 @@ export class ArchitectureAiReadingService {
     // FE-17: a space with no AI credit left gets no reading, as with a refinement.
     await AiCreditService.assertAvailable(projectId);
     const model = await LlmModelRegistry.resolveForProject(projectId, input.modelId, { forUser: true });
-    await AiCreditService.assertPriced(projectId, model);
     // Any model the organization allows may read (PO decision 14/12/2026): the prompt holds folder paths and import counts
     // only (see identifyAi.ts), which is the "metadata" level every model has. The client asks before using an external one.
     const { info } = model.client;
@@ -60,7 +59,9 @@ export class ArchitectureAiReadingService {
     const key = `${projectId}:${String(snapshot._id)}`;
     if (running.has(key)) throw new ConflictError("The AI is already reading this snapshot; wait for it to finish.");
     running.add(key);
+    let release: Release | undefined;
     try {
+      release = await AiCreditService.holdRun(projectId, model);
       const language = input.language === "vi" ? "vi" : "en";
       const started = Date.now();
       const result = await identifyWithAi({ client: model.client, files, edges, rules: identifyArchitecture({ files, edges }), language, signal: input.signal });
@@ -85,6 +86,7 @@ export class ArchitectureAiReadingService {
       return present(doc);
     } finally {
       running.delete(key);
+      await release?.();
     }
   }
 }

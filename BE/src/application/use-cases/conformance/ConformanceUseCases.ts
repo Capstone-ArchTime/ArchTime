@@ -748,7 +748,7 @@ export function explainData(finding: IConformanceFinding, workspace: IWorkspace 
   return lines.join("\n");
 }
 
-export interface ExplainModel { client: LlmClient; record(run: { usage: LlmUsage | null; status: "accepted" | "failed"; errorKind?: string; latencyMs: number; wallMs: number }): Promise<void> }
+export interface ExplainModel { client: LlmClient; /** Called once the run is recorded, or nothing was asked. */ release?(): Promise<void>; record(run: { usage: LlmUsage | null; status: "accepted" | "failed"; errorKind?: string; latencyMs: number; wallMs: number }): Promise<void> }
 
 export class ExplainFindingUseCase {
   constructor(
@@ -768,6 +768,10 @@ export class ExplainFindingUseCase {
     if (input.viewer) throw new ForbiddenError("Only members of this workspace can ask the AI to explain a finding.");
     const workspace = await this.workspaces.findByProjectId(input.projectId);
     const model = await this.model(input.projectId, input.userId);
+    try { return await this.ask(input, finding, workspace, model); } finally { await model.release?.(); }
+  }
+
+  private async ask(input: { projectId: string; findingId: string }, finding: IConformanceFinding, workspace: Awaited<ReturnType<IWorkspaceRepository["findByProjectId"]>>, model: ExplainModel): Promise<IConformanceFinding> {
     const usages: LlmUsage[] = [];
     let latencyMs = 0;
     const started = performance.now();

@@ -164,7 +164,7 @@ export class BusyError extends AppError {
   }
 }
 
-/** The person stopped waiting (closed the page, pressed Stop). Nobody is there to read an answer, so nothing is saved or charged. */
+/** The person stopped waiting (closed the page, pressed Stop). Nobody is there to read an answer, so none is saved; what the AI provider had already answered is still recorded and charged, once. */
 export class CancelledError extends AppError {
   constructor() {
     super(499, "BAD_REQUEST", "The request was cancelled.");

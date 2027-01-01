@@ -80,3 +80,10 @@ export const BillingSettingsModel: Model<BillingSettings> = mongoose.models.Bill
 /** A short lease that serialises seat reservations of one organization (see AiCreditService.reserveSeat). */
 const SeatLockSchema = new Schema({ key: { type: String, required: true, unique: true }, owner: String, lockedUntil: { type: Date, required: true } });
 export const SeatLockModel: Model<any> = mongoose.models.SeatLock ?? mongoose.model("SeatLock", SeatLockSchema);
+
+/**
+ * The runs of a space that are under way on models without a price (see AiCreditService.holdRun). `_id` is the space, so there is one
+ * document for each from the first moment, also before any index is built. `rev` changes whenever a place is taken or given back.
+ */
+const RunSlotsSchema = new Schema({ _id: { type: String, required: true }, rev: { type: Number, default: 0 }, slots: [{ _id: false, id: String, until: Date }] });
+export const RunSlotsModel: Model<any> = mongoose.models.RunSlots ?? mongoose.model("RunSlots", RunSlotsSchema);

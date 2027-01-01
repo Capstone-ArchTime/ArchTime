@@ -13,6 +13,29 @@ export function contributorNames(projectId: string, key: string = contributorKey
   return person => `contributor-${createHmac("sha256", key).update(`${projectId}\u0000${person.trim().toLowerCase()}`).digest("hex").slice(0, 6)}`;
 }
 
+/**
+ * The names of an evaluation (RQ2). The app's codes depend on a secret of the server, so two machines would give a model two texts
+ * for the same history. Here a person is `contributor-000001` and up, in the order in which they stand in the text: the same data gives
+ * the same text everywhere, and as the number comes from a place and not from the address, nobody can find an address by trying some.
+ * `name` is used while the text is put together, in whatever order that happens; `settle` then numbers the people by their place.
+ */
+export function contributorsInOrder(): { name: Namer; settle(text: string): string } {
+  const people = new Map<string, string>();
+  const code = (n: number) => `contributor-${String(n).padStart(6, "0")}`;
+  return {
+    name: person => {
+      const key = person.trim().toLowerCase();
+      if (!people.has(key)) people.set(key, code(people.size + 1));
+      return people.get(key)!;
+    },
+    settle: text => {
+      const order = new Map<string, string>();
+      // A name that a long title was cut off in says nothing of whom it was.
+      return text.replace(/\bcontributor-\d{1,5}(?!\d)/g, "contributor-").replace(/\bcontributor-\d{6}\b/g, given => { if (!order.has(given)) order.set(given, code(order.size + 1)); return order.get(given)!; });
+    },
+  };
+}
+
 const CODE = /^contributor-[0-9a-f]{6}$/;
 // What ends a file name is not the end of an address: "logo@2x.png", "app@next.config.js".
 const EMAIL = /(?<![\p{L}\p{N}._%+-])([\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}([a-z]{2,24}))(?![\p{L}\p{N}-])/giu;

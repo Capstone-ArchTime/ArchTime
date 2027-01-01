@@ -2,7 +2,7 @@
 import "./setup-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorName, contributorNames, withoutEmails } from "../src/domain/mentor/contributors.ts";
+import { authorName, contributorNames, contributorsInOrder, withoutEmails } from "../src/domain/mentor/contributors.ts";
 import { ChatHistoryUseCases } from "../src/application/use-cases/llm/ChatHistoryUseCases.ts";
 import { DOCUMENT_REF, mentorProjectData, ProjectChatUseCase } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 
@@ -43,13 +43,36 @@ test("the project data of every version, RQ2's too, holds no address", async () 
   }
 });
 
+test("the text of an evaluation is the same on every machine: no secret, no address, people numbered as they appear", async () => {
+  const other = "binh@people.example", late = (ms, f) => async (...a) => { await new Promise(r => setTimeout(r, ms)); return f(...a); };
+  const text = async (version, secret, delay) => {
+    const saved = process.env.LLM_SECRET_KEY; process.env.LLM_SECRET_KEY = secret;
+    try {
+      const s = source(), people = contributorsInOrder();
+      // Two people, read in another order on each machine.
+      const data = { ...s, recentSnapshots: late(delay ? 15 : 0, async () => [snap("b2c3d4e", { author: other }), snap("a1b2c3d")]), recentEvidences: late(delay ? 0 : 15, s.recentEvidences), topChanges: async () => [{ hash: "a1b2c3d", date: new Date("2026-01-02"), author: MAIL, title: "x", depAdded: 1, depRemoved: 0, files: 3 }] };
+      return people.settle((await mentorProjectData(project, data, { version, names: people.name })).context.text);
+    } finally { if (saved === undefined) delete process.env.LLM_SECRET_KEY; else process.env.LLM_SECRET_KEY = saved; }
+  };
+  for (const version of ["1.2", "1.3"]) {
+    const [one, two] = [await text(version, "machine-a", false), await text(version, "machine-b", true)];
+    assert.equal(one, two, version); assert.doesNotMatch(one, ANY);
+    assert.match(one, /contributor-000001[\s\S]*contributor-000002/); assert.doesNotMatch(one, /contributor-00000[3-9]/);
+  }
+  const { name: call, settle } = contributorsInOrder();
+  assert.equal(call(MAIL), call(` ${MAIL.toUpperCase()}`)); const second = call(other);
+  assert.equal(settle(`${second} then ${call(MAIL)} then ${second}, contributor-0000…`), "contributor-000001 then contributor-000002 then contributor-000001, contributor-…");
+  const app = async key => { process.env.LLM_SECRET_KEY = key; try { return (await mentorProjectData(project, source(), { version: "1.4" })).context.text; } finally { delete process.env.LLM_SECRET_KEY; } };
+  assert.notEqual(await app("machine-a"), await app("machine-b"), "the app goes on naming people with its own key");
+});
+
 /** A mentor whose outside model (as Gemini is called) repeats an address it was told. */
 function mentor(reply, { total = 2, block } = {}) {
   const sent = [], saved = [], logged = [];
   const useCase = new ProjectChatUseCase(
     { assertCanAppend: async () => {}, append: async x => { saved.push(x); return { id: "c", title: "t" }; } },
     { record: async x => { logged.push(x); } }, { among: async () => [{ hash: "a1b2c3d", fullHash: "a1b2c3d".padEnd(40, "0"), date: new Date("2026-01-02"), depAdded: 1, depRemoved: 0 }] }, { today: async () => 0 },
-    { data: source(total), snapshot: { describe: async () => block }, credits: { assertAvailable: async () => {}, assertPriced: async () => {} },
+    { data: source(total), snapshot: { describe: async () => block }, credits: { assertAvailable: async () => {} },
       models: { resolveForProject: async () => ({ modelId: null, modelKey: "g", pricing: null, client: { info: { provider: "gemini", model: "gemini-3.5-flash", host: "h", external: true }, complete: async messages => { sent.push(messages); return reply; } } }) } });
   return { useCase, sent, saved, logged };
 }

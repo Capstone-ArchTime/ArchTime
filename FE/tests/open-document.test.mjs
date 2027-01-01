@@ -168,15 +168,20 @@ test('a source opens in the path its question was asked in, with the step it has
 test('the label check says what kept, lowered or lacks a label, in both languages', async () => {
   const check = readLabelCheck({ downgraded: 0, removedCitations: [], inherited: 1, unlabelled: 2, mismatched: 1, general: 2, modelLabels: { FACT: 3 } });
   assert.deepEqual(check, { downgraded: 0, removedCitations: [], inherited: 1, unlabelled: 2, mismatched: 1, general: 2 });
-  assert.match(labelCheckNote(readLabelCheck({ downgraded: 0, removedCitations: [], reasons: 1, verified: 2 })), /1 claim marked FACT gave a reason.*2 points without a label match/);
+  assert.match(labelCheckNote(readLabelCheck({ downgraded: 0, removedCitations: [], reasons: 1, verified: 2 })), /1 claim marked FACT gave a reason.*ArchTime, not the model, added FACT to 2 points after comparing only numbers and dates.*was not checked/);
   assert.match(labelCheckNote({ downgraded: 0, removedCitations: [], general: 1 }), /1 claim is about the whole history.*not FACT/);
-  assert.match(labelCheckNote(check), /1 claim marked FACT gave numbers.*2 claims are about the whole history.*1 claim keeps FACT.*2 points have no label/);
+  assert.match(labelCheckNote(check), /1 claim marked FACT does not agree with the commit it cites, or cannot be checked.*2 claims are about the whole history.*1 claim keeps FACT.*2 points have no label/);
   assert.deepEqual(readLabelCheck({ downgraded: 1, removedCitations: [], inherited: -1, unlabelled: 'x' }), { downgraded: 1, removedCitations: [] });
   await setLanguage('vi');
   try {
-    assert.match(labelCheckNote(check), /trái với commit.*toàn bộ lịch sử.*giữ nhãn FACT.*không có nhãn/);
+    assert.match(labelCheckNote(check), /trái với commit.*không đối chiếu được.*toàn bộ lịch sử.*giữ nhãn FACT.*không có nhãn/);
+    // FACT the server added to a point says what was compared, never that the point matches the commit.
+    const added = labelCheckNote(readLabelCheck({ downgraded: 0, removedCitations: [], verified: 1 }));
+    assert.match(added, /ArchTime, không phải mô hình.*chỉ so số và ngày.*chưa được kiểm tra/);
+    assert.doesNotMatch(added, /khớp/);
     for (const text of ['No AI model is set up on this server. Ask a system administrator to add one.', 'Failed: The AI model cannot be used right now. Ask a system administrator to check the AI model settings.', 'This document is not in the learning path you were given.'])
       assert.doesNotMatch(localizeServerMessage(text), /Ask a|document/, text);
     assert.match(localizeServerMessage('This model has no price yet, and your personal space has used the 100 runs a month allowed on such models. Ask a system administrator to enter its price, or choose a model that has one.', 'AI_UNPRICED_LIMIT'), /100 lượt.*khai giá/);
+    assert.match(localizeServerMessage('Many AI requests are starting at once. Try again in a moment.'), /nhiều yêu cầu AI/);
   } finally { await setLanguage('en'); }
 });

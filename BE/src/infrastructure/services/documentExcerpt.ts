@@ -6,9 +6,9 @@ import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MAX_MATERIAL_BYTES, type UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
-import { asksOverview } from "../../domain/mentor/documentFollowUp.js";
+import { asksOverview, questionOf } from "../../domain/mentor/documentFollowUp.js";
 import { asksForPicture } from "../../domain/mentor/answerFormat.js";
-import { AppError, BadRequestError, BusyError, CancelledError } from "../../shared/errors/AppError.js";
+import { AppError, BadRequestError, BusyError, CancelledError, ReasonedError } from "../../shared/errors/AppError.js";
 
 // Reuse only the OCR layer. Each call must still open the authorized GridFS file.
 const cache=new Map<string,{text:string;words:Word[];lines:string[]}[]>();
@@ -38,6 +38,25 @@ function place(signal?:AbortSignal):Promise<void> {
 /** The place goes straight to the next in line, so nobody who asks later can take it. */
 function free(){const next=line.shift();if(next)next.start();else active--;}
 
+/**
+ * Memory of a reader, in MB. Run from the sources (development, tests) the process also compiles them, and with 192 MB it was at its
+ * limit: one scan in a few ended it. The compiled server keeps what it had. ARCHTIME_READER_HEAP_MB sets another value for both.
+ */
+export const readerHeapMb=(source:boolean,env:NodeJS.ProcessEnv=process.env)=>{
+  const set=env.ARCHTIME_READER_HEAP_MB?.trim() ?? "";
+  return /^\d{1,5}$/.test(set) && +set>=16 ? Math.min(+set,4096) : source ? 384 : 192;
+};
+type Cause="memory"|"timeout"|"ocr"|"start"|"stopped";
+/** The reader ended before it was done. That says nothing about the file, which may be read the next time. The cause is for the log. */
+function readerFailed(cause:Cause,about:string):ReasonedError {
+  console.warn(`[mentor] the document reader ended early (${cause}): ${about}`);
+  return new ReasonedError(503,"SERVICE_UNAVAILABLE","Máy chủ chưa đọc xong tài liệu này. Vui lòng hỏi lại sau ít giây; nếu vẫn vậy, hãy báo quản trị viên.","document_reader_failed",10);
+}
+class UnreadableDocumentError extends ReasonedError {
+  constructor(){super(400,"BAD_REQUEST","Không đọc được nội dung. Kiểm tra tệp, mật khẩu và số trang cần đọc.","document_unreadable");}
+}
+
+/** The sections of a document; none when it is damaged or holds nothing that can be read. Throws when the reader itself failed. */
 export async function extract(bytes:Buffer, type:UploadedMaterialType,question="",signal?:AbortSignal):Promise<Section[]> {
   if (bytes.length>MAX_MATERIAL_BYTES) throw new BadRequestError("Document too large.");
   const source = import.meta.url.endsWith(".ts");
@@ -47,10 +66,15 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
   await place(signal);
   if(signal?.aborted){free();throw new CancelledError();}
   return new Promise<Section[]>((resolve,reject)=>{
-      const child=fork(worker,[],{execArgv:["--max-old-space-size=192",...(source?["--import","tsx"]:[])],
-        serialization:"advanced",stdio:["ignore","ignore","ignore","ipc"],windowsHide:true,
+      const child=fork(worker,[],{execArgv:[`--max-old-space-size=${readerHeapMb(source)}`,...(source?["--import","tsx"]:[])],
+        serialization:"advanced",stdio:["ignore","ignore","pipe","ipc"],windowsHide:true,
         env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP}});
-      let timer=setTimeout(()=>{child.kill();resolve([]);},30000);
+      const began=Date.now();
+      let late=false, last="";
+      // Only its last words are kept, to tell want of memory from the rest; they can name folders of the server, so they are not logged.
+      child.stderr?.setEncoding("utf8").on("data",(text:string)=>{last=(last+text).slice(-4000);});
+      const expire=()=>{late=true;child.kill();};
+      let timer=setTimeout(expire,30000);
       let notify:NodeJS.Timeout|undefined;
       let indexing=false;
       let finished=false;
@@ -65,8 +89,14 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
       };
       const stop=()=>{child.kill();done();reject(new CancelledError());};
       signal?.addEventListener("abort",stop,{once:true});
-      child.once("error",err=>{if(!child.pid)done();reject(err);});
-      child.once("exit",()=>{done();resolve([]);});
+      const fail=(cause:Cause,how="")=>reject(readerFailed(cause,`${type}, ${Math.ceil(bytes.length/1024)} KB, after ${Date.now()-began} ms${how}`));
+      child.once("error",()=>{if(!child.pid){done();fail("start");}});
+      // "close" comes after its last words; 134 and SIGABRT are how Node ends when its heap is full.
+      child.once("close",(code,signalled)=>{
+        if(finished)return;
+        done();
+        fail(late ? "timeout" : code===134 || signalled==="SIGABRT" || /heap out of memory|allocation failed/iu.test(last) ? "memory" : "stopped",`, exit code ${code ?? "none"}${signalled ? `, ${signalled}` : ""}`);
+      });
       child.on("message",(result:unknown)=>{
         if(key && result && typeof result==="object"){
           if("indexing" in result){
@@ -74,7 +104,7 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
             pending.add(key);
             indexing=true;
             clearTimeout(timer);
-            timer=setTimeout(()=>child.kill(),300000);
+            timer=setTimeout(expire,300000);
             notify=setTimeout(()=>reject(busy()),20000);
             return;
           }
@@ -88,11 +118,12 @@ export async function extract(bytes:Buffer, type:UploadedMaterialType,question="
         }
         child.kill();
         done();
+        if(result && typeof result==="object" && "failed" in result){fail(result.failed==="memory" ? "memory" : "ocr");return;}
         resolve(Array.isArray(result)?result:[]);
       });
       const requested=Number(question.match(/(?<!\p{L})(?:page|trang|slide|(?<!mô\s+)hình|ảnh|figure|image)\s*(\d+)/iu)?.[1]) || 0;
       const visual=asksForPicture(question);
-      child.send({bytes,type,requested,visual,cached:cache.get(key),question:question.slice(0,1500)},err=>{if(err){child.kill();reject(err);}});
+      child.send({bytes,type,requested,visual,cached:cache.get(key),question:question.slice(0,1500)},err=>{if(err)child.kill();});
     });
 }
 
@@ -202,7 +233,7 @@ async function openMaterial(store:Pick<MongoMaterialStore,"open">,projectId:stri
   }
   const bytes=Buffer.concat(chunks);
   const sections=await extract(bytes,file.type,question,signal);
-  if(!sections.length)throw new BadRequestError("Không đọc được nội dung. Kiểm tra tệp, mật khẩu và số trang cần đọc.");
+  if(!sections.length)throw new UnreadableDocumentError();
   return {name:file.name.replace(/[^\p{L}\p{N} ._()-]/gu," "),type:file.type,sections,
     fileId:file.fileId,title:file.name,preview:file.type==="pdf" ? null : await previews?.index(createHash("sha256").update(bytes).digest("hex"))};
 }
@@ -226,7 +257,7 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
   const file=files[0];
   const sections=file.sections;
   // A follow-up is searched with the questions before it; the last line is the question itself.
-  const whole=asksOverview(question.split("\n").at(-1)!);
+  const whole=asksOverview(questionOf(question));
   if(files.length>1 || (sections.length>3 && process.env.MENTOR_EMBED_MODEL && !whole)){
     const found={...await retrieve(files,question,projectId,signal),unread};
     return files.length>1 ? found : {...found,restore:(answer:string)=>restoreNames(answer,found.text,question)};

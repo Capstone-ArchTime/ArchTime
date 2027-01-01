@@ -43,6 +43,7 @@ import { LlmModelRegistry } from "../src/infrastructure/llm/registry.js";
 import { mentorProjectData, SYSTEM_PROMPT } from "../src/application/use-cases/llm/ProjectChatUseCase.js";
 import { mentorData } from "../src/infrastructure/services/projectChatSources.js";
 import { citedHashes, minedCommitMatcher } from "../src/domain/mentor/claimLabels.js";
+import { contributorsInOrder } from "../src/domain/mentor/contributors.js";
 import {
   agreementOf, pendingClaims, sheetProblems, answerFileName, answerIdOf, buildSheets, comparisonsOf, CONDITIONS, finalVerdicts, fingerprint, messagesFor, metricsOf, mixedRuns, parseCsv,
   postProcess, promptVersionOf, renderReport, RQ2_CITATION_RULE, toCsv,
@@ -124,7 +125,11 @@ async function preflight(a: Args) {
   const doc = await ProjectModel.findById(a.project).lean<{ _id: unknown; name: string; description?: string; repoUrl: string }>();
   const project = doc ? { id: String(doc._id), name: doc.name, description: doc.description, repoUrl: doc.repoUrl } : null;
   // The protocol's own version of the project data, not the app's default, which has moved on (1.4).
-  const data = project ? await mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION }) : null;
+  // People are numbered by their place in it, not named with this server's key: the same history gives the same text, and so the same
+  // fingerprint, on every machine (docs/rq2-protocol.md, 1.3.13).
+  const people = contributorsInOrder();
+  const data = project ? await mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION, names: people.name }) : null;
+  if (data) data.context.text = people.settle(data.context.text);
   let model: { id: string } | { error: string };
   let resolved: Awaited<ReturnType<typeof LlmModelRegistry.resolve>> | null = null;
   try {

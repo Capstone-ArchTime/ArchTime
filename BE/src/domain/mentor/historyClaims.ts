@@ -49,18 +49,94 @@ const normal = (text: string) => text.normalize("NFC");
 const unquoted = (text: string) => text.replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/gu, " ");
 const SUBJECT = /\b(?:architectur\w*|structural|dependenc\w*|imports?)\b|kiến\s+trúc|cấu\s+trúc|phụ\s+thuộc/iu;
 const CHANGE = /\bchang\w*|\brefactor\w*|thay\s+đổi/iu;
-const LATEST = /\b(?:most\s+recent(?:ly)?|latest|newest|last)\b|gần\s+(?:đây\s+)?nhất|mới\s+nhất|cuối\s+cùng/iu;
-const FIRST = /\b(?:first|earliest|oldest)\b|đầu\s+tiên|sớm\s+nhất|cũ\s+nhất/iu;
-const LARGEST = /\b(?:largest|biggest)\b|\bmost\b(?!\s+recent)|lớn\s+nhất|nhiều\s+nhất/iu;
+const LATEST = /\b(?:most\s+recent(?:ly)?|latest|newest|last|final)\b|gần\s+(?:đây\s+)?nhất|mới\s+(?:đây\s+)?nhất|(?:lần\s+)?cuối\s+cùng|lần\s+cuối|sau\s+cùng/iu;
+const FIRST = /\b(?:first|earliest|oldest|initial)\b|đầu\s+tiên|lần\s+đầu|sớm\s+nhất|cũ\s+nhất/iu;
+const LARGEST = /\b(?:largest|biggest|greatest)\b|\bmost\b(?!\s+recent)|(?:lớn|to)\s+nhất|nhiều\s+nhất/iu;
 const REMOVAL = /\bremov\w*|\bdrop\w*|(?<!\p{L})(?:xóa|xoá|bỏ|gỡ)(?!\p{L})/iu;
-// A claim about a part of the history (a year, a person, a file, the commits listed) is another claim: it is left alone.
-const NARROWED = /\b(?:listed|shown|among|before|after|until|since|prior|as\s+of|second|next|previous|other|branch|component|between|file\s+`)\b|\bin\s+\d{4}\b|(?<!\p{L})(?:trước|sau|trong\s+số|tính\s+đến|thứ\s+hai|kế\s+tiếp|khác|nhánh|thành\s+phần|năm\s+\d{4}|giữa\s+các\s+thành)(?!\p{L})|[\w-]+\/[\w./-]+/iu;
+// A claim about a part of the history (a module, a person, a year, the commits listed) is another claim, and no list of such
+// words is ever complete. So it is the other way round: what is said is compared with the whole history only when every word of
+// it is one of these. Whatever else it says, in any language, may narrow it, and then it is left alone.
+const WHOLE_SCOPE = new RegExp([
+  // The thing asked about.
+  "(?:system(?:['’]s)?\\s+)?architectur(?:e|al|ally)", "structur(?:e|al|ally)", "(?:source\\s+)?file\\s+(?:dependenc(?:y|ies)|imports?)", "dependenc(?:y|ies)", "imports?",
+  "chang(?:e|es|ed|ing)", "refactor(?:s|ed|ing|ings)?", "most\\s+recent(?:ly)?", "latest", "newest", "last", "first", "earliest", "oldest", "final", "initial", "very", "time", "largest", "biggest", "greatest", "most", "single", "overall", "by\\s+far", "by\\s+size",
+  "commits?", "happen(?:ed|s)?", "occur(?:red|s)?", "ma(?:de|ke)", "took\\s+place", "ever", "so\\s+far", "(?:the\\s+)?dates?\\s+of", "mined",
+  // The whole of it, in so many words.
+  "(?:this|the|our|whole|entire|full|complete|mined|all\\s+of)", "(?:project|repo|repository|code\\s*base|workspace)(?:['’]s)?", "history",
+  // Words that hold a question together.
+  "when", "what", "which", "was", "were", "is", "are", "did", "does", "do", "has", "have", "had", "been", "that", "a", "an", "of", "in", "to", "it", "we", "and", "please", "tell", "me", "us", "show", "give", "name", "find", "identify", "can", "could", "you", "hi", "hello", "thanks", "thank",
+  "(?:tổng\\s+thể\\s+)?kiến\\s+trúc(?:\\s+(?:của\\s+)?hệ\\s+thống)?", "cấu\\s+trúc", "phụ\\s+thuộc", "giữa\\s+các\\s+tệp(?:\\s+mã\\s+nguồn)?", "thay\\s+đổi", "đổi", "gần\\s+(?:đây\\s+)?nhất", "mới\\s+(?:đây\\s+)?nhất", "(?:lần\\s+)?cuối\\s+cùng", "lần\\s+cuối", "sau\\s+cùng", "lần\\s+đầu", "đầu\\s+tiên", "sớm\\s+nhất", "cũ\\s+nhất", "(?:lớn|to)\\s+nhất", "nhiều\\s+nhất",
+  "(?:toàn\\s+bộ|cả|toàn|suốt)", "(?:dự\\s+án|kho\\s+mã(?:\\s+nguồn)?)(?:\\s+này)?", "lịch\\s+sử", "(?:đã|được)\\s+mine", "bị", "được", "đã", "là", "gì", "nào", "những", "các", "khi\\s+nào", "bao\\s+giờ", "lúc\\s+nào", "hồi\\s+nào", "(?:vào\\s+)?ngày\\s+nào", "lần", "của", "trong", "có", "và", "về", "cái", "ở", "hãy", "xin", "cho\\s+(?:tôi|mình|em)\\s+(?:biết|xem)", "xảy\\s+ra", "diễn\\s+ra", "làm", "khiến", "xin\\s+chào", "cảm\\s+ơn",
+  // How people ask: these change neither what is asked nor of what. Whole phrases where one word could say more ("I" in "I made").
+  "(?:what|when|which|who|that|it|here)['’]s", "i(?:['’]d|\\s+would)?\\s+(?:just\\s+)?(?:want|like|need|wish|love)\\s+to\\s+(?:know|see|understand|hear|learn|ask)", "i(?:['’]m|\\s+am)\\s+(?:curious|wondering|interested)(?:\\s+(?:about|in))?", "i\\s+wonder", "(?:help|let)\\s+(?:me|us)\\s+(?:know|see|understand)", "do\\s+you\\s+know",
+  "explain", "describe", "summari[sz]e", "walk\\s+(?:me|us)\\s+through", "about", "would", "will", "should", "(?:in\\s+)?(?:more\\s+|full\\s+|some\\s+)?details?", "in\\s+(?:short|brief|general|total)", "briefly", "exactly", "please", "why", "how(?:\\s+(?:big|large))?", "(?:by\\s+)?who(?:m)?", "made\\s+(?:it|that|this)", "did\\s+(?:it|that|this)", "its\\s+(?:author|date|title)", "the\\s+author", "be", "there", "for\\s+(?:me|us)", "(?:as\\s+of|until|up\\s+to|till)\\s+(?:now|today)", "to\\s+date", "now", "ok(?:ay)?", "hey", "so",
+  "vậy", "thế", "ạ", "nhé", "nha", "nhỉ", "hả", "à", "ơi", "dạ", "thưa", "với", "(?:cho\\s+)?(?:tôi|mình|em|tớ|chúng\\s+(?:tôi|mình|em))\\s+(?:muốn|cần)\\s+(?:biết|hỏi|xem|hiểu)(?:\\s+về)?", "(?:cho\\s+(?:tôi|mình|em|tớ|chúng\\s+(?:tôi|mình|em))\\s+)?hỏi", // A request: "kể mình nghe", "nói cho em biết", "chỉ giúp tớ xem". "Của tôi" and "do em" are none, and stay.
+  "(?:(?:kể|nói|chỉ|báo|nhắc|bảo|đọc|tìm|xem)(?:\\s+(?:lại|rõ))?|(?:kể|nói|chỉ|báo|nhắc|bảo|tìm|xem)\\s+(?:giúp|giùm|hộ|cho)|giúp|giùm|hộ|cho)(?:\\s+(?:tôi|mình|em|tớ|anh|chị|bọn\\s+(?:tôi|mình|em)|chúng\\s+(?:tôi|mình|em|ta)))?(?:\\s+(?:biết|xem|hỏi|nghe|hiểu|rõ|với))*", "nghe", "đi", "luôn", "nào", "nhá",
+  "giải\\s+thích", "trình\\s+bày", "mô\\s+tả", "tóm\\s+tắt", "nói(?:\\s+(?:rõ|về))?", "nêu", "chi\\s+tiết", "cụ\\s+thể", "ngắn\\s+gọn", "rõ(?:\\s+hơn)?", "vì\\s+sao", "tại\\s+sao", "như\\s+thế\\s+nào", "thế\\s+nào", "ra\\s+sao", "(?:do\\s+)?(?:ai|người\\s+nào)(?:\\s+(?:đã\\s+)?(?:làm|thực\\s+hiện|tạo)(?:\\s+ra)?)?", "bạn", "có\\s+thể", "(?:được\\s+)?không(?=[\\s?.!]*$)", "(?:từ\\s+trước\\s+|tính\\s+|cho\\s+)?(?:đến|tới)\\s+(?:nay|giờ)", "này",
+].sort((a, b) => b.length - a.length).map(w => `(?<![\\p{L}\\p{N}_])(?:${w})(?![\\p{L}\\p{N}_])`).join("|"), "giu");
+/** What an answer says around the commit it names, besides the words above. */
+const ANSWER_WORDS = /(?<![\p{L}\p{N}_])(?:here|again|identified|as|based\s+on|according\s+to|from|recorded|data|removes?|removed|removal|dropped|theo|dữ\s+liệu|xóa|xoá|bỏ|gỡ|đó|nhất|ghi\s+nhận)(?![\p{L}\p{N}_])/giu;
+/** Nothing is left but signs: `-` and `/` between letters are gone with the words, a path or a name is not. */
+const nothingElse = (text: string) => !/[\p{L}\p{N}`@#/\\]/u.test(text);
+
+/**
+ * The text without the words of a list. One with a capital in the middle of a sentence is a name ("by An") and stays, unless the
+ * text is written in capitals throughout, as a heading is; `strict` keeps it then too.
+ */
+export function withoutWords(text: string, words: RegExp, strict = false, by: (word: string) => string = () => " "): string {
+  const all = text.match(/\p{L}+/gu) ?? [], heading = !strict && all.filter(w => /^\p{Lu}/u.test(w)).length * 2 > all.length;
+  return text.replace(words, (...m: unknown[]) => {
+    const word = m[0] as string, at = m.find((x, i) => i > 0 && typeof x === "number") as number;
+    return !heading && /^\p{Lu}/u.test(word) && !/^I(?![\p{L}\p{N}])/u.test(word) && /[\p{Ll}\p{N}]\s+$/u.test(text.slice(0, at)) ? word : by(word);
+  });
+}
+
+/** Whether what somebody asks is for certain about the whole mined history, and not about a part of it. */
+export const asksWholeHistory = (question: string): boolean => nothingElse(withoutWords(normal(question), WHOLE_SCOPE));
+
+// Words that say by themselves that only a part is meant.
+const PART = new RegExp([
+  "[`@#/\\\\\\d]", "\\b(?:modules?|packages?|folders?|director(?:y|ies)|components?|services?|layers?|class(?:es)?|areas?|parts?|branch(?:es)?|teams?|contributors?|authors?|developers?|files?)\\b",
+  "\\b(?:second|third|fourth|next|previous|other|another|except|besides|excluding|before|after|since|during|between|among|within|inside|today|yesterday|recently|years?|months?|weeks?|days?|quarters?|sprints?|releases?|versions?|related|involving|regarding|concerning|affecting|i|my|mine|he|she|they|his|her|their)\\b",
+  "(?<!\\p{L})(?:mô\\s*-?\\s*đun|gói|thư\\s+mục|thành\\s+phần|dịch\\s+vụ|lớp|tầng|phần|nhánh|nhóm|tác\\s+giả|người|tệp|thứ|nhì|trước|sau|ngoài|trừ|giữa|khoảng|hôm|tuần|tháng|năm|quý|ngày|phiên\\s+bản|liên\\s+quan|thuộc)(?!\\p{L})",
+].join("|"), "iu");
+/** Somebody who did it: "mình đã làm". The same word in "kể mình nghe" asks and narrows nothing. */
+const DOER = /(?<!\p{L})(?:tôi|mình|em|tớ|anh|chị|ta)\s+(?:đã|vừa|từng|tự|làm|tạo|sửa|viết|commit|thực\s+hiện|phụ\s+trách)(?!\p{L})/iu;
+// "in payments", "trong thanh toán": what stands behind such a word and is none of the words above is a part of the project.
+const PLACE = /(?<![\p{L}\p{N}_])(?:in|of|to|for|by|on|from|at|with|under|that|which|where|trong|của|ở|cho|về|do|bởi|tại|từ|mà)\s+(?:(?:the|a|an|our|this|that|các|những|phần)\s+)*[\p{L}\p{N}]/iu;
+const JOINS = /^(?:in|of|to|for|by|on|from|at|with|under|that|which|where|the|a|an|our|this|trong|của|ở|cho|về|do|bởi|tại|từ|mà|các|những)$/iu;
+/**
+ * Of what somebody asks. "whole": the mined history, for certain. "part": something narrows it, and a right answer names another commit.
+ * "unsure": there are words that nobody here knows; no list is complete, so then the answer is neither corrected nor called wrong.
+ */
+export function questionScope(question: string): "whole" | "part" | "unsure" {
+  if (asksWholeHistory(question)) return "whole";
+  const text = normal(question), left = withoutWords(text, WHOLE_SCOPE, false, w => (JOINS.test(w) ? w : " · "));
+  return PART.test(left) || DOER.test(text) || PLACE.test(left) ? "part" : "unsure";
+}
+
+// Behind the commit an answer may describe it: "..., which split the store". What stands there and limits the claim makes it narrow.
+const DESCRIBES = /^(?:[,;:.()–—-]|\s)*(?:on|ngày|vào(?:\s+ngày)?)?\s*\(?\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})?\s*\)?\s*(?:$|[.,;:(–—-]|(?:which|that|with|it|and|when|was|với|và|khi|đã)(?!\p{L}))/iu;
+const LIMITS = /(?<!\p{L})(?:in|within|inside|for|by|of|from|among|during|since|before|after|until|under|trong|của|ở|thuộc|do|bởi|từ|trước|sau|kể\s+từ)(?!\p{L})/iu;
+/** Whether a sentence of an answer speaks for certain of the whole history. */
+function saysWholeHistory(sentence: string): boolean {
+  const text = sentence.replace(/\[(?:FACT|INFERENCE|UNKNOWN)\]/gu, " ").replace(/^\s*(?:[-*•+]|\d+[.)])\s+/u, "");
+  const at = /`?\b[0-9a-f]{7,40}\b`?/iu.exec(text);
+  if (!at) return false;
+  const before = text.slice(0, at.index), after = text.slice(at.index + at[0].length);
+  if (!nothingElse(withoutWords(before, WHOLE_SCOPE).replace(ANSWER_WORDS, " "))) return false;
+  if (!nothingElse(after.replace(/(?<!\p{L})(?:on|with|ngày|vào|với)(?!\p{L})/giu, " ").replace(/\+\d+\s*\/\s*-\d+/gu, " ").replace(/\b\d{4}-\d{2}-\d{2}\b/gu, " ").replace(WHOLE_SCOPE, " ").replace(ANSWER_WORDS, " "))) {
+    const first = after.replace(/\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}/gu, " ").replace(/(?<!\p{L})on(?!\p{L})/giu, " ");
+    return DESCRIBES.test(after) && !LIMITS.test(first);
+  }
+  return true;
+}
 
 // "The newest commit changed no dependency" is about that commit, and not about the newest change.
 const OF_COMMIT = /\b(?:most\s+recent|latest|newest|last|first|earliest|oldest)\s+(?:mined\s+)?(?:commit|snapshot|release|version)\b(?!\s+(?:that|which|to)\b)|(?:commit|snapshot|phiên\s+bản)\s+(?:được\s+mine\s+|đã\s+mine\s+)?(?:gần\s+(?:đây\s+)?nhất|mới\s+nhất|cuối\s+cùng|đầu\s+tiên|cũ\s+nhất|sớm\s+nhất)/iu;
 /** Which change a text speaks of, when it is the latest, first or largest of the whole history. */
 function changeKind(text: string): "latest" | "first" | "largest" | null {
-  if (!SUBJECT.test(text) || !CHANGE.test(text) || NARROWED.test(text) || OF_COMMIT.test(text)) return null;
+  if (!SUBJECT.test(text) || !CHANGE.test(text) || OF_COMMIT.test(text)) return null;
   const kinds = [LATEST, FIRST, LARGEST].map(r => r.test(text));
   return kinds.filter(Boolean).length !== 1 ? null : kinds[0] ? "latest" : kinds[1] ? "first" : "largest";
 }
@@ -71,9 +147,32 @@ const changeOf = (kind: "latest" | "first" | "largest", h: ChangeHistory) => (ki
 
 const sentences = (line: string) => line.split(/(?<=[.!?])\s+(?=\S)/u);
 
+/** Whether a text says which one is the latest, the first or the largest. */
+export const namesExtreme = (text: string): boolean => [LATEST, FIRST, LARGEST].some(r => r.test(unquoted(normal(text))));
+
+/** Whether the history shows that the commit is what a claim calls it: the latest, first or largest change, the latest removal, or the newest or oldest commit. */
+export function settledByHistory(claim: string, hash: string, h: ChangeHistory): boolean {
+  const text = unquoted(normal(claim)), is = (c: DatedChange | null | undefined) => !!c && short(c.hash) === short(hash);
+  const kinds = [LATEST, FIRST, LARGEST].map(r => r.test(text));
+  if (kinds.filter(Boolean).length !== 1) return false;
+  if (OF_COMMIT.test(text)) return kinds[0] ? is(h.head) : kinds[1] && is(h.start);
+  if (!SUBJECT.test(text)) return false;
+  // What is said before the commit says which change is meant; behind it, what that one did.
+  const at = text.search(/\b[0-9a-f]{7,40}\b/iu), before = at > 0 ? text.slice(0, at) : text;
+  const removal = REMOVAL.test(before);
+  if (removal && kinds[0] && (!CHANGE.test(before) || /\b(?:that|which|to)\s+(?:\w+\s+)?(?:remov|drop)/iu.test(before))) return is(h.lastRemoval);
+  if ((removal && !kinds[0]) || (kinds[2] && /\badd\w*|(?<!\p{L})thêm(?!\p{L})/iu.test(before))) return false;
+  const kind = changeKind(text);
+  if (kind !== "largest") return !!kind && is(changeOf(kind, h));
+  const most = h.largest;
+  return !!most && (is(most) || h.newest.some(c => is(c) && c.added + c.removed === most.added + most.removed));
+}
+
 /** The change a sentence gives as the latest, first or largest when the data has another one; null when it is right or not such a claim. */
 export function wrongChange(sentence: string, h: ChangeHistory): WrongChange | null {
-  const text = unquoted(normal(sentence)), cited = [...new Set(citedHashes(text, "names-apart").map(short))];
+  const text = unquoted(normal(sentence));
+  if (!saysWholeHistory(text)) return null;
+  const cited = [...new Set(citedHashes(text, "names-apart").map(short))];
   const kind = cited.length === 1 ? changeKind(text) : null;
   if (!kind) return null;
   const removal = REMOVAL.test(text);
@@ -90,11 +189,11 @@ export function wrongChange(sentence: string, h: ChangeHistory): WrongChange | n
 
 /**
  * The change a question asks for when the answer does not name it. A short answer may be a hash alone, which claims nothing by
- * itself; what it was given as is in the question.
+ * itself; what it was given as is in the question. `sure`: only for a question about the whole history for certain.
  */
-export function missedChange(question: string, answer: string, h: ChangeHistory): WrongChange | null {
+export function missedChange(question: string, answer: string, h: ChangeHistory, sure = true): WrongChange | null {
   const text = unquoted(normal(question));
-  if (WHY.test(text) || REMOVAL.test(text) || citedHashes(text, "names-apart").length) return null;
+  if (WHY.test(text) || REMOVAL.test(text) || citedHashes(text, "names-apart").length || (sure ? !asksWholeHistory(question) : questionScope(question) === "part")) return null;
   const kind = changeKind(text), right = kind && changeOf(kind, h);
   if (!right) return null;
   const cited = citedHashes(answer, "names-apart").map(short);
@@ -118,6 +217,10 @@ export function rightChange(w: WrongChange, h: ChangeHistory, vi: boolean): stri
     ? `[FACT] Commit ${removal ? "bỏ" : "thay đổi"} phụ thuộc ${raw ? "(import thô) " : "giữa các tệp "}${viName} trong lịch sử đã mine là \`${short(c.hash)}\`, ngày ${day(c.date)}${title}: +${c.added}/-${c.removed}.`
     : `[FACT] The ${en} mined commit that ${removal ? "removed" : "changed"} ${unit(h.basis)} is \`${short(c.hash)}\`, ${day(c.date)}${title}: +${c.added}/-${c.removed}.`;
 }
+
+/** The same as a landmark beside an answer that may be right about a part: it says of what it speaks, and nothing of the answer. */
+export const landmark = (w: WrongChange, h: ChangeHistory, vi: boolean): string =>
+  `${vi ? "Mốc từ toàn bộ lịch sử đã mine, để đối chiếu" : "For reference, over the whole mined history"}: ${rightChange(w, h, vi).slice(7)}`;
 
 /** What to say to the model before it answers once more. */
 export const changeCorrection = (wrong: WrongChange[], h: ChangeHistory): string =>

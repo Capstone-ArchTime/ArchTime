@@ -3,7 +3,7 @@ import type { DraftLanguage } from "../../domain/onboarding/draft.js";
 import type { OnboardingAiDraft } from "../../domain/onboarding/guideView.js";
 import { applyProse, writeProse, type ProseFacts } from "../../domain/onboarding/prose.js";
 import { LlmModelRegistry } from "../llm/registry.js";
-import { AiCreditService } from "./AiCreditService.js";
+import { AiCreditService, type Release } from "./AiCreditService.js";
 import { LlmRunService } from "./LlmRunService.js";
 import { aiFailure } from "../../application/services/aiFailure.js";
 import { OnboardingGuideService } from "./OnboardingGuideService.js";
@@ -21,7 +21,6 @@ export class OnboardingProseService {
   static async write(projectId: string, userId: string, input: { language: DraftLanguage; modelId?: string; signal?: AbortSignal }): Promise<OnboardingAiDraft> {
     await AiCreditService.assertAvailable(projectId);
     const model = await LlmModelRegistry.resolveForProject(projectId, input.modelId, { forUser: true });
-    await AiCreditService.assertPriced(projectId, model);
     const facts = await OnboardingGuideService.draftFacts(projectId);
     const draft = OnboardingGuideService.draftFrom(facts, input.language);
     const prose = proseFacts(facts, draft.steps.flatMap(s => (s.kind === "component" && s.componentId ? [s.componentId] : [])));
@@ -29,7 +28,9 @@ export class OnboardingProseService {
 
     if (running.has(projectId)) throw new ConflictError("The AI is already writing a draft for this workspace; wait for it to finish.");
     running.add(projectId);
+    let release: Release | undefined;
     try {
+      release = await AiCreditService.holdRun(projectId, model);
       const started = Date.now();
       const result = await writeProse({ client: model.client, facts: prose, language: input.language, signal: input.signal });
       const last = result.attempts.at(-1);
@@ -55,6 +56,7 @@ export class OnboardingProseService {
       };
     } finally {
       running.delete(projectId);
+      await release?.();
     }
   }
 }

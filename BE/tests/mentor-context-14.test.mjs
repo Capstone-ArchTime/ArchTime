@@ -69,7 +69,7 @@ test('the app gets 1.4; the research script asks for 1.3 by name, and its prefli
   assert.equal((await mentorProjectData(project, source(), { env: {} })).context.version, '1.4');
   assert.equal(RQ2_CONTEXT_VERSION, '1.3');
   const script = fs.readFileSync(new URL('../scripts/rq2.ts', import.meta.url), 'utf8');
-  assert.deepEqual(script.match(/mentorProjectData\(.*?\)/g), ['mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION })']);
+  assert.deepEqual(script.match(/mentorProjectData\(.*?\)/g), ['mentorProjectData(project, mentorData, { version: RQ2_CONTEXT_VERSION, names: people.name })']);
   assert.equal(mentorData.contextVersion, undefined, 'the research source names no version of its own');
   const context = { text: await textOf('1.4'), sha: 'x', version: '1.4', withheld: false };
   const problems = preflightProblems({ repo: 'r', questionsFile: null, runs: 3, model: { id: 'm' }, project: { found: true, snapshots: 1, evidences: 1 }, context, existing: [], mentorPrompt: '', approvedProtocol: '1.3' });

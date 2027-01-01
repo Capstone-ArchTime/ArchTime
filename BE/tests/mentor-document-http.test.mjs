@@ -156,7 +156,7 @@ test("a question that follows another gets it as context, from the same path onl
   ]);
 });
 
-test("closing the connection stops the model; nothing is saved, logged or charged", async t => {
+test("closing the connection stops the model and saves nothing; only an answer that was already given is counted, once", async t => {
   if (!need(t)) return;
   const [kiln] = await path([["kiln.docx", KILN]]);
   for (const from of [1, 2]) { // while the first answer is written, and while the second try is
@@ -168,8 +168,11 @@ test("closing the connection stops the model; nothing is saved, logged or charge
     gone.abort();
     await assert.rejects(waiting, { name: "AbortError" });
     await until(() => closed === was + 1, "the request to the model is closed");
-    go("late"); await new Promise(r => setTimeout(r, 150));
-    assert.deepEqual(await stored(), before);
+    go("late");
+    for (let i = 0; i < 100 && (await stored())[1] < before[1] + from - 1; i++) await new Promise(r => setTimeout(r, 50));
+    await new Promise(r => setTimeout(r, 150)); // and no second one comes after it
+    // Before the first answer nothing was used. When the second try is stopped, the first one has been used: one run, and no answer kept.
+    assert.deepEqual(await stored(), [before[0], before[1] + from - 1], `stopped at answer ${from}`);
   }
 });
 

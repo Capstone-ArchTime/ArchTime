@@ -4,12 +4,12 @@ import {
   type BillingSettings, type SpaceAccount, type SpaceRef,
 } from "../../domain/billing/billing.js";
 import { randomUUID } from "node:crypto";
-import { BillingSettingsModel, SeatLockModel, SpaceAccountModel } from "../database/models/BillingModels.js";
+import { BillingSettingsModel, RunSlotsModel, SeatLockModel, SpaceAccountModel } from "../database/models/BillingModels.js";
 import { LlmRunModel, UNPRICED_RUN } from "../database/models/LlmRunModel.js";
 import { ProjectModel } from "../database/models/ProjectModel.js";
 import { OrganizationMemberModel } from "../database/models/OrganizationMemberModel.js";
 import type { WorkspaceCredit } from "../../domain/interfaces/IAiCreditView.js";
-import { AppError } from "../../shared/errors/AppError.js";
+import { AppError, BusyError } from "../../shared/errors/AppError.js";
 import { priceState, type Pricing } from "../../domain/architecture/llm/metrics.js";
 
 const connected = () => mongoose.connection.readyState === 1;
@@ -24,6 +24,11 @@ export const unpricedLimit = (env: NodeJS.ProcessEnv = process.env): number | nu
   if (/^\d{1,9}$/.test(set)) return Number(set);
   throw new Error("AI_UNPRICED_MONTHLY_RUNS must be a whole number, 0 or more. Leave it out for no limit.");
 };
+/** How long a place among the month's unpriced runs is held without a sign of life: what a server that was ended leaves behind is free after that. */
+const HOLD_MS = 120_000;
+/** Gives back what a run held. Does nothing the second time. */
+export type Release = () => Promise<void>;
+const nothingHeld: Release = async () => {};
 let cached: { at: number; value: BillingSettings } | null = null;
 /** How long an organization invitation holds a seat and can be accepted; the same 7 days as project invitations by default. */
 export const invitationTtlMs = () => Math.max(1, Number(process.env.ORG_INVITATION_TTL_DAYS ?? "7") || 7) * 86_400_000;
@@ -192,17 +197,75 @@ export class AiCreditService {
     }
   }
 
+  /** The limit on unpriced runs that applies to this run, with the space it counts for; null when none does. */
+  private static async unpricedScope(projectId: string, model: { pricing?: Pricing | null; client: { info: { external: boolean } } }): Promise<{ limit: number; space: SpaceRef } | null> {
+    if (priceState(model.pricing, !model.client.info.external) !== "unset") return null;
+    const limit = unpricedLimit();
+    if (limit === null || enforcementOff() || !connected() || !(await this.settings()).enforce) return null;
+    const space = await this.spaceOfProject(projectId);
+    return space && { limit, space };
+  }
+
+  private static unpricedRefusal({ limit, space }: { limit: number; space: SpaceRef }): AppError {
+    return new AppError(402, "AI_UNPRICED_LIMIT", `This model has no price yet, and ${space.kind === "organization" ? "this organization" : "your personal space"} has used the ${limit} runs a month allowed on such models. Ask a system administrator to enter its price, or choose a model that has one.`);
+  }
+
   /**
-   * Refuses a run on an outside model without a price once the space has made the month's number of them, when one is set (402). A model with a
-   * price, one marked as free and one on this server are left to the credit.
+   * Refuses (402) when the space has made the month's number of runs on outside models without a price, those under way included, when
+   * such a number is set. Only looks: a page that says beforehand whether a run would start. A run takes its place with holdRun.
    */
   static async assertPriced(projectId: string, model: { pricing?: Pricing | null; client: { info: { external: boolean } } }): Promise<void> {
-    const limit = unpricedLimit();
-    if (limit === null || priceState(model.pricing, !model.client.info.external) !== "unset" || enforcementOff() || !connected()) return;
-    if (!(await this.settings()).enforce) return;
-    const space = await this.spaceOfProject(projectId);
-    if (!space || await this.unpricedThisMonth(space) < limit) return;
-    throw new AppError(402, "AI_UNPRICED_LIMIT", `This model has no price yet, and ${space.kind === "organization" ? "this organization" : "your personal space"} has used the ${limit} runs a month allowed on such models. Ask a system administrator to enter its price, or choose a model that has one.`);
+    const scope = await this.unpricedScope(projectId, model);
+    if (!scope) return;
+    const held = await RunSlotsModel.findById(spaceKeyOf(scope.space)).lean<{ slots?: { until: Date }[] }>();
+    const running = (held?.slots ?? []).filter(s => s.until > new Date()).length;
+    if (await this.unpricedThisMonth(scope.space) + running >= scope.limit) throw this.unpricedRefusal(scope);
+  }
+
+  /**
+   * Takes a place for one run on an outside model without a price, or refuses it (402). A model with a price, one marked as free and one
+   * on this server need none. The place is taken in one conditional write, so requests at the same time, also in several server processes,
+   * never get more places than are left. The caller gives it back once the run is recorded, whatever came of it: a run that used the
+   * model is then counted by its record, and one that did not costs nothing.
+   */
+  static async holdRun(projectId: string, model: { pricing?: Pricing | null; client: { info: { external: boolean } } }): Promise<Release> {
+    const scope = await this.unpricedScope(projectId, model);
+    if (!scope) return nothingHeld;
+    const _id = spaceKeyOf(scope.space), id = randomUUID();
+    const until = () => new Date(Date.now() + HOLD_MS);
+    let refused = false;
+    for (let attempt = 0; ; attempt++) {
+      if (attempt >= 60) throw new BusyError("Many AI requests are starting at once. Try again in a moment.", 2);
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 5 + Math.random() * 20 * Math.min(attempt, 8)));
+      // The places first, the records after: whatever ends in between has changed `rev`, and the write below does not go through.
+      const doc = await RunSlotsModel.findById(_id).lean<{ rev: number; slots: { id: string; until: Date }[] }>();
+      const live = (doc?.slots ?? []).filter(s => s.until > new Date()), recorded = await this.unpricedThisMonth(scope.space);
+      if (recorded + live.length >= scope.limit) {
+        // A run that was just recorded and has not given its place back yet is counted twice for a moment: look once more.
+        if (refused || recorded >= scope.limit) throw this.unpricedRefusal(scope);
+        refused = true;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        continue;
+      }
+      const slots = [...live, { id, until: until() }];
+      if (doc) { if ((await RunSlotsModel.updateOne({ _id, rev: doc.rev }, { $set: { slots }, $inc: { rev: 1 } })).modifiedCount === 1) break; continue; }
+      try { await RunSlotsModel.create({ _id, rev: 1, slots }); break; }
+      catch (error: any) { if (error?.code !== 11000) throw error; }
+    }
+    const beat = setInterval(() => {
+      RunSlotsModel.updateOne({ _id, "slots.id": id }, { $set: { "slots.$.until": until() } }).catch(() => { /* the next one may get through */ });
+    }, HOLD_MS / 4);
+    beat.unref();
+    let given = false;
+    return async () => {
+      if (given) return;
+      given = true;
+      clearInterval(beat);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { await RunSlotsModel.updateOne({ _id }, { $pull: { slots: { id } }, $inc: { rev: 1 } }); return; }
+        catch (error) { if (attempt === 2) console.warn("[billing] a place among the unpriced runs could not be given back; it is free again in two minutes:", error instanceof Error ? error.message : error); }
+      }
+    };
   }
 
   /** The credit a workspace runs on, as far as this viewer may see it (domain/interfaces/IAiCreditView.ts). */

@@ -6,12 +6,15 @@
 // The product ("names-apart" below) also looks at what a claim says:
 // 3. An item of a list may rest on the one commit that the line above the list names.
 // 4. A FACT about the whole history ("all later commits ...") becomes an INFERENCE: one commit cannot show it.
-// 5. A FACT whose dependency counts or date are not those of the commit it cites becomes an INFERENCE.
-// 6. A FACT that gives a reason in the model's own words becomes an INFERENCE: a commit shows what changed, not why.
-// 7. A statement without a label reads FACT when it says of one cited commit only what its record holds.
+// 5. A FACT that gives a reason in the model's own words becomes an INFERENCE: a commit shows what changed, not why.
+// 6. A FACT stands only when the mined records show ALL it says: the date, title, author and counts of the commit, and which
+//    change is the latest or the largest (provenClaims.ts). A right number does not carry what is said beside it.
+// A statement without a label stays without one: that its date or a number is right does not show the rest of it. The server
+// writes FACT only in sentences it puts together itself from the mined data (historyClaims.ts).
 // Nothing else in the answer changes. Pure, so it is unit-testable; the caller looks the commits up.
 
-import { givesReason } from "./historyClaims.js";
+import { givesReason, type ChangeHistory } from "./historyClaims.js";
+import { provenByRecords } from "./provenClaims.js";
 
 export type ClaimLabel = "FACT" | "INFERENCE" | "UNKNOWN";
 
@@ -29,18 +32,16 @@ export interface LabelCheck {
   inherited?: number;
   /** Statements without any label. */
   unlabelled?: number;
-  /** FACTs that now read INFERENCE because their counts or date are not those of the cited commit. */
+  /** FACTs that now read INFERENCE because the records contradict them, or do not show all they say. */
   mismatched?: number;
   /** Claims about the whole history, whatever their label; a FACT among them now reads INFERENCE. */
   general?: number;
   /** FACTs that now read INFERENCE because they give a reason in the model's own words. */
   reasons?: number;
-  /** Statements without a label that now read FACT: one mined commit is cited, and every number and the date are its own. */
-  verified?: number;
 }
 
 /** What is known of a cited commit, to compare a claim with. */
-export interface CommitFacts { hash: string; fullHash?: string | null; date?: Date | string; depAdded?: number; depRemoved?: number; resolvedAdded?: number | null; resolvedRemoved?: number | null; /** Source files at the commit. */ files?: number }
+export interface CommitFacts { hash: string; fullHash?: string | null; title?: string; /** As the mentor names people: a code, no address. */ author?: string; date?: Date | string; depAdded?: number; depRemoved?: number; resolvedAdded?: number | null; resolvedRemoved?: number | null; /** Source files at the commit. */ files?: number }
 
 const LABEL = /\[(FACT|INFERENCE|UNKNOWN)\]/g;
 // A commit hash as the model writes it: in backticks (as it is told to), or bare. A bare hex word only counts when it
@@ -173,45 +174,6 @@ const LONG_LABEL = /\[(FACT|INFERENCE|UNKNOWN)\s*[:\-–—]\s*([^\]\n]+)\]/g;
 /** Whether a claim speaks of the whole history and not of the commits it names. */
 export const isGeneral = (claim: string): boolean => GENERAL.test(claim.normalize("NFC"));
 
-const DEPENDENCY = /dependenc|phụ\s+thuộc|\bimports?\b/iu;
-// Counts between components are another number than those of the commit.
-const BETWEEN = /between\s+(?:the\s+)?components|giữa\s+(?:các\s+)?(?:thành\s+phần|component)|->|→/iu;
-const DAY = 86_400_000;
-/** Whether the dependency counts or the date a claim gives are not those of the one commit it rests on. */
-export function contradicts(claim: string, commit: CommitFacts): boolean {
-  const text = claim.normalize("NFC");
-  const dates = [...text.matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)].map(m => Date.UTC(+m[1], +m[2] - 1, +m[3]))
-    .concat([...text.matchAll(/(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/g)].map(m => Date.UTC(+m[3], +m[2] - 1, +m[1])));
-  const at = commit.date ? new Date(commit.date).getTime() : NaN;
-  // A day either way is the time zone.
-  if (dates.length === 1 && Number.isFinite(at) && Math.abs(dates[0] + DAY / 2 - at) > DAY * 1.5) return true;
-  if (BETWEEN.test(text)) return false;
-  const known = [[commit.depAdded, commit.depRemoved], [commit.resolvedAdded, commit.resolvedRemoved]].filter((c): c is [number, number] => typeof c[0] === "number" && typeof c[1] === "number");
-  if (!known.length) return false;
-  // "+2/-0" is how the data writes dependencies, so it is read as that unless the claim gives it another unit.
-  const dependency = DEPENDENCY.test(text), pairs = [...text.matchAll(/\+(\d+)\s*\/\s*[-−–](\d+)(?!\d)(\s*(?:lines?|files?|packages?|dòng|tệp|gói)(?!\p{L}))?/giu)].filter(m => dependency || !m[3]).map(m => [+m[1], +m[2]]);
-  if (pairs.length) return !pairs.every(([a, b]) => known.some(k => k[0] === a && k[1] === b));
-  if (!dependency) return false;
-  const said = (verb: string) => new RegExp(`(?<!\\p{L})(?:${verb})\\s+(\\d+)\\s+(?:(?:file|raw|new|import|resolved)\\s+)*(?:dependenc|phụ\\s+thuộc)`, "iu").exec(text)?.[1];
-  const added = said("adds?|added|adding|thêm"), removed = said("removes?|removed|removing|xóa|xoá|bỏ|gỡ");
-  return (added !== undefined && !known.some(k => k[0] === +added)) || (removed !== undefined && !known.some(k => k[1] === +removed));
-}
-
-/**
- * Whether a statement says of the commit only what its record holds: it gives its counts or its date, all of them right, and
- * no other number. More than a few words beside them could say anything, so such a statement is not taken.
- */
-export function confirmed(claim: string, commit: CommitFacts): boolean {
-  if (contradicts(claim, commit)) return false;
-  let text = claim.normalize("NFC").replace(/"[^"\n]*"|“[^”\n]*”/gu, " ").replace(/`?\b[0-9a-f]{7,40}\b`?/giu, " ").replace(/\bcontributor-[0-9a-f]+\b/giu, " "), found = 0;
-  const take = (r: RegExp, ok: (m: string[]) => boolean) => { text = text.replace(r, (...m) => { if (!ok(m as string[])) return m[0] as string; found++; return " "; }); };
-  take(/(?<!\d)(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})(?!\d)/gu, () => !!commit.date);
-  const known = [[commit.resolvedAdded, commit.resolvedRemoved], [commit.depAdded, commit.depRemoved]];
-  take(/\+(\d+)\s*\/\s*[-−–](\d+)/gu, m => DEPENDENCY.test(claim) && known.some(k => k[0] === +m[1] && k[1] === +m[2]));
-  take(/(?<!\d)(\d+)\s+(?:(?:source|analyzable)\s+files|tệp\s+mã\s+nguồn)/giu, m => commit.files === +m[1]);
-  return found > 0 && !/\d/u.test(text) && (text.match(/[\p{L}]+/gu) ?? []).length <= 16;
-}
-
 /** Statements of a line without a label: not a heading, the line that leads a list, a rule or a fragment. */
 function statements(line: string): number {
   if (HEADING.test(line) || /:\s*[*_]*\s*$/.test(line) || /^\s*(?:[-*_]{3,}|\|.*)\s*$/.test(line)) return 0;
@@ -228,13 +190,14 @@ const counted = (text: string): Record<ClaimLabel, number> => {
  * Applies the rules to an answer. `isValid` says whether a cited hash (lower case, 7 to 40 characters) is a mined
  * commit of the project. A claim runs from its label to the next label on the same line, and the first claim of a line
  * also takes the text before its label, so "`a1b2c3d` [FACT] ..." counts the citation. `rule` says which bare hex words
- * are citations. With "names-apart" the rules of the product apply too, and `facts` are the commits they compare with.
+ * are citations. With "names-apart" the rules of the product apply too; `facts` are the commits and `history` the changes by date
+ * they compare with. Without `facts` what a claim says is not looked at.
  */
-export function enforceClaimLabels(given: string, isValid: (hash: string) => boolean, rule: CitationRule = "any-hex-word", facts: readonly CommitFacts[] = []): { text: string; check: LabelCheck } {
+export function enforceClaimLabels(given: string, isValid: (hash: string) => boolean, rule: CitationRule = "any-hex-word", facts: readonly CommitFacts[] = [], history?: ChangeHistory | null): { text: string; check: LabelCheck } {
   const removed = new Set<string>();
   const product = rule === "names-apart";
   const answer = product ? given.replace(LONG_LABEL, "[$1] ($2)") : given;
-  let downgraded = 0, inherited = 0, unlabelled = 0, mismatched = 0, general = 0, reasons = 0, verified = 0;
+  let downgraded = 0, inherited = 0, unlabelled = 0, mismatched = 0, general = 0, reasons = 0;
   // What the next list may rest on: the line above it, and the items it is nested in.
   let lead: string[] = [];
   let above: { indent: number; cited: string[] }[] = [];
@@ -259,15 +222,9 @@ export function enforceClaimLabels(given: string, isValid: (hash: string) => boo
     }
     const marks = [...line.matchAll(LABEL)];
     if (!marks.length && product) {
-      const wide = !HEADING.test(line) && isGeneral(line), count = statements(line), own = distinct(validIn(line)), one = own.length === 1 ? factsOf(own[0]) : undefined;
-      if (wide) general++;
-      // Only what the record itself settles; a claim the model made without saying how sure it is stays without a label.
-      if (count === 1 && one && !wide && !stripped && !givesReason(line) && confirmed(line, one)) {
-        verified++;
-        const at = ITEM.exec(line)?.[0].length ?? 0;
-        return `${line.slice(0, at)}[FACT] ${line.slice(at)}`;
-      }
-      unlabelled += count;
+      if (!HEADING.test(line) && isGeneral(line)) general++;
+      // Whatever it cites: only the model can say how sure it is, and the part of a sentence that was not checked would pass for a fact too.
+      unlabelled += statements(line);
     }
     if (!marks.some(m => m[1] === "FACT") && !product) return line;
     let out = "";
@@ -287,9 +244,10 @@ export function enforceClaimLabels(given: string, isValid: (hash: string) => boo
         if (borrows) cited = base;
         if (!cited.length) downgraded++;
         stands = cited.length > 0 && !wide;
-        const one = product && stands ? distinct(cited) : [], known = one.length === 1 ? factsOf(one[0]) : undefined;
-        if (known && contradicts(claim, known)) { stands = false; mismatched++; }
-        else if (stands && product && givesReason(claim)) { stands = false; reasons++; }
+        const one = product && stands ? distinct(cited) : [], known = one.flatMap(h => factsOf(h) ?? []);
+        if (stands && product && givesReason(claim)) { stands = false; reasons++; }
+        // A commit whose record is not at hand, or is one of several, shows nothing.
+        else if (facts.length && one.length && !(known.length === one.length && provenByRecords(claim, known, history))) { stands = false; mismatched++; }
         if (stands && borrows) inherited++;
       }
       if (stands) out += mark[0];
@@ -302,7 +260,7 @@ export function enforceClaimLabels(given: string, isValid: (hash: string) => boo
   const text = lines.join("\n");
   return { text, check: {
     downgraded, removedCitations: [...removed], labels: counted(text),
-    ...(product ? { modelLabels: counted(answer), inherited, unlabelled, mismatched, general, reasons, verified } : {}),
+    ...(product ? { modelLabels: counted(answer), inherited, unlabelled, mismatched, general, reasons } : {}),
   } };
 }
 

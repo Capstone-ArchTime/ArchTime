@@ -87,7 +87,7 @@ const BUILT = "[FACT] The largest files are `assets/js/00348b81.15f60abc75.js` a
 test("Mentor labels: hex words in file names and paths are no citations and stay in the text", () => {
   const { text, check } = enforceClaimLabels(BUILT, isMined, "names-apart");
   assert.equal(text, BUILT);
-  assert.deepEqual(check, { downgraded: 0, removedCitations: [], labels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, modelLabels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0, verified: 0 });
+  assert.deepEqual(check, { downgraded: 0, removedCitations: [], labels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, modelLabels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0 });
   for (const name of [
     "00348b81.js", "main.00348b81.js", "chunk-00348b81.js", "00348b81-chunk.css", "vendor_00348b81.js", "docs/00348b81", "00348b81/index.ts", "./00348b81",
     "src\\00348b81\\a.ts", "`assets/[00348b81].js`", "`assets/js/$00348b81`", "`src/icon+00348b81`", "0.0.0-experimental-00348b81", "[name].00348b81.js",
@@ -184,7 +184,7 @@ test("Mentor labels: the chat answer, its evidence panel and the saved history a
   const useCase = new ProjectChatUseCase(
     { assertCanAppend: async () => {}, append: async (input) => { saved.push(input); return { id: "c1", title: "t" }; } },
     { record: async () => {} },
-    { among: async (projectId, hashes) => { asked.push({ projectId, hashes }); return [MINED[0]]; } },
+    { among: async (projectId, hashes) => { asked.push({ projectId, hashes }); return [{ ...MINED[0], title: "A cache was added" }]; } },
     viewerQuestions,
     chatSources,
   );
@@ -192,7 +192,7 @@ test("Mentor labels: the chat answer, its evidence panel and the saved history a
 
   assert.deepEqual(asked, [{ projectId: "p1", hashes: ["a1b2c3d", "badc0de"] }], "the cited hashes are looked up among the project's commits");
   assert.equal(result.answer, "[FACT] A cache was added in `a1b2c3d`.\n[INFERENCE] It replaced Redis in.");
-  assert.deepEqual(result.labelCheck, { downgraded: 1, removedCitations: ["badc0de"], labels: { FACT: 1, INFERENCE: 1, UNKNOWN: 0 }, modelLabels: { FACT: 2, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0, verified: 0 });
+  assert.deepEqual(result.labelCheck, { downgraded: 1, removedCitations: ["badc0de"], labels: { FACT: 1, INFERENCE: 1, UNKNOWN: 0 }, modelLabels: { FACT: 2, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0 });
   assert.deepEqual(result.evidence.commits, ["a1b2c3d"]);
   assert.equal(saved[0].answer.content, result.answer);
   assert.deepEqual(saved[0].answer.labelCheck, result.labelCheck);
@@ -222,7 +222,7 @@ test("Mentor labels: the app keeps file names whole; under ARCHTIME_METHOD=v1 it
   const saved = process.env.ARCHTIME_METHOD;
   try {
     delete process.env.ARCHTIME_METHOD;
-    assert.equal((await ask()).answer, BUILT);
+    assert.equal((await ask()).answer, BUILT.replace("FACT", "INFERENCE"), "the names stay whole; that they are the largest files is not in the record of the commit");
     process.env.ARCHTIME_METHOD = "v1";
     assert.match((await ask()).answer, /`assets\/js\/\.\.js`/);
   } finally {
@@ -308,9 +308,11 @@ test("Mentor labels: a claim about the whole history is no FACT, whatever commit
 test("Mentor labels: counts and dates are compared with the commit they are said of", () => {
   const facts = [{ hash: "a1b2c3d", fullHash: MINED[0].fullHash, date: new Date("2019-01-11T09:00:00Z"), depAdded: 25, depRemoved: 25, resolvedAdded: 25, resolvedRemoved: 0 }];
   const one = claim => app(`[FACT] ${claim}`, facts).check;
-  for (const right of ["`a1b2c3d` changed +25/-0 file dependencies.", "`a1b2c3d` changed +25/-25 dependencies (raw imports).", "`a1b2c3d` (2019-01-11) added 25 file dependencies.", "`a1b2c3d` ngày 12/01/2019 thêm 25 phụ thuộc.", "`a1b2c3d`: +25/-0 (the cache).", "`a1b2c3d` changed +120/-30 lines.", "`a1b2c3d` changed 7 files.", "`a1b2c3d`: Web -> Core +3/-1 dependencies."])
+  for (const right of ["`a1b2c3d` changed +25/-0 file dependencies.", "`a1b2c3d` changed +25/-25 dependencies (raw imports).", "`a1b2c3d` (2019-01-11) added 25 file dependencies.", "`a1b2c3d` ngày 12/01/2019 thêm 25 phụ thuộc.", "`a1b2c3d`: +25/-0."])
     assert.deepEqual([one(right).mismatched, one(right).labels.FACT], [0, 1], right);
-  for (const wrong of ["`a1b2c3d` changed +6/-1 file dependencies.", "`a1b2c3d` \"Cache\": +2/-0 (it changed no file count)", "`a1b2c3d` (2021-09-06) added the cache.", "`a1b2c3d` added 12 file dependencies.", "`a1b2c3d` xóa 3 phụ thuộc."])
+  for (const wrong of ["`a1b2c3d` changed +6/-1 file dependencies.", "`a1b2c3d` \"Cache\": +2/-0 (it changed no file count)", "`a1b2c3d` (2021-09-06) added the cache.", "`a1b2c3d` added 12 file dependencies.", "`a1b2c3d` xóa 3 phụ thuộc.",
+    // Nothing in the record of the commit shows these, right or not.
+    "`a1b2c3d`: +25/-0 (the cache).", "`a1b2c3d` changed +120/-30 lines.", "`a1b2c3d` changed 7 files.", "`a1b2c3d`: Web -> Core +3/-1 dependencies."])
     assert.deepEqual([one(wrong).mismatched, one(wrong).labels.FACT], [1, 0], wrong);
   const listed = app("Commit `a1b2c3d`:\n- [FACT] +9/-9 file dependencies.", facts).check;
   assert.deepEqual([listed.mismatched, listed.inherited], [1, 0], "an item that borrows the commit is compared with it");

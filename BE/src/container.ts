@@ -557,9 +557,9 @@ const conformanceRepository = new MongoConformanceRepository();
 const explainModel = async (projectId: string, userId: string) => {
   await AiCreditService.assertAvailable(projectId);
   const resolved = await LlmModelRegistry.resolveForProject(projectId);
-  await AiCreditService.assertPriced(projectId, resolved);
+  const release = await AiCreditService.holdRun(projectId, resolved);
   return {
-    client: resolved.client,
+    client: resolved.client, release,
     record: async (run: { usage: LlmUsage | null; status: "accepted" | "failed"; errorKind?: string; latencyMs: number; wallMs: number }) => {
       await LlmRunService.recordChat({ projectId, userId, model: resolved, ...run });
     },

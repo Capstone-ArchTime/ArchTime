@@ -149,7 +149,7 @@ export const minedCommits: MinedCommitLookup = {
   async among(projectId, hashes) {
     if (!hashes.length) return [];
     const shorts = [...new Set(hashes.map(h => h.slice(0, 7)))];
-    return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash date depAdded depRemoved resolvedAdded resolvedRemoved files").lean<MinedCommit[]>();
+    return SnapshotModel.find({ projectId, hash: { $in: shorts }, missingSince: null }).select("hash fullHash date title author depAdded depRemoved resolvedAdded resolvedRemoved files").lean<MinedCommit[]>();
   },
 };
 
@@ -167,7 +167,7 @@ export const chatSources: ChatSources = {
   snapshot: snapshotViewSource,
   credits: {
     assertAvailable: (projectId) => AiCreditService.assertAvailable(projectId),
-    assertPriced: (projectId, model) => AiCreditService.assertPriced(projectId, model),
+    holdRun: (projectId, model) => AiCreditService.holdRun(projectId, model),
   },
   models: aiModelAccess,
 };

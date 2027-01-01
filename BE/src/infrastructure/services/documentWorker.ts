@@ -32,6 +32,8 @@ async function read(canvas:Canvas):Promise<Read> {
     {text,x:at(b.x0,canvas.width),y:at(b.y0,canvas.height),width:at(b.x1-b.x0,canvas.width),height:at(b.y1-b.y0,canvas.height)}));
   return {text:data.text.replace(/\s+/gu," ").trim(),words,lines:rows.map(l=>l.text.replace(/\s+/gu," ").trim()).filter(Boolean)};
 }
+/** True while the OCR engine starts: what goes wrong then says nothing about the file. */
+let starting=false;
 async function recognize() {
   if(!images.length)return;
   const textByPage=new Map<number,string>();
@@ -51,6 +53,7 @@ async function recognize() {
   if(fullScan && !index)process.send?.({indexing:true});
   if(!fullScan || !index){
   const dir=mkdtempSync(path.join(tmpdir(),"archtime-ocr-"));
+  starting=true;
   try {
     for(const code of ["eng","vie"]){
       const {langPath}=localRequire("@tesseract.js-data/"+code);
@@ -58,6 +61,7 @@ async function recognize() {
       copyFileSync(path.join(langPath,"../4.0.0_best_int",name),path.join(dir,name));
     }
     reader=await createWorker("eng+vie",OEM.LSTM_ONLY,{langPath:dir,cacheMethod:"none",logger:()=>{}});
+    starting=false;
   } finally {rmSync(dir,{recursive:true,force:true});}
   }
   try {
@@ -359,5 +363,9 @@ process.once("message",async ({bytes,type,requested,visual,question:q,cached}:{c
     if(type==="pdf") await pdf(bytes);
     else {await office(bytes,type==="docx");await recognize();}
     process.send?.(sections);
-  } catch { process.send?.([]); }
+  } catch(error) {
+    // A file that cannot be read gives nothing. Want of memory or an OCR engine that does not start is no fault of the file.
+    const cause=starting ? "ocr" : /out of memory|allocation failed|ENOMEM/iu.test(error instanceof Error ? error.message : "") ? "memory" : undefined;
+    process.send?.(cause ? {failed:cause} : []);
+  }
 });

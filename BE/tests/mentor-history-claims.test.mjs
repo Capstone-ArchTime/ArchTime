@@ -2,8 +2,8 @@
 import "./setup-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { confirmed, enforceClaimLabels, minedCommitMatcher } from "../src/domain/mentor/claimLabels.ts";
-import { asksWhy, changesByDate, completeBare, correctChanges, missedChange, givesReason, statedReasons, whyRule, withoutGuessedReasons, wrongChanges } from "../src/domain/mentor/historyClaims.ts";
+import { enforceClaimLabels, minedCommitMatcher } from "../src/domain/mentor/claimLabels.ts";
+import { asksWholeHistory, questionScope, asksWhy, changesByDate, completeBare, correctChanges, missedChange, givesReason, statedReasons, whyRule, withoutGuessedReasons, wrongChanges } from "../src/domain/mentor/historyClaims.ts";
 import { unknownFiles, withoutUnknownFiles } from "../src/application/use-cases/conformance/ConformanceUseCases.ts";
 import { ProjectChatUseCase } from "../src/application/use-cases/llm/ProjectChatUseCase.ts";
 
@@ -76,17 +76,53 @@ test("a guessed reason is taken out and UNKNOWN said; what a commit shows and a 
   assert.match(withoutGuessedReasons("Vì họ muốn nhanh hơn.", stated, true).text, /^\[UNKNOWN\].*`bbbb222` "Split the store because/, "the records that state a reason are shown to the reader");
 });
 
-test("labels: a reason is no FACT, and a statement whose every number is its commit's becomes one", () => {
+test("labels: a reason is no FACT", () => {
   const facts = [{ hash: "bbbb222", date: B.date, resolvedAdded: 1, resolvedRemoved: 4, depAdded: 3, depRemoved: 5, files: 20 }], valid = minedCommitMatcher(facts), check = t => enforceClaimLabels(t, valid, "names-apart", facts);
   assert.match(check("[FACT] `bbbb222` removed 4 dependencies to improve speed.").text, /^\[INFERENCE\]/);
   assert.equal(check("[FACT] `bbbb222` removed 4 dependencies to improve speed.").check.reasons, 1);
   assert.equal(check('[FACT] `bbbb222` "Split to improve speed" removed 4 dependencies.').check.reasons, 0, "the title is quoted");
-  const ok = check("- `bbbb222` 2025-02-10: +1/-4 file dependencies");
-  assert.equal(ok.text, "- [FACT] `bbbb222` 2025-02-10: +1/-4 file dependencies"); assert.deepEqual([ok.check.verified, ok.check.unlabelled], [1, 0]);
-  for (const bad of ["`bbbb222` 2025-02-11 had +1/-9 file dependencies.", "`bbbb222` touched 7 modules on 2025-02-10.", "`bbbb222` is a very important commit here.", "`bbbb222` of 2025-02-10 was made to improve speed."]) assert.equal(check(bad).check.verified, 0, bad);
-  assert.equal(confirmed("`bbbb222` 2025-02-10 with 20 source files", facts[0]), true); assert.equal(confirmed("`bbbb222` 2025-02-10 with 21 source files", facts[0]), false);
   assert.ok(givesReason("nhằm giảm tải")); assert.ok(!givesReason("bỏ 4 phụ thuộc"));
   assert.equal(enforceClaimLabels("`bbbb222` 2025-02-10: +1/-4 file dependencies", valid, "any-hex-word", facts).text, "`bbbb222` 2025-02-10: +1/-4 file dependencies", "the published rule is as it was");
+});
+
+test("whatever a statement without a label says and cites, the server does not make it a FACT", () => {
+  const facts = [{ hash: "bbbb222", date: B.date, resolvedAdded: 1, resolvedRemoved: 4, depAdded: 1, depRemoved: 4, files: 20 }], valid = minedCommitMatcher(facts);
+  for (const said of [
+    "`bbbb222` (2025-02-10) removed the login check and opened a security hole.", "Commit `bbbb222` on 2025-02-10 did not change any dependency.", "`bbbb222`, ngày 2025-02-10, đã xóa toàn bộ lớp thanh toán khỏi dự án.",
+    "`bbbb222` 2025-02-10: +1/-4 file dependencies", "- `bbbb222` 2025-02-10 with 20 source files", "`bbbb222` 2025-02-11 had +1/-9 file dependencies.",
+  ]) {
+    const { text, check } = enforceClaimLabels(said, valid, "names-apart", facts);
+    assert.equal(text, said); assert.deepEqual([check.labels.FACT, check.unlabelled, "verified" in check], [0, 1, false], said);
+  }
+});
+
+test("a question is about the whole history only when nothing in it may narrow it, in English and Vietnamese", () => {
+  for (const q of ["When was the latest change?", "What was the largest dependency change in this project?", "Which commits changed the dependencies the most?", "What is the most recent architectural change in the whole history of the repository?",
+    "Thay đổi kiến trúc gần đây nhất là gì?", "Lần gần đây nhất phụ thuộc bị thay đổi là khi nào?", "Commit nào thay đổi phụ thuộc nhiều nhất trong toàn bộ lịch sử?", "Thay đổi kiến trúc lớn nhất của dự án này là gì?"]) assert.ok(asksWholeHistory(q), q);
+  for (const q of ["What is the latest architectural change in the auth module?", "Largest dependency change by contributor-ab12cd?", "Latest change in the payment package?", "Latest architectural change in src/auth?", "The latest change this year?", "Latest dependency change in folder web?",
+    "Latest architectural change related to caching?", "The first change I made?", "Latest change in `web`?", "Latest change on 2025-01-10?", "The second largest change?", "What is the latest change to authentication?",
+    "Thay đổi kiến trúc gần nhất của module auth là gì?", "Thay đổi phụ thuộc lớn nhất của tác giả An là gì?", "Thay đổi lớn nhất trong gói payment?", "Thay đổi kiến trúc gần nhất trong tháng này?", "Thay đổi kiến trúc gần nhất trong thư mục web?", "Thay đổi mới nhất năm 2024?"]) assert.ok(!asksWholeHistory(q), q);
+});
+
+const NATURAL = ["What is the latest architectural change?", "What's the latest architectural change?", "What's the most recent architectural change so far?", "What is the latest architectural change, and why?", "Can you tell me what the latest architectural change is?", "Which commit made the latest architectural change?", "I want to know the latest architectural change.",
+  "What was the latest architectural change and who made it?", "Show me the latest architectural change in detail.", "Could you explain the latest architectural change?", "I'd like to know about the latest architectural change, please.", "Hey, do you know when the last architectural change happened?", "Walk me through the latest architectural change.", "What Is The Latest Architectural Change?",
+  "Thay đổi kiến trúc gần nhất là gì?", "Thay đổi kiến trúc gần nhất là gì vậy?", "Cho mình hỏi thay đổi kiến trúc gần nhất là gì?", "Thay đổi kiến trúc gần nhất là gì ạ?", "Commit nào thay đổi kiến trúc gần nhất?", "Hãy cho biết thay đổi kiến trúc gần nhất.", "Thay đổi kiến trúc gần nhất là gì và do ai làm?", "Giải thích thay đổi kiến trúc gần nhất giúp mình.",
+  "Mình muốn biết thay đổi kiến trúc gần nhất là gì nhé", "Bạn có thể mô tả chi tiết thay đổi kiến trúc gần nhất được không?", "Tính đến nay thay đổi kiến trúc gần nhất là khi nào và vì sao?"];
+const OTHERS = ["Cho em hỏi kiến trúc thay đổi lần cuối khi nào ạ?", "Kể mình nghe thay đổi kiến trúc đầu tiên đi", "Nói cho tớ biết thay đổi kiến trúc sau cùng với", "Lần đầu kiến trúc thay đổi là khi nào?", "Chỉ giúp em thay đổi kiến trúc mới đây nhất nhé", "Kiến trúc thay đổi lần cuối cùng khi nào?", "When was the last time the architecture changed?", "Tell us the very first architectural change", "What was the initial dependency change?"];
+const NARROW = ["Thay đổi kiến trúc gần nhất mình đã làm là gì?", "Kể mình nghe thay đổi kiến trúc đầu tiên của mình đi", "Thay đổi kiến trúc đầu tiên do em làm là gì?", "Kiến trúc module auth thay đổi lần cuối khi nào?", "Which change was the largest in the payment area?", "For the auth store, when was the latest architectural change?", "What is the latest architectural change that touched login?", "Latest dependency change on Mondays?", "The latest architectural change I made?", "What's the latest architectural change in payments, and why?", "I want to know the latest architectural change of An.",
+  "Thay đổi kiến trúc mới nhất liên quan tới đăng nhập là gì?", "Ở AuthService, thay đổi phụ thuộc gần nhất là commit nào?", "Cho mình hỏi thay đổi kiến trúc gần nhất của phần thanh toán là gì ạ?", "Thay đổi kiến trúc gần nhất của tôi là gì?", "Thay đổi kiến trúc gần nhất của An là gì?", "Thay đổi kiến trúc gần nhất do An làm là gì?", "Giải thích thay đổi kiến trúc gần nhất trong thanh toán giúp mình."];
+const UNSURE = ["What is the latest auth architectural change?", "What is the latest noteworthy architectural change?", "Thay đổi kiến trúc đáng chú ý gần nhất là gì?"];
+
+test("a natural question about the whole history is told from a narrow one, and what is not known is called unsure", () => {
+  for (const q of [...NATURAL, ...OTHERS]) assert.equal(questionScope(q), "whole", q);
+  for (const q of NARROW) assert.equal(questionScope(q), "part", q);
+  for (const q of UNSURE) assert.equal(questionScope(q), "unsure", q);
+});
+
+test("a sentence that limits what it says is left alone; one that describes its commit is still checked", () => {
+  for (const s of ["The latest architectural change was `aaaa111` (2025-01-10), which introduced the store.", "- **Latest dependency change**: `aaaa111`", "Thay đổi kiến trúc gần nhất là `aaaa111`, ngày 2025-01-10, với +9/-0 phụ thuộc."]) assert.equal(wrongChanges(s, H).length, 1, s);
+  for (const s of ["The latest architectural change in the auth module was `aaaa111`.", "The latest architectural change was `aaaa111` in the auth module.", "The latest architectural change by contributor-1 was `aaaa111`.", "The latest architectural change was `aaaa111`, within the payment package.",
+    "On 2025-01-10 the latest architectural change was `aaaa111`.", "Thay đổi kiến trúc gần nhất của module auth là `aaaa111`.", "Thay đổi kiến trúc gần nhất là `aaaa111` trong module auth."]) assert.deepEqual(wrongChanges(s, H), [], s);
 });
 
 test("the mentor asks once more with the data, then corrects, and says so", async () => {
@@ -111,6 +147,32 @@ test("the mentor asks once more with the data, then corrects, and says so", asyn
   assert.equal(fine.asked.length, 1); assert.match(fine.asked[0][0].content, /DEPENDENCY CHANGES BY DATE[\s\S]*END PROJECT DATA ---\n\nAnswer the question now/);
   const bare = await ask("When did the dependencies last change?", "[FACT] `dddd444`");
   assert.match(bare.answer, /^\[FACT\] The most recent mined commit that changed file dependencies is `cccc333`/);
+  // A right answer about a part of the history: one question, no other commit, no note. The same words on the whole are corrected.
+  for (const [q, a] of [["What is the latest architectural change in the auth module?", "The latest architectural change was `aaaa111`."], ["What is the largest dependency change by contributor-ab12cd?", "The largest dependency change is `cccc333`."],
+    ["Thay đổi kiến trúc gần nhất của module auth là gì?", "Thay đổi kiến trúc gần nhất là `aaaa111`."], ["What was the latest dependency change before March?", "The latest dependency change was `bbbb222`."]]) {
+    const r = await ask(q, a);
+    assert.equal(r.answer, a, q); assert.equal(r.asked.length, 1, q);
+  }
+  assert.match((await ask("Thay đổi kiến trúc gần nhất là gì?", "Thay đổi kiến trúc gần nhất là `aaaa111`.")).answer, /`cccc333`[\s\S]*mô hình nêu sai commit/);
+  const vi = q => /[ạ-ỹđ]/iu.test(q), said = (q, h) => vi(q) ? `[FACT] Thay đổi kiến trúc gần nhất là \`${h}\`.` : `[FACT] The latest architectural change is \`${h}\`.`;
+  for (const q of NATURAL) assert.match((await ask(q, said(q, "aaaa111"))).answer, /\[FACT\][^\n]*`cccc333`/, q);
+  // The model does not name the change that was asked for, in whatever words.
+  for (const q of OTHERS) assert.match((await ask(q, "`bbbb222`")).answer, /đầu|first|initial/iu.test(q) ? /^\[FACT\] .*`aaaa111`/ : /^\[FACT\] .*`cccc333`/, q);
+  for (const q of NARROW) {
+    const r = await ask(q, said(q, "bbbb222"));
+    assert.equal(r.answer, said(q, "bbbb222").replace("FACT", "INFERENCE"), q); assert.equal(r.asked.length, 1, q);
+  }
+  // Not sure of what part it speaks: the answer stays, the change of the whole history stands beside it, and nothing is called wrong.
+  for (const q of UNSURE) {
+    const r = await ask(q, said(q, "bbbb222"));
+    assert.ok(r.answer.startsWith(`${said(q, "bbbb222").replace("FACT", "INFERENCE")}\n\n${vi(q) ? "Mốc từ toàn bộ lịch sử" : "For reference, over the whole mined history"}`), r.answer);
+    assert.match(r.answer, /`cccc333`/); assert.doesNotMatch(r.answer, /wrong|nêu sai/); assert.equal(r.asked.length, 1, q);
+    assert.equal((await ask(q, said(q, "cccc333"))).answer, said(q, "cccc333"), "nothing to add to the right one");
+  }
+  const part = await ask("What is the latest architectural change?", "The latest architectural change in the auth module is `bbbb222`.");
+  assert.match(part.answer, /^\[FACT\] .*`cccc333`[^\n]*\nThe latest architectural change in the auth module is `bbbb222`\./); assert.match(part.answer, /speaks of only a part/); assert.doesNotMatch(part.answer, /named the wrong commit/);
+  const made = await ask("What did `bbbb222` do?", "`bbbb222` (2025-02-10) removed the login check.");
+  assert.equal(made.answer, "`bbbb222` (2025-02-10) removed the login check."); assert.equal(made.check.unlabelled, 1);
   const why = await ask("Vì sao nhóm tách kho dữ liệu?", "Họ tách để cải thiện hiệu năng.");
   assert.match(why.answer, /^\[UNKNOWN\]/); assert.doesNotMatch(why.answer, /hiệu năng/); assert.match(why.answer, /đã bỏ phần suy đoán/); assert.match(why.asked[0][0].content, /No record of the PROJECT DATA states a reason/);
 });

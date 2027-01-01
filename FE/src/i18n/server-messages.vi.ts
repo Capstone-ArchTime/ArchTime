@@ -204,6 +204,8 @@ export const serverMessagesVi: Record<string, string> = {
   'Document preview is not available on this server.': 'Máy chủ này chưa xem trước được tài liệu.',
   'Document preview is not available on this server. You can still download the document.': 'Máy chủ này chưa xem trước được tài liệu. Bạn vẫn tải tài liệu về được.',
   'Converting this document took too long. You can still download it.': 'Chuyển đổi tài liệu này mất quá nhiều thời gian. Bạn vẫn tải về được.',
+  'Many AI requests are starting at once. Try again in a moment.': 'Đang có nhiều yêu cầu AI cùng bắt đầu. Hãy thử lại sau giây lát.',
+  'This server is reading a repository and has no room for a preview right now. Try again in a few minutes. You can still download the document.': 'Máy chủ đang đọc một repository nên chưa đủ chỗ để tạo bản xem trước. Hãy thử lại sau ít phút. Bạn vẫn tải tài liệu về được.',
   'Too many documents are being prepared. Try again in a minute.': 'Đang có quá nhiều tài liệu được chuẩn bị. Hãy thử lại sau một phút.',
   'This document could not be converted for preview. It may be damaged or protected by a password. You can still download it.': 'Không chuyển đổi được tài liệu này để xem trước. Tệp có thể bị hỏng hoặc được bảo vệ bằng mật khẩu. Bạn vẫn tải về được.',
   'This document has macros, embedded objects, or content linked from elsewhere, so it is not opened for preview. You can still download it.': 'Tài liệu này có macro, đối tượng nhúng hoặc nội dung liên kết từ nơi khác nên không được mở để xem trước. Bạn vẫn tải về được.',

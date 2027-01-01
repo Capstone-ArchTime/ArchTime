@@ -210,12 +210,12 @@ test("WF02-E2E DS-02a: compare two revisions, open the evidence, ask the mentor:
   //    evidence's commit, which is mined, and a hash that was never mined.
   t.mock.method(LlmModelRegistry, "resolve", async () => ({
     modelId: null, modelKey: "test", pricing: null,
-    client: { info: { model: "scripted", host: "localhost", external: false }, complete: async () => "[FACT] A dependency was added in `000001d`.\n[FACT] It was reverted in `badc0de`.\n[INFERENCE] The module is growing." },
+    client: { info: { model: "scripted", host: "localhost", external: false }, complete: async () => "[FACT] `000001d` changed no dependency.\n[FACT] `000001d` added a dependency.\n[FACT] It was reverted in `badc0de`.\n[INFERENCE] The module is growing." },
   }));
   const chat = await ctx.post(`/${ctx.projectId}/chat`, { messages: [{ role: "user", content: `What did ${evidence.commit} change in the dependencies?` }] });
   assert.equal(chat.status, 200, JSON.stringify(chat.json));
   const { answer, labelCheck, evidence: cited } = chat.json.data;
-  assert.equal(answer, "[FACT] A dependency was added in `000001d`.\n[INFERENCE] It was reverted in.\n[INFERENCE] The module is growing.");
+  assert.equal(answer, "[FACT] `000001d` changed no dependency.\n[INFERENCE] `000001d` added a dependency.\n[INFERENCE] It was reverted in.\n[INFERENCE] The module is growing.");
   assert.ok(answer.split("\n").every(line => /^\[(FACT|INFERENCE|UNKNOWN)\]/.test(line)), "every claim labelled");
   assert.deepEqual(labelCheck.removedCitations, ["badc0de"], "the never-mined commit is not cited");
   assert.deepEqual(cited.commits, ["000001d"]);
@@ -223,6 +223,6 @@ test("WF02-E2E DS-02a: compare two revisions, open the evidence, ask the mentor:
   const why = await ctx.post(`/${ctx.projectId}/chat`, { messages: [{ role: "user", content: `Why did ${evidence.commit} change dependencies?` }] });
   assert.equal(why.status, 200, JSON.stringify(why.json));
   assert.match(why.json.data.answer, /^\[UNKNOWN\]/);
-  assert.match(why.json.data.answer, /\[FACT\] A dependency was added in `000001d`\./);
+  assert.match(why.json.data.answer, /\[FACT\] `000001d` changed no dependency\./);
   assert.doesNotMatch(why.json.data.answer, /badc0de|The module is growing/);
 });

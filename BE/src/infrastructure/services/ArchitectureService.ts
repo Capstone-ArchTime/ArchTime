@@ -304,7 +304,17 @@ export class ArchitectureService {
     const resolved = (context.purpose ?? "user") === "user"
       ? await LlmModelRegistry.resolveForProject(projectId, context.modelId, { forUser: false })
       : await LlmModelRegistry.resolve(context.modelId);
-    if ((context.purpose ?? "user") === "user") await AiCreditService.assertPriced(projectId, resolved);
+    const release = (context.purpose ?? "user") === "user" ? await AiCreditService.holdRun(projectId, resolved) : null;
+    try { return await this.refineWith(resolved, projectId, snapshotId, hooks, options, context); }
+    finally { await release?.(); }
+  }
+
+  /** The run itself, on a model that was chosen and may be asked. */
+  private static async refineWith(
+    resolved: ResolvedModel, projectId: string, snapshotId: string | undefined,
+    hooks: { onProgress?: (stage: string, progress: number) => void | Promise<void>; isCancelled?: () => boolean; signal?: AbortSignal },
+    options: ArchitectureOptions, context: RefineRunContext,
+  ): Promise<RefinedPayload> {
     const started = Date.now();
     await hooks.onProgress?.("Grouping files by their dependencies", 5);
     const { snapshot, graph, minComponents, maxComponents, components: initial } = await this.prepare(projectId, snapshotId, options);

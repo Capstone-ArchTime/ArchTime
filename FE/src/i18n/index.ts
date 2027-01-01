@@ -93,10 +93,15 @@ const SETUP_PROBLEMS: readonly [code: string | null, wording: RegExp, key: Messa
   ['AI_UNAVAILABLE', /^The model ".*" is misconfigured:|\b(?:LLM|ANTHROPIC|GEMINI)_[A-Z_]*[A-Z]\b.*(?:is not set|are required)|^Unknown LLM_PROVIDER/s, 'err.aiUnavailable'],
   [null, /could not be decrypted|\b(?:LLM_SECRET_KEY|JWT_SECRET)\b/, 'err.storedKey'],
   [null, /^Tài liệu học chỉ dùng với mô hình cục bộ|^Vision requires an approved local endpoint/, 'err.documentLocal'],
+  // Sent in Vietnamese whatever the language of the page.
+  [null, /^Không đọc được nội dung\. Kiểm tra tệp/, 'err.documentUnreadable'],
+  [null, /^Đang nhận dạng bản scan dài/, 'err.documentScanning'],
+  [null, /^Máy chủ đang đọc nhiều tài liệu/, 'err.documentQueue'],
+  [null, /^Câu hỏi này cần mô hình thị giác cục bộ/, 'err.documentVision'],
   [null, /^This server lets the mentor use a model on this computer only/, 'err.mentorLocal'],
 ];
 /** What a newer server says the problem is (error.reason), where that alone decides what to say. */
-const SETUP_REASONS: Record<string, MessageKey> = { local_model_required: 'err.documentLocal', model_unavailable: 'err.aiUnavailable', model_not_configured: 'err.aiUnavailable' };
+const SETUP_REASONS: Record<string, MessageKey> = { local_model_required: 'err.documentLocal', model_unavailable: 'err.aiUnavailable', model_not_configured: 'err.aiUnavailable', document_reader_failed: 'err.documentReader', document_unreadable: 'err.documentUnreadable' };
 const setupProblem = (text: string, code?: string, reason?: string): MessageKey | undefined => (reason && Object.hasOwn(SETUP_REASONS, reason) ? SETUP_REASONS[reason] : undefined) ??
   SETUP_PROBLEMS.find(([known, wording]) => (!!code && known === code) || wording.test(text))?.[2];
 

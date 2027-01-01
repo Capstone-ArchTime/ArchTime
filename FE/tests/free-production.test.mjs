@@ -162,6 +162,20 @@ test('the reason the server gives decides what is said, in both languages', () =
   assert.equal(documentMentorProblem(undefined), null, 'an older server does not say');
 });
 
+test('a document the server failed to read is not called a damaged one, in both languages', () => {
+  const said = (text, language, reason) => localizeServerMessage(text, 'X', language, reason);
+  assert.match(said('New.', 'en', 'document_reader_failed'), /stopped while it was reading.*does not mean the file is damaged/);
+  assert.match(said('New.', 'vi', 'document_reader_failed'), /bị gián đoạn.*không có nghĩa là tệp bị hỏng/);
+  assert.match(said('New.', 'en', 'document_unreadable'), /No text could be read/);
+  // The sentences the server words in Vietnamese read in the language of the page.
+  for (const [text, en, vi] of [
+    ['Không đọc được nội dung. Kiểm tra tệp, mật khẩu và số trang cần đọc.', /No text could be read/, /Không đọc được chữ nào/],
+    ['Đang nhận dạng bản scan dài trên máy. Vui lòng hỏi lại sau ít phút.', /still recognizing/, /vẫn đang nhận dạng/],
+    ['Máy chủ đang đọc nhiều tài liệu. Vui lòng hỏi lại sau ít giây.', /reading several documents/, /đang đọc nhiều tài liệu/],
+    ['Câu hỏi này cần mô hình thị giác cục bộ. Hãy chọn mô hình hỗ trợ hình ảnh.', /cannot read pictures/, /không đọc được hình/],
+  ]) { assert.match(said(text, 'en'), en); assert.match(said(text, 'vi'), vi); }
+});
+
 test('a model the server cannot use is never run', () => {
   const broken = { id: 'x', displayName: 'X', external: true, available: false }, local = { id: 'l', displayName: 'L', external: false, available: false }, good = { id: 'g', displayName: 'G', external: true };
   assert.deepEqual([refineOutlook(null, broken).blocked, refineOutlook(null, broken).unavailable], [true, true]);

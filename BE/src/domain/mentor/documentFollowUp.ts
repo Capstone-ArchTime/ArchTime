@@ -15,9 +15,14 @@ const OPEN_ONE = /(?<!\p{L})(?:tài\s+liệu|tệp|file)\s+(?:này|đang\s+mở)
 export const searchesPath = (question: string, chosen: boolean, past: readonly PastTurn[]) => chosen || asksWholePath(question)
   || (!OPEN_ONE.test(question.normalize("NFC")) && leansOn(question) && asksWholePath(past.filter(t => t.role === "user").at(-1)?.content ?? ""));
 
-const OVERVIEW = /(?<!\p{L})(?:tóm\s+(?:tắt|lược)|tổng\s+quan|ý\s+chính|nội\s+dung\s+chính|điểm\s+chính|nói\s+về\s+(?:cái\s+)?(?:gì|điều\s+gì)|viết\s+về\s+gì|về\s+(?:cái\s+)?gì\s*[?.!]*$)(?!\p{L})|\b(?:summar(?:y|i[sz]e[sd]?)|sum\s+up|overview|main\s+(?:points?|ideas?)|key\s+points?|gist)\b|\bwhat(?:\s+is|['’]s|\s+are|\s+does)\b.{0,80}\b(?:about|cover)\b/iu;
+const OVERVIEW = /(?<!\p{L})(?:tóm\s+(?:tắt|lược)|tổng\s+quan|ý\s+chính|nội\s+dung\s+chính|điểm\s+chính|nói\s+về\s+(?:cái\s+)?(?:gì|điều\s+gì)|viết\s+về\s+gì|về\s+(?:cái\s+)?gì\s*(?=[?.!;]|$))(?!\p{L})|\b(?:summar(?:y|i[sz]e[sd]?)|sum\s+up|overview|main\s+(?:points?|ideas?)|key\s+points?|gist)\b|\bwhat(?:\s+is|['’]s|\s+are|\s+does)\b.{0,80}\b(?:about|cover)\b/iu;
+/**
+ * What somebody typed, on one line, its own lines still told apart by ";" (the search asks for each). The chat and the search of
+ * the document both judge what is asked from this, so "Summarise this document" with a second line below is one question to both.
+ */
+export const oneLine = (question: string) => question.normalize("NFC").split(/[\r\n\u2028\u2029]/u).map(l => l.trim()).filter(Boolean).join("; ").replace(/([?.!:;,]); /gu, "$1 ");
 /** A question about a document as a whole: no single passage answers it, and no word of it says where to look. */
-export const asksOverview = (question: string) => OVERVIEW.test(question.normalize("NFC").trim());
+export const asksOverview = (question: string) => OVERVIEW.test(oneLine(question));
 
 const REFERS = /^(?:còn|thế|vậy|rồi|tiếp|và|and|then|what\s+about|how\s+about|so)(?!\p{L})|thì\s+sao|(?<!\p{L})(?:nó|đó|(?<!(?:tháng|quý|năm|tuần|ngày|kỳ|đợt)\s+)này|kia|ấy|trên|vừa\s+rồi|trước\s+đó)(?!\p{L})|\b(?:it|its|that|those|these|this|them|they|former|latter|same|above|previous)\b/iu;
 /** Whether the question leans on the one before: it points back, or is too short to say what it is about. */
@@ -26,13 +31,16 @@ export const leansOn = (question: string) => REFERS.test(question.normalize("NFC
 export interface PastTurn { role: "user" | "assistant"; content: string }
 /** What to search for: the question, after the ones it leans on, back to the first that stands on its own. The last line is the question. */
 export function searchedWith(past: readonly PastTurn[], question: string): string {
-  const lines = [question];
+  const lines = [oneLine(question)];
   for (const t of past.filter(t => t.role === "user").reverse()) {
     if (!leansOn(lines[0])) break;
     lines.unshift(t.content.replace(/\s+/gu, " ").trim());
   }
   return lines.join("\n");
 }
+
+/** The question itself, out of what searchedWith made. */
+export const questionOf = (searched: string) => searched.slice(searched.lastIndexOf("\n") + 1);
 
 const PAIRS = 2, CHARS = 500;
 const clip = (s: string) => s.length > CHARS ? `${s.slice(0, CHARS - 1)}…` : s;
