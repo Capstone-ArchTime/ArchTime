@@ -12,9 +12,10 @@ import type { Readable } from "node:stream";
 import type { UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
 import { ReasonedError, UnprocessableEntityError } from "../../shared/errors/AppError.js";
 import type { PreviewIndex } from "./documentSources.js";
+import { heavyWork, type HeavyWork } from "./heavyWork.js";
 
 type OfficeType = Exclude<UploadedMaterialType, "pdf">;
-export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number; /** LibreOffice at the same time; absent: 1. */ running?: number }
+export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number; /** LibreOffice at the same time; absent: 1. */ running?: number; /** What must not work beside it; absent: that of the server. */ heavy?: HeavyWork }
 
 /** Part of the cache key: raise it when the conversion changes. */
 const VERSION = 1;
@@ -134,7 +135,8 @@ export class MaterialPreviews {
   private swept = false;
   private profile?: Promise<string | null>;
 
-  constructor(private readonly options: PreviewOptions) {}
+  constructor(private readonly options: PreviewOptions) { this.heavy = options.heavy ?? heavyWork; }
+  private readonly heavy: HeavyWork;
 
   private file(key: string, ending: "pdf" | "json") { return path.join(this.options.dir, `v${VERSION}-${key}.${ending}`); }
 
@@ -149,11 +151,15 @@ export class MaterialPreviews {
 
   private checked?: { until: number; result: Promise<"ready" | "failed"> };
   /** Whether Word and PowerPoint files can be previewed here, proved by converting an empty text. Asked at most every ten minutes. */
-  check(): Promise<"ready" | "missing" | "failed"> {
+  check(): Promise<"ready" | "missing" | "failed" | "checking"> {
     const converter = this.options.converter();
     if (!converter) return Promise.resolve("missing");
+    // A small server that mines has no room for the try: it is made when mining is done. Nothing is known to be wrong.
+    if ((!this.checked || Date.now() > this.checked.until) && !this.heavy.mayConvert()) return Promise.resolve("checking");
     if (!this.checked || Date.now() > this.checked.until) {
-      const now: { until: number; result: Promise<"ready" | "failed"> } = { until: Date.now() + 10 * 60_000, result: this.sweep().then(() => this.tryConverter(converter)).then(ok => ok ? "ready" as const : "failed" as const, () => "failed" as const) };
+      // The place is taken in the same breath as it was asked for, so that no mining job starts while the folder is swept.
+      const ended = this.heavy.begin("conversion");
+      const now: { until: number; result: Promise<"ready" | "failed"> } = { until: Date.now() + 10 * 60_000, result: this.sweep().then(() => this.tryConverter(converter)).then(ok => ok ? "ready" as const : "failed" as const, () => "failed" as const).finally(ended) };
       // A busy moment can fail the try: it is made again soon, and not remembered like a success.
       void now.result.then(result => { if (result === "failed") now.until = Date.now() + 60_000; });
       this.checked = now;
@@ -212,7 +218,9 @@ export class MaterialPreviews {
     let job = this.jobs.get(key);
     if (!job) {
       if (this.waiting.length >= WAITING) throw unavailable("Too many documents are being prepared. Try again in a minute.", "busy");
-      job = this.make(type, key, bytes).finally(() => this.jobs.delete(key));
+      if (this.options.converter() && !this.heavy.mayConvert()) throw unavailable("This server is reading a repository and has no room for a preview right now. Try again in a few minutes. You can still download the document.", "busy");
+      const ended = this.heavy.begin("conversion");
+      job = this.make(type, key, bytes).finally(() => { this.jobs.delete(key); ended(); });
       this.jobs.set(key, job);
     }
     return job;

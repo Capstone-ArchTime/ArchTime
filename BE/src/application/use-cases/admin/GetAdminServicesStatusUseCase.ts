@@ -25,7 +25,7 @@ export class GetAdminServicesStatusUseCase {
   constructor(
     private readonly models: Pick<IAiModelCatalog, "enabledWithHealth" | "environmentModel">,
     private readonly secrets?: IStoredSecrets,
-    private readonly previews?: { check(): Promise<"ready" | "missing" | "failed"> },
+    private readonly previews?: { check(): Promise<"ready" | "missing" | "failed" | "checking"> },
   ) {}
 
   async execute(): Promise<Record<string, unknown>> {

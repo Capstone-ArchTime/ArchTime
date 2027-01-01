@@ -41,6 +41,7 @@ import { callRemote, remoteLimits, slowTransferConfig, GIT_ENV_ALLOWED, gitSafeE
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
+import { heavyWork, smallMachine } from './heavyWork.js';
 import { evidenceScope, firstParentBase, sameExtraction, type BaselineStatus, type ParentIndex } from '../../domain/mining/baseline.js';
 import { timelineFromRevList, timelineUpdates, type Timeline } from '../../domain/mining/timeline.js';
 import { MongoOrganizationCredentialRepository } from '../repositories/MongoOrganizationCredentialRepository.js';
@@ -60,7 +61,6 @@ const FAILURE_CHARS = 400;
 const PROGRESS_WRITE_INTERVAL_MS = 750;
 /** The jobs that clone, fetch or check out a repository. */
 const REPOSITORY_JOBS: ReadonlySet<string> = new Set([JobKind.SCAN, JobKind.MINE, JobKind.WATCH]);
-const SMALL_MACHINE_BYTES = 1024 ** 3;
 const OUT_OF_MEMORY_MESSAGE = 'This repository needs more memory than mining may use here. The commits mined so far are kept: mine again to go on from there.';
 // Trying again would end the same way.
 const NO_PROGRESS_MESSAGE = 'This repository needs more memory than mining may use here, and nothing new could be mined. The commits mined before are kept. Ask an administrator to give mining more memory.';
@@ -419,15 +419,20 @@ export class MiningService {
   }
 
   private static pump() {
+    heavyWork.onFree = () => this.pump();
     while (this.running.size < this.maxConcurrent) {
       const roomForAnother = [...this.running].filter(id => this.repositoryJobs.has(id)).length < this.maxProcesses();
-      const next = this.queue.findIndex(id => roomForAnother || !this.repositoryJobs.has(id));
+      // On a small server a job also waits for the documents that are being converted (heavyWork.ts), which then calls pump.
+      const mayStart = roomForAnother && (!this.launch || !this.queue.some(id => this.repositoryJobs.has(id)) || heavyWork.mayMine());
+      const next = this.queue.findIndex(id => mayStart || !this.repositoryJobs.has(id));
       if (next < 0) return;
       const [jobId] = this.queue.splice(next, 1);
       this.running.add(jobId);
+      const ended = this.launch && this.repositoryJobs.has(jobId) ? heavyWork.begin("mining") : undefined;
       (this.launch && this.repositoryJobs.has(jobId) ? this.runApart(jobId, this.launch) : this.run(jobId))
         .catch(console.error)
         .finally(() => {
+          ended?.();
           this.running.delete(jobId);
           this.cancelled.delete(jobId);
           this.stalled.delete(jobId);
@@ -439,8 +444,7 @@ export class MiningService {
 
   /** How many repository jobs run at once: MINING_MAX_CONCURRENT, else one on a machine with less than 1 GB, where two would end each other. */
   private static maxProcesses(): number {
-    const memory = process.constrainedMemory?.() ?? 0;
-    return this.launch && !process.env.MINING_MAX_CONCURRENT && memory > 0 && memory < SMALL_MACHINE_BYTES ? 1 : this.maxConcurrent;
+    return this.launch && !process.env.MINING_MAX_CONCURRENT && smallMachine() ? 1 : this.maxConcurrent;
   }
 
   /** Runs a repository job in its own process and settles the job when that process ended without doing so. */
