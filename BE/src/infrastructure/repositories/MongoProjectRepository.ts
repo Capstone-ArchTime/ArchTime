@@ -15,13 +15,18 @@ import { ProjectReportModel } from "../database/models/ProjectReportModel.js";
 import { ProjectInvitationModel } from "../database/models/ProjectInvitationModel.js";
 import { MongoMaterialStore } from "./MongoMaterialStore.js";
 import { CredentialUnreadableError } from "../../shared/errors/AppError.js";
-import { seal, SecretUnreadableError, unseal } from "../llm/secrets.js";
+import { seal, sealState, SecretUnreadableError, unseal } from "../llm/secrets.js";
+import { isTrustedGitHost } from "../../domain/mining/repoUrl.js";
 
 /** The stored form of a repository token: AES-256-GCM, without the last four characters seal() also returns. */
 function sealToken(plain: string) {
   const { last4: _last4, ...secret } = seal(plain);
   return secret;
 }
+
+/** Whether RepositoryTokenUseCase lets the owner give the token again: a private personal workspace on a trusted host. */
+const ownerCanReplace = (p: { visibility?: string; organizationId?: string | null; credentialId?: string | null; repoUrl?: string }): boolean =>
+  p.visibility === "private" && !p.organizationId && !p.credentialId && isTrustedGitHost(p.repoUrl ?? "");
 
 export class MongoProjectRepository implements IProjectRepository {
   private toEntity(doc: Record<string, unknown>): IProject {
@@ -99,11 +104,31 @@ export class MongoProjectRepository implements IProjectRepository {
     if (doc?.tokenSecret?.ciphertext) {
       try { return unseal(doc.tokenSecret); } catch (error) {
         if (!(error instanceof SecretUnreadableError)) throw error;
-        throw new CredentialUnreadableError("The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. Ask a system administrator for help.");
+        throw new CredentialUnreadableError("The saved repository token can no longer be read, so the repository cannot be fetched. What was mined is kept. " + (ownerCanReplace(doc)
+          ? "The owner of this workspace can replace the token on the workspace page."
+          : "Ask a system administrator for help."));
       }
     }
     // Saved before RF-17 and not yet encrypted by encryptLegacyTokens.
     return doc?.token || undefined;
+  }
+
+  /** Whether the personal token of a project can be used, without giving it out. */
+  async tokenState(projectId: string): Promise<"ok" | "unreadable" | "missing"> {
+    if (!mongoose.isValidObjectId(projectId)) return "missing";
+    const doc = await ProjectModel.findById(projectId).select("+tokenSecret +token").lean();
+    if (doc?.tokenSecret?.ciphertext) return sealState(doc.tokenSecret) === "unreadable" ? "unreadable" : "ok";
+    return doc?.token ? "ok" : "missing";
+  }
+
+  /** Puts a checked token in the place of the saved one; false when the project is no longer the one it was checked for. */
+  async replaceToken(project: Pick<IProject, "id" | "userId" | "repoUrl">, token: string): Promise<boolean> {
+    if (!mongoose.isValidObjectId(project.id)) return false;
+    const result = await ProjectModel.updateOne(
+      { _id: project.id, userId: project.userId, repoUrl: project.repoUrl, visibility: "private", organizationId: { $in: [null, ""] }, credentialId: { $in: [null, ""] } },
+      { $set: { tokenSecret: sealToken(token) }, $unset: { token: 1 } },
+    );
+    return result.matchedCount === 1;
   }
 
   /**

@@ -11,8 +11,12 @@ export type WorkFocusKind = "learning" | "jira" | "finding";
 /** One end of a focus: an id on the map, its name as the page shows it, and (for a component) its files. */
 export interface FocusPart { id: string; name?: string; files?: string[] }
 export interface ElementFocus extends FocusPart { kind: FocusKind; to?: FocusPart; snapshotId?: string }
-/** `id`: the step's id (with the assigned path's id in `pathId`), the issue key, or the finding's id. See workFocus.ts. */
-export interface WorkFocus { kind: WorkFocusKind; id: string; name?: string; pathId?: string }
+/**
+ * `id`: the step's id (with the assigned path's id in `pathId`), the issue key, or the finding's id. See workFocus.ts.
+ * `fileId`: the learning document that is open; then `id` may be empty and the server finds the step. `scope` "path": the
+ * person asked for every document of the path; without it only the open one is read.
+ */
+export interface WorkFocus { kind: WorkFocusKind; id: string; name?: string; pathId?: string; fileId?: string; scope?: "path" }
 export type ChatFocus = ElementFocus | WorkFocus;
 
 const WORK_KINDS: readonly unknown[] = ["learning", "jira", "finding"];
@@ -43,12 +47,16 @@ export function parseFocus(raw: unknown): ChatFocus | null {
   if (typeof raw !== "object" || Array.isArray(raw)) throw new BadRequestError("focus must be an object.");
   const r = raw as Record<string, unknown>;
   if (WORK_KINDS.includes(r.kind)) {
-    const { id, name } = part(r, "focus");
     const kind = r.kind as WorkFocusKind;
+    const fileId = kind === "learning" ? text(r.fileId, FOCUS_LIMITS.id) : undefined;
+    if (kind === "learning" && r.fileId !== undefined && !fileId) throw new BadRequestError("focus.fileId is not valid.");
+    if (kind === "learning" && r.scope !== undefined && r.scope !== "path") throw new BadRequestError('focus.scope can only be "path".');
+    const name = text(r.name, FOCUS_LIMITS.name);
+    const id = fileId ? text(r.id, FOCUS_LIMITS.id) ?? "" : part(r, "focus").id;
     if (kind !== "learning") return { kind, id: kind === "jira" ? id.toUpperCase() : id, ...(name ? { name } : {}) };
     const pathId = text(r.pathId, FOCUS_LIMITS.id);
     if (!pathId) throw new BadRequestError("focus.pathId is required for a learning step.");
-    return { kind, id, ...(name ? { name } : {}), pathId };
+    return { kind, id, ...(name ? { name } : {}), pathId, ...(fileId ? { fileId } : {}), ...(r.scope === "path" ? { scope: "path" as const } : {}) };
   }
   if (r.kind !== "component" && r.kind !== "file" && r.kind !== "dependency") throw new BadRequestError("focus.kind must be component, file, dependency, learning, jira or finding.");
   const base = part(r, "focus");

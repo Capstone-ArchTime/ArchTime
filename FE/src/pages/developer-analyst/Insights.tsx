@@ -1,9 +1,10 @@
 import { aiPrivacyText } from '@/features/ai-privacy';
-import { mentorStore } from '@/features/mentor-store';
+import { documentPending, mentorStore, questionFocus } from '@/features/mentor-store';
 import { useMentorSession, useMentorPanel } from '@/features/ask-ai-context';
+import DocumentNote, { DocumentScope, WholePathNote } from '@/components/ask/DocumentNote';
 import MentorChips from '@/components/ask/MentorChips';
 import RetryQuestion from '@/components/ask/RetryQuestion';
-import { focusLabel } from '@/features/ask-ai';
+import { focusLabel, suggestedQuestions } from '@/features/ask-ai';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useOpenProject, useProjectParam, useSettledProject } from '@/features/useProjectParam';
 import MissingWorkspaceNotice from '@/components/MissingWorkspaceNotice';
@@ -50,7 +51,7 @@ const MSG = defineMessages({
   loadingSaved: 'Loading saved chats…', savedFailed: 'Saved chats could not be loaded.', tryAgain: 'Try again', noSaved: 'No saved chats yet. Ask a question and it appears here.',
   messages: '{count} messages', messages_one: '1 message', deleteSaved: 'Delete saved chat: {title}', onlyYou: 'Only you can see your saved chats.',
   noProjects: 'You have no workspaces yet. {link} and let it finish mining before asking questions.', addWorkspace: 'Add a workspace', loadingWorkspaces: 'Loading workspaces',
-  whatKnow: 'What do you want to know about {name}?', thisWorkspace: 'this workspace', answersFrom: 'Answers come only from its mined snapshots and evidence; each claim is labelled FACT, INFERENCE or UNKNOWN.',
+  whatKnow: 'What do you want to know about {name}?', thisWorkspace: 'this workspace', answersFrom: 'Answers come only from its mined snapshots and evidence; each claim is labelled FACT, INFERENCE or UNKNOWN. FACT means the commit it cites exists here; check the claim itself in the evidence.', answersDocument: 'Answers about a document use only the documents chosen above, and name where in it they come from.', askDocument: 'Ask about {name}…',
   unsaved: 'This answer could not be saved to your history.', reading: 'Reading the evidence…', stop: 'Stop', askLabel: "Ask about this workspace's architecture", askPlaceholder: 'Ask about changes, coupling or decisions…',
   chooseStart: 'Choose a workspace to start', send: 'Send', uses: "Uses this workspace's snapshots and evidence.",
 }, {
@@ -64,7 +65,7 @@ const MSG = defineMessages({
   loadingSaved: 'Đang tải các cuộc trò chuyện đã lưu…', savedFailed: 'Không tải được các cuộc trò chuyện đã lưu.', tryAgain: 'Thử lại', noSaved: 'Chưa có cuộc trò chuyện nào được lưu. Hãy đặt câu hỏi và nó sẽ xuất hiện ở đây.',
   messages: '{count} tin nhắn', deleteSaved: 'Xoá cuộc trò chuyện đã lưu: {title}', onlyYou: 'Chỉ bạn mới thấy các cuộc trò chuyện đã lưu của mình.',
   noProjects: 'Bạn chưa có không gian làm việc nào. {link} và đợi mining xong rồi hãy đặt câu hỏi.', addWorkspace: 'Thêm không gian làm việc', loadingWorkspaces: 'Đang tải không gian làm việc',
-  whatKnow: 'Bạn muốn biết gì về {name}?', thisWorkspace: 'không gian làm việc này', answersFrom: 'Câu trả lời chỉ lấy từ các ảnh chụp và bằng chứng đã mining; mỗi khẳng định được gắn nhãn FACT, INFERENCE hoặc UNKNOWN.',
+  whatKnow: 'Bạn muốn biết gì về {name}?', thisWorkspace: 'không gian làm việc này', answersFrom: 'Câu trả lời chỉ lấy từ các ảnh chụp và bằng chứng đã mining; mỗi khẳng định được gắn nhãn FACT, INFERENCE hoặc UNKNOWN. FACT nghĩa là commit được dẫn có thật ở đây; hãy tự đối chiếu nội dung với bằng chứng.', answersDocument: 'Câu trả lời về tài liệu chỉ dựa vào các tài liệu chọn ở trên và nêu rõ lấy từ chỗ nào.', askDocument: 'Hỏi về {name}…',
   unsaved: 'Không lưu được câu trả lời này vào lịch sử.', reading: 'Đang đọc bằng chứng…', stop: 'Dừng', askLabel: 'Hỏi về kiến trúc của không gian làm việc này', askPlaceholder: 'Hỏi về thay đổi, gắn kết hoặc quyết định…',
   chooseStart: 'Chọn một không gian làm việc để bắt đầu', send: 'Gửi', uses: 'Dùng các ảnh chụp và bằng chứng của không gian làm việc này.',
 });
@@ -82,6 +83,7 @@ const Insights: React.FC = () => {
   const panel = useMentorPanel();
   const session = useMentorSession(selectedProjectId);
   const { messages, busy:isTyping, opening, input:inputValue, model:modelNote, conversationId } = session;
+  const pending = documentPending(session), focus = questionFocus(session);
   const setInputValue = (v:string) => mentorStore.setInput(selectedProjectId,v);
   const location = useLocation();
   // A learning step opens /p/:projectId/insights?q=: that workspace is chosen and the question filled in, not sent.
@@ -321,7 +323,7 @@ const Insights: React.FC = () => {
           )}
 
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
-            <div className="flex flex-wrap gap-2 px-4"><MentorChips projectId={selectedProjectId} /></div>
+            <div className="flex flex-wrap gap-2 px-4"><MentorChips projectId={selectedProjectId} /><DocumentScope projectId={selectedProjectId} /><DocumentNote projectId={selectedProjectId} /></div>
             <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 min-h-0" aria-live="polite">
               {noProjects && (
                 <div className="mx-auto max-w-xl rounded-xl border border-[var(--at-warn)]/30 bg-[var(--at-warn)]/10 p-4 text-sm text-[var(--at-warn)]">
@@ -335,12 +337,12 @@ const Insights: React.FC = () => {
                 <div className="flex min-h-full flex-col items-center justify-center text-center">
                   <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--at-panel-2)] text-[var(--at-link)]"><Bot size={20} aria-hidden="true" /></span>
                   <h3 className="mt-4 text-xl font-semibold text-[var(--at-text)]">{m('whatKnow', { name: workspaceName ?? m('thisWorkspace') })}</h3>
-                  <p className="mt-2 max-w-md text-sm text-[var(--at-muted)]">{m('answersFrom')}</p>
+                  <p className="mt-2 max-w-md text-sm text-[var(--at-muted)]">{m(focus?.fileId ? 'answersDocument' : 'answersFrom')}</p>
                   <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
-                    {suggestionsFor(projects.find(p => p.id === selectedProjectId)).map(question => (
-                      <button key={question} type="button" onClick={() => void handleSend(m(question))} disabled={isTyping || opening || !canChat}
+                    {(focus?.fileId ? suggestedQuestions(focus, m.language === 'vi' ? 'vi' : 'en') : suggestionsFor(projects.find(p => p.id === selectedProjectId)).map(q => m(q))).map(question => (
+                      <button key={question} type="button" onClick={() => void handleSend(question)} disabled={isTyping || opening || pending || !canChat}
                         className="rounded-xl border border-[var(--at-line)] px-4 py-3 text-left text-sm text-[var(--at-text)] transition-colors hover:border-[var(--at-link)]/40 hover:bg-[var(--at-panel-2)]">
-                        {m(question)}
+                        {question}
                       </button>
                     ))}
                   </div>
@@ -363,9 +365,10 @@ const Insights: React.FC = () => {
                               ? 'rounded-br-md border border-[var(--at-line)] bg-[var(--at-panel-2)]'
                               : message.isError ? 'border border-[var(--at-danger)]/30 bg-[var(--at-danger)]/10' : 'rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)]'}`}>
                               {!user && !message.isError
-                                ? <AssistantMessage content={message.content} evidence={message.evidence} sources={message.documentSources} projectId={selectedProjectId} />
+                                ? <AssistantMessage content={message.content} evidence={message.evidence} sources={message.documentSources} asked={messages[index - 1]?.focus} projectId={selectedProjectId} />
                                 : <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${message.isError ? 'text-[var(--at-danger-text)]' : 'text-[var(--at-text)]'}`}>{message.focus && <span className="block text-xs opacity-80">{focusLabel(message.focus)}</span>}{message.shown ?? message.content}</p>}
                             </div>
+                            <WholePathNote document={message.document} />
                             <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">
                               {time(message.timestamp)}{labelCheckNote(message.labelCheck) ? ` · ${labelCheckNote(message.labelCheck)}` : ''}
                             </p>
@@ -403,12 +406,12 @@ const Insights: React.FC = () => {
                     onKeyDown={handleKeyDown}
                     maxLength={4000}
                     aria-label={m('askLabel')}
-                    placeholder={canChat ? m('askPlaceholder') : m('chooseStart')}
+                    placeholder={canChat ? focus?.fileId ? m('askDocument', { name: focus.name }) : m('askPlaceholder') : m('chooseStart')}
                     className="h-12 min-w-0 flex-1 bg-transparent text-sm text-[var(--at-text)] outline-none focus-visible:outline-none placeholder:text-[var(--at-muted)]"
                     disabled={isTyping || opening || !canChat}
                   />
                   <button type="button" onClick={() => void handleSend(inputValue)} aria-label={m('send')}
-                    disabled={!inputValue.trim() || isTyping || opening || !canChat}
+                    disabled={!inputValue.trim() || isTyping || opening || pending || !canChat}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--at-fill)] text-[var(--at-on-fill)] transition-colors hover:bg-[var(--at-fill-hover)]">
                     <Send size={15} aria-hidden="true" />
                   </button>

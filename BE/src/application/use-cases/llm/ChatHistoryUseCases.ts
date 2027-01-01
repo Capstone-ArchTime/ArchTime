@@ -1,8 +1,10 @@
-import type { DocumentSource, IChatMessage } from "../../../domain/entities/ChatConversation.js";
+import type { AnsweredDocument, DocumentSource, IChatMessage } from "../../../domain/entities/ChatConversation.js";
 import type { ChatConversationRow, IChatConversationRepository } from "../../../domain/interfaces/IChatConversationRepository.js";
 import { BadRequestError, NotFoundError } from "../../../shared/errors/AppError.js";
 import type { ChatCitations } from "./ProjectChatContext.js";
 import type { ChatFocus } from "../../../domain/mentor/focus.js";
+import { anonymous, contributorNames, withoutEmails } from "../../../domain/mentor/contributors.js";
+import { DOCUMENT_REF } from "../../../domain/mentor/documentFollowUp.js";
 import type { LabelCheck } from "../../../domain/mentor/claimLabels.js";
 
 /** One exchange is two messages; a conversation stops growing here so a single document stays small. */
@@ -34,11 +36,12 @@ export interface SavedAnswer {
   /** What the FACT / citation check changed, kept with the answer as its record. */
   labelCheck?: LabelCheck;
   documentSources?: DocumentSource[];
+  document?: AnsweredDocument;
 }
 
 export interface ConversationSummary { id: string; title: string; messageCount: number; createdAt: Date; updatedAt: Date }
 export interface ConversationDetail extends ConversationSummary {
-  messages: { role: "user" | "assistant"; content: string; evidence: ChatCitations | null; model: IChatMessage["model"] | null; createdAt: Date; labelCheck?: IChatMessage["labelCheck"]; documentSources?: DocumentSource[]; focus?: ChatFocus; snapshotId?: string }[];
+  messages: { role: "user" | "assistant"; content: string; evidence: ChatCitations | null; model: IChatMessage["model"] | null; createdAt: Date; labelCheck?: IChatMessage["labelCheck"]; documentSources?: DocumentSource[]; document?: AnsweredDocument; focus?: ChatFocus; snapshotId?: string }[];
 }
 
 const summaryOf = (row: ChatConversationRow): ConversationSummary => ({
@@ -71,6 +74,7 @@ export class ChatHistoryUseCases {
         model: input.answer.model, ...(input.answer.usage ? { usage: input.answer.usage } : {}),
         ...(input.answer.labelCheck ? { labelCheck: input.answer.labelCheck } : {}),
         ...(input.answer.documentSources?.length ? { documentSources: input.answer.documentSources } : {}),
+        ...(input.answer.document ? { document: input.answer.document } : {}),
       },
     ] as IChatMessage[];
 
@@ -92,12 +96,16 @@ export class ChatHistoryUseCases {
     if (!OBJECT_ID.test(conversationId)) throw new NotFoundError("Conversation not found.");
     const row = await this.conversations.find(conversationId, projectId, userId);
     if (!row) throw new NotFoundError("Conversation not found.");
+    const name = contributorNames(projectId);
     return {
       ...summaryOf(row),
       messages: (row.messages ?? []).map(m => ({
-        role: m.role, content: m.content, evidence: m.evidence ?? null, model: m.model ?? null, createdAt: m.createdAt,
+        // Answers saved before authors had codes still hold addresses. A document's own words stay as they are.
+        role: m.role, content: m.role === "assistant" && !m.content.includes(DOCUMENT_REF) ? withoutEmails(m.content, name) : m.content,
+        evidence: m.evidence ? { ...m.evidence, items: (m.evidence.items ?? []).map(i => anonymous(i, name)) } : null, model: m.model ?? null, createdAt: m.createdAt,
         ...(m.labelCheck ? { labelCheck: m.labelCheck } : {}),
         ...(m.documentSources?.length ? { documentSources: m.documentSources } : {}),
+        ...(m.document ? { document: m.document } : {}),
         ...(m.focus ? { focus: m.focus } : {}), ...(m.snapshotId ? { snapshotId: m.snapshotId } : {}),
       })),
     };

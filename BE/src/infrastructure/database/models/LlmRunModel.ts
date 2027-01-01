@@ -102,6 +102,10 @@ LlmRunSchema.index({ benchmarkId: 1 });
 
 export const LlmRunModel: Model<ILlmRun> = mongoose.model<ILlmRun>("LlmRun", LlmRunSchema);
 
+/** The same for a run that was read. */
+export const wasUnpriced = (r: Pick<ILlmRun, "cost" | "provider" | "usage">): boolean => (r.usage?.totalTokens ?? 0) > 0 && (r.cost?.priced === false
+  || r.cost?.priced === undefined && ["gemini", "anthropic"].includes(r.provider) && (r.cost?.pricing?.inputPerMTok ?? 0) + (r.cost?.pricing?.outputPerMTok ?? 0) <= 0);
+
 /**
  * Whether a stored run used a model nobody entered a price for, as an aggregation expression. Runs from before `priced` was
  * kept count when their provider is outside the server and their price was 0 / 0, which is what "not entered" looked like.

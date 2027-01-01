@@ -11,6 +11,7 @@ import type { IConformanceRepository } from "../../domain/interfaces/IConformanc
 import type { ICommitArchitectureSource, ITaskRepository } from "../../domain/interfaces/ITaskRepository.js";
 import type { IWorkspaceRepository } from "../../domain/interfaces/IWorkspaceRepository.js";
 import { changeLine, findingFocus, jiraFocus, learningFocus, TASK_COMMITS, type LearnerPath, type LearnerStep } from "../../domain/mentor/workFocus.js";
+import type { WorkFocus } from "../../domain/mentor/focus.js";
 import { NotFoundError } from "../../shared/errors/AppError.js";
 import { chatFocusSource } from "./chatFocusSource.js";
 import { chooseSnapshot } from "./snapshotPolicy.js";
@@ -61,13 +62,15 @@ export function createWorkFocusSource(deps: WorkFocusDependencies): WorkFocusDes
     return found?.found ? found.text.split("\n").slice(1).join("\n") : null;
   }
 
-  async function learning(projectId: string, pathId: string, stepId: string, userId: string, inView: string | null): Promise<ContextBlock> {
+  async function learning(projectId: string, { pathId = "", id: stepId, fileId: open, scope }: WorkFocus, userId: string, inView: string | null): Promise<ContextBlock> {
     // The learner's own view: 404 unless the path is published and was given to this person, on the version they learn,
     // and without the answer of a question they may not see yet.
     const { path } = await deps.learning.view(projectId, pathId, userId);
     const learner: LearnerPath = path;
-    const step = learner.steps.find(s => s.id === stepId);
-    if (!step) throw new NotFoundError("This path has no such step.");
+    // The file a browser names must be an upload of this version of the path, and of the step it names with it.
+    const holds = (s: LearnerStep) => s.kind === "material" && s.material?.source === "upload" && s.material.fileId === open;
+    const step = learner.steps.find(s => (!stepId || s.id === stepId) && (!open || holds(s)));
+    if (!step) throw new NotFoundError(open ? "This document is not in the learning path you were given." : "This path has no such step.");
     const commit = step.revision?.commit;
     const [{ refs }, cited, code] = await Promise.all([
       deps.onboarding.workspace(projectId),
@@ -78,8 +81,10 @@ export function createWorkFocusSource(deps: WorkFocusDependencies): WorkFocusDes
     const fileId=step.kind==="material" && step.material?.source==="upload" ? step.material.fileId : undefined;
     const store=deps.materials;
     const attachments=learner.steps.flatMap(s=>s.kind==="material" && s.material?.source==="upload" && s.material.fileId ? [{id:s.material.fileId,name:s.material.name ?? s.title}] : []);
-    const document=fileId && store ? async (q:string,signal?:AbortSignal)=>withNumbers(await readMaterial(store,projectId,fileId,q,attachments,deps.previews,signal),q) : undefined;
-    return { name: step.title, cited, document, ...learningFocus({ path: learner, step, refs, code, changes: cited.evidences.map(changeLine) }) };
+    const file=fileId ? { fileId, name: step.material?.name ?? step.title, stepId: step.id, others: new Set(attachments.map(a=>a.id)).size-1, names: [...new Set(attachments.map(a=>a.name))] } : undefined;
+    // Only the open document, unless the person asked for the whole path.
+    const document=fileId && store ? async (q:string,signal?:AbortSignal,whole=scope==="path")=>withNumbers(await readMaterial(store,projectId,fileId,q,whole ? attachments : [],deps.previews,signal),q) : undefined;
+    return { name: step.title, cited, document, ...(document && file ? { file } : {}), ...learningFocus({ path: learner, step, refs, code, changes: cited.evidences.map(changeLine) }) };
   }
 
   async function jira(projectId: string, key: string): Promise<ContextBlock> {
@@ -114,7 +119,7 @@ export function createWorkFocusSource(deps: WorkFocusDependencies): WorkFocusDes
 
   return {
     describe(projectId, focus, asker) {
-      if (focus.kind === "learning") return learning(projectId, focus.pathId ?? "", focus.id, asker.userId, asker.snapshotId);
+      if (focus.kind === "learning") return learning(projectId, focus, asker.userId, asker.snapshotId);
       if (focus.kind === "jira") return jira(projectId, focus.id);
       return finding(projectId, focus.id, asker.snapshotId);
     },

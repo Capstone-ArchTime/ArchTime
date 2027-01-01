@@ -13,6 +13,7 @@ const MessageSchema = new Schema<IChatMessage>(
     usage: { type: new Schema({ inputTokens: Number, outputTokens: Number }, { _id: false }), default: undefined },
     labelCheck: { type: Schema.Types.Mixed, default: undefined },
     documentSources: { type: Schema.Types.Mixed, default: undefined },
+    document: { type: Schema.Types.Mixed, default: undefined },
     focus: { type: Schema.Types.Mixed, default: undefined },
     snapshotId: { type: String, default: undefined },
     createdAt: { type: Date, default: Date.now },

@@ -4,6 +4,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { FlaskConical, Star } from 'lucide-react';
 import FeaturePage, { featurePanel } from '@/components/FeaturePage';
 import {
+  unpricedScore,
   costTotal, formatCompactTokens, formatCost, formatCostTotal, formatMs, formatPercent, formatRunCost, formatTokens, getAdminModels, getBenchmark, getBenchmarks, getBenchmarkTargets, getLeaderboard,
   getLlmUsage, healthColor, priceStateOf, startBenchmark, statusColor, statusLabel, updateLlmSettings,
 } from '@/features/llm-api';
@@ -18,6 +19,7 @@ import type { Params } from '@/i18n';
 const MSG = defineMessages({
   days: '{n} days', balanced: 'Balanced', quality: 'Quality first', budget: 'Budget', drawingsAccepted: '{pct} of {n} drawings accepted', questions: '{count} AI Insights questions', questions_one: '1 AI Insights question',
   noRuns: 'No AI runs in this period', perDayLabel: 'Tokens used per day', perDay: 'Tokens per day', peak: 'peak {n}', inOut: '{input} in · {output} out', runsCost: '{runs} runs · {cost}', noRunsDay: 'No runs', dayTokens: '{day}: {n} tokens',
+  noCostData: 'No cost data yet', costNoData: 'No cost data yet: cost is not in this score', costLeftOut: 'No price set: cost is not in this score', costCounted: 'No price set: this score counts the cost as 0, so it cannot be compared',
   model: 'Model', recommended: 'Recommended', off: 'off', scoreTip: '100 × weighted sum of the five parts on the right', score: 'Score', notRecommended: 'Not recommended: {reasons}', fewTip: 'Fewer than 5 runs: pulled towards the average',
   fewRuns: 'few runs', noRunsWord: 'no runs', qualityTip: 'Mean quality of the answers: verified, valid view, cohesion kept, roles found, few attempts', qualityCol: 'Quality',
   groundedTip: 'Accepted runs: share of component names the file paths support (the rest are invented or vague)', grounded: 'Grounded',
@@ -40,6 +42,7 @@ const MSG = defineMessages({
 }, {
   days: '{n} ngày', balanced: 'Cân bằng', quality: 'Ưu tiên chất lượng', budget: 'Tiết kiệm', drawingsAccepted: '{pct} trong {n} lần vẽ được chấp nhận', questions: '{count} câu hỏi ở Hỏi AI',
   noRuns: 'Không có lần chạy AI nào trong khoảng này', perDayLabel: 'Token dùng mỗi ngày', perDay: 'Token mỗi ngày', peak: 'cao nhất {n}', inOut: '{input} vào · {output} ra', runsCost: '{runs} lần chạy · {cost}', noRunsDay: 'Không chạy', dayTokens: '{day}: {n} token',
+  noCostData: 'Chưa có số liệu giá', costNoData: 'Chưa có số liệu giá: điểm này không tính phần chi phí', costLeftOut: 'Chưa nhập giá: điểm này không tính phần chi phí', costCounted: 'Chưa nhập giá: điểm này coi chi phí là 0 nên không so sánh được',
   model: 'Mô hình', recommended: 'Đề xuất', off: 'tắt', scoreTip: '100 × tổng có trọng số của năm phần bên phải', score: 'Điểm', notRecommended: 'Không đề xuất: {reasons}', fewTip: 'Ít hơn 5 lần chạy: được kéo về mức trung bình',
   fewRuns: 'ít lần chạy', noRunsWord: 'chưa chạy', qualityTip: 'Chất lượng trung bình của câu trả lời: đã kiểm chứng, sơ đồ hợp lệ, giữ gắn kết, tìm được vai trò, ít lần thử', qualityCol: 'Chất lượng',
   groundedTip: 'Các lần được chấp nhận: tỉ lệ tên thành phần được đường dẫn tệp hỗ trợ (còn lại là bịa hoặc mơ hồ)', grounded: 'Có căn cứ',
@@ -116,16 +119,16 @@ function ScoreBar({ value }: { value: number }) {
 const leaderboardColumns = (unpriced: ReadonlySet<string>): ColumnsType<LeaderboardRow> => [
   { title: '#', width: 40, render: (_, __, i) => i + 1 },
   { title: tx('model'), render: (_, r) => <div>
-    <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{r.displayName}</span>{r.recommended && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{tx('recommended')}</Tag>}{!r.enabled && <Tag>{tx('off')}</Tag>}{r.health !== 'unknown' && r.health !== 'up' && <Tag color={healthColor[r.health]}>{r.health}</Tag>}</div>
+    <div className="flex flex-wrap items-center gap-1"><span className="font-medium">{r.displayName}</span>{r.recommended && unpricedScore(r, unpriced) !== 'counted' && <Tag color="blue" icon={<Star size={10} className="inline -mt-0.5 mr-0.5" />}>{tx('recommended')}</Tag>}{!r.enabled && <Tag>{tx('off')}</Tag>}{r.health !== 'unknown' && r.health !== 'up' && <Tag color={healthColor[r.health]}>{r.health}</Tag>}</div>
     <p className="at-caption text-[var(--at-muted)] font-mono">{r.provider} · {r.model}</p>
   </div> },
-  { title: <Tooltip title={tx('scoreTip')}>{tx('score')}</Tooltip>, render: (_, r) => r.stats.n ? <Tooltip title={r.reasons.length ? tx('notRecommended', { reasons: r.reasons.join('; ') }) : r.confident ? undefined : tx('fewTip')}><div><ScoreBar value={r.score} />{!r.confident && <span className="at-caption text-[var(--at-muted)]">{tx('fewRuns')}</span>}</div></Tooltip> : <span className="text-[var(--at-muted)]">{tx('noRunsWord')}</span> },
+  { title: <Tooltip title={tx('scoreTip')}>{tx('score')}</Tooltip>, render: (_, r) => r.stats.n ? <Tooltip title={r.reasons.length ? tx('notRecommended', { reasons: r.reasons.join('; ') }) : r.confident ? undefined : tx('fewTip')}><div><ScoreBar value={r.score} />{!r.confident && <span className="at-caption text-[var(--at-muted)]">{tx('fewRuns')}</span>}{unpricedScore(r, unpriced) && <span className="block max-w-56 at-caption text-[var(--at-warn)]">{tx(({ counted: 'costCounted', 'no data': 'costNoData', 'left out': 'costLeftOut' } as const)[unpricedScore(r, unpriced)!])}</span>}</div></Tooltip> : <span className="text-[var(--at-muted)]">{tx('noRunsWord')}</span> },
   { title: <Tooltip title={tx('qualityTip')}>{tx('qualityCol')}</Tooltip>, align: 'right', render: (_, r) => r.stats.n ? formatPercent(r.components.quality) : '–' },
   { title: <Tooltip title={tx('groundedTip')}>{tx('grounded')}</Tooltip>, align: 'right', render: (_, r) => (typeof r.stats.groundingMean === 'number' ? formatPercent(r.stats.groundingMean) : '–') },
   { title: <Tooltip title={tx('matchesTip')}>{tx('matches')}</Tooltip>, align: 'right', render: (_, r) => (typeof r.stats.agreementMean === 'number' ? formatPercent(Math.max(0, r.stats.agreementMean)) : '–') },
   { title: <Tooltip title={tx('stabilityTip')}>{tx('stability')}</Tooltip>, align: 'right', render: (_, r) => r.stats.n ? <Tooltip title={tx('stabilityDetail', { success: formatPercent(r.stats.successRate), first: formatPercent(r.stats.firstPassRate), errors: formatPercent(r.stats.providerErrorRate) })}>{formatPercent(r.components.stability)}</Tooltip> : '–' },
   { title: <Tooltip title={tx('latencyTip')}>{tx('latency')}</Tooltip>, align: 'right', render: (_, r) => r.stats.accepted ? <span className="text-xs">{formatMs(r.stats.latencyPer100)} <span className="text-[var(--at-muted)]">({formatMs(r.stats.latencyP95Ms)})</span></span> : '–' },
-  { title: <Tooltip title={tx('costTip')}>{tx('costSuccess')}</Tooltip>, align: 'right', render: (_, r) => !r.stats.n ? '–' : !r.stats.accepted ? <span className="text-[var(--at-danger)]">{tx('noSuccess')}</span> : !r.stats.costPerSuccess && unpriced.has(r.id) ? costTotal({ unpricedRuns: 1 }).value : formatCost(r.stats.costPerSuccess) },
+  { title: <Tooltip title={tx('costTip')}>{tx('costSuccess')}</Tooltip>, align: 'right', render: (_, r) => !r.stats.n ? '–' : !r.stats.accepted ? <span className="text-[var(--at-danger)]">{tx('noSuccess')}</span> : unpricedScore(r, unpriced) === 'no data' ? <span className="text-[var(--at-muted)]">{tx('noCostData')}</span> : !r.stats.costPerSuccess && unpricedScore(r, unpriced) ? costTotal({ unpricedRuns: 1 }).value : formatCost(r.stats.costPerSuccess) },
   { title: <Tooltip title={tx('tokensTip')}>{tx('tokens100')}</Tooltip>, align: 'right', render: (_, r) => r.stats.accepted ? formatCompactTokens(r.stats.tokensPer100) : '–' },
   { title: tx('runs'), align: 'right', render: (_, r) => r.stats.n },
 ];

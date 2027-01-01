@@ -3,7 +3,8 @@ import { defineMessages } from '@/i18n/define';
 export const READER_MSG = defineMessages({
   title: 'Document reader', documents: 'Documents of this learning path', close: 'Close the document', download: 'Download the original', downloadFailed: 'Could not download the file.',
   pages: 'Pages of {name}', page: 'Page {n}', of: 'of {n}', goTo: 'Page number', previous: 'Previous page', next: 'Next page', pageFailed: 'This page could not be drawn.',
-  zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit the width', full: 'Full screen', leaveFull: 'Leave full screen', ask: 'AI Mentor', askTip: 'Ask the AI mentor beside the document',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit the width', full: 'Full screen', leaveFull: 'Leave full screen', ask: 'AI Mentor', askTip: 'Ask the AI mentor about this document', askFinding: 'Checking which learning path this document is in…',
+  notInPath: 'This document is in none of the learning paths assigned to you, so the AI mentor cannot read it.', pathFailed: 'Could not check which learning path this document is in, so the AI mentor cannot be asked about it yet.', otherFile: 'another document',
   find: 'Search the document', findIn: 'Search all {n} pages…', previousHit: 'Previous result', nextHit: 'Next result', closeFind: 'Close the search', hits: '{i} of {n}', noHits: 'No results', noText: 'This document has no text to search: its pages are pictures.', reading: 'Reading page {i} of {n}…',
   mentorLocal: 'The AI mentor cannot answer about documents here: that needs an approved local AI model, so that documents never go to an outside AI service. Ask a system administrator.',
   mentorDown: 'The AI mentor cannot answer about documents now: its AI model is not set up correctly. Ask a system administrator to check AI Models.',
@@ -18,7 +19,8 @@ export const READER_MSG = defineMessages({
 }, {
   title: 'Trình đọc tài liệu', documents: 'Tài liệu của lộ trình này', close: 'Đóng tài liệu', download: 'Tải tệp gốc', downloadFailed: 'Không tải được tệp.',
   pages: 'Các trang của {name}', page: 'Trang {n}', of: '/ {n}', goTo: 'Số trang', previous: 'Trang trước', next: 'Trang sau', pageFailed: 'Không vẽ được trang này.',
-  zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', fit: 'Vừa chiều ngang', full: 'Toàn màn hình', leaveFull: 'Thoát toàn màn hình', ask: 'AI Mentor', askTip: 'Hỏi mentor AI ngay bên cạnh tài liệu',
+  zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', fit: 'Vừa chiều ngang', full: 'Toàn màn hình', leaveFull: 'Thoát toàn màn hình', ask: 'AI Mentor', askTip: 'Hỏi mentor AI về tài liệu này', askFinding: 'Đang kiểm tra tài liệu này thuộc lộ trình nào…',
+  notInPath: 'Tài liệu này không thuộc lộ trình nào được giao cho bạn, nên AI Mentor không đọc được.', pathFailed: 'Chưa kiểm tra được tài liệu này thuộc lộ trình nào, nên chưa hỏi AI Mentor về nó được.', otherFile: 'tài liệu khác',
   find: 'Tìm trong tài liệu', findIn: 'Tìm trong cả {n} trang…', previousHit: 'Kết quả trước', nextHit: 'Kết quả sau', closeFind: 'Đóng tìm kiếm', hits: '{i} / {n}', noHits: 'Không có kết quả', noText: 'Tài liệu này không có chữ để tìm: các trang là ảnh.', reading: 'Đang đọc trang {i} / {n}…',
   mentorLocal: 'AI Mentor chưa trả lời được về tài liệu ở đây: việc này cần mô hình AI nội bộ đã được cho phép, để tài liệu không bị gửi tới dịch vụ AI bên ngoài. Hãy hỏi quản trị viên hệ thống.',
   mentorDown: 'AI Mentor hiện chưa trả lời được về tài liệu: mô hình AI chưa được thiết lập đúng. Hãy báo quản trị viên hệ thống kiểm tra trang Mô hình AI.',

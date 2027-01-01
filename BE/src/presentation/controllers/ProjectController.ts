@@ -11,6 +11,7 @@ import type { CompareSnapshotsUseCase } from "../../application/use-cases/projec
 import { MiningWorkflowUseCase } from "../../application/use-cases/projects/MiningWorkflowUseCase.js";
 import { ArchitectureUseCase } from "../../application/use-cases/projects/ArchitectureUseCase.js";
 import type { GetEvidencesUseCase } from "../../application/use-cases/projects/GetEvidencesUseCase.js";
+import type { RepositoryTokenUseCase } from "../../application/use-cases/projects/RepositoryTokenUseCase.js";
 import type { ViewerAccessUseCase } from "../../application/use-cases/projects/ViewerAccessUseCase.js";
 import { BadRequestError, NotFoundError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { AuditAction } from "../../domain/entities/AuditLog.js";
@@ -36,6 +37,7 @@ export class ProjectController {
     private readonly miningWorkflowUseCase: MiningWorkflowUseCase = new MiningWorkflowUseCase(new MongoProjectLookup(), miningJobQueue, new MongoMiningJobRepository()),
     private readonly architectureUseCase: ArchitectureUseCase = new ArchitectureUseCase(new MongoSystemSettingsRepository(), architectureDependencies()),
     private readonly viewerAccessUseCase?: ViewerAccessUseCase,
+    private readonly repositoryToken?: RepositoryTokenUseCase,
   ) {}
 
   /** UC-16, BR-17: what viewers of a public personal workspace may do. Read by its readers, changed by its owner. */
@@ -51,6 +53,14 @@ export class ProjectController {
       if (!this.viewerAccessUseCase) throw new NotFoundError("Not available.");
       const viewerAccess = await this.viewerAccessUseCase.update(req.params.id, req.body ?? {});
       sendSuccess(res, { viewerAccess }, { message: "Viewer settings saved." });
+    } catch (error) { next(error); }
+  };
+
+  /** The owner of a private personal workspace gives its repository token again. The token is in no answer and no log. */
+  public replaceRepositoryToken = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!this.repositoryToken || !req.project || !req.user) throw new NotFoundError("Not available.");
+      sendSuccess(res, await this.repositoryToken.replace(req.project, req.projectAccess, req.user.userId, req.body?.token), { message: "The repository token was checked and saved." });
     } catch (error) { next(error); }
   };
 
@@ -135,7 +145,8 @@ export class ProjectController {
           req.projectAccess,
         );
         // Metadata only (an Organization Admin without a project role, a System Administrator): no repository details.
-        sendSuccess(res, { project: req.projectAccess && !req.projectAccess.actions.has("read") ? projectMetadataView(project) : project });
+        const repositoryToken = req.project ? await this.repositoryToken?.view(req.project, req.projectAccess) : null;
+        sendSuccess(res, { project: req.projectAccess && !req.projectAccess.actions.has("read") ? projectMetadataView(project) : { ...project, ...(repositoryToken ? { repositoryToken } : {}) } });
       } else {
         // Fallback to repository
         const project = req.project;

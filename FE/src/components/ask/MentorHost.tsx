@@ -67,7 +67,7 @@ export default function MentorHost({ children }: { children: ReactNode }) {
   const ask = useMemo<AskAiApi | null>(() => (canAsk ? {
     open, toggle,
     ask: (focus, question) => {
-      mentorStore.setFocus(projectId, pathname, focus);
+      if (focus) mentorStore.setFocus(projectId, pathname, focus); else mentorStore.dropFocus(projectId);
       if (question !== undefined) mentorStore.setInput(projectId, question);
       setMode('chat');
       setOpenFor(userId);

@@ -121,7 +121,7 @@ test('agreement, final verdicts with adjudication, and the metrics per condition
 
   const report = renderReport({ metrics: Object.values(m), agreement: ag, pending: 0, models: ['m'], repos: ['axios'] });
   assert.match(report, /\| Unsupported rate \(C \+ N\) \| 100\.0 % \| 50\.0 % \| 33\.3 % \|/);
-  assert.match(report, /FACT label precision \| n\/a \(no labels\) \| n\/a \(no labels\) \| 100\.0 % of 1 \|/);
+  assert.match(report, /FACT label precision, labels after the check \| n\/a \(no labels\) \| n\/a \(no labels\) \| 100\.0 % of 1 \|/);
 });
 
 // Paper Sect. 4 / rq2-protocol §5 (decision 19/11/2026): three runs per question and condition, rates with intervals

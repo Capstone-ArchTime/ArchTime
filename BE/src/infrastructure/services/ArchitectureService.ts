@@ -260,9 +260,9 @@ export class ArchitectureService {
       blocked = { code: error.statusCode === 403 ? "MODEL_NOT_ALLOWED" : error instanceof AiUnavailableError && error.reason === "model_unavailable" ? "MODEL_UNAVAILABLE" : "NO_MODEL", message: error.message };
     }
     if (!blocked) {
-      try { await AiCreditService.assertAvailable(projectId); } catch (error) {
-        if (!(error instanceof AppError) || error.code !== "AI_CREDIT_EXHAUSTED") throw error;
-        blocked = { code: "AI_CREDIT_EXHAUSTED", message: error.message };
+      try { await AiCreditService.assertAvailable(projectId); if (resolved) await AiCreditService.assertPriced(projectId, resolved); } catch (error) {
+        if (!(error instanceof AppError) || error.code !== "AI_CREDIT_EXHAUSTED" && error.code !== "AI_UNPRICED_LIMIT") throw error;
+        blocked = { code: error.code, message: error.message };
       }
     }
     const options = { ...DEFAULT_REFINE_OPTIONS, ...(resolved?.options ?? refineOptionsFromEnv()) };
@@ -304,6 +304,7 @@ export class ArchitectureService {
     const resolved = (context.purpose ?? "user") === "user"
       ? await LlmModelRegistry.resolveForProject(projectId, context.modelId, { forUser: false })
       : await LlmModelRegistry.resolve(context.modelId);
+    if ((context.purpose ?? "user") === "user") await AiCreditService.assertPriced(projectId, resolved);
     const started = Date.now();
     await hooks.onProgress?.("Grouping files by their dependencies", 5);
     const { snapshot, graph, minComponents, maxComponents, components: initial } = await this.prepare(projectId, snapshotId, options);

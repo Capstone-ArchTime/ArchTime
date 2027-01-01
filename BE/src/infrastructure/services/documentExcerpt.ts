@@ -6,6 +6,7 @@ import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MAX_MATERIAL_BYTES, type UploadedMaterialType } from "../../domain/onboarding/materialFile.js";
 import type { MongoMaterialStore } from "../repositories/MongoMaterialStore.js";
+import { asksOverview } from "../../domain/mentor/documentFollowUp.js";
 import { asksForPicture } from "../../domain/mentor/answerFormat.js";
 import { AppError, BadRequestError, BusyError, CancelledError } from "../../shared/errors/AppError.js";
 
@@ -131,6 +132,27 @@ export function selectSections(sections:Section[],question:string,type:UploadedM
   return {text,parts,refs:[...new Set(parts.map(p=>p.ref))]};
 }
 
+/** For a question about a document as a whole: how it begins, then places spread over the rest, in the order of the document. */
+export function overview(sections:Section[],type:UploadedMaterialType) {
+  const label={pdf:"trang",docx:"đoạn",pptx:"slide"}[type];
+  let budget=3500;
+  const parts:{ref:string;text:string;section?:Section;index:number}[]=[];
+  const take=(index:number,most:number)=>{
+    const section=sections[index], text=section?.text.slice(0,Math.min(most,budget));
+    if(!text?.trim() || parts.some(p=>p.index===index))return;
+    parts.push({ref:(type==="docx" && section.origin || label)+" "+section.number,text,section,index});
+    budget-=text.length;
+  };
+  // The body before its footnotes, headers and older wordings, which are read after it.
+  const body=sections.flatMap((s,i)=>s.history || (type==="docx" && s.origin) ? [] : [i]), order=body.length ? body : sections.map((_,i)=>i);
+  let first=0;
+  while(first<order.length && budget>1900)take(order[first++],1100);
+  const rest=order.slice(first), places=Math.min(rest.length,8);
+  for(let i=0;i<places && budget>80;i++)take(rest[Math.floor(i*rest.length/places)],Math.max(200,Math.floor(1900/places)));
+  parts.sort((a,b)=>a.index-b.index);
+  return {text:parts.map(p=>"["+p.ref+"] "+p.text).join("\n"),parts,refs:parts.map(p=>p.ref)};
+}
+
 const factsIn=(answer:string)=>new Set(terms(answer).filter(t=>/\d/.test(t)));
 /** The reference of an extract; of a table row, the cell that holds the facts of the answer. */
 function refIn(p:{ref:string;section?:Section},keys:Set<string>) {
@@ -203,11 +225,13 @@ export async function readMaterial(store:Pick<MongoMaterialStore,"open">,project
   }
   const file=files[0];
   const sections=file.sections;
-  if(files.length>1 || (sections.length>3 && process.env.MENTOR_EMBED_MODEL)){
+  // A follow-up is searched with the questions before it; the last line is the question itself.
+  const whole=asksOverview(question.split("\n").at(-1)!);
+  if(files.length>1 || (sections.length>3 && process.env.MENTOR_EMBED_MODEL && !whole)){
     const found={...await retrieve(files,question,projectId,signal),unread};
     return files.length>1 ? found : {...found,restore:(answer:string)=>restoreNames(answer,found.text,question)};
   }
-  const excerpt=selectSections(sections,question,file.type);
+  const excerpt=whole ? overview(sections,file.type) : selectSections(sections,question,file.type);
   const candidates=sections.filter(s=>s.image);
   const scores=rank(candidates.map(s=>s.text),question);
   const pictures=candidates.map((s,i)=>({s,score:scores[i]})).sort((a,b)=>b.score-a.score).slice(0,2).map(x=>x.s);

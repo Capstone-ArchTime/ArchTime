@@ -87,7 +87,7 @@ const BUILT = "[FACT] The largest files are `assets/js/00348b81.15f60abc75.js` a
 test("Mentor labels: hex words in file names and paths are no citations and stay in the text", () => {
   const { text, check } = enforceClaimLabels(BUILT, isMined, "names-apart");
   assert.equal(text, BUILT);
-  assert.deepEqual(check, { downgraded: 0, removedCitations: [], labels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 } });
+  assert.deepEqual(check, { downgraded: 0, removedCitations: [], labels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, modelLabels: { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0, verified: 0 });
   for (const name of [
     "00348b81.js", "main.00348b81.js", "chunk-00348b81.js", "00348b81-chunk.css", "vendor_00348b81.js", "docs/00348b81", "00348b81/index.ts", "./00348b81",
     "src\\00348b81\\a.ts", "`assets/[00348b81].js`", "`assets/js/$00348b81`", "`src/icon+00348b81`", "0.0.0-experimental-00348b81", "[name].00348b81.js",
@@ -192,7 +192,7 @@ test("Mentor labels: the chat answer, its evidence panel and the saved history a
 
   assert.deepEqual(asked, [{ projectId: "p1", hashes: ["a1b2c3d", "badc0de"] }], "the cited hashes are looked up among the project's commits");
   assert.equal(result.answer, "[FACT] A cache was added in `a1b2c3d`.\n[INFERENCE] It replaced Redis in.");
-  assert.deepEqual(result.labelCheck, { downgraded: 1, removedCitations: ["badc0de"], labels: { FACT: 1, INFERENCE: 1, UNKNOWN: 0 } });
+  assert.deepEqual(result.labelCheck, { downgraded: 1, removedCitations: ["badc0de"], labels: { FACT: 1, INFERENCE: 1, UNKNOWN: 0 }, modelLabels: { FACT: 2, INFERENCE: 0, UNKNOWN: 0 }, inherited: 0, unlabelled: 0, mismatched: 0, general: 0, reasons: 0, verified: 0 });
   assert.deepEqual(result.evidence.commits, ["a1b2c3d"]);
   assert.equal(saved[0].answer.content, result.answer);
   assert.deepEqual(saved[0].answer.labelCheck, result.labelCheck);
@@ -259,4 +259,69 @@ test("F-06 (WF-02): the 16th question within a minute is refused (MSG10); the fi
   for (let i = 0; i < 15; i++) await ask();
   await assert.rejects(ask(), e => e.statusCode === 429 && e.code === "RATE_LIMITED" && /too quickly/.test(e.message));
   assert.equal(calls, 15, "the refused question never reached the model (no cost)");
+});
+
+const APP = "names-apart";
+const app = (text, facts) => enforceClaimLabels(text, isMined, APP, facts);
+
+test("Mentor labels: an item of a list stands on the one commit the line above names, in the app only", () => {
+  const list = "Commit `a1b2c3d` did this:\n\n- [FACT] It added the cache.\n- [FACT] It renamed the router.";
+  const { text, check } = app(list);
+  assert.equal(text, list);
+  assert.deepEqual([check.inherited, check.downgraded, check.labels.FACT], [2, 0, 2]);
+  const old = enforceClaimLabels(list, isMined);
+  assert.equal(old.check.downgraded, 2, "the published rule of RQ2 is as it was");
+  assert.deepEqual(Object.keys(old.check), ["downgraded", "removedCitations", "labels"]);
+});
+
+test("Mentor labels: a list borrows no commit that is not clearly its own", () => {
+  const two = MINED.map(c => c.hash.slice(0, 7));
+  for (const [why, text] of Object.entries({
+    "two commits above": `\`${two[0]}\` and \`${two[1]}\` did this:\n- [FACT] It added the cache.`,
+    "another paragraph between": "Commit `a1b2c3d` came first.\n\nThe project also uses Koa.\n- [FACT] It added the cache.",
+    "a commit that does not exist above": "Commit `deadbe1` did this:\n- [FACT] It added the cache.",
+    "a commit that does not exist in the item": "Commit `a1b2c3d` did this:\n- [FACT] It added the cache in `deadbe1`.",
+    "the item before it": "- `a1b2c3d` [FACT] added the cache.\n- [FACT] The router was renamed.",
+  })) {
+    const { text: out, check } = app(text);
+    assert.match(out, /\[INFERENCE\]/, why);
+    assert.equal(check.downgraded, 1, why);
+    assert.equal(check.inherited, 0, why);
+  }
+});
+
+test("Mentor labels: a claim about the whole history is no FACT, whatever commit it names", () => {
+  for (const claim of [
+    "All later commits after `a1b2c3d` only update packages.", "Every snapshot since `a1b2c3d` is from Dependabot.", "No other commit than `a1b2c3d` removed a dependency.",
+    "The cache of `a1b2c3d` was never removed.", "Tất cả các commit sau `a1b2c3d` là của Dependabot.", "Các commit sau `a1b2c3d` đều chỉ nâng gói.", "Không có commit nào sau `a1b2c3d` đổi kiến trúc.",
+  ]) {
+    const { text, check } = app(`[FACT] ${claim}`);
+    assert.match(text, /^\[INFERENCE\]/, claim);
+    assert.deepEqual([check.general, check.downgraded], [1, 0], claim);
+  }
+  for (const claim of ["`a1b2c3d` changed all files of the folder.", "`a1b2c3d` only moved one file.", "`a1b2c3d` made no change to the routes.", "`a1b2c3d` đổi tất cả tệp trong thư mục.", "All listed snapshots from `a1b2c3d` on have 36 files."]) {
+    assert.equal(app(`[FACT] ${claim}`).check.labels.FACT, 1, claim);
+  }
+  assert.equal(app("[INFERENCE] All later commits are from Dependabot.").check.general, 1, "said of an INFERENCE too");
+});
+
+test("Mentor labels: counts and dates are compared with the commit they are said of", () => {
+  const facts = [{ hash: "a1b2c3d", fullHash: MINED[0].fullHash, date: new Date("2019-01-11T09:00:00Z"), depAdded: 25, depRemoved: 25, resolvedAdded: 25, resolvedRemoved: 0 }];
+  const one = claim => app(`[FACT] ${claim}`, facts).check;
+  for (const right of ["`a1b2c3d` changed +25/-0 file dependencies.", "`a1b2c3d` changed +25/-25 dependencies (raw imports).", "`a1b2c3d` (2019-01-11) added 25 file dependencies.", "`a1b2c3d` ngày 12/01/2019 thêm 25 phụ thuộc.", "`a1b2c3d`: +25/-0 (the cache).", "`a1b2c3d` changed +120/-30 lines.", "`a1b2c3d` changed 7 files.", "`a1b2c3d`: Web -> Core +3/-1 dependencies."])
+    assert.deepEqual([one(right).mismatched, one(right).labels.FACT], [0, 1], right);
+  for (const wrong of ["`a1b2c3d` changed +6/-1 file dependencies.", "`a1b2c3d` \"Cache\": +2/-0 (it changed no file count)", "`a1b2c3d` (2021-09-06) added the cache.", "`a1b2c3d` added 12 file dependencies.", "`a1b2c3d` xóa 3 phụ thuộc."])
+    assert.deepEqual([one(wrong).mismatched, one(wrong).labels.FACT], [1, 0], wrong);
+  const listed = app("Commit `a1b2c3d`:\n- [FACT] +9/-9 file dependencies.", facts).check;
+  assert.deepEqual([listed.mismatched, listed.inherited], [1, 0], "an item that borrows the commit is compared with it");
+});
+
+test("Mentor labels: what has no label is counted, and a label with its reason in the bracket is a label", () => {
+  const { text, check } = app("The project moved to Koa early on. It has many parts.\n# A heading of some words\nThese changed it:\n- [FACT: see `a1b2c3d`] The cache came.");
+  assert.equal(check.unlabelled, 2);
+  assert.equal(check.labels.FACT, 1);
+  assert.match(text, /\[FACT\] \(see `a1b2c3d`\)/);
+  const bad = app("- [FACT - from the data] The cache came.");
+  assert.match(bad.text, /\[INFERENCE\] \(from the data\)/);
+  assert.deepEqual(bad.check.modelLabels, { FACT: 1, INFERENCE: 0, UNKNOWN: 0 }, "what the model wrote is kept apart");
 });

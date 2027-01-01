@@ -7,11 +7,11 @@ import { issueCount } from "../../domain/architecture/llm/types.js";
 import type { LlmUsage, RefineReceipt, UsageTotals } from "../../domain/architecture/llm/types.js";
 import { modelStats, modularity, normalizeWeights, priceState, runCost, runQuality, SCORE_PRESETS, scoreModels } from "../../domain/architecture/llm/metrics.js";
 import type { ModelCandidate, ModelStats, Pricing, RunSample, RunStatus, ScorePreset, ScoreWeights } from "../../domain/architecture/llm/metrics.js";
-import { LlmRunModel, UNPRICED_RUN } from "../database/models/LlmRunModel.js";
+import { LlmRunModel, UNPRICED_RUN, wasUnpriced } from "../database/models/LlmRunModel.js";
 import type { ILlmRun } from "../database/models/LlmRunModel.js";
 import { LlmModelModel } from "../database/models/LlmModelModel.js";
 import { SystemSettingsModel } from "../database/models/SystemSettingsModel.js";
-import type { ResolvedModel } from "../llm/registry.js";
+import { LlmModelRegistry, type ResolvedModel } from "../llm/registry.js";
 import { NotFoundError } from "../../shared/errors/AppError.js";
 import { AiCreditService } from "./AiCreditService.js";
 import type { RecordChatRunInput } from "../../domain/architecture/llm/models.js";
@@ -133,9 +133,9 @@ const round = (x: number) => Math.round(x * 10_000) / 10_000;
 export const ratedQuality = (score: number, feedback?: { rating?: number } | null) =>
   feedback && (feedback.rating === 0 || feedback.rating === 1) ? 0.8 * score + 0.2 * feedback.rating : score;
 
-const toSample = (r: Pick<ILlmRun, "status" | "errorKind" | "quality" | "filesSent" | "latencyMs" | "usage" | "cost" | "feedback">): RunSample => ({
+const toSample = (r: Pick<ILlmRun, "status" | "errorKind" | "quality" | "filesSent" | "latencyMs" | "usage" | "cost" | "feedback" | "provider">): RunSample => ({
   status: r.status, errorKind: r.errorKind, attemptsUsed: r.quality?.attemptsUsed ?? 1, filesSent: r.filesSent, quality: ratedQuality(r.quality?.score ?? 0, r.feedback),
-  latencyMs: r.latencyMs ?? 0, totalTokens: r.usage?.totalTokens ?? 0, cost: r.cost?.amount ?? 0,
+  latencyMs: r.latencyMs ?? 0, totalTokens: r.usage?.totalTokens ?? 0, cost: wasUnpriced(r) ? null : r.cost?.amount ?? 0,
   ...(typeof r.quality?.G === "number" ? { grounding: r.quality.G } : {}),
   ...(typeof r.quality?.agreement === "number" ? { agreement: r.quality.agreement } : {}),
   ...(typeof r.quality?.stability === "number" ? { stability: r.quality.stability } : {}),
@@ -336,17 +336,20 @@ export class LlmRunService {
       LlmRunModel.find(match, { modelId: 1, modelKey: 1, model: 1, provider: 1, status: 1, errorKind: 1, quality: 1, filesSent: 1, latencyMs: 1, usage: 1, cost: 1, feedback: 1 }).lean(),
     ]);
     const byModel = new Map<string, RunSample[]>();
+    const unpricedRows = new Set<string>();
     const labels = new Map<string, { modelKey: string; model: string; provider: string }>();
     for (const r of runs) {
       const id = r.modelId ? String(r.modelId) : `env:${r.model}`;
       if (!byModel.has(id)) byModel.set(id, []);
       byModel.get(id)!.push(toSample(r));
+      if (wasUnpriced(r)) unpricedRows.add(id);
       if (!labels.has(id)) labels.set(id, { modelKey: r.modelKey, model: r.model, provider: r.provider });
     }
     const registered = new Map(models.map(m => [String(m._id), m]));
     const candidates: (ModelCandidate & { stats: ModelStats })[] = [];
-    for (const m of models) candidates.push({ id: String(m._id), stats: modelStats(byModel.get(String(m._id)) ?? []), enabled: m.enabled, health: m.health?.status });
-    for (const [id, samples] of byModel) if (!registered.has(id) && id.startsWith("env:")) candidates.push({ id, stats: modelStats(samples), enabled: false, health: "unknown" });
+    for (const m of models) candidates.push({ id: String(m._id), stats: modelStats(byModel.get(String(m._id)) ?? []), enabled: m.enabled, health: m.health?.status,
+      priceUnset: priceState(m.pricing, !LlmModelRegistry.describe(m).external) === "unset" });
+    for (const [id, samples] of byModel) if (!registered.has(id) && id.startsWith("env:")) candidates.push({ id, stats: modelStats(samples), enabled: false, health: "unknown", priceUnset: unpricedRows.has(id) });
     // A benchmark asks each model once, on the same input: one run each is a fair comparison.
     const scores = new Map(scoreModels(candidates, weights, query.benchmarkId ? { minRuns: 1 } : {}).map(s => [s.id, s]));
     const rows = candidates.map(c => {
@@ -359,7 +362,7 @@ export class LlmRunService {
         provider: m?.provider ?? label?.provider ?? "",
         model: m?.model ?? label?.model ?? "",
         enabled: c.enabled, health: c.health ?? "unknown",
-        stats: { ...c.stats, costPerSuccess: Number.isFinite(c.stats.costPerSuccess) ? c.stats.costPerSuccess : null },
+        stats: { ...c.stats, costPerSuccess: c.stats.costKnown && Number.isFinite(c.stats.costPerSuccess) ? c.stats.costPerSuccess : null },
         ...scores.get(c.id)!,
       };
     }).sort((a, b) => b.score - a.score || b.stats.n - a.stats.n);

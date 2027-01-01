@@ -21,6 +21,7 @@ export class OnboardingProseService {
   static async write(projectId: string, userId: string, input: { language: DraftLanguage; modelId?: string; signal?: AbortSignal }): Promise<OnboardingAiDraft> {
     await AiCreditService.assertAvailable(projectId);
     const model = await LlmModelRegistry.resolveForProject(projectId, input.modelId, { forUser: true });
+    await AiCreditService.assertPriced(projectId, model);
     const facts = await OnboardingGuideService.draftFacts(projectId);
     const draft = OnboardingGuideService.draftFrom(facts, input.language);
     const prose = proseFacts(facts, draft.steps.flatMap(s => (s.kind === "component" && s.componentId ? [s.componentId] : [])));

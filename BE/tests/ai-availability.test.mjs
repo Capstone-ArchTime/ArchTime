@@ -22,7 +22,7 @@ import { MongoJiraConnectionRepository } from "../src/infrastructure/repositorie
 import { MongoOrganizationCredentialRepository } from "../src/infrastructure/repositories/MongoOrganizationCredentialRepository.ts";
 import { MongoProjectRepository } from "../src/infrastructure/repositories/MongoProjectRepository.ts";
 import { MongoSystemSettingsRepository } from "../src/infrastructure/repositories/MongoSystemSettingsRepository.ts";
-import { AiCreditService } from "../src/infrastructure/services/AiCreditService.ts";
+import { AiCreditService, unpricedLimit } from "../src/infrastructure/services/AiCreditService.ts";
 import { llmDependencies } from "../src/infrastructure/services/llmPorts.ts";
 import { LlmRunService } from "../src/infrastructure/services/LlmRunService.ts";
 import { MaterialPreviews } from "../src/infrastructure/services/materialPreview.ts";
@@ -240,6 +240,11 @@ test("a Gemini model gets room to reason besides the answer, and what it reasone
     assert.deepEqual(got[0], [527, 700, 673]);
     await createLlmClient({ provider: "gemini", model: "gemini-2.0-flash", apiKey: "fixture", baseUrl: url, timeoutMs: 5000 }).complete([{ role: "user", content: "x" }], { plain: true, maxTokens: 700 });
     assert.equal(asked.at(-1), 700, "so does a model that does not always reason");
+    // Names that say no version, and the long form of a name, are of models that reason.
+    for (const [model, room] of [["gemini-flash-latest", 4796], ["gemini-pro-latest", 4796], ["models/gemini-3.5-flash", 4796], ["gemini-2.5-pro", 4796], ["models/gemini-2.0-flash", 700], ["gemini-1.5-pro", 700]]) {
+      await createLlmClient({ provider: "gemini", model, apiKey: "fixture", baseUrl: url, timeoutMs: 5000 }).complete([{ role: "user", content: "x" }], { plain: true, maxTokens: 700 });
+      assert.equal(asked.at(-1), room, model);
+    }
   } finally { server.close(); }
 });
 
@@ -297,6 +302,19 @@ test("a price for cached input alone is refused, and where it is already stored 
   const mine = (await user().myRuns(ADMIN, {})).totals, all = await LlmRunService.usage({ groupBy: "model" });
   assert.deepEqual([mine.runs, mine.unpricedRuns, all.totals.unpricedRuns, all.rows[0].unpricedRuns], [5, 2, 2, 2], "an old run at 0 / 0 outside the server counts; a local, a priced and an empty one do not");
   assert.equal(await AiCreditService.unpricedThisMonth({ kind: "personal", userId: ADMIN }), 2);
+  // A limit on the number of runs, because no cost may be made up: it stops only outside models without a price.
+  const model = (pricing, external = true) => ({ pricing, client: { info: { external } } }), price = { inputPerMTok: 1, outputPerMTok: 1, currency: "USD" };
+  process.env.AI_UNPRICED_MONTHLY_RUNS = "3";
+  try {
+    await AiCreditService.assertPriced(project.id, model(null));
+    process.env.AI_UNPRICED_MONTHLY_RUNS = "2";
+    await assert.rejects(AiCreditService.assertPriced(project.id, model(null)), e => e.statusCode === 402 && e.code === "AI_UNPRICED_LIMIT" && /2 runs a month/.test(e.message));
+    await assert.rejects(AiCreditService.assertPriced(project.id, model(cacheOnly)), { code: "AI_UNPRICED_LIMIT" });
+    for (const fine of [model(price), model({ ...price, inputPerMTok: 0, outputPerMTok: 0, free: true }), model(null, false)]) await AiCreditService.assertPriced(project.id, fine);
+  } finally { delete process.env.AI_UNPRICED_MONTHLY_RUNS; }
+  await AiCreditService.assertPriced(project.id, model(null)); // not set: no limit, as before there was one
+  assert.deepEqual([undefined, "", " ", "0", "7"].map(v => unpricedLimit({ AI_UNPRICED_MONTHLY_RUNS: v })), [null, null, null, 0, 7]);
+  for (const v of ["x", "-1", "1.5"]) assert.throws(() => unpricedLimit({ AI_UNPRICED_MONTHLY_RUNS: v }), /whole number/, "a mistyped limit is not taken for no limit");
   await Promise.all([ProjectModel.deleteMany({}), LlmRunModel.deleteMany({})]);
 });
 

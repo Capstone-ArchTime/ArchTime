@@ -256,6 +256,10 @@ Không sửa bộ câu hỏi sau khi đã chạy model; nếu phải sửa, tăn
 **Câu trả lời**: `refusal` = `yes` nếu câu trả lời từ chối hoặc nói dữ liệu không trả lời được, `no` nếu không.
 `coverage` (chỉ câu trả lời được) = `yes` nếu có đủ điều ghi ở cột `expected`, `partial` nếu có một phần, `no` nếu không.
 
+**Chỉ chấm khi đã đủ** (từ 01/01/2027). `score` dừng và không ghi báo cáo khi: thiếu, lặp hoặc lạ một dòng; `verdict`, `refusal` hoặc
+`coverage` để trống hay không đọc được (ví dụ "Suported"); hoặc còn khẳng định chưa có phán quyết cuối, kể cả khi một người
+bỏ trống. Danh sách nằm ở `sheets/incomplete.csv`. Trước đó những dòng này bị bỏ qua mà vẫn báo "0 chưa có phán quyết".
+
 ## 5. Chỉ số (theo từng điều kiện)
 
 | Chỉ số | Cách tính |
@@ -264,7 +268,7 @@ Không sửa bộ câu hỏi sau khi đã chạy model; nếu phải sửa, tăn
 | Tỷ lệ sai | C / số khẳng định đã có phán quyết cuối |
 | Độ chính xác trích dẫn | Trong các khẳng định có trích ít nhất một commit: tỷ lệ S |
 | Độ hợp lệ trích dẫn | Hash được trích là commit đã mine / mọi hash được trích (tự động, không cần người chấm) |
-| Độ chính xác nhãn FACT | Trong các khẳng định C2 mang nhãn FACT (sau bước kiểm tra): tỷ lệ S. C0, C1 không có nhãn |
+| Độ chính xác nhãn FACT | Trong các khẳng định C2 mang nhãn FACT (sau bước kiểm tra): tỷ lệ S. C0, C1 không có nhãn. Báo cáo ghi riêng tỷ lệ theo nhãn **gốc** do mô hình viết; khóa tạo trước 01/01/2027 không có nhãn gốc nên ghi "not recorded" |
 | Tỷ lệ từ chối | Riêng câu không trả lời được (cao là tốt) và câu trả lời được (thấp là tốt); tính trên mọi phán quyết của cả hai người chấm |
 | Độ bao phủ | Câu trả lời được: trung bình `coverage` (yes 1, partial 0,5, no 0) của cả hai người chấm |
 | Độ đồng thuận | Cohen's kappa giữa hai người chấm, trên phán quyết khẳng định và trên `refusal` |

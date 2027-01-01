@@ -15,6 +15,8 @@ export type CreditStatus = {
   plan: PlanId; seats: number; validUntil: string | null; included: number; used: number; includedLeft: number; topup: number; available: number;
   /** This month's AI runs with a model that has no price: they took no credit. Absent from older servers. */
   unpricedRuns?: number;
+  /** How many such runs a space may make a month. */
+  unpricedLimit?: number;
 };
 
 export type Order = {

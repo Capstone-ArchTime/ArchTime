@@ -36,19 +36,29 @@ Without the old key, each one is entered again:
 | Key of an AI model | *AI models → Edit*: enter **API key**, save, then **Test**. An empty field keeps the old key. Do not delete the model: its history and the default stay with it |
 | Git credential of an organization | The organization's credentials: replace the token |
 | Jira token | The workspace's Jira connection: enter the token again |
-| Personal Git token of a private workspace | **There is no place to enter it again.** What was mined stays. With the old key in `LLM_SECRET_KEY_PREVIOUS` it works again; otherwise make a new workspace, or use an organization credential |
+| Personal Git token of a private workspace | Its owner enters it again on the workspace (`PUT /api/projects/:id/repository-token`). What was mined stays |
 | Agent (MCP) token | It still works. Only showing it again does not; make a new one if it has to be shown |
 
 Afterwards: **Test** on the model gives *Working*; *Refine with AI* on a test workspace gives a proposal, which can be discarded; the mentor answers.
 
-Entering a personal Git token again is proposed as separate work. It needs its own decision on who may do it, because the
-token decides which code the workspace reads.
+### Entering a personal Git token again
+
+- Only the **owner** of a **private personal** workspace can do it. For a workspace of an organization, replace the organization's credential.
+- The token is tried first: the server reads the list of branches of the repository the workspace already has. Only a token that
+  can read it is saved. When it is refused, or the Git host cannot be reached, nothing is saved and the old token stays.
+- It is sent only to github.com, gitlab.com, bitbucket.org and the hosts in `ARCHTIME_TRUSTED_GIT_HOSTS`, over HTTPS, and never
+  follows a redirect. The address of the repository cannot be changed here.
+- No answer, log or audit entry holds it. The audit log says who replaced it, and when.
+- The owner sees whether the saved token can be used (`repositoryToken.state`: `ok`, `unreadable` or `missing`). "ok" says that it can be
+  decrypted, not that the Git host still accepts it.
 
 ## Model prices
 
 The AI credit is counted from the price entered for the model. An outside model with the price 0/0 is shown as **price not set**:
 its runs are kept with their tokens, take nothing from the credit, and are counted apart. Enter what the provider charges, per
-million tokens, or mark the model as free when it is. A price for cached input alone is refused. ArchTime knows no prices and does not guess. Earlier runs are not charged afterwards.
+million tokens, or mark the model as free when it is. Until then it is not ranked as the cheapest (its cost is shown as unknown), and its
+runs are not limited unless `AI_UNPRICED_MONTHLY_RUNS` is set: then each space may make that many a month (0 allows none), and a
+request after that answers 402 `AI_UNPRICED_LIMIT`. The administrator's pages warn about such models either way. That is a limit on the number of runs, not an estimate of their cost. A price for cached input alone is refused. ArchTime knows no prices and does not guess. Earlier runs are not charged afterwards.
 
 Sums say how many runs had no price (`unpricedRuns`). Runs from before this was kept are counted when their provider is Gemini or
 Anthropic and their price was 0/0.
@@ -77,7 +87,8 @@ With Ollama next to the API:
 1. `ollama pull <model>`; for pictures and scanned pages a model that reads images.
 2. Add it under *AI models*: provider *OpenAI-compatible*, address `http://127.0.0.1:11434/v1`. Press **Test**.
 3. Either let it read source code, or set `MENTOR_DOCUMENT_HOST=127.0.0.1:11434`.
-4. To keep another model as the default, set `MENTOR_DOCUMENT_MODEL_ID` to the id of the local one. An organization that limits
+4. To keep another model as the default, set `MENTOR_DOCUMENT_MODEL_ID` to the id of the local one. That model
+   has to be **enabled** and **visible to users**, or documents are refused. An organization that limits
    its models has to allow it too.
 
 **On Render there is no such model.** A small plan has neither the memory nor a graphics card for one, and a model on

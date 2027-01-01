@@ -10,9 +10,20 @@ import { ProjectModel } from "../database/models/ProjectModel.js";
 import { OrganizationMemberModel } from "../database/models/OrganizationMemberModel.js";
 import type { WorkspaceCredit } from "../../domain/interfaces/IAiCreditView.js";
 import { AppError } from "../../shared/errors/AppError.js";
+import { priceState, type Pricing } from "../../domain/architecture/llm/metrics.js";
 
 const connected = () => mongoose.connection.readyState === 1;
 const enforcementOff = () => process.env.AI_CREDIT_ENFORCE === "false";
+/**
+ * How many runs a month a space may make on outside models nobody entered a price for, as the operator set it (0 allows
+ * none). Null when it is not set: such runs are then not limited, as before, and the administrator's pages say so.
+ */
+export const unpricedLimit = (env: NodeJS.ProcessEnv = process.env): number | null => {
+  const set = env.AI_UNPRICED_MONTHLY_RUNS?.trim();
+  if (!set) return null;
+  if (/^\d{1,9}$/.test(set)) return Number(set);
+  throw new Error("AI_UNPRICED_MONTHLY_RUNS must be a whole number, 0 or more. Leave it out for no limit.");
+};
 let cached: { at: number; value: BillingSettings } | null = null;
 /** How long an organization invitation holds a seat and can be accepted; the same 7 days as project invitations by default. */
 export const invitationTtlMs = () => Math.max(1, Number(process.env.ORG_INVITATION_TTL_DAYS ?? "7") || 7) * 86_400_000;
@@ -179,6 +190,19 @@ export class AiCreditService {
       throw new AppError(402, "AI_CREDIT_EXHAUSTED",
         `${who} has used all of its AI credit for this month. ${space.kind === "organization" ? "An owner can upgrade to Team or buy a credit top-up" : "Upgrade to Pro or buy a credit top-up"} on the Plans & billing page, or wait for next month.`);
     }
+  }
+
+  /**
+   * Refuses a run on an outside model without a price once the space has made the month's number of them, when one is set (402). A model with a
+   * price, one marked as free and one on this server are left to the credit.
+   */
+  static async assertPriced(projectId: string, model: { pricing?: Pricing | null; client: { info: { external: boolean } } }): Promise<void> {
+    const limit = unpricedLimit();
+    if (limit === null || priceState(model.pricing, !model.client.info.external) !== "unset" || enforcementOff() || !connected()) return;
+    if (!(await this.settings()).enforce) return;
+    const space = await this.spaceOfProject(projectId);
+    if (!space || await this.unpricedThisMonth(space) < limit) return;
+    throw new AppError(402, "AI_UNPRICED_LIMIT", `This model has no price yet, and ${space.kind === "organization" ? "this organization" : "your personal space"} has used the ${limit} runs a month allowed on such models. Ask a system administrator to enter its price, or choose a model that has one.`);
   }
 
   /** The credit a workspace runs on, as far as this viewer may see it (domain/interfaces/IAiCreditView.ts). */

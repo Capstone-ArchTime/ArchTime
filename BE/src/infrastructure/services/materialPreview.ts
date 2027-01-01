@@ -14,11 +14,19 @@ import { ReasonedError, UnprocessableEntityError } from "../../shared/errors/App
 import type { PreviewIndex } from "./documentSources.js";
 
 type OfficeType = Exclude<UploadedMaterialType, "pdf">;
-export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number }
+export interface PreviewOptions { dir: string; converter: () => string | null; timeoutMs: number; maxBytes: number; maxAgeMs: number; /** LibreOffice at the same time; absent: 1. */ running?: number }
 
 /** Part of the cache key: raise it when the conversion changes. */
 const VERSION = 1;
-const RUNNING = 2, WAITING = 8;
+const WAITING = 8;
+const whole = (value: string | undefined, fallback: number, least: number, most: number) => { const n = Number(value); return value?.trim() && Number.isInteger(n) && n >= least ? Math.min(n, most) : fallback; };
+/**
+ * One conversion at a time unless the server says otherwise: LibreOffice takes some 200 to 300 MB, and two beside the
+ * server do not fit in the 512 MB of a small instance.
+ */
+export const previewsAtOnce = (env: NodeJS.ProcessEnv = process.env) => whole(env.ARCHTIME_PREVIEW_CONCURRENCY, 1, 1, 4);
+/** Memory for reading a file or its preview, in MB. */
+export const previewHeapMb = (env: NodeJS.ProcessEnv = process.env) => whole(env.ARCHTIME_PREVIEW_HEAP_MB, 256, 64, 2048);
 const JOB_LEFTOVER_MS = 60 * 60_000;
 
 /** ARCHTIME_SOFFICE, else the portable copy of this user, else an installed LibreOffice. */
@@ -98,7 +106,7 @@ function worker<T>(kind: "inspect" | "index", file: string, timeoutMs: number): 
   const source = import.meta.url.endsWith(".ts");
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(new URL(source ? "./previewWorker.ts" : "./previewWorker.js", import.meta.url)), [], {
-      execArgv: ["--max-old-space-size=1024", ...(source ? ["--import", "tsx"] : [])], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+      execArgv: [`--max-old-space-size=${previewHeapMb()}`, ...(source ? ["--import", "tsx"] : [])], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP },
     });
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -153,7 +161,24 @@ export class MaterialPreviews {
     return this.checked.result;
   }
 
+  /** Waits for a place among the conversions. Whoever gets one gives it back with `leave`. */
+  private async enter(): Promise<void> {
+    if (this.running >= (this.options.running ?? 1)) await new Promise<void>(resolve => this.waiting.push(resolve));
+    else this.running++;
+  }
+  private leave(): void {
+    const next = this.waiting.shift();
+    if (next) next(); else this.running--;
+  }
+
+  /** In line with the documents: a probe must not start a second LibreOffice beside the one a reader waits for. */
   private async tryConverter(converter: string): Promise<boolean> {
+    if (this.waiting.length >= WAITING) return false;
+    await this.enter();
+    try { return await this.convertsText(converter); } finally { this.leave(); }
+  }
+
+  private async convertsText(converter: string): Promise<boolean> {
     const job = path.join(this.options.dir, "jobs", randomUUID());
     try {
       await newProfile(job);
@@ -196,8 +221,7 @@ export class MaterialPreviews {
   private async make(type: OfficeType, key: string, bytes: Buffer): Promise<string> {
     const converter = this.options.converter();
     if (!converter) throw unavailable("Document preview is not available on this server. You can still download the document.", "no_converter");
-    if (this.running >= RUNNING) await new Promise<void>(resolve => this.waiting.push(resolve));
-    else this.running++;
+    await this.enter();
     const job = path.join(this.options.dir, "jobs", randomUUID());
     try {
       await this.sweep();
@@ -216,8 +240,7 @@ export class MaterialPreviews {
       await rename(output, this.file(key, "pdf"));
       return this.file(key, "pdf");
     } finally {
-      const next = this.waiting.shift();
-      if (next) next(); else this.running--;
+      this.leave();
       await rm(job, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
     }
   }
@@ -267,5 +290,5 @@ export class MaterialPreviews {
 
 export const materialPreviews = new MaterialPreviews({
   dir: process.env.ARCHTIME_PREVIEW_DIR || path.join(tmpdir(), "archtime-previews"),
-  converter: findConverter, timeoutMs: 180_000, maxBytes: 1_000_000_000, maxAgeMs: 7 * 24 * 60 * 60_000,
+  converter: findConverter, timeoutMs: 180_000, maxBytes: 1_000_000_000, maxAgeMs: 7 * 24 * 60 * 60_000, running: previewsAtOnce(),
 });

@@ -99,7 +99,7 @@ function Overview({ view }: { view: BillingOverview }) {
             {m('creditSub', { used: formatCredits(Math.min(credit.used, credit.included)), included: formatCredits(credit.included) })}
             {credit.topup > 0 && <> · {m('topupLeft', { count: formatCredits(credit.topup) })}</>}
           </p>
-          {!!credit.unpricedRuns && <p className={muted}>{m('unpricedRuns', { count: credit.unpricedRuns })}</p>}
+          {!!credit.unpricedRuns && <p className={muted}>{m('unpricedRuns', { count: credit.unpricedRuns })}{credit.unpricedLimit !== undefined && ` ${m('unpricedLimit', { count: credit.unpricedLimit })}`}</p>}
         </Stat>
       </div>
       {membersOver(view) > 0 && <Alert type="warning" showIcon title={m('overTitle', { count: membersOver(view) })} description={m('overBody')} />}

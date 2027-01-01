@@ -215,6 +215,7 @@ const ask = (useCase, extra = {}) => useCase.execute({ project, userId: `chat-us
 function chatSetup(t, { complete, historyAppend } = {}) {
   t.mock.method(SnapshotModel, "find", () => query(snapshots));
   t.mock.method(SnapshotModel, "countDocuments", async () => 1);
+  t.mock.method(SnapshotModel, "aggregate", async () => []);
   t.mock.method(SnapshotModel, "findOne", () => query(null));
   t.mock.method(EvidenceModel, "find", () => query(evidences));
   t.mock.method(EvidenceModel, "countDocuments", async () => 1);
@@ -315,6 +316,7 @@ test("a run log that fails does not hide the provider's error either", async t =
 test("no run is logged when no model could be asked", async t => {
   t.mock.method(SnapshotModel, "find", () => query(snapshots));
   t.mock.method(SnapshotModel, "countDocuments", async () => 1);
+  t.mock.method(SnapshotModel, "aggregate", async () => []);
   t.mock.method(SnapshotModel, "findOne", () => query(null));
   t.mock.method(EvidenceModel, "find", () => query(evidences));
   t.mock.method(EvidenceModel, "countDocuments", async () => 1);

@@ -68,6 +68,8 @@ export interface BillingDeps {
   usedThisMonth(space: SpaceRef, now: Date): Promise<number>;
   /** This month's AI runs with a model nobody entered a price for: they take no credit. */
   unpricedThisMonth?(space: SpaceRef, now: Date): Promise<number>;
+  /** How many such runs a space may make a month; null when no limit is set. */
+  unpricedLimit?(): number | null;
   /** What the space uses now: personal workspaces, or organization members (active and invited). */
   usage(space: SpaceRef): Promise<{ workspaces: number; members: number }>;
   /** Throws ForbiddenError unless the user owns the organization. */
@@ -110,7 +112,7 @@ export class BillingUseCases {
     const canBuy = space.kind === "personal" ? space.userId === userId : await this.isOwner(space.organizationId, userId);
     return {
       space, canBuy,
-      credit: { ...creditStatus(settings, space, account, used, now), unpricedRuns }, period: account?.period ?? null,
+      credit: { ...creditStatus(settings, space, account, used, now), unpricedRuns, ...((limit => (limit === null ? {} : { unpricedLimit: limit }))(this.d.unpricedLimit?.() ?? null)) }, period: account?.period ?? null,
       // A paid plan that has ended: the page offers to renew it (and only then).
       ended: account && account.plan !== "free" && account.validUntil && account.validUntil.getTime() <= now.getTime()
         ? { plan: account.plan, seats: account.seats, endedAt: account.validUntil, period: account.period ?? "month" } : null,

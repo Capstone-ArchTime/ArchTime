@@ -8,7 +8,7 @@ export const BILL = defineMessages({
   // current plan
   current: 'Current plan', until: 'until {date}', credits: '{count} credits', perMonth: '/ month', perYear: '/ year',
   creditTitle: 'AI credit this month', usedOf: '{used} of {included} credits used', topupLeft: '+{count} top-up',
-  unpricedRuns: '{count} AI runs this month took no credit: their model has no price yet.', unpricedRuns_one: '1 AI run this month took no credit: its model has no price yet.',
+  unpricedRuns: '{count} AI runs this month took no credit: their model has no price yet.', unpricedLimit: 'At most {count} such runs a month. After that, a system administrator enters the price, or you choose a model that has one.', unpricedRuns_one: '1 AI run this month took no credit: its model has no price yet.',
   available: '{count} credits left', exhausted: 'No AI credit left. AI features of this space are paused until next month or a top-up.',
   workspacesUsed: 'Workspaces: {used} of {limit}', workspacesUnlimited: 'Workspaces: {used} (unlimited)', membersUsed: 'Members: {used} of {limit}',
   // plan cards
@@ -93,7 +93,7 @@ export const BILL = defineMessages({
   personal: 'Không gian cá nhân', space: 'Không gian', loadFailed: 'Không tải được thông tin gói.', retry: 'Thử lại',
   current: 'Gói hiện tại', until: 'đến {date}', credits: '{count} credit', perMonth: '/ tháng', perYear: '/ năm',
   creditTitle: 'AI credit tháng này', usedOf: 'Đã dùng {used} trên {included} credit', topupLeft: '+{count} nạp thêm',
-  unpricedRuns: '{count} lượt chạy AI tháng này không trừ credit vì mô hình chưa có giá.',
+  unpricedRuns: '{count} lượt chạy AI tháng này không trừ credit vì mô hình chưa có giá.', unpricedLimit: 'Tối đa {count} lượt như vậy mỗi tháng. Hết lượt thì quản trị viên hệ thống cần khai giá, hoặc bạn chọn mô hình đã có giá.',
   available: 'Còn {count} credit', exhausted: 'Đã hết AI credit. Chức năng AI của không gian này tạm dừng tới tháng sau hoặc tới khi nạp thêm.',
   workspacesUsed: 'Workspace: {used} trên {limit}', workspacesUnlimited: 'Workspace: {used} (không giới hạn)', membersUsed: 'Thành viên: {used} trên {limit}',
   monthly: 'Theo tháng', yearly: 'Theo năm', yearSave: 'tiết kiệm 2 tháng',

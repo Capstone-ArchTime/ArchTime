@@ -39,6 +39,7 @@ export type ErrorCode =
   | "RATE_LIMITED"
   // Plans, AI credit & payments (FE-17)
   | "AI_CREDIT_EXHAUSTED"
+  | "AI_UNPRICED_LIMIT" // the month's runs on models without a price are used up: an administrator enters the price (HTTP 402)
   | "PLAN_LIMIT_REACHED"
   | "GATEWAY_UNAVAILABLE"
   | "GATEWAY_ERROR"

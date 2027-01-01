@@ -130,8 +130,11 @@ test("another document of the path that cannot be read is left out and named; th
   if (!need(t)) return;
   const [kiln, torn] = await path([["kiln.docx", KILN], ["torn.docx", word(["Yard rules", "Closed at night"]), true]]);
   reply = () => "71.4% without a lining.";
-  const ok = await answer(kiln, "Tỷ lệ cracked pieces của K0 là bao nhiêu?");
+  const alone = await answer(kiln, "Tỷ lệ cracked pieces của K0 là bao nhiêu?");
+  assert.deepEqual([alone.status, alone.data.documentNotes, alone.data.document.scope], [200, undefined, "open"], "only the open one was to be read");
+  const ok = await answer(kiln, "Trong cả lộ trình, tỷ lệ cracked pieces của K0 là bao nhiêu?");
   assert.equal(ok.status, 200);
+  assert.equal(ok.data.document.scope, "path");
   assert.deepEqual(ok.data.documentNotes, ['Lưu ý: không đọc được "torn.docx" trong lộ trình, nên câu trả lời chưa xét tới.']);
   assert.ok(ok.data.answer.includes(ok.data.documentNotes[0]));
   const before = await stored(), n = asked.length;
@@ -209,4 +212,97 @@ test("asking too quickly is refused with the time to wait, in the header and in 
   assert.ok(told.error.retryAfterSeconds > 0 && told.error.retryAfterSeconds <= 60, String(told.error.retryAfterSeconds));
   assert.equal(told.retry, String(told.error.retryAfterSeconds));
   assert.match(told.error.message, /too quickly/);
+});
+
+/** A person and a project of their own: one person may ask 15 questions a minute. */
+let people = 0;
+const someone = async () => { user = await h.user(`reader${++people}`); id = await h.project(user, { name: `yard-${people}` }); token = await h.tokenOf(user); };
+
+/** The focus the reader sends: the file that is open, with the step that holds it. */
+const opened = async focus => {
+  const steps = (await h.call(token, "GET", `/projects/${id}/onboarding-paths/${focus.pathId}/mine`)).body.data.path.steps;
+  const { fileId, name } = steps.find(s => s.id === focus.id).material;
+  return { ...focus, fileId, name };
+};
+const given = () => asked.at(-1)[0].content;
+const LEAVE = ["Quy định nghỉ phép", "Nhân viên được nghỉ phép 14 ngày mỗi năm.", "Đơn nghỉ gửi cho trưởng nhóm."], OTHER = ["Quy định nghỉ phép", "Nhân viên được nghỉ phép 30 ngày mỗi năm.", "Mã kho là KHO-77."];
+
+test("two documents that contradict each other: the open one answers, and the other is not read", async t => {
+  if (!need(t)) return;
+  await someone();
+  const made = await path([["mo.docx", word(LEAVE)], ["khac.docx", word(OTHER)]]), [open, other] = await Promise.all(made.map(opened));
+  reply = () => "Nhân viên được nghỉ 14 ngày.";
+  for (const q of ["Nhân viên được nghỉ bao nhiêu ngày?", "Tài liệu này nói về gì?", "Tóm tắt tài liệu đang mở.", "What is this document about?", "Summarize the document that is open."]) {
+    const { data, status } = await answer(open, q);
+    assert.equal(status, 200, q);
+    assert.match(given(), /14 ngày/, q);
+    assert.doesNotMatch(given(), /30 ngày|KHO-77/, q);
+    assert.match(given(), /text of "mo\.docx", the document the user has open/, q);
+    assert.deepEqual(data.document, { fileId: open.fileId, name: "mo.docx", scope: "open" }, q);
+    assert.ok(data.documentSources.every(s => s.fileId === open.fileId), q);
+  }
+  await answer(other, "Tài liệu này nói về gì?");
+  assert.match(given(), /30 ngày/); assert.doesNotMatch(given(), /14 ngày/);
+});
+
+test("what the open document does not say is not answered from another; the page is told where else to look", async t => {
+  if (!need(t)) return;
+  await someone();
+  const made = await path([["mo.docx", word(LEAVE)], ["khac.docx", word(OTHER)]]), open = await opened(made[0]);
+  reply = () => "Tài liệu không nêu mã kho.";
+  const { data } = await answer(open, "Mã kho là gì?");
+  assert.doesNotMatch(given(), /KHO-77/);
+  assert.match(data.documentNotes.join(" "), /chỉ tìm trong tài liệu đang mở.*1 tài liệu khác.*cả lộ trình/);
+  reply = () => "Không có thông tin về mã kho trong extract này.";
+  assert.match((await answer(open, "Mã kho là gì?")).data.documentNotes.join(" "), /chỉ tìm trong tài liệu đang mở/);
+  reply = () => "Theo [khac.docx · đoạn 1–3], mã kho là KHO-77.";
+  const labelled = (await answer(open, "Trong cả lộ trình, mã kho là gì?")).data;
+  assert.match(labelled.answer, /^Theo khac\.docx, mã kho là KHO-77\./);
+  assert.equal(labelled.documentNotes, undefined);
+  reply = () => "Mã kho là KHO-77.";
+  for (const [focus, q] of [[{ ...open, scope: "path" }, "Mã kho là gì?"], [open, "Trong cả lộ trình, mã kho là gì?"], [open, "So với tài liệu khác thì mã kho là gì?"]]) {
+    const whole = (await answer(focus, q)).data;
+    assert.match(given(), /KHO-77/, q);
+    assert.equal(whole.document.scope, "path", q);
+    assert.match(given(), /\[khac\.docx/, "each extract names its file");
+    assert.match(whole.answer, /khac\.docx/);
+  }
+  reply = () => "Theo mo.docx, mã kho là KHO-77.";
+  assert.match((await answer({ ...open, scope: "path" }, "Mã kho là gì?")).data.documentNotes.at(-1), /nhắc tới mo\.docx, nhưng nội dung khớp với khac\.docx/);
+  await answer({ ...open, scope: "path" }, "Nhân viên được nghỉ phép bao nhiêu ngày mỗi năm?");
+  assert.match(given(), /14 ngày[\s\S]*30 ngày/, "both are given, the open one first");
+});
+
+test("only a file of the version this person was given is read, and only with its own step", async t => {
+  if (!need(t)) return;
+  await someone();
+  const [a, b] = await Promise.all((await path([["mo.docx", word(LEAVE)], ["khac.docx", word(OTHER)]])).map(opened));
+  const [far] = await Promise.all((await path([["xa.docx", word(["Tài liệu của lộ trình khác"])]])).map(opened));
+  const n = asked.length;
+  for (const [focus, status] of [[{ ...a, fileId: b.fileId }, 404], [{ ...a, fileId: far.fileId }, 404], [{ ...a, id: "", fileId: far.fileId }, 404], [{ ...a, fileId: "000000000000000000000000" }, 404], [{ ...a, fileId: { $ne: null } }, 400], [{ ...a, scope: "all" }, 400]])
+    assert.equal((await answer(focus, "Nói về gì?")).status, status, JSON.stringify(focus));
+  assert.equal(asked.length, n, "the model was not asked");
+  reply = () => "ok";
+  assert.equal((await answer({ ...a, id: "" }, "Nói về gì?")).data.document.fileId, a.fileId, "the step is found from the file");
+});
+
+test("a follow-up goes on with the same document, a change of document leaves the earlier questions behind, null leaves it", async t => {
+  if (!need(t)) return;
+  await someone();
+  const [a, b] = await Promise.all((await path([["mo.docx", word(LEAVE)], ["khac.docx", word(OTHER)]])).map(opened));
+  reply = () => "Nhân viên được nghỉ 14 ngày.";
+  const first = (await answer(a, "Nhân viên được nghỉ bao nhiêu ngày?")).data, talk = first.conversation.id;
+  const next = (await answer(undefined, "Còn đơn thì gửi cho ai?", talk)).data;
+  assert.deepEqual(next.document, { fileId: a.fileId, name: "mo.docx", scope: "open" });
+  assert.equal(asked.at(-1).filter(m => m.role === "user").length, 2, "the question before comes along");
+  reply = () => "Được 30 ngày.";
+  await answer(b, "Còn tài liệu này thì sao?", talk);
+  assert.match(given(), /30 ngày/); assert.equal(asked.at(-1).filter(m => m.role === "user").length, 1, "nothing that was asked of the other document");
+  reply = () => "[UNKNOWN] Không rõ.";
+  const general = (await answer(null, "Dự án có bao nhiêu commit?", talk)).data;
+  assert.equal(general.document, undefined);
+  assert.match(given(), /SNAPSHOTS/);
+  const { messages } = (await h.call(token, "GET", `/projects/${id}/chat/conversations/${talk}`)).body.data.conversation;
+  assert.deepEqual(messages.filter(m => m.role === "assistant").map(m => m.document?.fileId), [a.fileId, a.fileId, b.fileId, undefined]);
+  assert.deepEqual(messages.filter(m => m.role === "user").map(m => m.focus?.fileId), [a.fileId, a.fileId, b.fileId, undefined]);
 });

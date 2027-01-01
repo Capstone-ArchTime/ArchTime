@@ -37,7 +37,7 @@ import {
 import { gitErrorCode, isRetryable, JobFailure, REMOTE_FAILURE, stallLimitMs, type JobErrorCode } from '../../domain/mining/jobFailure.js';
 import { forecast, paceOf, type MachineRoom, type MiningPace } from '../../domain/mining/miningForecast.js';
 import { diskSpace, freeMemoryBytes, toMb } from '../mining/machine.js';
-import { callRemote, remoteLimits, slowTransferConfig } from '../mining/remoteGit.js';
+import { callRemote, remoteLimits, slowTransferConfig, GIT_ENV_ALLOWED, gitSafeEnv } from '../mining/remoteGit.js';
 import { runArchitectureJob } from './ArchitectureJob.js';
 import { outOfMemory, type LaunchMining, type MiningProcess, type MiningProcessEnd, type SavedCommit } from '../mining/miningProcess.js';
 import { watchIntervalMinutes } from './RepositoryWatcher.js';
@@ -131,11 +131,6 @@ export function parseChangedFiles(out: string): { hash: string; date: Date; pare
   }).filter(c => c.hash);
 }
 
-// simple-git guards every GIT_* variable and the ones that make git run another program (EDITOR, PAGER, askpass...):
-// passed explicitly they reject the command unless allowed. The server's own (an IDE's GIT_ASKPASS, for instance) are
-// left out; only the two set here are allowed.
-const GIT_GUARDED_ENV = /^(git_.*|editor|visual|pager|prefix|ssh_askpass)$/i;
-const GIT_ENV_ALLOWED = ['GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT'];
 /** A failure as the job keeps it: the code and whether trying again may help. */
 const failureOf = (error: unknown): { errorCode: JobErrorCode; retryable: boolean } => {
   if (error instanceof JobFailure) return { errorCode: error.code, retryable: error.retryable };
@@ -143,9 +138,6 @@ const failureOf = (error: unknown): { errorCode: JobErrorCode; retryable: boolea
   const text = String((error as Error)?.message ?? error), code: JobErrorCode = gitErrorCode(text) === 'disk' ? 'disk' : 'other';
   return { errorCode: code, retryable: isRetryable(code) };
 };
-const gitSafeEnv = () => Object.fromEntries(
-  Object.entries(process.env).filter(([k, v]) => v !== undefined && !GIT_GUARDED_ENV.test(k)),
-) as Record<string, string>;
 
 /**
  * Batch mining. Jobs go through a small queue. The server gives each job that reads a repository a process of its own

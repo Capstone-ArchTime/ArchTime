@@ -195,7 +195,8 @@ export interface FailedAnswer {
 
 export interface ClaimSheetRow { claim_id: string; repo: string; question: string; claim: string; citations: string; verdict: string; note: string }
 export interface AnswerSheetRow { answer_id: string; repo: string; question: string; answerable: string; expected: string; answer: string; refusal: string; coverage: string; note: string }
-export interface ClaimKey { claim_id: string; repo: string; questionId: string; condition: Condition; run?: number; label: ClaimLabel | null; citations: string[]; validCitations: string[] }
+export interface ClaimKey { claim_id: string; repo: string; questionId: string; condition: Condition; run?: number; /** The label after the citation check: what the reader saw. */ label: ClaimLabel | null;
+  /** The label the model wrote; absent in keys made before it was kept. */ modelLabel?: ClaimLabel | null; citations: string[]; validCitations: string[] }
 export interface AnswerKey { answer_id: string; repo: string; questionId: string; condition: Condition; run?: number; answerable: boolean }
 
 const runOf = (x: { run?: number }) => x.run ?? 1;
@@ -221,6 +222,14 @@ export function seededShuffle<T>(items: T[], seed: string): T[] {
   return out;
 }
 
+/** The checked text with the labels the model wrote: the check changes labels, never their number or order. */
+function withModelLabels(a: Pick<RecordedAnswer, "text" | "raw">): string | null {
+  const wrote = [...(a.raw ?? "").matchAll(LABEL)].map(m => m[0]);
+  if ([...a.text.matchAll(LABEL)].length !== wrote.length) return null;
+  let i = 0;
+  return a.text.replace(LABEL, () => wrote[i++]);
+}
+
 const opaqueId = (prefix: string, seed: string, parts: string[]) => `${prefix}${createHash("sha256").update([seed, ...parts].join("\u0000")).digest("hex").slice(0, 8)}`;
 
 /**
@@ -235,11 +244,12 @@ export function buildSheets(answers: RecordedAnswer[], seed: string) {
     // Run 1 keeps the ids it had before repeated runs existed; later runs add their number.
     const base = run === 1 ? [a.repo, a.questionId, a.condition] : [a.repo, a.questionId, a.condition, `run${run}`];
     const valid = new Set(a.validCitations.map(h => h.toLowerCase()));
+    const original = withModelLabels(a), wrote = original === null ? null : splitClaims(original);
     splitClaims(a.text).forEach((c, i) => {
       const claim_id = opaqueId("c", seed, [...base, String(i)]);
       claims.push({
         row: { claim_id, repo: a.repo, question: a.question, claim: blindText(c.text), citations: c.citations.join(" "), verdict: "", note: "" },
-        key: { claim_id, repo: a.repo, questionId: a.questionId, condition: a.condition, run, label: c.label, citations: c.citations, validCitations: c.citations.filter(h => valid.has(h)) },
+        key: { claim_id, repo: a.repo, questionId: a.questionId, condition: a.condition, run, label: c.label, ...(wrote ? { modelLabel: wrote[i].label } : {}), citations: c.citations, validCitations: c.citations.filter(h => valid.has(h)) },
       });
     });
     const answer_id = opaqueId("a", seed, base);
@@ -336,6 +346,48 @@ export function finalVerdicts(a: Record<string, string>[], b: Record<string, str
   return out;
 }
 
+type Rows = Record<string, string>[];
+export interface SheetProblem { sheet: string; id: string; problem: string }
+
+/**
+ * What keeps the sheets from being scored. A claim that is left out is not a neutral one: dropping it changes every rate.
+ * So each annotator's sheet must have every row once, with a verdict (S, C, N), a refusal (yes, no) and, for an answerable
+ * question, a coverage (yes, partial, no) that can be read.
+ */
+export function sheetProblems(input: {
+  claimKey: Pick<ClaimKey, "claim_id">[]; answerKey: Pick<AnswerKey, "answer_id" | "answerable">[];
+  claims: { name: string; rows: Rows }[]; answers: { name: string; rows: Rows }[]; adjudicated?: Rows;
+}): SheetProblem[] {
+  const out: SheetProblem[] = [];
+  const check = (sheet: string, rows: Rows, field: string, ids: readonly string[], all: boolean, read: (row: Record<string, string>, id: string) => void) => {
+    const known = new Set(ids), seen = new Set<string>();
+    for (const row of rows) {
+      const id = row[field] ?? "";
+      if (!known.has(id)) out.push({ sheet, id: id || "(no id)", problem: "is not in the key of this run" });
+      else if (seen.has(id)) out.push({ sheet, id, problem: "is there more than once" });
+      else { seen.add(id); read(row, id); }
+    }
+    if (all) for (const id of ids) if (!seen.has(id)) out.push({ sheet, id, problem: "row is missing" });
+  };
+  const value = (sheet: string, id: string, column: string, v: string | undefined, readable: boolean, allowed: string) => {
+    if (!readable) out.push({ sheet, id, problem: v?.trim() ? `${column} "${v.trim().slice(0, 40)}" cannot be read (${allowed})` : `${column} is empty` });
+  };
+  const claimIds = input.claimKey.map(k => k.claim_id), answerIds = input.answerKey.map(k => k.answer_id);
+  const answerable = new Map(input.answerKey.map(k => [k.answer_id, k.answerable]));
+  for (const { name, rows } of input.claims) check(name, rows, "claim_id", claimIds, true, (row, id) => value(name, id, "verdict", row.verdict, !!parseVerdict(row.verdict ?? ""), "S, C or N"));
+  for (const { name, rows } of input.answers) check(name, rows, "answer_id", answerIds, true, (row, id) => {
+    value(name, id, "refusal", row.refusal, yesNo(row.refusal ?? "") !== null, "yes or no");
+    if (answerable.get(id)) value(name, id, "coverage", row.coverage, coverageOf(row.coverage ?? "") !== null, "yes, partial or no");
+  });
+  // An empty verdict here is a claim still to be settled: it is pending, below.
+  if (input.adjudicated) check("claims.adjudicated.csv", input.adjudicated, "claim_id", claimIds, false, (row, id) => { if (row.verdict?.trim()) value("claims.adjudicated.csv", id, "verdict", row.verdict, !!parseVerdict(row.verdict), "S, C or N"); });
+  return out;
+}
+
+/** Every claim of the key without a final verdict, whatever the reason. */
+export const pendingClaims = (claimKey: Pick<ClaimKey, "claim_id">[], verdicts: ReadonlyMap<string, Verdict>): string[] =>
+  claimKey.map(k => k.claim_id).filter(id => !verdicts.has(id)).sort();
+
 export interface ConditionMetrics {
   condition: Condition;
   answers: number;
@@ -361,6 +413,11 @@ export interface ConditionMetrics {
   /** Claims labelled FACT: Supported / judged among them (C2 only: the other conditions have no labels). */
   factPrecision: number | null;
   factClaims: number;
+  /** The same for the FACT labels the model wrote, before the check lowered some; null when the keys do not have them. */
+  modelFactPrecision: number | null;
+  modelFactClaims: number | null;
+  /** Claims without any label (C2 is told to label each one). */
+  unlabelledClaims: number | null;
   /** Unanswerable questions answered by declining (appropriate refusal). */
   refusalRateUnanswerable: number | null;
   /** Answerable questions answered by declining (over-refusal). */
@@ -404,6 +461,7 @@ export function metricsOf(input: {
     const v = (k: ClaimKey) => input.verdicts.get(k.claim_id)!;
     const cited = judged.filter(k => k.citations.length);
     const facts = judged.filter(k => k.label === "FACT");
+    const wrote = condition === "C2" && judged.length > 0 && judged.every(k => k.modelLabel !== undefined) ? judged.filter(k => k.modelLabel === "FACT") : null;
     const allCitations = keys.flatMap(k => k.citations), validCitations = keys.flatMap(k => k.validCitations);
     const answers = input.answerKey.filter(k => k.condition === condition);
     const marks = (id: string) => input.answerSheets.map(sheet => sheet.find(r => r.answer_id === id)).filter((r): r is Record<string, string> => !!r);
@@ -433,6 +491,9 @@ export function metricsOf(input: {
       citationValidity: ratio(validCitations.length, allCitations.length),
       factPrecision: condition === "C2" ? ratio(facts.filter(k => v(k) === "S").length, facts.length) : null,
       factClaims: facts.length,
+      modelFactPrecision: wrote && ratio(wrote.filter(k => v(k) === "S").length, wrote.length),
+      modelFactClaims: wrote && wrote.length,
+      unlabelledClaims: condition === "C2" ? keys.filter(k => k.label === null).length : null,
       refusalRateUnanswerable: ratio(unanswerable.filter(Boolean).length, unanswerable.length),
       refusalRateAnswerable: ratio(answerable.filter(Boolean).length, answerable.length),
       coverage: mean(coverage),
@@ -477,6 +538,7 @@ export function renderReport(input: { metrics: ConditionMetrics[]; agreement: Ag
   const m = input.metrics;
   const row = (name: string, f: (x: ConditionMetrics) => string) => `| ${name} | ${m.map(f).join(" | ")} |`;
   const comparisons = input.comparisons ?? [];
+  if (input.pending) throw new Error(`${input.pending} claims have no final verdict: there is no report of a part of them.`);
   return [
     "# RQ2 results",
     "",
@@ -497,7 +559,9 @@ export function renderReport(input: { metrics: ConditionMetrics[]; agreement: Ag
     row("Contradicted rate", x => pct(x.contradictedRate)),
     row("Citation accuracy (cited claims Supported)", x => `${pct(x.citationAccuracy)} of ${x.citedClaims}`),
     row("Citation validity (cited hashes that are mined commits)", x => pct(x.citationValidity)),
-    row("FACT label precision", x => (x.condition === "C2" ? `${pct(x.factPrecision)} of ${x.factClaims}` : "n/a (no labels)")),
+    row("FACT label precision, labels after the check", x => (x.condition === "C2" ? `${pct(x.factPrecision)} of ${x.factClaims}` : "n/a (no labels)")),
+    row("FACT label precision, labels as the model wrote them", x => (x.condition !== "C2" ? "n/a (no labels)" : x.modelFactClaims === null ? "not recorded" : `${pct(x.modelFactPrecision)} of ${x.modelFactClaims}`)),
+    row("Claims without a label", x => (x.unlabelledClaims === null ? "n/a (no labels)" : String(x.unlabelledClaims))),
     row("Refusal, unanswerable questions (higher is better)", x => pct(x.refusalRateUnanswerable)),
     row("Refusal, answerable questions (lower is better)", x => pct(x.refusalRateAnswerable)),
     row("Coverage, answerable questions", x => num(x.coverage)),

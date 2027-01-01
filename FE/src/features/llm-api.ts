@@ -177,8 +177,17 @@ export interface ModelStats {
 }
 export interface LeaderboardRow {
   id: string; modelId: string | null; key: string; displayName: string; provider: string; model: string; enabled: boolean; health: HealthStatus;
-  stats: ModelStats; score: number; components: ScoreWeights; confident: boolean; eligible: boolean; reasons: string[]; recommended: boolean;
+  stats: ModelStats; score: number;
+  /** `cost` is null when it is not known, so the score is made of the other parts: no price was entered (`priceUnset`), or every run so far was made before it was. */
+  components: Omit<ScoreWeights, 'cost'> & { cost: number | null }; priceUnset?: boolean; confident: boolean; eligible: boolean; reasons: string[]; recommended: boolean;
 }
+/**
+ * What to say of a score whose cost is not known: that it is `left out` for want of a price, that there is `no data` yet for
+ * a price entered since, or that an older server `counted` the unknown cost as the lowest one, and then its recommendation
+ * rests on nothing. Null when the cost is known.
+ */
+export const unpricedScore = (row: Pick<LeaderboardRow, 'id' | 'priceUnset'> & { components: { cost: number | null } }, unpriced: ReadonlySet<string>): 'left out' | 'no data' | 'counted' | null =>
+  (row.priceUnset ? 'left out' : row.components.cost === null ? 'no data' : unpriced.has(row.id) ? 'counted' : null);
 export interface Leaderboard { windowDays: number; mode: string | null; purpose: string; preset: ScorePreset; weights: ScoreWeights; rows: LeaderboardRow[]; recommendedModelId: string | null }
 export const getLeaderboard = async (params: { mode?: string; windowDays?: number; purpose?: string; preset?: string }, signal?: AbortSignal) =>
   data(await apiRequest<Envelope<Leaderboard>>(`/admin/llm-models/leaderboard${query(params)}`, { signal }), 'leaderboard');

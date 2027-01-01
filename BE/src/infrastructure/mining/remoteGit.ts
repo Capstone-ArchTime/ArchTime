@@ -25,6 +25,15 @@ export const remoteLimits = (env: NodeJS.ProcessEnv = process.env): RemoteLimits
 /** Git's own guard, for the helper process that a kill of `git` may leave behind (Windows): it ends by itself. */
 export const slowTransferConfig = (limits: RemoteLimits) => ["http.lowSpeedLimit=1", `http.lowSpeedTime=${Math.max(1, Math.round(limits.idleMs / 1000))}`];
 
+// simple-git guards every GIT_* variable and the ones that make git run another program (EDITOR, PAGER, askpass...):
+// passed explicitly they reject the command unless allowed. The server's own (an IDE's GIT_ASKPASS, for instance) are
+// left out; only the two set here are allowed.
+const GIT_GUARDED_ENV = /^(git_.*|editor|visual|pager|prefix|ssh_askpass)$/i;
+export const GIT_ENV_ALLOWED = ['GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT'];
+export const gitSafeEnv = () => Object.fromEntries(
+  Object.entries(process.env).filter(([k, v]) => v !== undefined && !GIT_GUARDED_ENV.test(k)),
+) as Record<string, string>;
+
 export interface RemoteCall {
   limits: RemoteLimits;
   /** Throws when the job was asked to stop; asked all the time while the command runs. */

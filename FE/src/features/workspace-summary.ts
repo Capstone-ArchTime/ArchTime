@@ -3,6 +3,7 @@ import { apiRequest } from '@/api/client';
 import { ACTIVE_STATUSES } from './mining-api';
 import { parseMiningJobs, type MiningJob } from './mining-jobs';
 import { parseSuitability, type Suitability } from './architecture/overview';
+import { parseRepositoryToken, type RepositoryToken } from './repository-token';
 import { parseRepositoryOverview, type RepositoryOverview } from './repository-overview';
 
 // What the analyst pages show about the signed-in account's workspaces, read from GET /projects and GET /projects/jobs.
@@ -25,6 +26,8 @@ export type Workspace = {
   suitability: Suitability | null;
   /** The repository at a glance, from the last scan; null before one recorded it. */
   overview: RepositoryOverview | null;
+  /** Its saved Git token, told to the owner of a private personal workspace, on the workspace's own page only. */
+  repositoryToken?: RepositoryToken;
 };
 
 const STATUSES: WorkspaceStatus[] = ['PENDING', 'ANALYZING', 'PARTIAL', 'COMPLETED', 'FAILED'];
@@ -37,6 +40,7 @@ export function parseWorkspace(raw: unknown): Workspace | null {
   const status = text(p.status).toUpperCase() as WorkspaceStatus;
   const history = p.history as Record<string, unknown> | null | undefined;
   const commits = history?.totalCommits;
+  const repositoryToken = parseRepositoryToken(p.repositoryToken);
   return {
     id: p.id, name: p.name, description: text(p.description), repoUrl: text(p.repoUrl),
     status: STATUSES.includes(status) ? status : 'UNKNOWN', role: text(p.userRole) || 'viewer',
@@ -48,6 +52,7 @@ export function parseWorkspace(raw: unknown): Workspace | null {
     organizationId: text(p.organizationId),
     suitability: parseSuitability(p.suitability),
     overview: parseRepositoryOverview(p.overview),
+    ...(repositoryToken ? { repositoryToken } : {}),
   };
 }
 

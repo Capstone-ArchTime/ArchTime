@@ -15,6 +15,14 @@ export interface DocumentSource {
   rect?: PageRect;
 }
 
+/** What an answer was read from: the document asked about (`open`), or every document of its learning path (`path`). */
+export interface AnswerDocument { fileId: string; name: string; scope: 'open' | 'path' }
+export function readAnswerDocument(value: unknown): AnswerDocument | null {
+  const d = value as Partial<AnswerDocument> | null | undefined;
+  if (!d || typeof d !== 'object' || typeof d.fileId !== 'string' || !d.fileId || d.scope !== 'open' && d.scope !== 'path') return null;
+  return { fileId: d.fileId, name: typeof d.name === 'string' ? d.name.trim() : '', scope: d.scope };
+}
+
 const TYPES: readonly string[] = ['pdf', 'docx', 'pptx'];
 const share = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
 

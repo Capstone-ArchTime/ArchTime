@@ -1,8 +1,8 @@
-import { Boxes, FileCode2, GitCommitHorizontal, GraduationCap, ListTodo, ShieldAlert, Waypoints, X } from 'lucide-react';
+import { Boxes, FileCode2, FileText, GitCommitHorizontal, GraduationCap, ListTodo, ShieldAlert, Waypoints, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { focusLabel } from '@/features/ask-ai';
 import { useMentorSession } from '@/features/ask-ai-context';
-import { mentorStore } from '@/features/mentor-store';
+import { mentorStore, questionFocus } from '@/features/mentor-store';
 import { defineMessages, useMessages } from '@/i18n/define';
 
 const MSG = defineMessages({
@@ -23,13 +23,13 @@ function Chip({ icon, text, title, remove, onRemove, strong }: { icon: ReactNode
 /** What goes with the next question besides its words. Each can be taken out. */
 export default function MentorChips({ projectId }: { projectId: string }) {
   const m = useMessages(MSG);
-  const { focus, snapshot } = useMentorSession(projectId);
-  const Icon = focus ? KIND_ICON[focus.value.kind] : null;
+  const session = useMentorSession(projectId), { snapshot } = session, focus = questionFocus(session);
+  const Icon = focus ? focus.fileId ? FileText : KIND_ICON[focus.kind] : null;
   return <>
     {snapshot && !snapshot.off && <Chip icon={<GitCommitHorizontal size={12} className="shrink-0" aria-hidden="true" />}
       text={snapshot.label ? m('snapshot', { label: snapshot.label }) : m('thisSnapshot')} remove={m('clearSnapshot')} onRemove={() => mentorStore.dropSnapshot(projectId)} />}
     {focus && Icon && <Chip strong icon={<Icon size={12} className="shrink-0 text-[var(--at-link)]" aria-hidden="true" />}
-      text={focusLabel(focus.value)} title={focus.value.kind === 'file' ? focus.value.id : focus.value.kind === 'jira' ? `${focus.value.id} · ${focus.value.name}` : undefined}
-      remove={m('clearFocus', { name: focusLabel(focus.value) })} onRemove={() => mentorStore.setFocus(projectId, focus.page, null)} />}
+      text={focusLabel(focus)} title={focus.kind === 'file' ? focus.id : focus.kind === 'jira' ? `${focus.id} · ${focus.name}` : undefined}
+      remove={m('clearFocus', { name: focusLabel(focus) })} onRemove={() => mentorStore.dropFocus(projectId)} />}
   </>;
 }

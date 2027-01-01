@@ -4,13 +4,14 @@ import { AlertTriangle, ArrowUp, Loader2, Maximize2, MessageCircleQuestionMark, 
 import AssistantMessage from '@/components/chat/AssistantMessage';
 import { backTo } from '@/components/layout/back-link';
 import { aiPrivacyText } from '@/features/ai-privacy';
-import { focusLabel, quickExplain, quickExplainLabel, suggestedQuestions } from '@/features/ask-ai';
+import { focusLabel, quickExplain, quickExplainLabel, sameFocus, suggestedQuestions } from '@/features/ask-ai';
 import { useMentorPanel, useMentorSession } from '@/features/ask-ai-context';
 import { labelCheckNote } from '@/features/chat-history';
-import { mentorStore } from '@/features/mentor-store';
+import { documentPending, mentorStore, questionFocus } from '@/features/mentor-store';
 import { projectHref } from '@/features/project-routes';
 import Term from '@/components/Term';
 import { defineMessages, useMessages } from '@/i18n/define';
+import DocumentNote, { DocumentScope, WholePathNote } from './DocumentNote';
 import MentorChips from './MentorChips';
 import RetryQuestion from './RetryQuestion';
 
@@ -18,7 +19,8 @@ const MSG = defineMessages({
   title: 'AI Mentor', shortcut: 'Ctrl+J', close: 'Close', newChat: 'New conversation', fullScreen: 'Open full screen, with your saved chats',
   workspace: 'Workspace', about: 'What the question is about', back: 'the page you asked from',
   chat: 'Chat', evidence: 'Diagram evidence', modes: 'Ways to ask',
-  intro: 'Answers use only what was mined here, labelled {fact}, {inference} or {unknown}.',
+  intro: 'Answers use only what was mined here, labelled {fact}, {inference} or {unknown}. FACT means the commit it cites exists here; check the claim itself in the evidence.',
+  introDocument: 'Answers about a document use only the documents chosen above, and name where in it they come from.',
   introFocus: 'Use "Ask AI" on a box, an arrow, a task, a finding or a learning step to ask about it.', quick: 'Quick explain', quickTip: 'A short answer about {name}',
   suggestions: 'Suggested questions', placeholder: 'Ask about this architecture…', placeholderFocus: 'Ask about {name}…', send: 'Send',
   reading: 'Reading the evidence…', opening: 'Opening the saved chat…', failed: 'Something went wrong. Try again.', unsaved: 'This answer could not be saved to your history.',
@@ -27,7 +29,8 @@ const MSG = defineMessages({
   title: 'AI Mentor', shortcut: 'Ctrl+J', close: 'Đóng', newChat: 'Cuộc trò chuyện mới', fullScreen: 'Mở toàn màn hình, cùng các cuộc trò chuyện đã lưu',
   workspace: 'Không gian làm việc', about: 'Câu hỏi nói về gì', back: 'trang bạn vừa hỏi',
   chat: 'Trò chuyện', evidence: 'Bằng chứng sơ đồ', modes: 'Cách hỏi',
-  intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn {fact}, {inference} hoặc {unknown}.',
+  intro: 'Câu trả lời chỉ dùng dữ liệu đã mine ở đây, có nhãn {fact}, {inference} hoặc {unknown}. FACT nghĩa là commit được dẫn có thật ở đây; hãy tự đối chiếu nội dung với bằng chứng.',
+  introDocument: 'Câu trả lời về tài liệu chỉ dựa vào các tài liệu chọn ở trên và nêu rõ lấy từ chỗ nào.',
   introFocus: 'Bấm "Hỏi AI" trên một ô, mũi tên, task, phát hiện hoặc bước học để hỏi về nó.', quick: 'Giải thích nhanh', quickTip: 'Câu trả lời ngắn về {name}',
   suggestions: 'Câu hỏi gợi ý', placeholder: 'Hỏi về kiến trúc này…', placeholderFocus: 'Hỏi về {name}…', send: 'Gửi',
   reading: 'Đang đọc bằng chứng…', opening: 'Đang mở cuộc trò chuyện đã lưu…', failed: 'Có lỗi xảy ra. Hãy thử lại.', unsaved: 'Không lưu được câu trả lời này vào lịch sử.',
@@ -42,21 +45,21 @@ function Chat({ projectId }: { projectId: string }) {
   const panel = useMentorPanel()!;
   const session = useMentorSession(projectId);
   const { messages, input, busy, opening } = session;
-  const focus = session.focus?.value ?? null;
+  const focus = questionFocus(session), fileId = focus?.fileId;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, [session.focus]);
+  useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, [session.focus, fileId]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [messages, busy]);
 
   const language = m.language === 'vi' ? 'vi' : 'en';
   const view = panel.page?.view ?? 'start';
   const quickName = quickExplainLabel(view, focus, language);
   const label = focus ? focusLabel(focus) : null;
-  const waiting = busy || opening || panel.access !== 'yes';
+  const waiting = busy || opening || panel.access !== 'yes' || documentPending(session);
   const send = (text: string, shown?: string) => void mentorStore.send(projectId, text, shown);
   // Suggestions show while nothing was asked yet, and again once the person picks something else to ask about.
   const last = [...messages].reverse().find(t => t.role === 'user')?.focus;
-  const showSuggestions = !waiting && (!messages.length || (label !== null && label !== (last ? focusLabel(last) : null)));
+  const showSuggestions = !waiting && (!messages.length || (focus !== null && !sameFocus(focus, last)));
 
   return <>
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--at-line)] px-3 py-2 text-xs" role="group" aria-label={m('about')}>
@@ -66,13 +69,15 @@ function Chat({ projectId }: { projectId: string }) {
         <Zap size={12} aria-hidden="true" />{m('quick')}</button>
       {panel.page?.name && <span className="max-w-[45%] truncate rounded-full border border-[var(--at-line)] px-2 py-0.5 text-[var(--at-muted)]" title={m('workspace')}>{panel.page.name}</span>}
       <MentorChips projectId={projectId} />
+      <DocumentScope projectId={projectId} />
+      <DocumentNote projectId={projectId} />
     </div>
 
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-live="polite">
       {panel.access === 'error' && <p role="alert" className="text-xs text-[var(--at-warn)]">{m('accessFailed')} <button type="button" onClick={panel.retryAccess} className="underline">{m('retry')}</button></p>}
       {!messages.length && <div className="space-y-2 text-xs leading-relaxed text-[var(--at-muted)]">
-        <p>{m.rich('intro', { fact: <Term key="f" id="fact" />, inference: <Term key="i" id="inference" />, unknown: <Term key="u" id="unknown" /> })}</p>
-        {!focus && <p>{m('introFocus')}</p>}
+        <p>{fileId ? m('introDocument') : m.rich('intro', { fact: <Term key="f" id="fact" />, inference: <Term key="i" id="inference" />, unknown: <Term key="u" id="unknown" /> })}</p>
+        {!focus && !session.reading && <p>{m('introFocus')}</p>}
       </div>}
       {messages.map((t, i) => t.role === 'user'
         ? <div key={t.id} className="flex flex-col items-end">
@@ -82,7 +87,8 @@ function Chat({ projectId }: { projectId: string }) {
         : <div key={t.id} className="min-w-0">
           {t.isError
             ? <p role="alert" className="flex gap-2 rounded-xl border border-[var(--at-danger)]/30 bg-[var(--at-danger)]/10 px-3 py-2 text-sm text-[var(--at-danger-text)]"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />{t.content || m('failed')}</p>
-            : <div className="rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2"><AssistantMessage content={t.content} evidence={t.evidence} sources={t.documentSources} projectId={projectId} /></div>}
+            : <div className="rounded-2xl rounded-tl-md border border-[var(--at-line)] bg-[var(--at-panel)] px-3 py-2"><AssistantMessage content={t.content} evidence={t.evidence} sources={t.documentSources} asked={messages[i - 1]?.focus} projectId={projectId} /></div>}
+          <WholePathNote document={t.document} />
           {t.isError && t.retryAt !== undefined && !busy && i === messages.length - 1 && <RetryQuestion projectId={projectId} at={t.retryAt} />}
           {labelCheckNote(t.labelCheck) && <p className="mt-1 px-1 at-caption text-[var(--at-muted)]">{labelCheckNote(t.labelCheck)}</p>}
           {t.unsaved && <p role="status" className="px-1 at-caption text-[var(--at-warn)]">{m('unsaved')}</p>}
